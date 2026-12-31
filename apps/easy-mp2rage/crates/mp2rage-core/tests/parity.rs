@@ -530,3 +530,73 @@ fn darkest_voxels_get_a_t1() {
     let nominal = b1.iter().position(|b| (b - 1.005).abs() < 1e-6).unwrap();
     assert!((t1[[nominal, 0]] - 5.0).abs() < 1e-9, "{}", t1[[nominal, 0]]);
 }
+
+#[test]
+fn uniform_field_and_shallow_dip_never_flip_sign() {
+    // Constant S1=15, S2=100 inside an 18^3 sphere (4 mm voxels): flat plateau must not flip.
+    let (iv, b1) = ratio_to_b1();
+    let sphere = Array3::from_shape_fn((18, 18, 18), |(i, j, k)| {
+        let dx = i as f64 - 8.5;
+        let dy = j as f64 - 8.5;
+        let dz = k as f64 - 8.5;
+        dx * dx + dy * dy + dz * dz <= 49.0
+    });
+    let s1 = sphere.mapv(|m| if m { 15.0 } else { 0.0 });
+    let s2 = sphere.mapv(|m| if m { 100.0 } else { 0.0 });
+    let (_, flipped) = sign::restore_sign(&s1, &s2, [4.0; 3], &iv, &b1);
+    assert!(!flipped.iter().any(|&v| v), "uniform field flipped {} voxels", flipped.iter().filter(|&&v| v).count());
+
+    // Shallow 0.02 B1 dip in the center (below the 0.04 prominence floor) must stay unflipped.
+    let shallow_s1 = Array3::from_shape_fn((18, 18, 18), |(i, j, k)| {
+        if !sphere[[i, j, k]] { return 0.0; }
+        let d2 = (i as f64 - 8.5).powi(2) + (j as f64 - 8.5).powi(2) + (k as f64 - 8.5).powi(2);
+        10.0 + 3.0 * (-d2 / 6.0).exp()
+    });
+    let (_, shallow_flipped) = sign::restore_sign(&shallow_s1, &s2, [4.0; 3], &iv, &b1);
+    assert!(!shallow_flipped.iter().any(|&v| v));
+}
+
+#[test]
+fn empty_and_signed_sa2rage_pairs_are_symmetric_and_missing_s1_unbiased() {
+    let aff = [[4.0, 0.0, 0.0, 0.0], [0.0, 4.0, 0.0, 0.0], [0.0, 0.0, 4.0, 0.0], [0.0, 0.0, 0.0, 1.0]];
+    let dim = (10, 10, 10);
+    let uni = Array3::from_shape_fn(dim, |(i, _, _)| 1000.0 + 100.0 * i as f64);
+    let inv2 = Array3::from_elem(dim, 1000.0);
+    let zeros = Array3::zeros(dim);
+    let nans = Array3::from_elem(dim, f64::NAN);
+    let pos = Array3::from_elem(dim, 100.0);
+    let neg = Array3::from_elem(dim, -10.0);
+
+    // Either empty or all-NaN volume must be rejected regardless of order.
+    for (a, b) in [(&zeros, &pos), (&pos, &zeros), (&nans, &pos), (&pos, &nans)] {
+        assert!(pipeline::run_sa2rage(&uni, Some(&inv2), a, b, &aff, &aff, &mp_params(), &sa_params(), false, false).is_err());
+    }
+    // Signed pair (-10, 100) and (100, -10) must yield identical B1 and T1.
+    let ab = pipeline::run_sa2rage(&uni, Some(&inv2), &neg, &pos, &aff, &aff, &mp_params(), &sa_params(), false, false).unwrap();
+    let ba = pipeline::run_sa2rage(&uni, Some(&inv2), &pos, &neg, &aff, &aff, &mp_params(), &sa_params(), false, false).unwrap();
+    assert_close("signed B1 symmetry", ab.b1.as_slice().unwrap(), ba.b1.as_slice().unwrap(), 1e-12, 1e-12);
+    assert_close("signed T1 symmetry", ab.t1_corr.as_slice().unwrap(), ba.t1_corr.as_slice().unwrap(), 1e-12, 1e-12);
+
+    // Missing S1 plane (NaN) must not bias neighboring B1 (constant ratio = -0.1 everywhere).
+    let mut s1_missing = neg.clone();
+    s1_missing.slice_mut(ndarray::s![5, .., ..]).fill(f64::NAN);
+    let with_nan = pipeline::run_sa2rage(&uni, Some(&inv2), &s1_missing, &pos, &aff, &aff, &mp_params(), &sa_params(), false, false).unwrap();
+    assert!((with_nan.b1[[4, 5, 5]] - ab.b1[[4, 5, 5]]).abs() < 1e-6);
+
+    // Non-finite residual slope must be rejected.
+    let bad_mp = Mp2rageParams { t1_b1_slope: f64::NAN, ..mp_params() };
+    assert!(pipeline::run_sa2rage(&uni, Some(&inv2), &neg, &pos, &aff, &aff, &bad_mp, &sa_params(), false, false).is_err());
+}
+
+#[test]
+fn single_negative_outlier_does_not_trigger_signed_uni_rescaling() {
+    let uni = load3f64("u_rc_uni");
+    let inv1 = load3f64("u_rc_inv1");
+    let inv2 = load3f64("u_rc_inv2");
+    let clean = denoise::robust_combination(&uni, &inv1, &inv2, 6.0);
+    let mut outlier = uni.clone();
+    outlier[[0, 0, 0]] = -3000.0;
+    let got = denoise::robust_combination(&outlier, &inv1, &inv2, 6.0);
+    // Away from the single outlier voxel, conventional 0..4095 UNI must not be rescaled as -4096..4094.
+    assert!((got[[7, 6, 5]] - clean[[7, 6, 5]]).abs() < 1e-9);
+}

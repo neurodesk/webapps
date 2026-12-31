@@ -144,7 +144,10 @@ function buildForm(grid, spec, prefix) {
   }
 }
 function applyPreset(which, { preserveUser = false } = {}) {
-  if (!preserveUser) state.userParams.clear();
+  if (!preserveUser) {
+    state.userParams.clear();
+    if ($("#t1slope")) $("#t1slope").value = "0";
+  }
   for (const [id, , , d3] of MP_SPEC) {
     if (preserveUser && state.userParams.has(id)) continue;
     const e = $(`#mp_${id}`);
@@ -157,6 +160,8 @@ function applyPreset(which, { preserveUser = false } = {}) {
   }
   state.presetParams.clear();
   state.assumedParams.clear();
+  state.saPresetParams?.clear();
+  state.saAssumedParams?.clear();
   state.sidecarParamCount = 0;
   $("#paramSrcNote").textContent = which + " preset";
   $("#paramSource").value = "manual";
@@ -200,7 +205,7 @@ const saParams = () => [
 // ---- file ingest -----------------------------------------------------------
 const ROLES = ["(ignore)", "UNI", "INV1", "INV2", "SA2RAGE", "B1 map"];
 // userParams: values set by hand. A BIDS session has its own, since its files are read again before a run.
-const state = { files: [], jsons: [], presetParams: new Set(), assumedParams: new Set(), userParams: new Map(), sidecarParamCount: 0 };
+const state = { files: [], jsons: [], presetParams: new Set(), assumedParams: new Set(), saPresetParams: new Set(), saAssumedParams: new Set(), userParams: new Map(), sidecarParamCount: 0 };
 let appMode = "single"; // 'single' (drag/drop, DICOM) or 'bids' (whole directory)
 
 function guessRole(name, volumes) {
@@ -315,11 +320,22 @@ function applySidecars(jsons, { preserveUser = true } = {}) {
   }
   const sa = state.files.find((f) => f.role === "SA2RAGE");
   if (sa) {
-    const saJsons = filterMatchingSidecars([sa.name], jsons);
-    for (const [key, value] of Object.entries(extractSidecarParams(saJsons, { sa2rage: true }).values)) {
+    const saNames = sa.inputNames || [sa.name];
+    const saJsons = filterMatchingSidecars(saNames, jsons);
+    const saParsed = extractSidecarParams(saJsons, { sa2rage: true });
+    for (const [key, value] of Object.entries(saParsed.values)) {
       const el = $(`#sa_${key}`);
       if (el && !state.userParams.has(`sa_${key}`)) el.value = value;
     }
+    state.saPresetParams = new Set(
+      preserveUser ? saParsed.presetKeys.filter((k) => !state.userParams.has(`sa_${k}`)) : saParsed.presetKeys
+    );
+    state.saAssumedParams = new Set(
+      preserveUser ? saParsed.assumedKeys.filter((k) => !state.userParams.has(`sa_${k}`)) : saParsed.assumedKeys
+    );
+  } else {
+    state.saPresetParams?.clear();
+    state.saAssumedParams?.clear();
   }
   const keptPreset = preserveUser ? presetKeys.filter((k) => !state.userParams.has(k)) : presetKeys;
   const keptAssumed = preserveUser ? assumedKeys.filter((k) => !state.userParams.has(k)) : assumedKeys;
@@ -346,6 +362,8 @@ $("#paramSource").onchange = () => {
   else {
     state.presetParams.clear();
     state.assumedParams.clear();
+    state.saPresetParams?.clear();
+    state.saAssumedParams?.clear();
     state.sidecarParamCount = 0;
     $("#paramSrcNote").textContent =
       v === "dicom" ? "from DICOM headers" : "manual";
@@ -375,12 +393,18 @@ for (const [key] of SA_SPEC) {
   if (el) {
     el.addEventListener("change", () => {
       state.userParams.set(`sa_${key}`, el.value);
+      state.saPresetParams?.delete(key);
+      state.saAssumedParams?.delete(key);
       renderWarnings();
     });
   }
 }
 $("#b1Grid").addEventListener("change", (e) => {
   state.userParams.set(e.target.id, e.target.value);
+  renderWarnings();
+});
+$("#t1slope")?.addEventListener("change", () => {
+  state.userParams.set("t1slope", $("#t1slope").value);
   renderWarnings();
 });
 
@@ -591,6 +615,16 @@ function renderWarnings() {
       const names = [...state.assumedParams].map((k) => MP2RAGE_PARAM_LABELS[k] || k).join(", ");
       msgs.push(`Scalar NumberShots assumed symmetric (${esc(names)}); confirm slice partial Fourier.`);
     }
+    if (byRole("SA2RAGE")) {
+      if (state.saPresetParams?.size) {
+        const names = [...state.saPresetParams].map((k) => MP2RAGE_PARAM_LABELS[k] || k).join(", ");
+        msgs.push(`SA2RAGE sidecars did not provide ${esc(names)}; preset values are in use.`);
+      }
+      if (state.saAssumedParams?.size) {
+        const names = [...state.saAssumedParams].map((k) => MP2RAGE_PARAM_LABELS[k] || k).join(", ");
+        msgs.push(`SA2RAGE scalar NumberShots assumed symmetric (${esc(names)}); confirm slice partial Fourier.`);
+      }
+    }
   }
   // 5) invalid timing units or ordering in the parameter panel
   if (task !== "denoise") {
@@ -615,6 +649,7 @@ function refreshRunState() {
   const task = $("#taskSel").value;
   $("#regField").hidden = task !== "denoise";
   $("#parameterPanel").hidden = task === "denoise";
+  if ($("#slopeBlock")) $("#slopeBlock").hidden = task !== "t1";
   const required = task === "denoise"
     ? [["UNI", uni], ["INV1", inv1], ["INV2", inv2]]
     : task === "b1only"
@@ -699,32 +734,39 @@ async function addDicomFolder(name, files) {
     return;
   }
   // the two SA2RAGE images can be two series, each in a folder of its own
+  let inputNames = null;
   const isHalf = (role, d, other) =>
     role === "SA2RAGE" && d[3] === 1 && other !== name;
-  const half =
-    isHalf(v.role, v.dims) &&
-    state.files.find((f) => f.src && isHalf(f.role, f.dims, f.name));
-  if (half) {
+  const halves = isHalf(v.role, v.dims)
+    ? state.files.filter((f) => f.src && isHalf(f.role, f.dims, f.name))
+    : [];
+  if (halves.length > 1) {
+    log(`  ⚠ ${name}: multiple single-volume SA2RAGE folders are already loaded; keeping "${name}" unpaired.`);
+  } else if (halves.length === 1) {
+    const half = halves[0];
     const n = half.src.concat.length;
     const both = new Uint8Array(n + total);
     both.set(half.src.concat);
     both.set(concat, n);
     const ends = Array.from(offsets).slice(1).map((end) => end + n);
-    src = { concat: both, offsets: Uint32Array.from([...half.src.offsets, ...ends]) };
+    const combinedSrc = { concat: both, offsets: Uint32Array.from([...half.src.offsets, ...ends]) };
     try {
-      v = parse_dicom_series(src.concat, src.offsets);
+      v = parse_dicom_series(combinedSrc.concat, combinedSrc.offsets);
+      src = combinedSrc;
+      state.files.splice(state.files.indexOf(half), 1);
+      inputNames = [half.name, name];
+      name = `${half.name} + ${name}`;
     } catch (e) {
       log(`  ${half.name} and ${name} are not the two images of one SA2RAGE: ${e}`);
       return;
     }
-    state.files.splice(state.files.indexOf(half), 1);
-    name = `${half.name} + ${name}`;
   }
   if (v.skipped) log(`  ⚠ ${name}: ${v.skipped}`);
   const dims = Array.from(v.dims);
   const b1Scan = v.role === "B1 map?";
   const rec = {
     name,
+    inputNames,
     dims,
     affine: v.affine,
     data: v.data,
@@ -983,9 +1025,11 @@ function validateBeforeRun(sel) {
     });
   if (task !== "denoise")
     chk(
-      ["TR", "TI1", "TI2", "FA1", "FA2", "NZ1", "NZ2", "TRFLASH", "invEff", "T1 slope on B1"],
-      [...mpParams(), num("#t1slope")]
+      ["TR", "TI1", "TI2", "FA1", "FA2", "NZ1", "NZ2", "TRFLASH", "invEff"],
+      mpParams()
     );
+  if (task === "t1")
+    chk(["T1 slope on B1"], [num("#t1slope")]);
   if (mode === "sa2rage")
     chk(
       [
@@ -1039,6 +1083,11 @@ async function runSelectedTask() {
   }
   const completion = new Promise((resolve, reject) => { pendingRun = { resolve, reject }; });
   running = true;
+  if (bidsMode && bidsCurrent) {
+    bidsCurrent._state = "running";
+    updateBidsStatus(bidsCurrent);
+    updateBidsActions(bidsCurrent);
+  }
   pacsCancelFn = null;
   if (pacsPanel) pacsPanel.disabled = true;
   $("#taskSel").disabled = true;
@@ -1058,7 +1107,7 @@ async function runSelectedTask() {
     b1MapType: $("#b1_type").value,
     referenceAngle: num("#b1_refangle"),
     b1Scale: b1Factor().factor,
-    t1B1Slope: num("#t1slope"),
+    t1B1Slope: task === "t1" ? num("#t1slope") : 0,
     extendFov: $("#extendFov") ? $("#extendFov").checked : true,
     fallbackUncorrected: $("#fallbackUncorr") ? $("#fallbackUncorr").checked : false,
     maskSource: inv2 ? "INV2" : "UNI",
@@ -1096,7 +1145,13 @@ async function runSelectedTask() {
   const usedInputs = task === "denoise"
     ? [uni, inv1, inv2].filter(Boolean)
     : [uni, inv2, mode === "sa2rage" ? sa : b1].filter(Boolean);
-  settings.inputs = Object.fromEntries(usedInputs.map((f) => [f.role, f.name]));
+  const deidDicom = task === "t1" && Boolean(uni?.src) && ($("#deid") ? $("#deid").checked : true);
+  settings.inputs = Object.fromEntries(
+    usedInputs.map((f) => [
+      f.role,
+      deidDicom && f.dicom ? `DICOM ${f.role}` : f.inputNames || f.name,
+    ])
+  );
   const w = freshWorker();
   w.onmessage = (e) => {
     onResult(e.data, uni, task, mode, t0, settings, usedInputs).catch(error => stopProcessing(undefined, error));
@@ -2052,7 +2107,8 @@ window.addEventListener("resize", () => {
 let bidsIndex = null,
   bidsMode = false,
   bidsCurrent = null,
-  bidsLoading = false;
+  bidsLoading = false,
+  bidsLoadToken = 0;
 const baseName = (p) => (p || "").split("/").pop();
 const entryLabel = (s) => [s._sub, s.id, s.group].filter(Boolean).join(" · ");
 
@@ -2147,6 +2203,8 @@ $("#bidsVerbose").onchange = () => {
 };
 
 function closeBids() {
+  bidsLoadToken += 1;
+  bidsLoading = false;
   if (running) stopProcessing();
   setViewerVisible(false);
 
@@ -2186,6 +2244,8 @@ function closeBids() {
 }
 
 function loadBidsDirectory(fileList) {
+  bidsLoadToken += 1;
+  bidsLoading = false;
   const entries = [];
   for (const f of [...fileList]) {
     const path = bidsPath(f.webkitRelativePath || f._webkitRelativePath || f.name);
@@ -2676,6 +2736,8 @@ async function loadBidsEntry(ses, opts = {}) {
     return false;
   }
   bidsLoading = true;
+  const loadToken = ++bidsLoadToken;
+  const isCurrentLoad = () => loadToken === bidsLoadToken && bidsMode && bidsCurrent === ses;
   const scroll = opts.scroll !== false;
   // starting a different session unloads the previous done result (and frees its
   // download blob). Prompt to download it first if it hasn't been saved.
@@ -2747,10 +2809,16 @@ async function loadBidsEntry(ses, opts = {}) {
           : "tfl";
       } else role = rk;
       const buf = await f.file.arrayBuffer();
+      if (!isCurrentLoad()) return false;
       const nii = await readNifti(buf);
+      if (!isCurrentLoad()) return false;
+      let inputNames = null;
       if (f.second && (nii.dims[3] || 1) === 1) {
         // the SA2RAGE's other image
-        const other = await readNifti(await f.second.file.arrayBuffer());
+        const otherBuf = await f.second.file.arrayBuffer();
+        if (!isCurrentLoad()) return false;
+        const other = await readNifti(otherBuf);
+        if (!isCurrentLoad()) return false;
         if (!sameVoxelGrid(voxelGrid(nii), voxelGrid(other)))
           throw new Error("the two SA2RAGE images are not on the same voxel grid");
         const both = new Float32Array(2 * nii.data.length);
@@ -2758,9 +2826,11 @@ async function loadBidsEntry(ses, opts = {}) {
         both.set(other.data, nii.data.length);
         nii.data = both;
         nii.dims = [...nii.dims.slice(0, 3), 2];
+        inputNames = [baseName(f.path), baseName(f.second.path)];
       }
       state.files.push({
         name: baseName(f.path),
+        inputNames,
         size: f.file.size,
         dims: nii.dims,
         affine: nii.affine,
@@ -2771,14 +2841,17 @@ async function loadBidsEntry(ses, opts = {}) {
     }
     for (const sc of ses.sidecars || []) {
       try {
+        const text = await sc.file.text();
+        if (!isCurrentLoad()) return false;
         state.jsons.push({
           name: baseName(sc.path),
-          json: JSON.parse(await sc.file.text()),
+          json: JSON.parse(text),
         });
       } catch (e) {
         /* ignore */
       }
     }
+    if (!isCurrentLoad()) return false;
     // Reset the parameter form to a field-appropriate preset FIRST, so values never
     // leak from the previous session; then overlay this session's sidecar values.
     // Coerce first: real sidecars sometimes store MagneticFieldStrength as a
@@ -2789,6 +2862,7 @@ async function loadBidsEntry(ses, opts = {}) {
       .find((v) => Number.isFinite(v));
     const preset = state.userParams.get("preset");
     applyPreset(preset || (b0 && b0 >= 6.5 ? "7T" : "3T"), { preserveUser: true });
+    if ($("#t1slope")) $("#t1slope").value = "0";
     if (state.jsons.length && !preset) {
       applySidecars(state.jsons);
       $("#paramSource").value = "json";
@@ -2798,7 +2872,7 @@ async function loadBidsEntry(ses, opts = {}) {
     buildForm($("#b1Grid"), B1_SPEC, "b1");
     if (ses.b1kind !== "sa2rage" && $("#b1_type")) $("#b1_type").value = b1type;
     for (const [key, value] of state.userParams) {
-      const el = $(`#mp_${key}`) || $(`#${key}`);
+      const el = MP_SPEC.some(([k]) => k === key) ? $(`#mp_${key}`) : $(`#${key}`);
       if (el) el.value = value;
     }
     fillB1Angle();
@@ -2826,18 +2900,19 @@ async function loadBidsEntry(ses, opts = {}) {
     void scroll;
     return true;
   } catch (err) {
+    if (!isCurrentLoad()) return false;
     ses._state = "error";
     updateBidsStatus(ses);
     updateBidsActions(ses);
     log(`BIDS: failed to load ${entryLabel(ses)}: ${err}`);
     return false;
   } finally {
-    bidsLoading = false;
+    if (loadToken === bidsLoadToken) bidsLoading = false;
   }
 }
 
 // One click: load this session (params from its JSON sidecars + preset defaults)
-// and run it. TRFLASH is not in BIDS, so it comes from the current preset.
+// and run it. TRFLASH comes from RepetitionTimeExcitation in the sidecar when present, else the current preset.
 async function calculateBidsEntry(ses) {
   if (running) {
     log("BIDS: a run is already in progress, Stop it first.");
@@ -3081,6 +3156,7 @@ async function setupExamples() {
       state.files = records;
       state.jsons = [];
       state.userParams = new Map();
+      if ($("#t1slope")) $("#t1slope").value = "0";
       if (typeof resetPacsSession === "function") resetPacsSession();
       for (const [prefix, parameters] of Object.entries(example.parameters)) {
         for (const [name, value] of Object.entries(parameters)) {
@@ -3168,6 +3244,10 @@ function setupPacsPanel() {
       setViewerVisible(false);
       state.files = [];
       state.jsons = [];
+      state.userParams = new Map();
+      applyPreset("7T");
+      buildForm($("#b1Grid"), B1_SPEC, "b1");
+      if ($("#t1slope")) $("#t1slope").value = "0";
       activePacsContext = sourceContext;
 
       for (const roleKey of Object.keys(sourceContext.roles)) {
@@ -3179,6 +3259,8 @@ function setupPacsPanel() {
           affine: series.affine,
           data: series.data,
           role: appRole,
+          flip: series.frames?.[0]?.flipAngle || 0,
+          volts: series.referenceVoltage || 0,
           dicom: true,
           imageType: series.imageType,
           seriesDesc: series.seriesDescription,
@@ -3189,6 +3271,7 @@ function setupPacsPanel() {
         });
         applyDicomParams(state.files.at(-1), "from PACS DICOM header");
       }
+      fillB1Angle();
       renderTable();
       refreshRunState();
       refreshPacsSendButton();
@@ -3278,6 +3361,7 @@ async function runAutomated(task, { inputs, parameters, signal, progress }) {
   const cancel = () => stopProcessing();
   signal.addEventListener('abort', cancel, { once: true });
   automationProgress = progress;
+  const prevSlope = $("#t1slope")?.value ?? "0";
   try {
     setAppMode('single');
     clearOutputs();
@@ -3285,6 +3369,7 @@ async function runAutomated(task, { inputs, parameters, signal, progress }) {
     $('#downloads').replaceChildren();
     state.files = [];
     state.jsons = [];
+    if ($('#t1slope')) $('#t1slope').value = '0';
     const roles = { uni: 'UNI', inv1: 'INV1', inv2: 'INV2', b1: 'B1 map', sa2rage: 'SA2RAGE' };
     for (const [role, files] of Object.entries(inputs)) {
       for (const file of files) {
@@ -3326,6 +3411,7 @@ async function runAutomated(task, { inputs, parameters, signal, progress }) {
     signal.removeEventListener('abort', cancel);
     automationProgress = null;
     state.b1Scale = undefined;
+    if ($('#t1slope')) $('#t1slope').value = prevSlope;
   }
 }
 

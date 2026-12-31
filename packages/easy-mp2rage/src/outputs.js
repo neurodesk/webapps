@@ -172,67 +172,91 @@ function slicePartialFourierFactor(js) {
   return null;
 }
 
+const SA2RAGE_PARAM_KEYS = ['tr', 'ti1', 'ti2', 'fa1', 'fa2', 'nz1', 'nz2', 'trflash'];
+
+function inversionTimeSeconds(value) {
+  const n = positiveFinite(value);
+  if (n == null) return null;
+  return n > 10 ? n / 1000 : n;
+}
+
 /**
- * Extract MP2RAGE sequence parameters from one or more BIDS / dcm2niix JSON sidecars.
- * Ignores B1-mapping / SA2RAGE / fmap sidecars so they cannot overwrite MP2RAGE values.
- * Supports standard BIDS MP2RAGE fields (`RepetitionTimePreparation`,
+ * Extract MP2RAGE (or SA2RAGE) sequence parameters from one or more BIDS / dcm2niix JSON sidecars.
+ * Ignores B1-mapping / SA2RAGE / fmap sidecars when reading MP2RAGE so they cannot overwrite MP2RAGE values.
+ * Supports standard BIDS MP2RAGE/SA2RAGE fields (`RepetitionTimePreparation`,
  * `RepetitionTimeExcitation`, `NumberShots` as a 2-element array or scalar with optional
  * slice `PartialFourier`) as well as dcm2niix's `RepetitionTime`, and reports which
  * parameter keys were read, assumed, or left at preset defaults.
  *
  * @param {Array<{name: string, json: object}>} jsons
- * @param {{sa2rage?: boolean}} [options] `sa2rage` reads the two SA2RAGE sidecars instead
+ * @param {{sa2rage?: boolean}} [options] `sa2rage` reads SA2RAGE sidecars instead
  * @returns {{values: Record<string, number>, fromSidecar: string[], presetKeys: string[], assumedKeys: string[]}}
  */
 export function extractSidecarParams(jsons, { sa2rage = false } = {}) {
   const values = {};
   let hasRepetitionTimePrep = false;
   let hasRepetitionTimeExcitation = false;
+  const legacyTrCandidates = [];
   // 0 = none, 1 = scalar symmetric assumption, 2 = scalar with slice PF, 3 = explicit [nz1, nz2]
   let nzPriority = 0;
 
   const mpItems = [];
   let sharedSlicePf = null;
+  const isCommonName = (name) => (sa2rage ? /tb1srge|sa2rage/.test(name) : /mp2rage|uni|inv/.test(name));
   for (const item of jsons || []) {
     const name = String(item?.name ?? '').toLowerCase();
     const js = item?.json;
     if (!js || typeof js !== 'object') continue;
     if (sa2rage ? !/tb1srge|sa2rage/.test(name) : isNonMp2rageSidecar(name, js)) continue;
     mpItems.push({ name, js });
-    if (/mp2rage|uni|inv/.test(name) && sharedSlicePf == null) {
+    if (isCommonName(name) && sharedSlicePf == null) {
       const pf = slicePartialFourierFactor(js);
       if (pf != null) sharedSlicePf = pf;
     }
   }
 
   for (const { name, js } of mpItems) {
-    if (/inv-?1|inv1/.test(name)) {
-      const ti1 = positiveFinite(js.InversionTime);
+    const hasInv1 = /inv-?1|inv1/.test(name);
+    const hasInv2 = /inv-?2|inv2/.test(name);
+    if (hasInv1) {
+      const ti1 = inversionTimeSeconds(js.InversionTime);
       const fa1 = positiveFinite(js.FlipAngle);
       if (ti1 != null) values.ti1 = ti1;
       if (fa1 != null) values.fa1 = fa1;
     }
-    if (/inv-?2|inv2/.test(name)) {
-      const ti2 = positiveFinite(js.InversionTime);
+    if (hasInv2) {
+      const ti2 = inversionTimeSeconds(js.InversionTime);
       const fa2 = positiveFinite(js.FlipAngle);
       if (ti2 != null) values.ti2 = ti2;
       if (fa2 != null) values.fa2 = fa2;
     }
-    if (/mp2rage|uni|inv/.test(name)) {
+    if (sa2rage && !hasInv1 && !hasInv2) {
+      const ti = inversionTimeSeconds(js.InversionTime);
+      if (ti != null && ti < 0.5 && values.ti1 == null) values.ti1 = ti;
+      const fa = positiveFinite(js.FlipAngle);
+      if (fa != null && values.fa1 == null) values.fa1 = fa;
+    }
+    if (isCommonName(name)) {
       const trPrep = positiveFinite(js.RepetitionTimePreparation);
       const trLegacy = positiveFinite(js.RepetitionTime);
       if (trPrep != null) {
         values.tr = trPrep;
         hasRepetitionTimePrep = true;
       } else if (!hasRepetitionTimePrep && trLegacy != null) {
-        if (trLegacy >= 0.05) {
+        if (sa2rage) {
+          if (trLegacy > 0.001 && trLegacy < 0.05) {
+            if (!hasRepetitionTimeExcitation) values.trflash = trLegacy;
+          } else {
+            legacyTrCandidates.push(trLegacy);
+          }
+        } else if (trLegacy >= 0.05) {
           values.tr = trLegacy;
         } else if (!hasRepetitionTimeExcitation) {
           values.trflash = trLegacy;
         }
       }
       const trFlash = positiveFinite(js.RepetitionTimeExcitation);
-      if (trFlash != null) {
+      if (trFlash != null && (!sa2rage || (trFlash > 0.001 && trFlash < 0.05))) {
         values.trflash = trFlash;
         hasRepetitionTimeExcitation = true;
       }
@@ -272,12 +296,24 @@ export function extractSidecarParams(jsons, { sa2rage = false } = {}) {
           }
         }
       }
-      const invEff = positiveFinite(js.InversionEfficiency);
-      if (invEff != null && invEff <= 1) values.inveff = invEff;
+      if (!sa2rage) {
+        const invEff = positiveFinite(js.InversionEfficiency);
+        if (invEff != null && invEff <= 1) values.inveff = invEff;
+      }
     }
   }
-  const fromSidecar = MP2RAGE_PARAM_KEYS.filter((k) => values[k] != null);
-  const presetKeys = MP2RAGE_PARAM_KEYS.filter((k) => values[k] == null);
+  if (sa2rage && !hasRepetitionTimePrep && legacyTrCandidates.length) {
+    // Match build_sa2rage_params: RepetitionTime can hold the second delay (e.g. 1.5 s);
+    // accept it as the outer TR only when the second readout fits within it.
+    const td2 = values.ti2 ?? 1.5;
+    const nz2 = values.nz2 ?? 24;
+    const trflash = values.trflash ?? 0.005;
+    const fit = legacyTrCandidates.find((t) => t >= td2 + nz2 * trflash);
+    if (fit != null) values.tr = fit;
+  }
+  const keys = sa2rage ? SA2RAGE_PARAM_KEYS : MP2RAGE_PARAM_KEYS;
+  const fromSidecar = keys.filter((k) => values[k] != null);
+  const presetKeys = keys.filter((k) => values[k] == null);
   const assumedKeys = nzPriority === 1 ? ['nz1', 'nz2'] : [];
   return { values, fromSidecar, presetKeys, assumedKeys };
 }
@@ -461,6 +497,8 @@ export function normalizeUniForT1(data, { maxOutlierFraction = 0.05 } = {}) {
   let outUnitFg = 0;
   let clamp4095 = 0;
   let out4095Fg = 0;
+  let clampSignedDicom = 0;
+  let outSignedDicomFg = 0;
   for (let i = 0; i < data.length; i += 1) {
     const v = data[i];
     if (!Number.isFinite(v)) continue;
@@ -470,11 +508,13 @@ export function normalizeUniForT1(data, { maxOutlierFraction = 0.05 } = {}) {
     if (v < -0.5 || v > 0.5) clampHalf += 1;
     if (v < 0 || v > 1.0) clampUnit += 1;
     if (v < 0 || v > 4095.0) clamp4095 += 1;
+    if (v < -4096.0 || v > 4094.0) clampSignedDicom += 1;
     if (v !== 0) {
       nonZeroCount += 1;
       if (v < -0.66 || v > 0.6) outHalfFg += 1;
       if (v < -0.16 || v > 1.10) outUnitFg += 1;
       if (v < -650 || v > 4505) out4095Fg += 1;
+      if (v < -4100 || v > 4100) outSignedDicomFg += 1;
     }
   }
   if (finiteCount === 0) {
@@ -487,13 +527,24 @@ export function normalizeUniForT1(data, { maxOutlierFraction = 0.05 } = {}) {
   const { p005, p995 } = foregroundPercentiles(data, nonZeroCount);
 
   // DICOM rescale slope 2 and intercept -4096
-  if (p005 >= -4100 && p005 < -2200 && p995 > p005 && p995 <= 4100) {
+  if (
+    p005 >= -4100
+    && p005 < -2200
+    && p995 > p005
+    && p995 <= 4100
+    && outSignedDicomFg / nonZeroCount <= maxOutlierFraction
+  ) {
+    const scaled = new Float32Array(data.length);
+    for (let i = 0; i < data.length; i += 1) {
+      const v = data[i];
+      scaled[i] = Number.isFinite(v) ? Math.max(0, Math.min(4095, (v + 4096) / 2)) : Number.NaN;
+    }
     return {
-      data: Float32Array.from(data, (v) => Math.max(0, Math.min(4095, (v + 4096) / 2))),
+      data: scaled,
       rangeKind: '-4096..4094',
       scaledFromHalf: false,
       scaledFromUnit: false,
-      clampedCount: 0,
+      clampedCount: clampSignedDicom,
       min: minVal,
       max: maxVal,
     };

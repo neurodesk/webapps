@@ -315,7 +315,8 @@ def _pulse_counts(rec, img, slices=None):
     asc, m = rec['asc'], rec['meta']
     if asc:
         n = slices or asc.get('sKSpace.lImagesPerSlab') or asc.get('sKSpace.lPartitions')
-        pf = pf_fraction(asc.get('sKSpace.ucSlicePartialFourier'))
+        raw_pf = asc.get('sKSpace.ucSlicePartialFourier')
+        pf = pf_fraction(raw_pf) if raw_pf is not None else None
         acc = asc.get('sPat.lAccelFact3D')
     else:
         shots = m.get('NumberShots')
@@ -393,8 +394,10 @@ def build_sa2rage_params(recs, sa_img, tr=None, td1=None, td2=None, fa=None,
         tis = [m['InversionTime'], last['InversionTime'] if len(recs) > 1 else 0]
         fas = [m['FlipAngle'], last['FlipAngle'] if len(recs) > 1 else None]
         trs = [m.get('RepetitionTimePreparation') or 0, m['RepetitionTime']]
-    td1 = td1 or (tis[0] if 0 < tis[0] < 0.5 else assume(0.150, "a first delay of 0.15 s (--sa2rage-td1)"))
-    td2 = td2 or (tis[1] if tis[1] > td1 else assume(1.5, "a second delay of 1.5 s (--sa2rage-td2)"))
+    if td1 is None:
+        td1 = tis[0] if 0 < tis[0] < 0.5 else assume(0.150, "a first delay of 0.15 s (--sa2rage-td1)")
+    if td2 is None:
+        td2 = tis[1] if tis[1] > td1 else assume(1.5, "a second delay of 1.5 s (--sa2rage-td2)")
     if fa is None:
         first = float(fas[0] or 0) or assume(6.0, "a first flip angle of 6 degrees (--sa2rage-fa)")
         fa = (first, float(fas[1] or 0)
@@ -403,7 +406,7 @@ def build_sa2rage_params(recs, sa_img, tr=None, td1=None, td2=None, fa=None,
         trflash_s = next((t for t in [m.get('RepetitionTimeExcitation') or 0] + trs if 0.001 < t < 0.05),
                          None) or assume(0.005, "5.0 ms between pulses (--sa2rage-trflash)")
     if tr is None:                            # or the outer TR, or the second delay
-        tr = next((t for t in trs if t > td2 + nz[1] * trflash_s), None) \
+        tr = next((t for t in trs if t >= td2 + nz[1] * trflash_s), None) \
             or assume(2.4, "an outer TR of 2.4 s (--sa2rage-tr)")
     return dict(TR=float(tr), TRFLASH=float(trflash_s),
                 TIs=(float(td1), float(td2)), FlipDegrees=(float(fa[0]), float(fa[1])),

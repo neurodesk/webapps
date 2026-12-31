@@ -335,6 +335,82 @@ def test_sa2rage_or_b1_map():
             assert abs(np.nanmedian(res['b1'][HEAD]) / np.median(b1[HEAD]) - 90 / angle) < 0.01
 
 
+def test_review_regressions():
+    """Uniform-field sign negative control, empty/signed symmetry, missing S1 weight,
+    split-grid mismatch, timing edge cases, non-finite slopes, and signed UNI outlier."""
+    B, I = model.sa2rage_lookuptable(SA['TR'], SA['TIs'], SA['FlipDegrees'], SA['NZslices'], SA['TRFLASH'])
+    o = np.argsort(I[:np.argmin(I) + 1])
+    Iv_s, B1v_s = I[o], B[o]
+
+    # Uniform field in 18^3 sphere: 0 sign reversals.
+    g = np.stack(np.meshgrid(*(np.arange(18) - 8.5 for _ in range(3)), indexing='ij'), -1)
+    sphere = (g ** 2).sum(-1) <= 49.0
+    s1 = np.where(sphere, 15.0, 0.0)
+    s2 = np.where(sphere, 100.0, 0.0)
+    assert not pipeline.restore_sign(s1, s2, np.full(3, 4.0), Iv_s, B1v_s)[1].any()
+
+    # Empty volume rejected; signed pair (-10, 100) and (100, -10) identical; NaN S1 slice unbiased.
+    b1 = field(0.98)
+    for pair_fn in (
+        lambda f: f.update(sa=(np.stack([np.zeros(SHAPE), 100 * HEAD], -1), f['sa'][1])),
+        lambda f: f.update(sa=(np.stack([np.full(SHAPE, np.nan), 100 * HEAD], -1), f['sa'][1])),
+    ):
+        try:
+            run(b1, change=pair_fn)
+            raise AssertionError('empty SA2RAGE volume was accepted')
+        except SystemExit:
+            pass
+    ab = run(b1, change=lambda f: f.update(sa=(np.stack([-10 * np.ones(SHAPE), 100 * np.ones(SHAPE)], -1), f['sa'][1])))[0]
+    ba = run(b1, change=lambda f: f.update(sa=(np.stack([100 * np.ones(SHAPE), -10 * np.ones(SHAPE)], -1), f['sa'][1])))[0]
+    assert np.allclose(ab['b1'][HEAD], ba['b1'][HEAD], atol=1e-9)
+
+    def missing_s1_plane(f):
+        s1_nan = -10 * np.ones(SHAPE)
+        s1_nan[14, :, :] = np.nan
+        f['sa'] = (np.stack([s1_nan, 100 * np.ones(SHAPE)], -1), f['sa'][1])
+
+    with_nan = run(b1, change=missing_s1_plane)[0]
+    assert abs(with_nan['b1'][13, 16, 13] - ab['b1'][13, 16, 13]) < 1e-6
+
+    # Split SA2RAGE files with shifted affine must be rejected.
+    def shifted_split(f):
+        pair, sidecar = f.pop('sa')
+        f['s1'] = (pair[..., 0], dict(sidecar, InversionTime=0.15), np.diag([4.0, 4, 4, 1]))
+        shifted = np.diag([4.0, 4, 4, 1])
+        shifted[0, 3] = 20.0
+        f['s2'] = (pair[..., 1], dict(sidecar, InversionTime=1.5), shifted)
+
+    try:
+        run(b1, change=shifted_split)
+        raise AssertionError('misregistered split SA2RAGE was accepted')
+    except SystemExit as e:
+        assert 'voxel grid' in str(e)
+
+    # Timing validation rejects negative pulse counts / zero delays / non-finite slopes, accepts exact outer TR fit.
+    assert not model._timing_valid(4.3, (0.84, 2.37), (-10, 128), 0.007)
+    assert not model._timing_valid(4.3, (0.0, 2.37), (64, 128), 0.007)
+    recs = [dict(asc={'sKSpace.lImagesPerSlab': 48}, meta=dicom_io._meta_from_json(dict(FlipAngle=6, RepetitionTime=1.62)))]
+    sa_fit = dicom_io.build_sa2rage_params(recs, nib.Nifti1Image(np.zeros((8, 8, 48)), np.eye(4)), td1=0.15, td2=1.5, nz=(24, 24), trflash_s=0.005)
+    assert sa_fit['TR'] == 1.62
+    assert not dicom_io._pulse_counts(recs[0], nib.Nifti1Image(np.zeros((8, 8, 48)), np.eye(4)))[1]
+    sa_zero = dicom_io.build_sa2rage_params(recs, nib.Nifti1Image(np.zeros((8, 8, 48)), np.eye(4)), td1=0.0)
+    assert sa_zero['TIs'][0] == 0.0
+    for bad in (dict(t1_b1_slope=float('nan')), dict(b1_scale=float('nan')), dict(b1_scale=float('inf'))):
+        try:
+            run(b1, **bad)
+            raise AssertionError(f'{bad} was accepted')
+        except SystemExit:
+            pass
+
+    # Single negative outlier on 0..4095 UNI must not trigger -4096..4094 rescaling.
+    from mp2rage_t1 import denoise as dn
+    conventional = np.linspace(500.0, 3500.0, 1000).reshape(10, 10, 10)
+    conventional[0, 0, 0] = -3000.0
+    assert not dn.is_signed_dicom_uni(conventional)
+    normed = dn.normalize_uni_for_t1(conventional)
+    assert abs(normed[5, 5, 5] - conventional[5, 5, 5]) < 1e-6
+
+
 if __name__ == '__main__':
     for name, test in list(globals().items()):
         if name.startswith('test_') and (len(sys.argv) < 2 or name in sys.argv[1:]):

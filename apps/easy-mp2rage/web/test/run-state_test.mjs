@@ -246,7 +246,7 @@ function bidsPage(ses, extra = {}) {
     $, B1_SPEC: [], MP_SPEC: ['tr', 'ti1'].map(key => [key]), URL: { createObjectURL: () => 'blob:', revokeObjectURL() {} }, Blob,
     log: message => messages.push(message),
     state: { files: [], jsons: [], userParams: new Map(), sidecarParamCount: 0 },
-    running: false, bidsLoading: false, bidsCurrent: null, bidsIndex: { _flat: [] }, pendingRun: {}, outputs: {}, lastViews: null,
+    running: false, bidsMode: true, bidsLoading: false, bidsLoadToken: 0, bidsCurrent: null, bidsIndex: { _flat: [] }, pendingRun: {}, outputs: {}, lastViews: null,
     entryLabel: s => s.id, baseName: path => path.split('/').pop(), roleLabel: role => role, bidsOutName: () => 'T1map.nii.gz',
     readNifti: async () => ({ dims: [1, 1, 1, 1], affine: [], data: new Float32Array(1) }),
     applyPreset: () => { $('#mp_tr').value = 4.3; },
@@ -314,4 +314,85 @@ test('a run stopped while its result is packed does not finish the session', asy
     assert.equal(ses._state, stopped ? 'running' : 'done');
     assert.equal(Boolean(ses._dlUrl), !stopped);
   }
+});
+
+test('SA2RAGE root TB1SRGE.json sidecar extracts timing, ms InversionTime and filters ambiguous TR', async () => {
+  const { extractSidecarParams, normalizeUniForT1 } = await import('../../../../packages/easy-mp2rage/src/outputs.js');
+  const rootOnly = [{ name: 'TB1SRGE.json', json: { RepetitionTimePreparation: 2.4, RepetitionTimeExcitation: 0.0048, NumberShots: [24, 24] } }];
+  const parsed = extractSidecarParams(rootOnly, { sa2rage: true });
+  assert.equal(parsed.values.tr, 2.4);
+  assert.equal(parsed.values.trflash, 0.0048);
+  assert.equal(parsed.values.nz1, 24);
+  assert.equal(parsed.values.nz2, 24);
+
+  const msAndAmbiguous = [
+    { name: 'sub-01_inv-1_TB1SRGE.json', json: { InversionTime: 106, RepetitionTime: 1.5, FlipAngle: 6 } },
+    { name: 'sub-01_inv-2_TB1SRGE.json', json: { InversionTime: 1.5, RepetitionTime: 1.5, FlipAngle: 10 } },
+  ];
+  const parsed2 = extractSidecarParams(msAndAmbiguous, { sa2rage: true });
+  assert.equal(parsed2.values.ti1, 0.106);
+  assert.equal(parsed2.values.ti2, 1.5);
+  assert.equal(parsed2.values.tr, undefined, 'RepetitionTime=1.5 cannot be outer TR when TD2=1.5');
+
+  // Signed DICOM UNI normalization preserves NaN/Infinity as NaN and reports clamped count.
+  const signedUni = Float32Array.from({ length: 100 }, (_, i) => -4096 + i * 80);
+  signedUni[0] = -4098;
+  signedUni[1] = Number.POSITIVE_INFINITY;
+  const norm = normalizeUniForT1(signedUni);
+  assert.equal(norm.rangeKind, '-4096..4094');
+  assert.equal(norm.clampedCount, 1);
+  assert.equal(Number.isNaN(norm.data[1]), true);
+});
+
+test('t1slope does not leak across BIDS sessions and closing BIDS cancels in-flight load', async () => {
+  const one = session('one'), two = session('two');
+  const { ctx, $ } = bidsPage(one);
+  await ctx.loadBidsEntry(one);
+  $('#t1slope').value = '15';
+  ctx.state.userParams.set('t1slope', '15');
+  await ctx.loadBidsEntry(two);
+  assert.equal($('#t1slope').value, '0', 'fresh session resets slope to 0');
+  await ctx.loadBidsEntry(one);
+  assert.equal($('#t1slope').value, '15', 'original session restores its own slope');
+
+  // Closing BIDS mid-load invalidates the in-flight load via bidsLoadToken.
+  const slow = session('slow');
+  let release;
+  slow._roles.UNI.file.arrayBuffer = () => new Promise((r) => { release = () => r(new ArrayBuffer(0)); });
+  const { ctx: ctx2 } = bidsPage(slow);
+  const loading = ctx2.loadBidsEntry(slow);
+  ctx2.bidsMode = false;
+  ctx2.bidsLoadToken += 1;
+  release();
+  assert.equal(await loading, false);
+  assert.equal(ctx2.state.files.length, 0);
+});
+
+test('b1only hides #slopeBlock and does not fail validation on empty #t1slope', () => {
+  const $ = page({
+    '#taskSel': 'b1only', '#t1slope': '', '#mp_tr': '4.3', '#mp_ti1': '0.84', '#mp_ti2': '2.37',
+    '#mp_fa1': '5', '#mp_fa2': '6', '#mp_nz1': '64', '#mp_nz2': '128', '#mp_trflash': '0.007', '#mp_inveff': '0.96',
+    '#sa_tr': '2.4', '#sa_ti1': '0.15', '#sa_ti2': '1.5', '#sa_fa1': '6', '#sa_fa2': '6',
+    '#sa_nz1': '24', '#sa_nz2': '24', '#sa_trflash': '0.005', '#sa_avgt1': '1.5',
+  });
+  const ctx = {
+    $,
+    num: (id) => parseFloat($(id).value),
+    mpParams: () => [4.3, 0.84, 2.37, 5, 6, 64, 128, 0.007, 0.96],
+    saParams: () => [2.4, 0.15, 1.5, 6, 6, 24, 24, 0.005, 1.5],
+    sameVoxelGrid: () => true,
+    voxelGrid: () => ({}),
+    validateMp2rageParams: () => null,
+    validateSa2rageParams: () => null,
+    normalizeUniForT1: () => ({}),
+  };
+  vm.runInNewContext(cut('validateBeforeRun'), ctx);
+  const err = ctx.validateBeforeRun({
+    uni: { dims: [2, 2, 2, 1], data: Float32Array.of(1000, 2000) },
+    inv2: { dims: [2, 2, 2, 1] },
+    sa: { dims: [2, 2, 2, 2] },
+    mode: 'sa2rage',
+    task: 'b1only',
+  });
+  assert.equal(err, null);
 });

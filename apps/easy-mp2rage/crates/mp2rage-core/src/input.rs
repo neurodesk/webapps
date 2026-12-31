@@ -77,6 +77,9 @@ impl Mp2rageParams {
         if !(self.b1_scale > 0.0 && self.b1_scale.is_finite()) {
             return Err("Enter a B1 factor above 0.".into());
         }
+        if !self.t1_b1_slope.is_finite() {
+            return Err("Enter a finite T1 slope on B1.".into());
+        }
         Ok(())
     }
 }
@@ -151,6 +154,37 @@ fn foreground_range(uni: &Array3<f64>, count: usize) -> (f64, f64) {
     (lo, hi)
 }
 
+/// True when a UNI volume uses the signed DICOM scale (-4096..4094: slope 2, intercept -4096),
+/// decided by foreground P0.5..P99.5 and <= 5% foreground outliers so a single extreme negative
+/// voxel cannot falsely trigger rescaling.
+pub(crate) fn is_signed_dicom_uni(uni: &Array3<f64>) -> bool {
+    let mut count = 0usize;
+    let mut signed_dicom = 0usize;
+    for &v in uni {
+        if !v.is_finite() || v == 0.0 {
+            continue;
+        }
+        count += 1;
+        signed_dicom += usize::from(!(-4100.0..=4100.0).contains(&v));
+    }
+    if count == 0 {
+        return false;
+    }
+    let (lo, hi) = foreground_range(uni, count);
+    (-4100.0..-2200.0).contains(&lo) && hi > lo && hi <= 4100.0 && signed_dicom <= count / 20
+}
+
+/// True when a UNI volume is on the conventional 0..4095 scanner scale, even with isolated
+/// negative overshoot voxels, decided by foreground P0.5..P99.5.
+pub(crate) fn is_scanner_scale_uni(uni: &Array3<f64>) -> bool {
+    let count = uni.iter().filter(|v| v.is_finite() && **v != 0.0).count();
+    if count == 0 {
+        return false;
+    }
+    let (lo, hi) = foreground_range(uni, count);
+    lo >= -650.0 && hi >= 50.0 && hi <= 4505.0 && hi > lo && (lo >= -1.0 || hi >= -5.0 * lo)
+}
+
 /// Convert to the scanner scale before masking, uncorrected T1 and B1 correction.
 /// The browser allows modest interpolation overshoot and at most 5% foreground
 /// outside the wider bounds. Reject ambiguous ranges instead of guessing units.
@@ -158,7 +192,7 @@ pub(crate) fn normalize_uni(uni: &Array3<f64>) -> Result<Cow<'_, Array3<f64>>, S
     let mut count = 0;
     let mut finite = false;
     let mut clamp = false;
-    let (mut scanner, mut signed, mut unit) = (0, 0, 0);
+    let (mut signed_dicom, mut scanner, mut signed, mut unit) = (0, 0, 0, 0);
     for &v in uni {
         if !v.is_finite() {
             continue;
@@ -169,6 +203,7 @@ pub(crate) fn normalize_uni(uni: &Array3<f64>) -> Result<Cow<'_, Array3<f64>>, S
         }
         count += 1;
         clamp |= !(0.0..=4095.0).contains(&v);
+        signed_dicom += usize::from(!(-4100.0..=4100.0).contains(&v));
         scanner += usize::from(!(-650.0..=4505.0).contains(&v));
         signed += usize::from(!(-0.66..=0.6).contains(&v));
         unit += usize::from(!(-0.16..=1.10).contains(&v));
@@ -183,7 +218,7 @@ pub(crate) fn normalize_uni(uni: &Array3<f64>) -> Result<Cow<'_, Array3<f64>>, S
     }
     let (lo, hi) = foreground_range(uni, count);
     let limit = count / 20;
-    let (offset, scale) = if (-4100.0..-2200.0).contains(&lo) && hi > lo && hi <= 4100.0 {
+    let (offset, scale) = if (-4100.0..-2200.0).contains(&lo) && hi > lo && hi <= 4100.0 && signed_dicom <= limit {
         (4096.0, 0.5) // DICOM rescale slope 2 and intercept -4096
     } else if lo >= -650.0
         && (50.0..=4505.0).contains(&hi)
@@ -206,7 +241,7 @@ pub(crate) fn normalize_uni(uni: &Array3<f64>) -> Result<Cow<'_, Array3<f64>>, S
     {
         (0.0, 4095.0)
     } else {
-        return Err(format!("Foreground P0.5..P99.5 [{lo}, {hi}] is outside supported MP2RAGE UNI ranges. Rescale UNI to 0..4095, 0..1, or -0.5..0.5."));
+        return Err(format!("Foreground P0.5..P99.5 [{lo}, {hi}] is outside supported MP2RAGE UNI ranges. Rescale UNI to 0..4095, -4096..4094, 0..1, or -0.5..0.5."));
     };
     Ok(Cow::Owned(uni.mapv(|v| {
         if !v.is_finite() {

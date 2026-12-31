@@ -110,15 +110,21 @@ def mprage_signal(mp2rage_tr, inversiontimes, nZslices, flash_tr,
 
 def _timing_valid(mp2rage_tr, TIs, nZslices, flash_tr):
     if np.ndim(nZslices) == 0:
-        nZ_bef = nZslices / 2.0
-        nZ_aft = nZslices / 2.0
+        nZ_bef = float(nZslices) / 2.0
+        nZ_aft = float(nZslices) / 2.0
         nZtot = float(nZslices)
     else:
         nZ_bef, nZ_aft = float(nZslices[0]), float(nZslices[1])
         nZtot = nZ_bef + nZ_aft
-    return ((TIs[1] - TIs[0]) >= nZtot * flash_tr
-            and TIs[0] >= nZ_bef * flash_tr
-            and TIs[1] <= (mp2rage_tr - nZ_aft * flash_tr))
+    vals = (float(mp2rage_tr), float(TIs[0]), float(TIs[1]), nZ_bef, nZ_aft, float(flash_tr))
+    if not all(np.isfinite(vals)):
+        return False
+    tr, ti1, ti2, _, _, fl = vals
+    if not (nZ_bef > 0 and nZ_aft > 0 and 0 < fl < 0.05 and 0 < ti1 < ti2 < tr):
+        return False
+    return ((ti2 - ti1) >= nZtot * fl
+            and ti1 >= nZ_bef * fl
+            and ti2 <= (tr - nZ_aft * fl))
 
 
 # ============================================================================
@@ -294,6 +300,10 @@ def t1b1_correct(uni_img, sa2rage_ratio, mp2rage, sa2rage, brain=None,
     Returns dict with 'T1' [ms], 'B1' [relative, 1.0=nominal] and
     'MP2RAGEcorr' (0..4095).
     """
+    if not np.isfinite(t1_b1_slope):
+        raise ValueError("t1_b1_slope must be a finite number.")
+    if not (np.isfinite(b1_scale) and b1_scale > 0):
+        raise ValueError("b1_scale must be a finite number above 0.")
     uni = np.asarray(uni_img, dtype=float)
     ratio = np.asarray(sa2rage_ratio, dtype=float)
     shape = uni.shape
@@ -386,6 +396,8 @@ def t1b1_correct_with_b1map(uni_img, b1_rel, mp2rage, brain=None,
 
     Returns dict with 'T1' [ms], 'B1' [relative] and 'MP2RAGEcorr' (0..4095).
     """
+    if not np.isfinite(t1_b1_slope):
+        raise ValueError("t1_b1_slope must be a finite number.")
     uni = np.asarray(uni_img, dtype=float)
     b1 = np.asarray(b1_rel, dtype=float)
     shape = uni.shape

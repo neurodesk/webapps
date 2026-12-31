@@ -59,13 +59,16 @@ fn largest_piece(m: &Array3<bool>) -> Array3<bool> {
     out
 }
 
-/// Watershed from two markers, the brain's edge and `seed`: the seed's side. Lowest
-/// voxel first, then first come, each voxel going to the side that reaches it first.
-fn basin(height: &Array3<i64>, edge: &Array3<bool>, shore: &[Ix], seed: Ix) -> Array3<bool> {
+/// Watershed from two markers, the brain's edge and `seeds` (a connected local-minimum
+/// plateau): the seeds' side. Lowest voxel first, then first come, each voxel going to
+/// the side that reaches it first.
+fn basin(height: &Array3<i64>, edge: &Array3<bool>, shore: &[Ix], seeds: &[Ix]) -> Array3<bool> {
     let dim = height.dim();
     let mut side = edge.mapv(u8::from); // 0: free, 1: the edge's, 2: the seed's
-    side[seed] = 2;
-    let mut queue: BinaryHeap<_> = shore.iter().chain([&seed]).map(|&p| Reverse((height[p], 0usize, p))).collect();
+    for &seed in seeds {
+        side[seed] = 2;
+    }
+    let mut queue: BinaryHeap<_> = shore.iter().chain(seeds.iter()).map(|&p| Reverse((height[p], 0usize, p))).collect();
     let mut count = 0;
     while let Some(Reverse((_, _, p))) = queue.pop() {
         for q in around(p, dim, 1, 3) {
@@ -94,10 +97,13 @@ pub fn restore_sign(
     let to_b1 = |r: f64| np_interp(r, iv, b1v, b1v[0], b1v[b1v.len() - 1]);
     let zero = to_b1(0.0);
     let positive: Vec<f64> = s2.iter().copied().filter(|&v| v > 0.0).collect();
+    if positive.is_empty() || s1.iter().any(|&v| v < 0.0) || iv[0] >= 0.0 {
+        return (s1.clone(), out);
+    }
     let p99 = percentile(&positive, 99.0);
     let strong = s2.mapv(|v| v > 0.15 * p99);
     let core = binary_opening(&strong, 2);
-    if s1.iter().any(|&v| v < 0.0) || iv[0] >= 0.0 || !core.iter().any(|&v| v) {
+    if !core.iter().any(|&v| v) {
         return (s1.clone(), out);
     }
     let brain = &dilate6(&largest_piece(&core)) & &strong;
@@ -124,29 +130,65 @@ pub fn restore_sign(
     let centre = mean(&brain);
     let from_centre = |p: [f64; 3]| (0..3).map(|a| ((p[a] - centre[a]) * vox[a]).powi(2)).sum::<f64>().sqrt();
 
-    let mut seeds: Vec<Ix> = b1
-        .indexed_iter()
-        .filter(|&(p, &v)| {
-            !edge[p] && v < zero - 0.04
-                && from_centre([p.0 as f64, p.1 as f64, p.2 as f64]) < 40.0
-                && around(p, dim, 1, 3).all(|q| height[q] >= height[p])
-        })
-        .map(|(p, _)| p)
-        .collect();
-    seeds.sort_by_key(|&p| height[p]); // stable, as in Python
-    for p in seeds {
-        if out[p] {
+    // Consolidate 26-connected equal-height regional minima so a flat plateau is tested once
+    // (and plateaus that spill downhill or touch the edge are rejected outright).
+    let mut seen_plateau = Array3::from_elem(dim, false);
+    let mut plateaus: Vec<(i64, Vec<Ix>)> = Vec::new();
+    for (p, &v) in b1.indexed_iter() {
+        if seen_plateau[p]
+            || edge[p]
+            || !(v < zero - 0.04)
+            || from_centre([p.0 as f64, p.1 as f64, p.2 as f64]) >= 40.0
+            || !around(p, dim, 1, 3).all(|q| height[q] >= height[p])
+        {
             continue;
         }
-        let dip = basin(&height, &edge, &shore, p);
+        let h = height[p];
+        seen_plateau[p] = true;
+        let mut plateau = vec![p];
+        let mut is_min = true;
+        let mut next = 0;
+        while next < plateau.len() {
+            let u = plateau[next];
+            if edge[u] {
+                is_min = false;
+            }
+            for q in around(u, dim, 1, 3) {
+                if height[q] < h {
+                    is_min = false;
+                } else if height[q] == h && !seen_plateau[q] {
+                    seen_plateau[q] = true;
+                    plateau.push(q);
+                }
+            }
+            next += 1;
+        }
+        if is_min {
+            plateau.sort_unstable();
+            plateaus.push((h, plateau));
+        }
+    }
+    plateaus.sort_by_key(|(h, _)| *h); // stable, as in Python
+    for (h, plateau) in plateaus {
+        if plateau.iter().any(|&p| out[p]) {
+            continue;
+        }
+        let dip = basin(&height, &edge, &shore, &plateau);
         let rim: Vec<f64> = b1
             .indexed_iter()
             .filter(|&(q, _)| brain[q] && !dip[q] && around(q, dim, 1, 3).any(|n| dip[n]))
             .map(|(_, &v)| v)
             .collect();
         let size = dip.iter().filter(|&&v| v).count();
-        // an empty rim has a NaN median, which fails the comparison
-        if size >= 8 && zero - median_finite(&rim) < 0.11 && from_centre(mean(&dip)) < 32.0 {
+        let rim_med = median_finite(&rim);
+        let seed_b1 = h as f64 / 1e9;
+        // Require a real dip whose rim rises measurably above the minimum (prominence >= 0.04)
+        // and reaches near the zero crossing; an empty rim has a NaN median, which fails both.
+        if size >= 8
+            && zero - rim_med < 0.11
+            && rim_med - seed_b1 >= 0.04
+            && from_centre(mean(&dip)) < 32.0
+        {
             out = &out | &dip;
         }
     }

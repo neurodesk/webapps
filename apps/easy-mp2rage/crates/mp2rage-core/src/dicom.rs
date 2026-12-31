@@ -24,7 +24,9 @@ pub struct DicomFile {
     pub echo: i32,
     pub acquisition: i32,
     pub series_number: i32,
+    pub study_uid: String,
     pub series_uid: String,
+    pub frame_of_ref_uid: String,
     pub series_desc: String,
     pub protocol: String,
     pub sequence_name: String,
@@ -63,26 +65,36 @@ fn parse_ascconv(raw: &[u8]) -> HashMap<String, String> {
     out
 }
 
-/// Position after a value of undefined length that starts at `pos`. The items
-/// and sequences in it may have undefined lengths too, so count the open ones.
+/// Position after a value of undefined length that starts at `pos`. Tracks the
+/// explicit/implicit VR mode on a nesting stack so an undefined-length UN inside
+/// an explicit-VR sequence parses its contents as implicit VR and restores
+/// explicit VR when its delimiter closes.
 fn skip_undefined(b: &[u8], mut pos: usize, implicit: bool) -> Option<usize> {
-    let mut open = 1;
-    while open > 0 {
+    let mut stack = vec![implicit];
+    while let Some(&cur_implicit) = stack.last() {
         let h = b.get(pos..)?;
         if h.len() < 8 { return None; }
         let (g, e) = (u16le(h, 0), u16le(h, 2));
-        let (head, len) = if g == 0xFFFE || implicit {
-            (8, u32le(h, 4) as usize)
-        } else if is_long_vr(&[h[4], h[5]]) {
-            if h.len() < 12 { return None; }
-            (12, u32le(h, 8) as usize)
+        let (head, vr, len) = if g == 0xFFFE || cur_implicit {
+            (8, *b"UN", u32le(h, 4) as usize)
         } else {
-            (8, u16le(h, 6) as usize)
+            let vr = [h[4], h[5]];
+            if is_long_vr(&vr) {
+                if h.len() < 12 { return None; }
+                (12, vr, u32le(h, 8) as usize)
+            } else {
+                (8, vr, u16le(h, 6) as usize)
+            }
         };
         pos += head;
-        if g == 0xFFFE && (e == 0xE00D || e == 0xE0DD) { open -= 1; }
-        else if len == 0xFFFF_FFFF { open += 1; }
-        else { pos = pos.checked_add(len)?; }
+        if g == 0xFFFE && (e == 0xE00D || e == 0xE0DD) {
+            stack.pop();
+        } else if len == 0xFFFF_FFFF {
+            let child_implicit = cur_implicit || (g != 0xFFFE && &vr == b"UN");
+            stack.push(child_implicit);
+        } else {
+            pos = pos.checked_add(len)?;
+        }
     }
     Some(pos)
 }
@@ -164,12 +176,14 @@ pub fn parse(bytes: &[u8]) -> Result<DicomFile, String> {
             (0x0018, 0x0087) => df.field_strength = ds(v),
             (0x0018, 0x1030) => df.protocol = ascii(v),
             (0x0018, 0x1314) => df.flip_angle = ds(v),
+            (0x0020, 0x000D) => df.study_uid = ascii(v),
             (0x0020, 0x000E) => df.series_uid = ascii(v),
             (0x0020, 0x0011) => df.series_number = ascii(v).parse().unwrap_or(0),
             (0x0020, 0x0012) => df.acquisition = ascii(v).parse().unwrap_or(0),
             (0x0020, 0x0013) => df.instance = ascii(v).parse().unwrap_or(0),
             (0x0020, 0x0032) => { let a = ds_multi(v); if a.len() == 3 { df.ipp = [a[0], a[1], a[2]]; } }
             (0x0020, 0x0037) => { let a = ds_multi(v); if a.len() == 6 { df.iop.copy_from_slice(&a); } }
+            (0x0020, 0x0052) => df.frame_of_ref_uid = ascii(v),
             (0x0028, 0x0008) => if ds(v) > 1.0 {
                 return Err("multi-frame DICOM is not supported: convert it to NIfTI with dcm2niix".into());
             },
@@ -287,14 +301,58 @@ pub struct Series {
 pub fn assemble(files: Vec<DicomFile>) -> Result<Series, String> {
     if files.is_empty() { return Err("empty series".into()); }
     let f0 = &files[0];
-    let several = files.iter().any(|file| file.series_uid != f0.series_uid);
-    // The two SA2RAGE images can be two series. More than two images is no pair.
-    let pair = files.iter().all(|file| classify(file, 2) == "SA2RAGE");
+    let mut series_uids: Vec<&str> = files.iter().map(|file| file.series_uid.as_str()).collect();
+    series_uids.sort_unstable();
+    series_uids.dedup();
+    let several = series_uids.len() > 1;
+    // The two SA2RAGE images can be exactly two compatible series from the same study/grid.
+    let pair = series_uids.len() == 2 && files.iter().all(|file| classify(file, 2) == "SA2RAGE");
     let mixed = "Several DICOM series selected. Choose one series at a time, or select a folder with each series in its own subfolder.";
     if several && !pair {
         return Err(mixed.into());
     }
     let (nx, ny) = (f0.cols, f0.rows);
+    for file in &files {
+        if file.cols != nx || file.rows != ny || file.pixels.len() != nx * ny {
+            return Err("Inconsistent DICOM slice dimensions".into());
+        }
+        if (0..6).any(|i| (file.iop[i] - f0.iop[i]).abs() > 1e-4)
+            || (0..2).any(|i| (file.pixel_spacing[i] - f0.pixel_spacing[i]).abs() > 1e-4)
+        {
+            return Err("Incompatible DICOM slice orientation or pixel spacing across files.".into());
+        }
+        if several {
+            if !f0.study_uid.is_empty() && !file.study_uid.is_empty() && file.study_uid != f0.study_uid {
+                return Err("Selected SA2RAGE DICOM series belong to different studies.".into());
+            }
+            if !f0.frame_of_ref_uid.is_empty()
+                && !file.frame_of_ref_uid.is_empty()
+                && file.frame_of_ref_uid != f0.frame_of_ref_uid
+            {
+                return Err("Selected SA2RAGE DICOM series have different frames of reference.".into());
+            }
+        }
+    }
+    // Establish a single global ordering for two-series SA2RAGE (by mean TI, then series UID).
+    let pair_order: Option<(String, String)> = if several {
+        let mean_ti = |uid: &str| {
+            let mut sum = 0.0;
+            let mut n = 0usize;
+            for f in &files {
+                if f.series_uid == uid { sum += f.inversion_time; n += 1; }
+            }
+            if n > 0 { sum / n as f64 } else { 0.0 }
+        };
+        let (u0, u1) = (series_uids[0], series_uids[1]);
+        if mean_ti(u0).total_cmp(&mean_ti(u1)).then(u0.cmp(u1)).is_le() {
+            Some((u0.to_string(), u1.to_string()))
+        } else {
+            Some((u1.to_string(), u0.to_string()))
+        }
+    } else {
+        None
+    };
+
     let row = [f0.iop[0], f0.iop[1], f0.iop[2]];
     let col = [f0.iop[3], f0.iop[4], f0.iop[5]];
     let normal = cross(row, col);
@@ -309,7 +367,11 @@ pub fn assemble(files: Vec<DicomFile>) -> Result<Series, String> {
     }
     let nz = groups.len();
     for grp in groups.values_mut() {
-        grp.sort_by(|a, b| a.echo.cmp(&b.echo).then(a.acquisition.cmp(&b.acquisition)).then(a.inversion_time.total_cmp(&b.inversion_time)).then(a.series_uid.cmp(&b.series_uid)).then(a.instance.cmp(&b.instance)));
+        if let Some((ref u0, _)) = pair_order {
+            grp.sort_by(|a, b| (a.series_uid != *u0).cmp(&(b.series_uid != *u0)).then(a.instance.cmp(&b.instance)));
+        } else {
+            grp.sort_by(|a, b| a.echo.cmp(&b.echo).then(a.acquisition.cmp(&b.acquisition)).then(a.inversion_time.total_cmp(&b.inversion_time)).then(a.series_uid.cmp(&b.series_uid)).then(a.instance.cmp(&b.instance)));
+        }
     }
     let first_group = groups.values().next().unwrap();
     let nt = first_group.len();
@@ -321,6 +383,13 @@ pub fn assemble(files: Vec<DicomFile>) -> Result<Series, String> {
     // gap. Check before allocating so missing planes never become zeroes.
     if groups.values().any(|group| group.len() != nt) {
         return Err("Inconsistent DICOM frame count across slice positions".into());
+    }
+    if let Some((ref u0, ref u1)) = pair_order {
+        for group in groups.values() {
+            if group[0].series_uid != *u0 || group[1].series_uid != *u1 {
+                return Err("Each SA2RAGE slice position must contain one slice from each of the two series.".into());
+            }
+        }
     }
     let first = proj(&rep);
     let last = proj(&groups.last_key_value().unwrap().1[0]);
@@ -335,10 +404,18 @@ pub fn assemble(files: Vec<DicomFile>) -> Result<Series, String> {
     let tolerance = 0.018_f64.min(0.05 * slice_sp);
     for (k, group) in groups.values().enumerate() {
         let expected = first + k as f64 * slice_sp;
+        let base_ipp = group[0].ipp;
         for frame in group {
             let offset = proj(frame) - expected;
             if !offset.is_finite() || offset.abs() > tolerance {
                 return Err("DICOM slice positions are not uniformly spaced. Check for missing slices.".into());
+            }
+            let d_inplane = ((frame.ipp[0] - base_ipp[0]).powi(2)
+                + (frame.ipp[1] - base_ipp[1]).powi(2)
+                + (frame.ipp[2] - base_ipp[2]).powi(2))
+            .sqrt();
+            if !d_inplane.is_finite() || d_inplane > 0.1 {
+                return Err("Incompatible DICOM image positions across volumes at the same slice.".into());
             }
             if frame.cols != nx || frame.rows != ny || frame.pixels.len() != nx * ny {
                 return Err("Inconsistent DICOM slice dimensions".into());
@@ -643,8 +720,30 @@ mod tests {
         let files = vec![one(0., "1.2", 20.), one(0., "1.1", 10.), one(1., "1.1", 11.), one(1., "1.2", 21.)];
         let series = assemble(files.clone()).unwrap();
         assert_eq!((series.nz, series.nt, &series.data[..]), (2, 2, &[10., 11., 20., 21.][..]));
-        let more = [files, vec![one(0., "1.3", 0.), one(1., "1.3", 0.)]].concat();
+        let more = [files.clone(), vec![one(0., "1.3", 0.), one(1., "1.3", 0.)]].concat();
         assert!(assemble(more).err().unwrap().contains("one series at a time"));
+        // Three series spread across two slice positions as (A,B) and (A,C) must be rejected.
+        let three_mixed = vec![one(0., "1.1", 10.), one(0., "1.2", 20.), one(1., "1.1", 11.), one(1., "1.3", 21.)];
+        assert!(assemble(three_mixed).is_err());
+        // A 20 mm in-plane displacement between the two series must be rejected.
+        let shifted = vec![
+            one(0., "1.1", 10.),
+            DicomFile { ipp: [20., 0., 0.], ..one(0., "1.2", 20.) },
+            one(1., "1.1", 11.),
+            DicomFile { ipp: [20., 0., 1.], ..one(1., "1.2", 21.) },
+        ];
+        assert!(assemble(shifted).err().unwrap().contains("positions"));
+        // Different studies or frames of reference must be rejected.
+        let diff_study = vec![
+            DicomFile { study_uid: "9.1".into(), ..one(0., "1.1", 10.) },
+            DicomFile { study_uid: "9.2".into(), ..one(0., "1.2", 20.) },
+        ];
+        assert!(assemble(diff_study).err().unwrap().contains("studies"));
+        let diff_for = vec![
+            DicomFile { frame_of_ref_uid: "8.1".into(), ..one(0., "1.1", 10.) },
+            DicomFile { frame_of_ref_uid: "8.2".into(), ..one(0., "1.2", 20.) },
+        ];
+        assert!(assemble(diff_for).err().unwrap().contains("frames of reference"));
     }
 
     #[test]
@@ -777,6 +876,14 @@ mod tests {
         b.splice(at..at, nested);
         assert_eq!(parse(&b).unwrap().pixels, [10., 20.]);
         assert!(parse_all(&b).unwrap().iter().any(|e| e.group == 0x7FE0));
+        // Undefined-length UN (implicit-VR body) nested inside an explicit-VR undefined-length SQ.
+        let un = [&[0x29, 0, 0x10, 0x10, b'U', b'N', 0, 0][..], &OPEN, &ITEM, &OPEN].concat();
+        let implicit_elem = [0x08, 0, 0x50, 0x11, 2, 0, 0, 0, b'1', 0];
+        let nested_un = [&sq[..], &un, &implicit_elem, &END, &text, &END].concat();
+        let mut bun = file(0, vec![]);
+        bun.splice(at..at, nested_un);
+        assert_eq!(parse(&bun).unwrap().pixels, [10., 20.]);
+        assert!(parse_all(&bun).unwrap().iter().any(|e| e.group == 0x7FE0));
         b.truncate(at + sq.len());
         assert!(parse(&b).is_err());
     }

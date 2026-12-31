@@ -64,8 +64,12 @@ CASES = {
     'sa2rage-fa12': dict(sa2rage=dict(SA, FlipDegrees=(12.0, 12.0)), baseline='sa2rage'),
     'sa2rage-fa12-fallback': dict(sa2rage=dict(SA, FlipDegrees=(12.0, 12.0)), fallback_uncorrected=True,
                                   baseline='sa2rage-fa12'),
+    'sa2rage-b1-scale': dict(sa2rage=SA, b1_scale=0.85, baseline='sa2rage'),
+    'sa2rage-t1-b1-slope': dict(sa2rage=SA, t1_b1_slope=15.0, baseline='sa2rage'),
     'tfl': dict(b1_ref_angle=80.0),
     'tfl-reference-60': dict(b1_ref_angle=60.0, baseline='tfl'),
+    'tfl-b1-scale': dict(b1_ref_angle=80.0, b1_scale=0.85, baseline='tfl'),
+    'tfl-t1-b1-slope': dict(b1_ref_angle=80.0, t1_b1_slope=15.0, baseline='tfl'),
     'tfl-extend-fov': dict(b1_ref_angle=80.0, extend_fov=True, baseline='tfl'),
     'tfl-reference-40': dict(b1_ref_angle=40.0, baseline='tfl'),
     'tfl-reference-40-fallback': dict(b1_ref_angle=40.0, fallback_uncorrected=True,
@@ -86,6 +90,10 @@ def cli_args(case):
         args.append('--extend-fov')
     if case.get('fallback_uncorrected'):
         args.append('--fallback-uncorrected')
+    if 'b1_scale' in case:
+        args.extend(['--b1-scale', f"{case['b1_scale']:g}"])
+    if 't1_b1_slope' in case:
+        args.extend(['--t1-b1-slope', f"{case['t1_b1_slope']:g}"])
     return args
 
 
@@ -123,6 +131,7 @@ def run_case(name, case):
                        os.path.join(OUT, 'inputs', 'plane_B1map_tfl.nii.gz') if case.get('plane_input') else
                        os.path.join(PHA, 'phantom_B1map_tfl.nii.gz')),
               b1_map_type='tfl', b1_ref_angle=case.get('b1_ref_angle', 80.0),
+              b1_scale=case.get('b1_scale', 1.0), t1_b1_slope=case.get('t1_b1_slope', 0.0),
               fallback_uncorrected=case.get('fallback_uncorrected', False),
               extend_fov=case.get('extend_fov', False), work_dir=work, log=lambda _m: None)
         destination = os.path.join(OUT, name)

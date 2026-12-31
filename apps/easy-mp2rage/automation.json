@@ -97,7 +97,7 @@
         },
         "b1Scale": {
           "type": "number",
-          "description": "The MP2RAGE's reference voltage over the B1 scan's; without it, from TxRefAmp in the DICOM headers or sidecars, or 1",
+          "description": "The MP2RAGE's reference voltage over the B1 scan's; defaults to 1 when omitted",
           "minimum": 0.001
         },
         "t1B1Slope": {

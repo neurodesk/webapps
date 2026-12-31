@@ -131,6 +131,27 @@ function groupInfo(entities) {
 
 const sameGroup = (a, b) => groupInfo(a.entities).key === groupInfo(b.entities).key;
 
+// Match all distinguishing BIDS entities except `inv` (so e.g. part-mag never pairs with part-phase,
+// and different echoes, reconstructions or directions stay distinct).
+function sameNonInvEntities(a, b) {
+  if (!sameGroup(a, b)) return false;
+  const ea = a.entities || {};
+  const eb = b.entities || {};
+  const keys = new Set([...Object.keys(ea), ...Object.keys(eb)]);
+  for (const k of keys) {
+    if (k === 'inv' || k === 'acq' || k === 'run') continue;
+    const va = ea[k] == null ? '' : String(ea[k]).toLowerCase();
+    const vb = eb[k] == null ? '' : String(eb[k]).toLowerCase();
+    if (va !== vb) return false;
+  }
+  return true;
+}
+
+const isNonMagnitudePart = (f) => {
+  const part = f.entities?.part;
+  return part != null && String(part).trim() !== '' && !/^mag$/i.test(String(part).trim());
+};
+
 function structuralRoleOf(f) {
   if (f.datatype !== 'anat') return null;
   if (f.suffix === 'MP2RAGE' && f.entities.inv === 1) return 'INV1';
@@ -352,14 +373,33 @@ function buildSession(subId, bucket) {
     if (f.datatype !== 'fmap') continue;
     const s = f.suffix;
     if (s === 'TB1SRGE') {
-      // BIDS keeps the two SA2RAGE images in two files: use them as one
-      const half = (inv) => files.find((g) => g.suffix === s && g.entities.inv === inv && sameGroup(f, g));
-      if (f.entities.inv === 2 && half(1)) continue;
-      if (f.entities.inv === 1) f.second = half(2);
-      const usable = !f.entities.inv || !!f.second;
-      if (!usable)
+      // BIDS keeps the two SA2RAGE magnitude images in two files: pair only matching magnitude images.
+      if (isNonMagnitudePart(f)) {
+        warnings.push(`${prefix}: ${baseName(f.path)} is a ${f.entities.part} SA2RAGE image, not a magnitude image; not used.`);
+        continue;
+      }
+      const counterparts = (inv) =>
+        files.filter((g) => g.datatype === 'fmap' && g.suffix === s && !isNonMagnitudePart(g) && g.entities.inv === inv && sameNonInvEntities(f, g));
+      if (f.entities.inv === 2) {
+        if (counterparts(1).length >= 1) continue;
         warnings.push(`${prefix}: ${baseName(f.path)} is one of two SA2RAGE images and the other was not found; not used.`);
-      b1all.push({ f, kind: 'sa2rage', usable, anatRef: false });
+        b1all.push({ f, kind: 'sa2rage', usable: false, anatRef: false });
+        continue;
+      }
+      if (f.entities.inv === 1) {
+        const seconds = counterparts(2);
+        f.second = seconds.length === 1 ? seconds[0] : null;
+        const usable = seconds.length === 1;
+        if (seconds.length === 0) {
+          warnings.push(`${prefix}: ${baseName(f.path)} is one of two SA2RAGE images and the other was not found; not used.`);
+        } else if (seconds.length > 1) {
+          warnings.push(`${prefix}: ${baseName(f.path)} matched ${seconds.length} second SA2RAGE images; not used automatically.`);
+        }
+        b1all.push({ f, kind: 'sa2rage', usable, anatRef: false });
+        continue;
+      }
+      f.second = null;
+      b1all.push({ f, kind: 'sa2rage', usable: true, anatRef: false });
     } else if (s === 'TB1map') {
       b1all.push({ f, kind: 'b1map', usable: true, anatRef: false });
     } else if (s === 'RB1COR') {

@@ -18,5 +18,5 @@ Bring over fixes from `thomshaw92/Easy-MP2RAGE-T1-Map` and credit its author in 
 - In the page, apply the rescale slope and intercept of DICOM files, say how many files were left out and why, refuse multi-frame files, and read nested sequences.
 - Fill the MP2RAGE values only from the UNI's own header or sidecars, including sidecars at the top of a BIDS dataset, and keep values that were typed.
 - In a BIDS dataset, leave out `derivatives/`, `sourcedata/` and receive field maps (`RB1COR`), take INV1 and INV2 from the UNI's own acquisition, and use a SA2RAGE stored in two files.
-- Keep a result whose download was declined, drop a run that was stopped, and refuse a change of roles during a run.
+- Return a BIDS session whose download was declined to pending for recalculation, drop a run that was stopped, and refuse a change of roles during a run.
 - Say how many voxels a B1 map does not cover, and list the input names in `parameters.json`.

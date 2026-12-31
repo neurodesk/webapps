@@ -305,6 +305,17 @@ eq(bidsPath('ds/UNIT1.json'), 'ds/UNIT1.json', 'top-level sidecar kept');
   const receive = withB1('RB1COR');
   eq(receive.roles.B1SOURCE, null, 'RB1COR is no B1 source');
   ok(receive.warnings.some((w) => /receive field map/.test(w)), 'RB1COR is named');
+
+  // Magnitude and phase TB1SRGE files must never be paired together.
+  const magPhase = withB1('inv-1_part-mag_TB1SRGE', 'inv-2_part-phase_TB1SRGE');
+  eq(magPhase.runnable.t1, false, 'mag + phase TB1SRGE does not pair');
+  eq(magPhase.roles.B1SOURCE, null, 'unpaired mag TB1SRGE is not selected');
+  const magPair = withB1('inv-1_part-mag_TB1SRGE', 'inv-2_part-mag_TB1SRGE', 'inv-1_part-phase_TB1SRGE', 'inv-2_part-phase_TB1SRGE');
+  eq(magPair.runnable.t1, true, 'matching part-mag TB1SRGE pair runs');
+  ok(/inv-1_part-mag_TB1SRGE/.test(magPair.roles.B1SOURCE.path), 'mag inv-1 selected');
+  ok(/inv-2_part-mag_TB1SRGE/.test(magPair.roles.B1SOURCE.second.path), 'mag inv-2 paired');
+  const echoMismatch = withB1('inv-1_echo-1_TB1SRGE', 'inv-2_echo-2_TB1SRGE');
+  eq(echoMismatch.runnable.t1, false, 'mismatched echo TB1SRGE does not pair');
 }
 
 console.log(`bids.js: ${checks} assertions`);

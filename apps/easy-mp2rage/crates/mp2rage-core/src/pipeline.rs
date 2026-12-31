@@ -113,9 +113,13 @@ pub fn run_sa2rage(
     let mask = input_mask(uni, inv2)?;
     let t1_uncorr = uncorrected_t1_ms(uni, mp, &mask)?;
 
-    // voxels without a value have no signal, so no weight in the smoothing
-    let finite = |a: &Array3<f64>| a.mapv(|v| if v.is_finite() { v } else { 0.0 });
-    let (s_a, s_b) = (&finite(s_a), &finite(s_b));
+    if s_a.dim() != s_b.dim() {
+        return Err(format!("SA2RAGE volumes are not the same size: {:?} and {:?}.", s_a.dim(), s_b.dim()));
+    }
+    let has_signal = |a: &Array3<f64>| a.iter().any(|&v| v.is_finite() && v != 0.0);
+    if !has_signal(s_a) || !has_signal(s_b) {
+        return Err("The SA2RAGE images give no B1: both volumes must be non-empty.".into());
+    }
 
     // SA2RAGE ratio -> B1 lookup (sorted by intensity for np.interp), only as far as the
     // ratio falls: beyond that it rises again, and two B1s share one negative ratio
@@ -127,17 +131,48 @@ pub fn run_sa2rage(
 
     // ratio / B1 are computed on the SA2RAGE grid, then resampled to the MP grid
     let sad = s_a.dim();
+    // Joint validity mask computed BEFORE sanitizing non-finite values so missing S1/S2
+    // voxels receive zero weight in signal-weighted smoothing (while genuine finite zeros stay).
+    let valid = Array3::from_shape_fn(sad, |ix| s_a[ix].is_finite() && s_b[ix].is_finite());
     let ratio_to_b1 = |num: &Array3<f64>, den: &Array3<f64>| -> (Array3<f64>, Array3<f64>) {
-        let r = Array3::from_shape_fn(sad, |ix| num[ix] / den[ix]);
+        let r = Array3::from_shape_fn(sad, |ix| {
+            if num[ix].is_finite() && den[ix].is_finite() && den[ix] != 0.0 {
+                num[ix] / den[ix]
+            } else {
+                f64::NAN
+            }
+        });
         let rflat: Vec<f64> = r.iter().copied().collect();
         let b1 = np_interp_vec(&rflat, &iv_s, &b1v_s, f64::NAN, f64::NAN);
         (r, Array3::from_shape_vec(sad, b1).unwrap())
     };
 
-    // sa_mask = S_b > 0.15 * percentile(S_b[S_b>0], 99)
-    let sbpos: Vec<f64> = s_b.iter().copied().filter(|&v| v > 0.0).collect();
-    let sb99 = percentile(&sbpos, 99.0);
-    let sa_mask = s_b.mapv(|v| v > 0.15 * sb99);
+    // Each orientation is scored against its own denominator magnitude mask so signed
+    // pairs are order-independent and empty numerators cannot borrow the other volume's mask.
+    let denom_mask = |d: &Array3<f64>| -> Array3<bool> {
+        let mag: Vec<f64> = d.iter().copied().filter(|&v| v.is_finite() && v != 0.0).map(f64::abs).collect();
+        if mag.is_empty() {
+            return Array3::from_elem(sad, false);
+        }
+        let p99 = percentile(&mag, 99.0);
+        d.mapv(|v| v.is_finite() && v.abs() > 0.15 * p99)
+    };
+    let mask_b = denom_mask(s_b);
+    let mask_a = denom_mask(s_a);
+
+    // pick the S1/S2 order that gives more voxels a B1: the wrong one gives next to none
+    let (_, b1_ab) = ratio_to_b1(s_a, s_b);
+    let (_, b1_ba) = ratio_to_b1(s_b, s_a);
+    let n_b1 = |b1: &Array3<f64>, m: &Array3<bool>| {
+        b1.indexed_iter().filter(|(ix, v)| valid[*ix] && m[*ix] && v.is_finite()).count()
+    };
+    let (n_ab, n_ba) = (n_b1(&b1_ab, &mask_b), n_b1(&b1_ba, &mask_a));
+    if n_ab + n_ba == 0 {
+        return Err("The SA2RAGE images give no B1 with these scan settings. Check that the series holds \
+                    the two images, and its scan settings.".into());
+    }
+    let use_ab = n_ab >= n_ba;
+    let (raw_num, raw_den, sa_mask) = if use_ab { (s_a, s_b, mask_b) } else { (s_b, s_a, mask_a) };
     let nanmed_over_samask = |arr: &Array3<f64>| -> f64 {
         let vals: Vec<f64> = arr
             .indexed_iter()
@@ -147,27 +182,20 @@ pub fn run_sa2rage(
         median_finite(&vals)
     };
 
-    // pick the S1/S2 order that gives more voxels a B1: the wrong one gives next to none
-    let (_, b1_ab) = ratio_to_b1(s_a, s_b);
-    let (_, b1_ba) = ratio_to_b1(s_b, s_a);
-    let n_b1 = |b1: &Array3<f64>| b1.indexed_iter().filter(|(ix, v)| sa_mask[*ix] && v.is_finite()).count();
-    let (n_ab, n_ba) = (n_b1(&b1_ab), n_b1(&b1_ba));
-    if n_ab + n_ba == 0 {
-        return Err("The SA2RAGE images give no B1 with these scan settings. Check that the series holds \
-                    the two images, and its scan settings.".into());
-    }
-    let use_ab = n_ab >= n_ba;
-    let (num, den): (&Array3<f64>, &Array3<f64>) = if use_ab { (s_a, s_b) } else { (s_b, s_a) };
+    let num_clean = Array3::from_shape_fn(sad, |ix| if valid[ix] { raw_num[ix] } else { 0.0 });
+    let den_clean = Array3::from_shape_fn(sad, |ix| if valid[ix] { raw_den[ix] } else { 0.0 });
     let vox = [0, 1, 2].map(|c| (0..3).map(|r| sa_aff[r][c].powi(2)).sum::<f64>().sqrt());
     let (num, flipped) = if keep_sign {
-        (num.clone(), Array3::from_elem(sad, false))
+        (num_clean, Array3::from_elem(sad, false))
     } else {
-        restore_sign(num, den, vox, &iv_s, &b1v_s)
+        restore_sign(&num_clean, &den_clean, vox, &iv_s, &b1v_s)
     };
     let sign_voxels = flipped.iter().filter(|&&v| v).count();
-    // smoothed (f64) by the signal, not as a plain ratio, which is noisy and biased where S2 is weak
+    // smoothed (f64) by the signal, excluding invalid pairs from both numerator and denominator
+    let prod_num = Array3::from_shape_fn(sad, |ix| if valid[ix] { num[ix] * den_clean[ix] } else { 0.0 });
+    let prod_den = Array3::from_shape_fn(sad, |ix| if valid[ix] { den_clean[ix] * den_clean[ix] } else { 0.0 });
     let (ratio_low, b1_low) =
-        ratio_to_b1(&gaussian_filter3(&(&num * den), 1.0, false), &gaussian_filter3(&(den * den), 1.0, false));
+        ratio_to_b1(&gaussian_filter3(&prod_num, 1.0, false), &gaussian_filter3(&prod_den, 1.0, false));
 
     // relative B1 map -> resample to MP grid
     let med_b1 = nanmed_over_samask(&b1_low);
