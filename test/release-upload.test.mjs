@@ -519,40 +519,43 @@ test('publishRelease fails safely and retries cleanly across HTTP 500 before/aft
   const local = await hashFile(archive);
   assert.equal(DEFAULT_RETRY_DELAYS_MS.reduce((a, b) => a + b, 0), 30000);
 
-  // 1. Create fails HTTP 500 BEFORE taking effect -> retry succeeds cleanly.
+  // 1. Create fails HTTP 500 BEFORE taking effect -> recovers automatically in-process (and fails safely when retries are exhausted).
   const createBefore = createFakeGitHubRest({ faults: { create500Before: true } });
-  await assert.rejects(
-    publishRelease({ tag: 'demo-v0.1.20261231', targetSha: SHA_A, files: [archive], repo: REPO, client: createBefore.client, log: () => {}, ...FAST }),
-    /HTTP 500/,
-  );
-  assert.equal(createBefore.publishedForTag('demo-v0.1.20261231'), null);
-  const retryCreateBefore = await publishRelease({ tag: 'demo-v0.1.20261231', targetSha: SHA_A, files: [archive], repo: REPO, client: createBefore.client, log: () => {}, ...FAST });
-  assert.equal(retryCreateBefore.status, 'created');
+  const recoveredCreateBefore = await publishRelease({ tag: 'demo-v0.1.20261231', targetSha: SHA_A, files: [archive], repo: REPO, client: createBefore.client, log: () => {}, ...FAST });
+  assert.equal(recoveredCreateBefore.status, 'created');
   assert.equal(assetMatchesLocal(createBefore.publishedForTag('demo-v0.1.20261231').assets[0], local), true);
 
-  // 2. Create fails HTTP 500 AFTER taking effect -> orphan draft left untouched; retry creates fresh draft and publishes.
-  const createAfter = createFakeGitHubRest({ faults: { create500After: true } });
+  const createExhausted = createFakeGitHubRest({ faults: { create500Before: true } });
   await assert.rejects(
-    publishRelease({ tag: 'demo-v0.1.20261231', targetSha: SHA_A, files: [archive], repo: REPO, client: createAfter.client, log: () => {}, ...FAST }),
+    publishRelease({ tag: 'demo-v0.1.20261231', targetSha: SHA_A, files: [archive], repo: REPO, client: createExhausted.client, log: () => {}, transientAttempts: 1, ...FAST }),
     /HTTP 500/,
   );
-  assert.equal(createAfter.state.releases.length, 1);
-  assert.equal(createAfter.state.releases[0].draft, true);
-  const retryCreateAfter = await publishRelease({ tag: 'demo-v0.1.20261231', targetSha: SHA_A, files: [archive], repo: REPO, client: createAfter.client, log: () => {}, notice: () => {}, ...FAST });
-  assert.equal(retryCreateAfter.status, 'created');
+  assert.equal(createExhausted.publishedForTag('demo-v0.1.20261231'), null);
+  const retryCreateExhausted = await publishRelease({ tag: 'demo-v0.1.20261231', targetSha: SHA_A, files: [archive], repo: REPO, client: createExhausted.client, log: () => {}, ...FAST });
+  assert.equal(retryCreateExhausted.status, 'created');
+
+  // 2. Create fails HTTP 500 AFTER taking effect -> orphan draft left untouched; in-process retry creates fresh draft and publishes.
+  const createAfter = createFakeGitHubRest({ faults: { create500After: true } });
+  const recoveredCreateAfter = await publishRelease({ tag: 'demo-v0.1.20261231', targetSha: SHA_A, files: [archive], repo: REPO, client: createAfter.client, log: () => {}, notice: () => {}, ...FAST });
+  assert.equal(recoveredCreateAfter.status, 'created');
   assert.equal(createAfter.state.releases[0].draft, true, 'orphan draft stayed untouched');
   assert.equal(createAfter.publishedForTag('demo-v0.1.20261231').assets[0].digest, expectedDigest);
 
-  // 3. Upload fails HTTP 500 BEFORE taking effect -> draft never published; retry succeeds.
+  // 3. Upload fails HTTP 500 BEFORE taking effect -> recovers automatically in-process (and fails safely without publishing when retries are exhausted).
   const uploadBefore = createFakeGitHubRest({ faults: { upload500Before: true } });
+  const recoveredUploadBefore = await publishRelease({ tag: 'demo-v0.1.20261231', targetSha: SHA_A, files: [archive], repo: REPO, client: uploadBefore.client, log: () => {}, ...FAST });
+  assert.equal(recoveredUploadBefore.status, 'created');
+  assert.equal(uploadBefore.publishedForTag('demo-v0.1.20261231').assets[0].digest, expectedDigest);
+
+  const uploadExhausted = createFakeGitHubRest({ faults: { upload500Before: true } });
   await assert.rejects(
-    publishRelease({ tag: 'demo-v0.1.20261231', targetSha: SHA_A, files: [archive], repo: REPO, client: uploadBefore.client, log: () => {}, ...FAST }),
+    publishRelease({ tag: 'demo-v0.1.20261231', targetSha: SHA_A, files: [archive], repo: REPO, client: uploadExhausted.client, log: () => {}, transientAttempts: 1, ...FAST }),
     /failed to upload/,
   );
-  assert.equal(uploadBefore.publishedForTag('demo-v0.1.20261231'), null);
-  const retryUploadBefore = await publishRelease({ tag: 'demo-v0.1.20261231', targetSha: SHA_A, files: [archive], repo: REPO, client: uploadBefore.client, log: () => {}, notice: () => {}, ...FAST });
-  assert.equal(retryUploadBefore.status, 'created');
-  assert.equal(uploadBefore.publishedForTag('demo-v0.1.20261231').assets[0].digest, expectedDigest);
+  assert.equal(uploadExhausted.publishedForTag('demo-v0.1.20261231'), null);
+  const retryUploadExhausted = await publishRelease({ tag: 'demo-v0.1.20261231', targetSha: SHA_A, files: [archive], repo: REPO, client: uploadExhausted.client, log: () => {}, notice: () => {}, ...FAST });
+  assert.equal(retryUploadExhausted.status, 'created');
+  assert.equal(uploadExhausted.publishedForTag('demo-v0.1.20261231').assets[0].digest, expectedDigest);
 
   // 4. Upload fails HTTP 422 already_exists or HTTP 500 AFTER taking effect -> same run verifies name/size/digest and publishes!
   for (const faultKey of ['upload422After', 'upload500After']) {
@@ -602,32 +605,52 @@ test('publishRelease fails safely and retries cleanly across HTTP 500 before/aft
     assert.equal(retryBad.status, 'created');
   }
 
-  // 7. Publish (PATCH) fails HTTP 500 BEFORE taking effect -> draft stays draft; retry publishes cleanly.
+  // 7. Publish (PATCH) fails HTTP 500 BEFORE taking effect -> retries PATCH on the same draft ID and publishes in-process
+  //    (and fails safely leaving draft unpublished when retries are exhausted).
   const pubBefore = createFakeGitHubRest({ faults: { publish500Before: true } });
+  const recoveredPubBefore = await publishRelease({ tag: 'demo-v0.1.20261231', targetSha: SHA_A, files: [archive], repo: REPO, client: pubBefore.client, log: () => {}, ...FAST });
+  assert.equal(recoveredPubBefore.status, 'created');
+  assert.equal(pubBefore.calls.filter((c) => c.method === 'PATCH').length, 2, 'retries PATCH on the same draft ID');
+  assert.equal(pubBefore.publishedForTag('demo-v0.1.20261231').assets[0].digest, expectedDigest);
+
+  const pubExhausted = createFakeGitHubRest({ faults: { publish500Before: true } });
   await assert.rejects(
-    publishRelease({ tag: 'demo-v0.1.20261231', targetSha: SHA_A, files: [archive], repo: REPO, client: pubBefore.client, log: () => {}, ...FAST }),
+    publishRelease({ tag: 'demo-v0.1.20261231', targetSha: SHA_A, files: [archive], repo: REPO, client: pubExhausted.client, log: () => {}, transientAttempts: 1, ...FAST }),
     /failed to publish draft/,
   );
-  assert.equal(pubBefore.publishedForTag('demo-v0.1.20261231'), null);
-  const retryPubBefore = await publishRelease({ tag: 'demo-v0.1.20261231', targetSha: SHA_A, files: [archive], repo: REPO, client: pubBefore.client, log: () => {}, notice: () => {}, ...FAST });
-  assert.equal(retryPubBefore.status, 'created');
-  assert.equal(pubBefore.publishedForTag('demo-v0.1.20261231').assets[0].digest, expectedDigest);
+  assert.equal(pubExhausted.publishedForTag('demo-v0.1.20261231'), null);
+  const retryPubExhausted = await publishRelease({ tag: 'demo-v0.1.20261231', targetSha: SHA_A, files: [archive], repo: REPO, client: pubExhausted.client, log: () => {}, notice: () => {}, ...FAST });
+  assert.equal(retryPubExhausted.status, 'created');
+  assert.equal(pubExhausted.publishedForTag('demo-v0.1.20261231').assets[0].digest, expectedDigest);
 
   // 8. Publish (PATCH) fails HTTP 500 AFTER taking effect -> same run re-reads by ID and by tag and confirms success!
   const pubAfter = createFakeGitHubRest({ faults: { publish500After: true } });
   const confirmed = await publishRelease({ tag: 'demo-v0.1.20261231', targetSha: SHA_A, files: [archive], repo: REPO, client: pubAfter.client, log: () => {}, ...FAST });
   assert.equal(confirmed.status, 'created');
+  assert.equal(pubAfter.calls.filter((c) => c.method === 'PATCH').length, 1, 'must not re-PATCH once server already published');
   assert.equal(pubAfter.publishedForTag('demo-v0.1.20261231').assets[0].digest, expectedDigest);
 
-  // 9. API error on initial GET /releases/tags/{tag} (HTTP 500, 401, 403) fails immediately instead of treating as 404.
-  for (const status of [500, 401, 403]) {
-    const errFake = createFakeGitHubRest({ faults: { getTagError: { status, message: 'Server Error' } } });
+  // 9. API error on initial GET /releases/tags/{tag}: client errors (401, 403) fail immediately;
+  //    a single transient HTTP 500 recovers in-process; a persistent HTTP 500 exhausts retries without treating as 404.
+  for (const status of [401, 403]) {
+    const errFake = createFakeGitHubRest({ faults: { getTagError: { status, message: 'Forbidden' } } });
     await assert.rejects(
       publishRelease({ tag: 'demo-v0.1.20261231', targetSha: SHA_A, files: [archive], repo: REPO, client: errFake.client, log: () => {}, ...FAST }),
       (error) => error.status === status,
     );
     assert.equal(errFake.calls.length, 1);
   }
+  const transientGetFake = createFakeGitHubRest({ faults: { getTagError: { status: 500, message: 'Server Error' } } });
+  const recoveredGet = await publishRelease({ tag: 'demo-v0.1.20261231', targetSha: SHA_A, files: [archive], repo: REPO, client: transientGetFake.client, log: () => {}, ...FAST });
+  assert.equal(recoveredGet.status, 'created');
+
+  const persistGet500 = createFakeGitHubRest({ faults: { getTagError: { status: 500, message: 'Server Error' }, persistGetTagError: true } });
+  await assert.rejects(
+    publishRelease({ tag: 'demo-v0.1.20261231', targetSha: SHA_A, files: [archive], repo: REPO, client: persistGet500.client, log: () => {}, transientAttempts: 3, ...FAST }),
+    (error) => error.status === 500,
+  );
+  assert.equal(persistGet500.calls.length, 3);
+  assert.equal(persistGet500.calls.some((call) => call.method === 'POST'), false);
 });
 
 test('publishRelease verifies lightweight and annotated orphan tags against pinned commit', async (t) => {
@@ -698,7 +721,7 @@ test('dispatchNativeRelease reads active runs BEFORE assets, handles starter ass
       }
       throw new Error(`should not run ${args.join(' ')} when active`);
     };
-    assert.equal(listActiveWorkflowRuns({ gh: busyGh, repo: REPO, workflow: 'demo-native.yml', tag }).length, 1);
+    assert.equal((await listActiveWorkflowRuns({ gh: busyGh, repo: REPO, workflow: 'demo-native.yml', tag, sleep: async () => {}, log: () => {} })).length, 1);
     const res = await dispatchNativeRelease({ app: 'demo', tag, sources, repo: REPO, gh: busyGh, log: () => {}, ...FAST });
     assert.deepEqual(res, { started: [], skippedComplete: [], skippedActive: ['demo-native.yml'] }, status);
   }
@@ -780,7 +803,29 @@ test('dispatchNativeRelease reads active runs BEFORE assets, handles starter ass
   assert.deepEqual(confirmed.started, ['demo-native.yml']);
   assert.equal(dispatchCount, 1, 'must never dispatch twice in the same job');
   assert.deepEqual(pollSleeps, [20]);
-  assert.equal(listWorkflowRunsForTag({ gh: dispatchAfterGh, repo: REPO, workflow: 'demo-native.yml', tag }).length, 1);
+  assert.equal((await listWorkflowRunsForTag({ gh: dispatchAfterGh, repo: REPO, workflow: 'demo-native.yml', tag, sleep: async () => {}, log: () => {} })).length, 1);
+
+  // 4b. Transient HTTP 502 on read-only active-run or release lookup retries cleanly without failing dispatch.
+  let runs502 = 0;
+  let rel502 = 0;
+  const transientReadGh = (args) => {
+    if (args[0] === 'api' && args[1].includes('/actions/workflows/')) {
+      runs502 += 1;
+      if (runs502 === 1) throw ghCliError('HTTP 502: Bad Gateway');
+      return JSON.stringify({ workflow_runs: [] });
+    }
+    if (args[0] === 'api' && args[1].includes('/releases/tags/')) {
+      rel502 += 1;
+      if (rel502 === 1) throw ghCliError('HTTP 503: Service Unavailable');
+      return JSON.stringify({ id: 1, draft: false, assets: [] });
+    }
+    if (args[0] === 'workflow' && args[1] === 'run') return '';
+    throw new Error(`unexpected: ${args.join(' ')}`);
+  };
+  const resTransientRead = await dispatchNativeRelease({ app: 'demo', tag, sources, repo: REPO, gh: transientReadGh, log: () => {}, ...FAST });
+  assert.deepEqual(resTransientRead.started, ['demo-native.yml']);
+  assert.equal(runs502, 2);
+  assert.equal(rel502, 2);
 
   // 5. Dispatch fails BEFORE queuing -> polls until exhausted, fails saying state is unknown, never dispatches again.
   let failedDispatchCount = 0;

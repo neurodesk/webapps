@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { loadAppsRegistry, repoRoot } from './lib/apps-registry.mjs';
+import { retryGh, runGh } from './lib/github-release.mjs';
 import { nativeReleases, portableSpecs } from './lib/native-releases.mjs';
 import {
   buildReleasePlan,
@@ -16,13 +17,20 @@ import {
   versionCommit,
 } from './lib/unreleased-apps.mjs';
 
-export function listRepositoryReleases({
+export async function listRepositoryReleases({
   repo = process.env.GITHUB_REPOSITORY || 'neurodesk/webapps',
-  gh = (args) => execFileSync('gh', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 }).trim(),
+  gh = runGh,
+  attempts = 5,
+  baseDelayMs = 2000,
+  sleep,
+  log = console.warn,
 } = {}) {
   const releases = [];
   for (let page = 1; ; page += 1) {
-    const batch = JSON.parse(gh(['api', `repos/${repo}/releases?per_page=100&page=${page}`]));
+    const batch = await retryGh(
+      () => JSON.parse(gh(['api', `repos/${repo}/releases?per_page=100&page=${page}`])),
+      { attempts, baseDelayMs, ...(sleep ? { sleep } : {}), log, label: `gh api releases (page ${page})` },
+    );
     if (!Array.isArray(batch)) {
       throw new Error(`releases page ${page}: expected JSON array`);
     }
@@ -66,7 +74,7 @@ if (process.argv[1] && existsSync(process.argv[1]) && realpathSync(process.argv[
     return { id: app.id, version: manifest.version, release: Boolean(app.ci.release) };
   }));
   const natives = nativeReleases(await portableSpecs());
-  const releases = listRepositoryReleases();
+  const releases = await listRepositoryReleases();
 
   if (values.plan) {
     const plan = buildReleasePlan({

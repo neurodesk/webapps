@@ -124,10 +124,11 @@ in state `uploaded` are never replaced: an explicit list stops in the plan job
 if any named app is already published with its uploaded web archive or has
 `ci.release` disabled, `affected` skips already-published apps with a notice
 and refuses to fall back to the whole catalog on an invalid/equal base or
-unreadable diff/graph, and retrying a release publishes through a fresh draft
-by release ID (never touching existing drafts), repairs missing or incomplete
-`starter` assets, and dispatches native builds only when no run for that tag is
-active and uploaded native files are missing. Each release includes that app's
+unreadable diff/graph, and release planning, publishing, and native dispatch
+retry transient GitHub 5xx/429/transport errors while publishing through a fresh
+draft by release ID (never touching existing drafts), repairing missing or
+incomplete `starter` assets, and dispatching native builds only when no run for
+that tag is active and uploaded native files are missing. Each release includes that app's
 static browser bundle; large model weights remain on Hugging Face and are
 fetched at runtime. Greedy's generated browser runtime is included in its
 standalone web archive; dispatch `release-apps` with `apps=greedy` for a

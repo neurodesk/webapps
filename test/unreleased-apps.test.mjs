@@ -384,19 +384,44 @@ test('buildReleasePlan enforces the same commit rule, ci.release, and published-
   }
 });
 
-test('listRepositoryReleases paginates through gh api and CLI refuses --github-output without --plan', () => {
+test('listRepositoryReleases paginates through gh api with 5xx retries and CLI refuses --github-output without --plan', async () => {
   const pages = [];
+  let page1Fails = 0;
   const firstPage = Array.from({ length: 100 }, (_, i) => ({ tag_name: `app-v0.1.202601${String(i).padStart(2, '0')}` }));
   const secondPage = [{ tag_name: 'last-v0.1.20261231' }];
-  const listed = listRepositoryReleases({
+  const listed = await listRepositoryReleases({
     repo: 'neurodesk/webapps',
+    baseDelayMs: 1,
+    sleep: async () => {},
+    log: () => {},
     gh: (args) => {
       pages.push(args);
-      return JSON.stringify(args[1].endsWith('&page=1') ? firstPage : secondPage);
+      if (args[1].endsWith('&page=1')) {
+        page1Fails += 1;
+        if (page1Fails === 1) throw Object.assign(new Error('gh failed'), { stderr: 'HTTP 502: Bad Gateway' });
+        return JSON.stringify(firstPage);
+      }
+      return JSON.stringify(secondPage);
     },
   });
   assert.equal(listed.length, 101);
-  assert.equal(pages.length, 2);
+  assert.equal(pages.length, 3);
+
+  let forbiddenCalls = 0;
+  await assert.rejects(
+    listRepositoryReleases({
+      repo: 'neurodesk/webapps',
+      baseDelayMs: 1,
+      sleep: async () => {},
+      log: () => {},
+      gh: () => {
+        forbiddenCalls += 1;
+        throw Object.assign(new Error('gh failed'), { stderr: 'HTTP 403: Forbidden' });
+      },
+    }),
+    (error) => /HTTP 403/.test(error.stderr),
+  );
+  assert.equal(forbiddenCalls, 1);
 
   const script = fileURLToPath(new URL('../scripts/unreleased-apps.mjs', import.meta.url));
   const invalid = spawnSync(process.execPath, [script, '--github-output'], { encoding: 'utf8' });

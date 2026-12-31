@@ -12,19 +12,47 @@ import { basename, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { ghErrorSummary, isRetryableGhError, isRetryableHttpStatus } from './lib/github-release.mjs';
 
 const COMMIT_SHA = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/i;
 
 // Total wait ~30 s across 5 retries to absorb GitHub eventual-consistency lag
 // right after create, upload or publish.
 export const DEFAULT_RETRY_DELAYS_MS = Object.freeze([1000, 2000, 4000, 8000, 15000]);
+export const DEFAULT_TRANSIENT_ATTEMPTS = 3;
 
 function isCommitSha(value) {
   return typeof value === 'string' && COMMIT_SHA.test(value);
 }
 
 function firstErrorLine(error) {
-  return String(error?.message || error).trim().split(/\r?\n/)[0];
+  return ghErrorSummary(error);
+}
+
+function isRetryableRestError(error) {
+  if (error && typeof error.status === 'number') {
+    return isRetryableHttpStatus(error.status);
+  }
+  return error instanceof TypeError || isRetryableGhError(error);
+}
+
+async function retryRest(operation, {
+  attempts = DEFAULT_TRANSIENT_ATTEMPTS,
+  retryDelays = DEFAULT_RETRY_DELAYS_MS,
+  sleep = delay,
+  log = console.warn,
+  label = 'GitHub REST',
+} = {}) {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await operation(attempt);
+    } catch (error) {
+      if (attempt >= attempts || !isRetryableRestError(error)) throw error;
+      const waitMs = retryDelays[Math.min(attempt - 1, retryDelays.length - 1)] ?? 1000;
+      log(`${label} failed (${firstErrorLine(error)}); retrying in ${waitMs}ms (attempt ${attempt}/${attempts})`);
+      await sleep(waitMs);
+    }
+  }
 }
 
 export function isUploadedAsset(asset) {
@@ -182,35 +210,44 @@ export async function waitForRelease({
   }
 }
 
-export async function readPublishedReleaseByTag(client, repo, tag) {
-  try {
-    return await client.request('GET', `/repos/${repo}/releases/tags/${encodeURIComponent(tag)}`);
-  } catch (error) {
-    if (error?.status === 404) return null;
-    throw error;
-  }
+export async function readPublishedReleaseByTag(client, repo, tag, retryOptions = {}) {
+  return retryRest(async () => {
+    try {
+      return await client.request('GET', `/repos/${repo}/releases/tags/${encodeURIComponent(tag)}`);
+    } catch (error) {
+      if (error?.status === 404) return null;
+      throw error;
+    }
+  }, { ...retryOptions, label: `GET /repos/${repo}/releases/tags/${tag}` });
 }
 
-async function readReleaseById(client, repo, releaseId) {
-  try {
-    return await client.request('GET', `/repos/${repo}/releases/${encodeURIComponent(String(releaseId))}`);
-  } catch (error) {
-    if (error?.status === 404) return null;
-    throw error;
-  }
+async function readReleaseById(client, repo, releaseId, retryOptions = {}) {
+  return retryRest(async () => {
+    try {
+      return await client.request('GET', `/repos/${repo}/releases/${encodeURIComponent(String(releaseId))}`);
+    } catch (error) {
+      if (error?.status === 404) return null;
+      throw error;
+    }
+  }, { ...retryOptions, label: `GET /repos/${repo}/releases/${releaseId}` });
 }
 
-async function readAssetById(client, repo, assetId) {
-  try {
-    return await client.request('GET', `/repos/${repo}/releases/assets/${encodeURIComponent(String(assetId))}`);
-  } catch (error) {
-    if (error?.status === 404) return null;
-    throw error;
-  }
+async function readAssetById(client, repo, assetId, retryOptions = {}) {
+  return retryRest(async () => {
+    try {
+      return await client.request('GET', `/repos/${repo}/releases/assets/${encodeURIComponent(String(assetId))}`);
+    } catch (error) {
+      if (error?.status === 404) return null;
+      throw error;
+    }
+  }, { ...retryOptions, label: `GET /repos/${repo}/releases/assets/${assetId}` });
 }
 
-export async function readTagCommit(client, repo, tag) {
-  const refs = await client.request('GET', `/repos/${repo}/git/matching-refs/tags/${encodeURIComponent(tag)}`);
+export async function readTagCommit(client, repo, tag, retryOptions = {}) {
+  const refs = await retryRest(
+    () => client.request('GET', `/repos/${repo}/git/matching-refs/tags/${encodeURIComponent(tag)}`),
+    { ...retryOptions, label: `GET /repos/${repo}/git/matching-refs/tags/${tag}` },
+  );
   if (!Array.isArray(refs)) {
     throw new Error(`Unexpected response when checking tag ${tag}`);
   }
@@ -218,7 +255,10 @@ export async function readTagCommit(client, repo, tag) {
   if (!match) return null;
   let object = match.object;
   for (let depth = 0; depth < 10 && object?.type === 'tag'; depth += 1) {
-    const tagObject = await client.request('GET', `/repos/${repo}/git/tags/${encodeURIComponent(object.sha)}`);
+    const tagObject = await retryRest(
+      () => client.request('GET', `/repos/${repo}/git/tags/${encodeURIComponent(object.sha)}`),
+      { ...retryOptions, label: `GET /repos/${repo}/git/tags/${object.sha}` },
+    );
     object = tagObject?.object;
   }
   if (object?.type !== 'commit' || !isCommitSha(object.sha)) {
@@ -265,34 +305,64 @@ async function uploadAndVerifyById({
   local,
   log,
   retryDelays,
+  transientAttempts = DEFAULT_TRANSIENT_ATTEMPTS,
   sleep,
 }) {
-  let uploadError = null;
-  try {
-    await client.uploadAsset(uploadBaseUrl, local);
-  } catch (error) {
-    uploadError = error;
-  }
-  try {
-    const asset = await waitForRelease({
-      read: () => readReleaseById(client, repo, releaseId),
-      check: (release) => {
-        if (!release) return { status: 'retry', message: `${tag}: release #${releaseId} not visible yet after uploading ${local.name}` };
-        const candidate = (release.assets ?? []).find((item) => item.name === local.name);
-        return inspectUploadedAsset(tag, local, candidate);
-      },
-      retryDelays,
-      sleep,
-    });
-    if (uploadError) {
-      log(`${tag}: verified ${local.name} on release #${releaseId} after upload error (${firstErrorLine(uploadError)}): ${local.size} bytes, sha256:${local.sha256}`);
+  const readRetry = { attempts: transientAttempts, retryDelays, sleep, log };
+  for (let attempt = 1; ; attempt += 1) {
+    let uploadError = null;
+    try {
+      await client.uploadAsset(uploadBaseUrl, local);
+    } catch (error) {
+      uploadError = error;
     }
-    return asset;
-  } catch (verifyError) {
-    if (uploadError) {
-      throw new Error(`${tag}: failed to upload ${local.name} (${firstErrorLine(uploadError)}); ${verifyError.message}`);
+    try {
+      const asset = await waitForRelease({
+        read: () => readReleaseById(client, repo, releaseId, readRetry),
+        check: (release) => {
+          if (!release) return { status: 'retry', message: `${tag}: release #${releaseId} not visible yet after uploading ${local.name}` };
+          const candidate = (release.assets ?? []).find((item) => item.name === local.name);
+          return inspectUploadedAsset(tag, local, candidate);
+        },
+        retryDelays,
+        sleep,
+      });
+      if (uploadError) {
+        log(`${tag}: verified ${local.name} on release #${releaseId} after upload error (${firstErrorLine(uploadError)}): ${local.size} bytes, sha256:${local.sha256}`);
+      }
+      return asset;
+    } catch (verifyError) {
+      if (uploadError && isRetryableRestError(uploadError) && attempt < transientAttempts) {
+        const latest = await readReleaseById(client, repo, releaseId, readRetry);
+        const candidate = (latest?.assets ?? []).find((item) => item.name === local.name);
+        if (candidate && isUploadedAsset(candidate)) {
+          if (assetMatchesLocal(candidate, local)) return candidate;
+          throw new Error(`${tag}: failed to upload ${local.name} (${firstErrorLine(uploadError)}); ${verifyError.message}`);
+        }
+        if (candidate && candidate.state === 'starter' && candidate.id != null) {
+          const fresh = await readAssetById(client, repo, candidate.id, readRetry);
+          if (fresh && isUploadedAsset(fresh)) {
+            if (assetMatchesLocal(fresh, local)) return fresh;
+            throw new Error(`${tag}: failed to upload ${local.name} (${firstErrorLine(uploadError)}); ${verifyError.message}`);
+          }
+          if (fresh && fresh.state === 'starter') {
+            await retryRest(
+              () => client.request('DELETE', `/repos/${repo}/releases/assets/${encodeURIComponent(String(candidate.id))}`),
+              { ...readRetry, label: `DELETE starter asset #${candidate.id}` },
+            );
+            log(`${tag}: deleted incomplete starter asset #${candidate.id} (${local.name}) before retrying upload`);
+          }
+        }
+        const waitMs = retryDelays[Math.min(attempt - 1, retryDelays.length - 1)] ?? 1000;
+        log(`${tag}: upload ${local.name} failed (${firstErrorLine(uploadError)}); retrying in ${waitMs}ms (attempt ${attempt}/${transientAttempts})`);
+        await sleep(waitMs);
+        continue;
+      }
+      if (uploadError) {
+        throw new Error(`${tag}: failed to upload ${local.name} (${firstErrorLine(uploadError)}); ${verifyError.message}`);
+      }
+      throw verifyError;
     }
-    throw verifyError;
   }
 }
 
@@ -306,8 +376,10 @@ async function completePublishedRelease({
   localFiles,
   log,
   retryDelays,
+  transientAttempts = DEFAULT_TRANSIENT_ATTEMPTS,
   sleep,
 }) {
+  const readRetry = { attempts: transientAttempts, retryDelays, sleep, log };
   const releaseId = published.id;
   const uploadBaseUrl = stripUploadTemplate(published.upload_url, {
     apiBase: client.apiBase || 'https://api.github.com',
@@ -332,7 +404,7 @@ async function completePublishedRelease({
   }
 
   if (toUpload.length || starterAssets.length) {
-    const tagCommit = await readTagCommit(client, repo, tag);
+    const tagCommit = await readTagCommit(client, repo, tag, readRetry);
     if (tagCommit && tagCommit !== normalizedTarget) {
       throw new Error(
         `${tag}: existing tag points to ${tagCommit}, expected pinned commit ${targetSha}; `
@@ -344,24 +416,27 @@ async function completePublishedRelease({
         throw new Error(`${tag}: incomplete asset ${local.name} (state=${asset.state}) has no asset id`);
       }
       // Read the asset by ID directly before deleting to guarantee we never delete an uploaded file.
-      const fresh = await readAssetById(client, repo, asset.id);
+      const fresh = await readAssetById(client, repo, asset.id, readRetry);
       if (fresh && isUploadedAsset(fresh)) {
         log(`${tag}: asset #${asset.id} (${local.name}) is now uploaded; keeping existing file`);
         kept.push(local.name);
         continue;
       }
       if (fresh && fresh.state === 'starter') {
-        await client.request('DELETE', `/repos/${repo}/releases/assets/${encodeURIComponent(String(asset.id))}`);
+        await retryRest(
+          () => client.request('DELETE', `/repos/${repo}/releases/assets/${encodeURIComponent(String(asset.id))}`),
+          { ...readRetry, label: `DELETE starter asset #${asset.id}` },
+        );
         log(`${tag}: deleted incomplete starter asset #${asset.id} (${local.name}) before uploading`);
       } else if (fresh) {
         throw new Error(`${tag}: refusing to delete asset #${asset.id} (${local.name}) in unexpected state ${fresh.state}`);
       }
-      await uploadAndVerifyById({ client, repo, tag, releaseId, uploadBaseUrl, local, log, retryDelays, sleep });
+      await uploadAndVerifyById({ client, repo, tag, releaseId, uploadBaseUrl, local, log, retryDelays, transientAttempts, sleep });
       log(`${tag}: uploaded ${local.name} to published release #${releaseId} (${local.size} bytes, sha256:${local.sha256})`);
       uploaded.push(local.name);
     }
     for (const local of toUpload) {
-      await uploadAndVerifyById({ client, repo, tag, releaseId, uploadBaseUrl, local, log, retryDelays, sleep });
+      await uploadAndVerifyById({ client, repo, tag, releaseId, uploadBaseUrl, local, log, retryDelays, transientAttempts, sleep });
       log(`${tag}: added missing ${local.name} to published release #${releaseId} (${local.size} bytes, sha256:${local.sha256})`);
       uploaded.push(local.name);
     }
@@ -370,8 +445,11 @@ async function completePublishedRelease({
   return { status: uploaded.length ? 'added' : 'unchanged', tag, releaseId, kept, uploaded };
 }
 
-async function reportExistingDrafts({ client, repo, tag, notice }) {
-  const listed = await client.request('GET', `/repos/${repo}/releases?per_page=100&page=1`);
+async function reportExistingDrafts({ client, repo, tag, notice, retryOptions }) {
+  const listed = await retryRest(
+    () => client.request('GET', `/repos/${repo}/releases?per_page=100&page=1`),
+    { ...retryOptions, label: `GET /repos/${repo}/releases` },
+  );
   if (!Array.isArray(listed)) return;
   const drafts = listed.filter((release) => release?.draft === true && release?.tag_name === tag);
   for (const draft of drafts) {
@@ -397,6 +475,7 @@ export async function publishRelease({
     log(message);
   },
   retryDelays = DEFAULT_RETRY_DELAYS_MS,
+  transientAttempts = DEFAULT_TRANSIENT_ATTEMPTS,
   sleep = delay,
 }) {
   if (!tag) throw new Error('Release --tag is required');
@@ -410,6 +489,7 @@ export async function publishRelease({
     throw new Error('At least one release file is required');
   }
   const rest = client ?? createGitHubRestClient();
+  const readRetry = { attempts: transientAttempts, retryDelays, sleep, log };
   const localFiles = await Promise.all(files.map(hashFile));
   const seenNames = new Set();
   for (const local of localFiles) {
@@ -422,8 +502,8 @@ export async function publishRelease({
   const normalizedTarget = targetSha.toLowerCase();
 
   // 1. Check whether a published release already exists for this tag.
-  //    HTTP 404 = not published; any other error stops immediately.
-  const existingPublished = await readPublishedReleaseByTag(rest, repo, tag);
+  //    HTTP 404 = not published; transient 5xx/429/transport errors retry; client errors stop immediately.
+  const existingPublished = await readPublishedReleaseByTag(rest, repo, tag, readRetry);
   if (existingPublished) {
     return completePublishedRelease({
       client: rest,
@@ -435,12 +515,13 @@ export async function publishRelease({
       localFiles,
       log,
       retryDelays,
+      transientAttempts,
       sleep,
     });
   }
 
   // 2. Not published: verify tag is absent or points to the pinned commit.
-  const initialTagCommit = await readTagCommit(rest, repo, tag);
+  const initialTagCommit = await readTagCommit(rest, repo, tag, readRetry);
   if (initialTagCommit && initialTagCommit !== normalizedTarget) {
     throw new Error(
       `${tag}: existing tag points to ${initialTagCommit}, expected pinned commit ${targetSha}; `
@@ -452,7 +533,7 @@ export async function publishRelease({
   }
 
   // 3. Report any pre-existing drafts for this tag without touching them.
-  await reportExistingDrafts({ client: rest, repo, tag, notice });
+  await reportExistingDrafts({ client: rest, repo, tag, notice, retryOptions: readRetry });
 
   // 4. Create a fresh draft release and keep its release ID.
   //    Note: target_commitish is the pinned commit (confirmed working on historical commits
@@ -467,32 +548,58 @@ export async function publishRelease({
     ...(latest === false ? { make_latest: 'false' } : {}),
   };
   let created;
-  try {
-    created = await rest.request('POST', `/repos/${repo}/releases`, { body: createPayload });
-  } catch (error) {
-    if (isAlreadyExistsError(error, 'tag_name')) {
-      const concurrent = await waitForRelease({
-        read: () => readPublishedReleaseByTag(rest, repo, tag),
-        check: (release) => (release
-          ? { status: 'ok', value: release }
-          : { status: 'retry', message: `${tag}: published release reported as already_exists is not visible yet` }),
-        retryDelays,
-        sleep,
-      });
-      return completePublishedRelease({
-        client: rest,
-        repo,
-        tag,
-        targetSha,
-        normalizedTarget,
-        published: concurrent,
-        localFiles,
-        log,
-        retryDelays,
-        sleep,
-      });
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      created = await rest.request('POST', `/repos/${repo}/releases`, { body: createPayload });
+      break;
+    } catch (error) {
+      if (isAlreadyExistsError(error, 'tag_name')) {
+        const concurrent = await waitForRelease({
+          read: () => readPublishedReleaseByTag(rest, repo, tag, readRetry),
+          check: (release) => (release
+            ? { status: 'ok', value: release }
+            : { status: 'retry', message: `${tag}: published release reported as already_exists is not visible yet` }),
+          retryDelays,
+          sleep,
+        });
+        return completePublishedRelease({
+          client: rest,
+          repo,
+          tag,
+          targetSha,
+          normalizedTarget,
+          published: concurrent,
+          localFiles,
+          log,
+          retryDelays,
+          transientAttempts,
+          sleep,
+        });
+      }
+      if (isRetryableRestError(error) && attempt < transientAttempts) {
+        const waitMs = retryDelays[Math.min(attempt - 1, retryDelays.length - 1)] ?? 1000;
+        log(`${tag}: POST /releases failed (${firstErrorLine(error)}); retrying in ${waitMs}ms (attempt ${attempt}/${transientAttempts})`);
+        await sleep(waitMs);
+        const concurrent = await readPublishedReleaseByTag(rest, repo, tag, readRetry);
+        if (concurrent) {
+          return completePublishedRelease({
+            client: rest,
+            repo,
+            tag,
+            targetSha,
+            normalizedTarget,
+            published: concurrent,
+            localFiles,
+            log,
+            retryDelays,
+            transientAttempts,
+            sleep,
+          });
+        }
+        continue;
+      }
+      throw error;
     }
-    throw error;
   }
 
   const draftId = created?.id;
@@ -506,7 +613,7 @@ export async function publishRelease({
   });
 
   await waitForRelease({
-    read: () => readReleaseById(rest, repo, draftId),
+    read: () => readReleaseById(rest, repo, draftId, readRetry),
     check: (release) => (release
       ? { status: 'ok', value: release }
       : { status: 'retry', message: `${tag}: draft release #${draftId} is not visible yet after creation` }),
@@ -526,6 +633,7 @@ export async function publishRelease({
       local,
       log,
       retryDelays,
+      transientAttempts,
       sleep,
     });
     uploaded.push(local.name);
@@ -533,7 +641,7 @@ export async function publishRelease({
 
   // Verify every local file on our draft ID before publishing.
   await waitForRelease({
-    read: () => readReleaseById(rest, repo, draftId),
+    read: () => readReleaseById(rest, repo, draftId, readRetry),
     check: (release) => {
       if (!release) return { status: 'retry', message: `${tag}: draft release #${draftId} is not visible yet` };
       for (const local of localFiles) {
@@ -548,7 +656,7 @@ export async function publishRelease({
   });
 
   // 6. Re-verify the tag once more immediately before publishing.
-  const prePublishTagCommit = await readTagCommit(rest, repo, tag);
+  const prePublishTagCommit = await readTagCommit(rest, repo, tag, readRetry);
   if (prePublishTagCommit && prePublishTagCommit !== normalizedTarget) {
     throw new Error(
       `${tag}: tag now points to ${prePublishTagCommit}, expected pinned commit ${targetSha}; `
@@ -556,40 +664,84 @@ export async function publishRelease({
     );
   }
 
-  // 7. Publish our own draft by ID.
+  // 7. Publish our own draft by ID (retrying transient 5xx/429/transport errors if still draft).
   const publishPayload = {
     draft: false,
     target_commitish: targetSha,
     ...(latest === false ? { make_latest: 'false' } : {}),
   };
   let publishError = null;
-  try {
-    await rest.request('PATCH', `/repos/${repo}/releases/${encodeURIComponent(String(draftId))}`, { body: publishPayload });
-  } catch (error) {
-    if (isAlreadyExistsError(error, 'tag_name')) {
-      log(`${tag}: another release was published before draft #${draftId}; checking the published release`);
-      const concurrent = await waitForRelease({
-        read: () => readPublishedReleaseByTag(rest, repo, tag),
-        check: (release) => (release
-          ? { status: 'ok', value: release }
-          : { status: 'retry', message: `${tag}: concurrent published release is not visible yet` }),
-        retryDelays,
-        sleep,
-      });
-      return completePublishedRelease({
-        client: rest,
-        repo,
-        tag,
-        targetSha,
-        normalizedTarget,
-        published: concurrent,
-        localFiles,
-        log,
-        retryDelays,
-        sleep,
-      });
+  for (let attempt = 1; ; attempt += 1) {
+    publishError = null;
+    try {
+      await rest.request('PATCH', `/repos/${repo}/releases/${encodeURIComponent(String(draftId))}`, { body: publishPayload });
+      break;
+    } catch (error) {
+      if (isAlreadyExistsError(error, 'tag_name')) {
+        log(`${tag}: another release was published before draft #${draftId}; checking the published release`);
+        const concurrent = await waitForRelease({
+          read: () => readPublishedReleaseByTag(rest, repo, tag, readRetry),
+          check: (release) => (release
+            ? { status: 'ok', value: release }
+            : { status: 'retry', message: `${tag}: concurrent published release is not visible yet` }),
+          retryDelays,
+          sleep,
+        });
+        return completePublishedRelease({
+          client: rest,
+          repo,
+          tag,
+          targetSha,
+          normalizedTarget,
+          published: concurrent,
+          localFiles,
+          log,
+          retryDelays,
+          transientAttempts,
+          sleep,
+        });
+      }
+      publishError = error;
+      if (isRetryableRestError(error) && attempt < transientAttempts) {
+        const waitMs = retryDelays[Math.min(attempt - 1, retryDelays.length - 1)] ?? 1000;
+        log(`${tag}: PATCH draft #${draftId} failed (${firstErrorLine(error)}); checking release state in ${waitMs}ms (attempt ${attempt}/${transientAttempts})`);
+        await sleep(waitMs);
+        const [byId, byTag] = await Promise.all([
+          readReleaseById(rest, repo, draftId, readRetry),
+          readPublishedReleaseByTag(rest, repo, tag, readRetry),
+        ]);
+        if (byTag && byTag.id !== draftId) {
+          log(`${tag}: release #${byTag.id} was published in the meantime; reconciling missing assets`);
+          return completePublishedRelease({
+            client: rest,
+            repo,
+            tag,
+            targetSha,
+            normalizedTarget,
+            published: byTag,
+            localFiles,
+            log,
+            retryDelays,
+            transientAttempts,
+            sleep,
+          });
+        }
+        if (byTag || (byId && !byId.draft)) {
+          break;
+        }
+        if (byId && byId.draft) {
+          const retryTagCommit = await readTagCommit(rest, repo, tag, readRetry);
+          if (retryTagCommit && retryTagCommit !== normalizedTarget) {
+            throw new Error(
+              `${tag}: tag now points to ${retryTagCommit}, expected pinned commit ${targetSha}; `
+              + `leaving draft #${draftId} unpublished`,
+            );
+          }
+          continue;
+        }
+      }
+      break;
     }
-    publishError = error;
   }
 
   // 8. Verify by ID and by tag (handles both eventual consistency and HTTP 500 after publish succeeded).
@@ -597,8 +749,8 @@ export async function publishRelease({
     const confirmed = await waitForRelease({
       read: async () => {
         const [byId, byTag] = await Promise.all([
-          readReleaseById(rest, repo, draftId),
-          readPublishedReleaseByTag(rest, repo, tag),
+          readReleaseById(rest, repo, draftId, readRetry),
+          readPublishedReleaseByTag(rest, repo, tag, readRetry),
         ]);
         return { byId, byTag };
       },
@@ -632,6 +784,7 @@ export async function publishRelease({
         localFiles,
         log,
         retryDelays,
+        transientAttempts,
         sleep,
       });
     }
@@ -651,26 +804,32 @@ export async function publishRelease({
 }
 
 if (process.argv[1] && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
-  const { values, positionals } = parseArgs({
-    allowPositionals: true,
-    options: {
-      tag: { type: 'string' },
-      target: { type: 'string' },
-      title: { type: 'string' },
-      'notes-file': { type: 'string' },
-      'generate-notes': { type: 'boolean', default: false },
-      'not-latest': { type: 'boolean', default: false },
-      repo: { type: 'string' },
-    },
-  });
-  await publishRelease({
-    tag: values.tag,
-    targetSha: values.target,
-    title: values.title,
-    notesFile: values['notes-file'] || null,
-    generateNotes: values['generate-notes'],
-    latest: !values['not-latest'],
-    files: positionals,
-    repo: values.repo || process.env.GITHUB_REPOSITORY || 'neurodesk/webapps',
-  });
+  try {
+    const { values, positionals } = parseArgs({
+      allowPositionals: true,
+      options: {
+        tag: { type: 'string' },
+        target: { type: 'string' },
+        title: { type: 'string' },
+        'notes-file': { type: 'string' },
+        'generate-notes': { type: 'boolean', default: false },
+        'not-latest': { type: 'boolean', default: false },
+        repo: { type: 'string' },
+      },
+    });
+    await publishRelease({
+      tag: values.tag,
+      targetSha: values.target,
+      title: values.title,
+      notesFile: values['notes-file'] || null,
+      generateNotes: values['generate-notes'],
+      latest: !values['not-latest'],
+      files: positionals,
+      repo: values.repo || process.env.GITHUB_REPOSITORY || 'neurodesk/webapps',
+    });
+  } catch (error) {
+    if (error?.stderr) process.stderr.write(String(error.stderr));
+    console.error(error?.message ?? String(error));
+    process.exitCode = 1;
+  }
 }

@@ -1,3 +1,52 @@
+import { execFileSync } from 'node:child_process';
+import { setTimeout as delay } from 'node:timers/promises';
+
+const RETRYABLE_GH_ERROR = /HTTP 5\d\d|HTTP 429|rate limit|secondary rate limit|timed out|timeout|ECONNRESET|ECONNREFUSED|ETIMEDOUT|EAI_AGAIN|connection reset|connection refused|stream error|\bEOF\b|broken pipe|TLS handshake/i;
+const RETRYABLE_HTTP_STATUS = new Set([408, 429]);
+
+function errorText(error) {
+  return [error?.stderr, error?.stdout, error?.message, error?.cause?.message, error?.code]
+    .filter((value) => value != null && value !== '')
+    .map(String)
+    .join('\n');
+}
+
+export function ghErrorSummary(error) {
+  const text = String(error?.stderr ?? '').trim() || String(error?.message ?? error ?? '').trim();
+  return text.split(/\r?\n/)[0] || 'unknown error';
+}
+
+export function isRetryableGhError(error) {
+  return RETRYABLE_GH_ERROR.test(errorText(error));
+}
+
+export function isRetryableHttpStatus(status) {
+  return typeof status === 'number' && (status >= 500 || RETRYABLE_HTTP_STATUS.has(status));
+}
+
+export function runGh(args, { exec = execFileSync, maxBuffer = 64 * 1024 * 1024 } = {}) {
+  return exec('gh', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer }).trim();
+}
+
+export async function retryGh(operation, {
+  attempts = 5,
+  baseDelayMs = 5000,
+  sleep = delay,
+  log = console.warn,
+  label = 'gh',
+} = {}) {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await operation(attempt);
+    } catch (error) {
+      if (attempt >= attempts || !isRetryableGhError(error)) throw error;
+      const waitMs = baseDelayMs * attempt;
+      log(`${label} failed (${ghErrorSummary(error)}); retrying in ${waitMs}ms (attempt ${attempt}/${attempts})`);
+      await sleep(waitMs);
+    }
+  }
+}
+
 export function readDraftRelease(gh, tag) {
   let output;
   try {

@@ -637,7 +637,7 @@ test('the catalog workflow computes without write access and publishes without r
 });
 
 test('the scripts release jobs run without installing dependencies import only Node built-ins', async () => {
-  const pending = ['../scripts/dispatch-native-release.mjs', '../scripts/apply-catalog-update.mjs', '../scripts/verify-catalog-update.mjs', '../scripts/check-native-receipts.mjs', '../scripts/verify-compute-release.mjs', '../scripts/compute-release-notes.mjs'].map((path) => new URL(path, import.meta.url));
+  const pending = ['../scripts/dispatch-native-release.mjs', '../scripts/release-upload.mjs', '../scripts/apply-catalog-update.mjs', '../scripts/verify-catalog-update.mjs', '../scripts/check-native-receipts.mjs', '../scripts/verify-compute-release.mjs', '../scripts/compute-release-notes.mjs'].map((path) => new URL(path, import.meta.url));
   const seen = new Set();
   while (pending.length) {
     const url = pending.pop();
@@ -649,7 +649,7 @@ test('the scripts release jobs run without installing dependencies import only N
       else assert.match(specifier, /^node:/, `${url.pathname} imports ${specifier}, which the release job does not install`);
     }
   }
-  assert.ok(seen.size >= 6);
+  assert.ok(seen.size >= 7);
 });
 
 test('an external release is linked from its pins, never imported or dispatched here', async () => {

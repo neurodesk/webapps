@@ -1,7 +1,7 @@
 import test from 'node:test';
 import { execFileSync } from 'node:child_process';
 import assert from 'node:assert/strict';
-import { isPublishedSuiteMatch, readDraftRelease, readExistingRelease, readPublishedSuite, resolveExistingReleaseAction } from '../scripts/lib/github-release.mjs';
+import { isPublishedSuiteMatch, isRetryableHttpStatus, readDraftRelease, readExistingRelease, readPublishedSuite, resolveExistingReleaseAction, retryGh } from '../scripts/lib/github-release.mjs';
 
 test('only a missing GitHub release permits creation; failures remain actionable', () => {
   const missing = Object.assign(new Error('gh failed'), { stderr: 'release not found' });
@@ -97,4 +97,46 @@ test('default execFileSync options preserve release stderr and child exit status
   const gh = () => execFileSync(process.execPath, ['-e', 'process.stderr.write("release not found"); process.exit(1);'], { encoding: 'utf8' }).trim();
   assert.equal(readDraftRelease(gh, 'new-tag'), null);
   assert.throws(() => execFileSync(process.execPath, ['-e', 'process.exit(1);'], { encoding: 'utf8' }), error => error.status === 1);
+});
+
+test('retryGh retries transient GitHub and transport errors with backoff and stops on client errors', async () => {
+  const ghError = (stderr) => Object.assign(new Error(`gh failed: ${stderr}`), { stderr });
+  assert.equal(isRetryableHttpStatus(500), true);
+  assert.equal(isRetryableHttpStatus(502), true);
+  assert.equal(isRetryableHttpStatus(429), true);
+  assert.equal(isRetryableHttpStatus(408), true);
+  assert.equal(isRetryableHttpStatus(403), false);
+  assert.equal(isRetryableHttpStatus(404), false);
+
+  const sleeps = [];
+  let calls = 0;
+  const result = await retryGh(() => {
+    calls += 1;
+    if (calls === 1) throw ghError('HTTP 500 (https://api.github.com/repos/neurodesk/webapps/releases/504745157)');
+    if (calls === 2) throw ghError('HTTP 502: Bad Gateway');
+    return 'ok';
+  }, { attempts: 4, baseDelayMs: 100, sleep: async (ms) => { sleeps.push(ms); }, log: () => {} });
+  assert.equal(result, 'ok');
+  assert.equal(calls, 3);
+  assert.deepEqual(sleeps, [100, 200]);
+
+  let clientCalls = 0;
+  await assert.rejects(
+    retryGh(() => {
+      clientCalls += 1;
+      throw ghError('HTTP 403: Resource not accessible by integration');
+    }, { attempts: 4, baseDelayMs: 100, sleep: async () => {}, log: () => {} }),
+    /HTTP 403/,
+  );
+  assert.equal(clientCalls, 1);
+
+  let exhaustedCalls = 0;
+  await assert.rejects(
+    retryGh(() => {
+      exhaustedCalls += 1;
+      throw ghError('HTTP 503: Service Unavailable');
+    }, { attempts: 3, baseDelayMs: 50, sleep: async () => {}, log: () => {} }),
+    /HTTP 503/,
+  );
+  assert.equal(exhaustedCalls, 3);
 });
