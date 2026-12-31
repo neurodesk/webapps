@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "id": "bd-006c950b",
-  "revision": 3,
-  "stateRevision": 3,
+  "revision": 4,
+  "stateRevision": 4,
   "title": "simcortex: remove unused binaryErosion function",
   "summary": "binaryErosion is exported from src/compute/geometry/volume.ts, but a complete app search finds only its declaration. It has no internal callers, tests or imports, so the whole function and its doc comment can be removed.",
   "kind": "maintenance",
@@ -39,6 +39,11 @@
       "at": "2026-12-30T11:56:10.640Z",
       "actor": "gh-aw/beads-pr-worker",
       "note": "Draft PR #1473 opened (beads/bd-006c950b-simcortex-9b57ea70eb3438c7, 1 file(s)): https://github.com/neurodesk/webapps/pull/1473"
+    },
+    {
+      "at": "2026-12-31T02:09:53.549Z",
+      "actor": "ubuntu",
+      "note": "Closed: Removed unused binaryErosion function in apps/simcortex/src/compute/geometry/volume.ts"
     },
     {
       "at": "2026-12-31T02:10:24.310Z",
