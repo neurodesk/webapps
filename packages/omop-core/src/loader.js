@@ -967,6 +967,7 @@ export async function loadOmopFiles(files, { allowedTables = null, onProgress = 
   const formats = new Set();
 
   const rawItems = [];
+  let cumulativeDecompressedBytes = 0;
   let skippedKnownTable = false;
   const tableExts = new Set(['csv', 'tsv', 'csv.gz', 'tsv.gz', 'parquet']);
   for (let fileIndex = 0; fileIndex < inputList.length; fileIndex += 1) {
@@ -979,12 +980,14 @@ export async function loadOmopFiles(files, { allowedTables = null, onProgress = 
     if (ext === 'zip') {
       formats.add('zip');
       const archiveKey = `${fileIndex}:${file.name}`;
-      const unpacked = unpackZip(bytes, file.name, allowedTableSet, maxDecompressedBytes, {
+      const remainingZipBytes = Math.max(0, maxDecompressedBytes - cumulativeDecompressedBytes);
+      const unpacked = unpackZip(bytes, file.name, allowedTableSet, remainingZipBytes, {
         onSkippedEntry(tbl, entryExt) {
           if (isKnownOmopTable(tbl) && tableExts.has(entryExt)) skippedKnownTable = true;
         },
       });
       for (const item of unpacked) {
+        cumulativeDecompressedBytes += item.bytes.byteLength;
         rawItems.push({ ...item, archiveKey, archiveLabel: file.name });
       }
     } else {
@@ -993,37 +996,39 @@ export async function loadOmopFiles(files, { allowedTables = null, onProgress = 
   }
 
   // Refuse selecting multiple ZIP archives that contain overlapping tables
-  const archiveByTable = new Map();
-  const archiveConflicts = [];
-  let conflictArchives = null;
-  for (const item of rawItems) {
-    if (!item.archiveKey) continue;
-    const ext = fileExtension(item.name);
-    if (ext === 'json' || ext === 'ndjson' || ext === 'ndjson.gz') continue;
-    const tbl = normalizeTableName(item.name);
-    if (!tbl || !shouldKeepTable(tbl, allowedTableSet)) continue;
-    const prev = archiveByTable.get(tbl);
-    if (!prev) {
-      archiveByTable.set(tbl, { archiveKey: item.archiveKey, archiveLabel: item.archiveLabel });
-    } else if (prev.archiveKey !== item.archiveKey) {
-      if (!archiveConflicts.includes(tbl)) archiveConflicts.push(tbl);
-      if (!conflictArchives) conflictArchives = [prev.archiveLabel, item.archiveLabel];
+  if (!_probeSlashOrder) {
+    const archiveByTable = new Map();
+    const archiveConflicts = [];
+    let conflictArchives = null;
+    for (const item of rawItems) {
+      if (!item.archiveKey) continue;
+      const ext = fileExtension(item.name);
+      if (ext === 'json' || ext === 'ndjson' || ext === 'ndjson.gz') continue;
+      const tbl = normalizeTableName(item.name);
+      if (!tbl || !shouldKeepTable(tbl, allowedTableSet)) continue;
+      const prev = archiveByTable.get(tbl);
+      if (!prev) {
+        archiveByTable.set(tbl, { archiveKey: item.archiveKey, archiveLabel: item.archiveLabel });
+      } else if (prev.archiveKey !== item.archiveKey) {
+        if (!archiveConflicts.includes(tbl)) archiveConflicts.push(tbl);
+        if (!conflictArchives) conflictArchives = [prev.archiveLabel, item.archiveLabel];
+      }
     }
-  }
-  if (archiveConflicts.length) {
-    const previewList = archiveConflicts.slice(0, 5).join(', ');
-    const more = archiveConflicts.length > 5 ? ` (+${archiveConflicts.length - 5} more)` : '';
-    throw new Error(
-      `Duplicate OMOP tables found across multiple archives (${conflictArchives[0]} and ${conflictArchives[1]}: ${previewList}${more}). Load one CDM archive at a time.`,
-    );
+    if (archiveConflicts.length) {
+      const previewList = archiveConflicts.slice(0, 5).join(', ');
+      const more = archiveConflicts.length > 5 ? ` (+${archiveConflicts.length - 5} more)` : '';
+      throw new Error(
+        `Duplicate OMOP tables found across multiple archives (${conflictArchives[0]} and ${conflictArchives[1]}: ${previewList}${more}). Load one CDM archive at a time.`,
+      );
+    }
   }
 
   const duplicateMeta = new Map();
-  let cumulativeGzipBytes = 0;
   for (let i = 0; i < rawItems.length; i += 1) {
     const item = rawItems[i];
     const ext = fileExtension(item.name);
     if (ext === 'json') {
+      if (_probeSlashOrder) continue;
       formats.add('json');
       try {
         const parsed = JSON.parse(decodeTextBytes(item.bytes));
@@ -1034,10 +1039,11 @@ export async function loadOmopFiles(files, { allowedTables = null, onProgress = 
       continue;
     }
     if (ext === 'ndjson' || ext === 'ndjson.gz') {
+      if (_probeSlashOrder) continue;
       formats.add('ndjson');
-      const remaining = Math.max(0, maxDecompressedBytes - cumulativeGzipBytes);
+      const remaining = Math.max(0, maxDecompressedBytes - cumulativeDecompressedBytes);
       const rawBytes = ext === 'ndjson.gz' ? safeGunzip(item.bytes, item.name, remaining) : item.bytes;
-      if (ext === 'ndjson.gz') cumulativeGzipBytes += rawBytes.byteLength;
+      if (ext === 'ndjson.gz') cumulativeDecompressedBytes += rawBytes.byteLength;
       const lines = decodeTextBytes(rawBytes).split(/\r?\n/);
       const records = [];
       for (const line of lines) {
@@ -1065,31 +1071,37 @@ export async function loadOmopFiles(files, { allowedTables = null, onProgress = 
     }
 
     if (ext === 'csv' || ext === 'tsv' || ext === 'csv.gz' || ext === 'tsv.gz') {
-      const remaining = Math.max(0, maxDecompressedBytes - cumulativeGzipBytes);
-      const rawBytes = ext.endsWith('.gz') ? safeGunzip(item.bytes, item.name, remaining) : item.bytes;
-      if (ext.endsWith('.gz')) cumulativeGzipBytes += rawBytes.byteLength;
-      const text = decodeTextBytes(rawBytes);
-      const sniffed = sniffDelimiter(text, ext.startsWith('tsv') ? '\t' : ',');
-      formats.add(sniffed.delimiter === '\t' ? 'tsv' : 'csv');
-      const preserveUpperNa = VOCAB_CODE_TABLES.has(tableName);
-      const parsed = parseDelimited(text, sniffed.delimiter, {
-        quoteNone: sniffed.quoteNone,
-        preserveUpperNa,
-      });
-      if (parsed.columns.length) {
-        validateParsedTable(tableName, parsed.columns, item.sourceName);
-        mergeParsedTable(
-          tables,
-          {
-            name: tableName,
-            columns: parsed.columns,
-            rows: parsed.rows,
-            sourceName: item.sourceName,
-            format: sniffed.delimiter === '\t' ? 'tsv' : 'csv',
-          },
-          duplicateMeta,
-          warnings,
-        );
+      try {
+        const remaining = Math.max(0, maxDecompressedBytes - cumulativeDecompressedBytes);
+        const rawBytes = ext.endsWith('.gz') ? safeGunzip(item.bytes, item.name, remaining) : item.bytes;
+        if (ext.endsWith('.gz')) cumulativeDecompressedBytes += rawBytes.byteLength;
+        const text = decodeTextBytes(rawBytes);
+        const sniffed = sniffDelimiter(text, ext.startsWith('tsv') ? '\t' : ',');
+        formats.add(sniffed.delimiter === '\t' ? 'tsv' : 'csv');
+        const preserveUpperNa = VOCAB_CODE_TABLES.has(tableName);
+        const parsed = parseDelimited(text, sniffed.delimiter, {
+          quoteNone: sniffed.quoteNone,
+          preserveUpperNa,
+        });
+        if (parsed.columns.length) {
+          validateParsedTable(tableName, parsed.columns, item.sourceName);
+          mergeParsedTable(
+            tables,
+            {
+              name: tableName,
+              columns: parsed.columns,
+              rows: parsed.rows,
+              sourceName: item.sourceName,
+              format: sniffed.delimiter === '\t' ? 'tsv' : 'csv',
+            },
+            duplicateMeta,
+            warnings,
+          );
+        }
+      } catch (err) {
+        if (!_probeSlashOrder || /decompressed workspace limit/i.test(err?.message ?? '')) {
+          throw err;
+        }
       }
     } else if (ext === 'parquet') {
       formats.add('parquet');
@@ -1101,10 +1113,18 @@ export async function loadOmopFiles(files, { allowedTables = null, onProgress = 
   }
 
   if (parquetQueue.length) {
-    const pqTables = await readParquetTablesWithDuckDb(parquetQueue, onProgress);
-    for (const tbl of pqTables) {
-      validateParsedTable(tbl.name, tbl.columns, tbl.sourceName);
-      mergeParsedTable(tables, tbl, duplicateMeta, warnings);
+    try {
+      const pqTables = await readParquetTablesWithDuckDb(parquetQueue, onProgress);
+      for (const tbl of pqTables) {
+        try {
+          validateParsedTable(tbl.name, tbl.columns, tbl.sourceName);
+          mergeParsedTable(tables, tbl, duplicateMeta, warnings);
+        } catch (err) {
+          if (!_probeSlashOrder) throw err;
+        }
+      }
+    } catch (err) {
+      if (!_probeSlashOrder) throw err;
     }
   }
 

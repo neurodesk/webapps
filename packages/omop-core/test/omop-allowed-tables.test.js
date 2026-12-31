@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { strToU8, zipSync } from 'fflate';
+import { gzipSync, strToU8, zipSync } from 'fflate';
 import { loadOmopFiles } from '../src/loader.js';
 import { runUtilizationProfile } from '../src/utilization.js';
 import { runSurvivalAnalysis } from '../src/survival.js';
@@ -231,7 +231,7 @@ test('allowedTables preserves bundle-wide slash-date order evidence from exclude
     fullDup.tables.visit_occurrence.rows,
   );
 
-  // Decompression budget must be respected across retained + excluded tables when fallback runs.
+  // Decompression budget must be respected across retained + excluded tables (single ZIP, multi-ZIP, and ZIP+GZIP).
   const tightZip = makeZipFile('tight-slash.zip', {
     'visit_occurrence.csv': 'visit_occurrence_id,person_id,visit_concept_id,visit_start_date,visit_end_date\n1,1,9201,01/05/2020,03/05/2020\n',
     'measurement.csv': 'measurement_id,person_id,measurement_concept_id,measurement_date\n1,1,3004249,25/01/2020\n',
@@ -240,6 +240,36 @@ test('allowedTables preserves bundle-wide slash-date order evidence from exclude
     loadOmopFiles([tightZip], { allowedTables: new Set(['visit_occurrence']), maxDecompressedBytes: 120 }),
     /exceeds the decompressed workspace limit/,
   );
+
+  const zipPartA = makeZipFile('part-a.zip', {
+    'visit_occurrence.csv': 'visit_occurrence_id,person_id,visit_concept_id,visit_start_date,visit_end_date\n1,1,9201,01/05/2020,03/05/2020\n',
+  });
+  const zipPartB = makeZipFile('part-b.zip', {
+    'measurement.csv': 'measurement_id,person_id,measurement_concept_id,measurement_date\n1,1,3004249,25/01/2020\n',
+  });
+  await assert.rejects(
+    loadOmopFiles([zipPartA, zipPartB], { allowedTables: new Set(['visit_occurrence']), maxDecompressedBytes: 120 }),
+    /exceeds the decompressed workspace limit/,
+  );
+
+  const gzBytes = gzipSync(strToU8('measurement_id,person_id,measurement_concept_id,measurement_date\n1,1,3004249,25/01/2020\n'));
+  const gzMeas = {
+    name: 'measurement.csv.gz',
+    size: gzBytes.byteLength,
+    arrayBuffer: async () => gzBytes.buffer.slice(gzBytes.byteOffset, gzBytes.byteOffset + gzBytes.byteLength),
+  };
+  await assert.rejects(
+    loadOmopFiles([zipPartA, gzMeas], { allowedTables: new Set(['visit_occurrence']), maxDecompressedBytes: 120 }),
+    /exceeds the decompressed workspace limit/,
+  );
+
+  // Malformed excluded tables must not abort a filtered import when slash-date probing runs.
+  const vocabWithCorruptNote = makeZipFile('vocab-corrupt-note.zip', {
+    'concept.csv': 'concept_id,concept_name,domain_id,vocabulary_id,concept_class_id,concept_code,valid_start_date,valid_end_date\n9201,Inpatient,Visit,Visit,Visit,IP,01/05/2020,12/12/2099\n',
+    'note.csv': 'not_an_omop_header\n\u0000broken\n',
+  });
+  const loadedVocab = await loadOmopFiles([vocabWithCorruptNote], { allowedTables: new Set(['concept']) });
+  assert.deepEqual(loadedVocab.tableNames, ['concept']);
 });
 
 test('omop-utilization allowedTables skips unrelated tables and preserves exact scientific output', async () => {
