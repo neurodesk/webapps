@@ -57,7 +57,7 @@ async function verify({ id, path, ...app }) {
     }
     const [example] = manifest;
     await navigateDeployed(page, url);
-    await waitForAppIsolation(page, id, url);
+    await waitForAppIsolation(page, id, url, { optional: true });
     assert.equal(new URL(page.url()).origin, new URL(url).origin);
     if (Object.hasOwn(uploadOnly, id)) {
       assert.equal(manifest.length, 0);

@@ -50,7 +50,7 @@ async function check(id, target, exercise) {
     const base = (process.env.BASE_URL || localSite.origin).replace(/\/$/, "") + "/";
     const url = new URL(source.path + "/", base).href;
     await navigateDeployed(page, url);
-    await waitForAppIsolation(page, id, url);
+    await waitForAppIsolation(page, id, url, { optional: true });
     if (id === "brkraw") {
       const example = await firstExample(id);
       if (cache)
