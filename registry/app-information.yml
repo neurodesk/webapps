@@ -8239,3 +8239,45 @@ apps:
         title: NiiVue
         reference: "NiiVue Contributors. NiiVue: a WebGL2 medical image viewer [Computer software]."
         url: https://github.com/niivue/niivue
+
+  shim-toolbox:
+    about:
+      - "Shimming Toolbox computes static (whole-volume) and dynamic (slicewise or slabwise) MRI B0 shimming coefficients using spherical harmonic basis fields (orders 0–3) and optional 4D custom multi-coil profiles, ported locally to the browser from NeuroPoly Lab's Shimming Toolbox."
+      - "Accepts pre-computed B0 field maps (Hz or rad/s) or dual-echo gradient-echo phase and magnitude scans with 3D phase unwrapping, enforces scanner-specific coordinate systems and hardware coil constraints (Siemens, Philips, GE, and generic RAS), and exports predicted shimmed B0 maps, slice-by-slice comparison plots, and Shimming Toolbox coil tables."
+    packages:
+      - { name: "@neurodesk/shim-toolbox", url: "https://github.com/neurodesk/webapps/tree/main/packages/shim-toolbox", role: "spherical harmonic basis generation, affine mask resampling, and constrained B0 shim optimizers (lin_lsq, pseudo_inverse, quad_prog)" }
+      - { name: "@neurodesk/b1-b0-mapping", url: "https://github.com/neurodesk/webapps/tree/main/packages/b1-b0-mapping", role: "dual-echo B0 field map preparation and 3D phase unwrapping (congruent Laplacian and sunwrap)" }
+      - { name: "Shimming Toolbox (upstream reference)", url: "https://github.com/shimming-toolbox/shimming-toolbox", role: "reference B0 shimming algorithms, spherical harmonic conventions, and scanner constraints" }
+      - { name: "NiiVue", url: "https://github.com/niivue/niivue", role: "interactive WebGL2 NIfTI viewer and before/after comparison" }
+      - { name: "dcm2niix (WebAssembly)", url: "https://github.com/rordenlab/dcm2niix", role: "in-browser DICOM to NIfTI conversion" }
+    citations:
+      - group: B0 shimming
+        title: "Shimming toolbox: An open-source software toolbox for B0 and B1 shimming in MRI"
+        reference: "D'Astous A, Cereza G, Papp D, Gilbert KM, Stockmann JP, Alonso-Ortiz E, Cohen-Adad J. Shimming toolbox: An open-source software toolbox for B0 and B1 shimming in MRI. Magnetic Resonance in Medicine. 2023;89(4):1401–1417."
+        doi: 10.1002/mrm.29528
+        code: https://github.com/shimming-toolbox/shimming-toolbox
+      - group: Dual-echo B0 field mapping
+        title: "Correction for geometric distortion in echo planar images from B0 field variations"
+        reference: "Jezzard P, Balaban RS. Correction for geometric distortion in echo planar images from B0 field variations. Magnetic Resonance in Medicine. 1995;34(1):65–73."
+        doi: 10.1002/mrm.1910340111
+      - group: Phase unwrapping
+        title: "Fast phase unwrapping algorithm for interferometric applications"
+        reference: "Schofield MA, Zhu Y. Fast phase unwrapping algorithm for interferometric applications. Optics Letters. 2003;28(14):1194–1196."
+        doi: 10.1364/OL.28.001194
+      - group: Phase unwrapping
+        title: "Three-dimensional phase unwrapping by sorted region growing (sunwrap)"
+        reference: "Maier F, Fuentes D, Weinberg JS, Hazle JD, Stafford RJ. Robust phase unwrapping for MR temperature imaging using a magnitude-sorted list, multi-clustering algorithm. Magnetic Resonance in Medicine. 2015;73(4):1662–1668."
+        doi: 10.1002/mrm.25279
+      - group: Example dataset
+        title: "NARPS 3T human brain fieldmap (OpenNeuro ds001734)"
+        reference: "Botvinik-Nezer R, Iwanir R, Holzmeister F, et al. fMRI data of mixed gambles from the Neuroimaging Analysis Replication and Prediction Study. Scientific Data. 2019;6:106."
+        doi: 10.1038/s41597-019-0113-7
+      - group: DICOM conversion
+        title: dcm2niix
+        reference: "Li X, Morgan PS, Ashburner J, Smith J, Rorden C. The first step for neuroimaging data analysis: DICOM to NIfTI conversion. Journal of Neuroscience Methods. 2016;264:47–56."
+        doi: 10.1016/j.jneumeth.2016.03.001
+        code: https://github.com/rordenlab/dcm2niix
+      - group: Visualization
+        title: NiiVue
+        reference: "NiiVue Contributors. NiiVue: a WebGL2 medical image viewer [Computer software]."
+        url: https://github.com/niivue/niivue

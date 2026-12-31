@@ -1,0 +1,90 @@
+[
+  {
+    "id": "human-brain-dynamic-shim",
+    "label": "3T human brain dynamic slicewise B0 shim (NARPS Prisma)",
+    "description": "In-vivo 3T Siemens MAGNETOM Prisma human brain dual-echo GRE fieldmap (106×106×33, 2.0×2.0×4.8 mm, TE1=4.92 ms, TE2=7.38 ms, ΔTE=2.46 ms) from OpenNeuro ds001734@1.0.5 (NARPS sub-001, CC0).",
+    "expectedResult": "Unwraps the dual-echo B0 fieldmap and computes slicewise 0th–2nd order Siemens Prisma constrained shim currents, reducing whole-brain B0 RMSE and exporting shimmed NIfTI maps, slice plots, and Shimming Toolbox coil TXT/JSON/TSV tables.",
+    "source": "OpenNeuro ds001734@1.0.5 (NARPS sub-001 fmap)",
+    "license": "CC0-1.0",
+    "citation": "Botvinik-Nezer R, Iwanir R, Holzmeister F, et al. fMRI data of mixed gambles from the Neuroimaging Analysis Replication and Prediction Study. Scientific Data. 2019;6:106. doi:10.1038/s41597-019-0113-7",
+    "attributionUrl": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/44f508b8efa6b934bd602f5a8a559f895cd578b6/b1-b0-mapping/examples/README.md",
+    "files": [
+      {
+        "role": "fmap",
+        "name": "b0_narps_sub001_phasediff.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/44f508b8efa6b934bd602f5a8a559f895cd578b6/b1-b0-mapping/examples/b0_narps_sub001_phasediff.nii.gz",
+        "sha256": "bf54aa76a48d59515afc444ad7bf31c8a12381aa16ea3e4a70890efe5b0db01f",
+        "bytes": 592807
+      },
+      {
+        "role": "target",
+        "name": "b0_narps_sub001_magnitude1.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/44f508b8efa6b934bd602f5a8a559f895cd578b6/b1-b0-mapping/examples/b0_narps_sub001_magnitude1.nii.gz",
+        "sha256": "fe998b074c9f4c9f9bd79417e9baad7b556080b78092304a1c8c53ca81b23561",
+        "bytes": 470227
+      }
+    ],
+    "automation": {
+      "operation": "shim",
+      "parameters": {
+        "inputMode": "dual_echo_phase",
+        "deltaTeMs": 2.46,
+        "unwrapMethod": "laplacian_congruent",
+        "shimMode": "ascending",
+        "ordersPreset": "0,1,2",
+        "scannerPreset": "siemens_prisma_fit",
+        "optimizerMethod": "lin_lsq",
+        "sliceFactor": 1,
+        "maskDilationKernel": "sphere",
+        "maskDilationSize": 3,
+        "regFactor": 0,
+        "autoMaskThreshold": 0.1,
+        "phaseUnits": "auto"
+      }
+    }
+  },
+  {
+    "id": "human-brain-static-shim",
+    "label": "3T human brain static volume B0 shim (NARPS Prisma)",
+    "description": "In-vivo 3T Siemens MAGNETOM Prisma human brain dual-echo GRE fieldmap (106×106×33, 2.0×2.0×4.8 mm, ΔTE=2.46 ms) configured for whole-volume static 0th–2nd order spherical harmonic shimming.",
+    "expectedResult": "Computes global 0th–2nd order Siemens Prisma static shim currents and exports the predicted residual B0 fieldmap and before-vs-after ROI statistics.",
+    "source": "OpenNeuro ds001734@1.0.5 (NARPS sub-001 fmap)",
+    "license": "CC0-1.0",
+    "citation": "Botvinik-Nezer R, Iwanir R, Holzmeister F, et al. fMRI data of mixed gambles from the Neuroimaging Analysis Replication and Prediction Study. Scientific Data. 2019;6:106. doi:10.1038/s41597-019-0113-7",
+    "attributionUrl": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/44f508b8efa6b934bd602f5a8a559f895cd578b6/b1-b0-mapping/examples/README.md",
+    "files": [
+      {
+        "role": "fmap",
+        "name": "b0_narps_sub001_phasediff.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/44f508b8efa6b934bd602f5a8a559f895cd578b6/b1-b0-mapping/examples/b0_narps_sub001_phasediff.nii.gz",
+        "sha256": "bf54aa76a48d59515afc444ad7bf31c8a12381aa16ea3e4a70890efe5b0db01f",
+        "bytes": 592807
+      },
+      {
+        "role": "target",
+        "name": "b0_narps_sub001_magnitude1.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/44f508b8efa6b934bd602f5a8a559f895cd578b6/b1-b0-mapping/examples/b0_narps_sub001_magnitude1.nii.gz",
+        "sha256": "fe998b074c9f4c9f9bd79417e9baad7b556080b78092304a1c8c53ca81b23561",
+        "bytes": 470227
+      }
+    ],
+    "automation": {
+      "operation": "shim",
+      "parameters": {
+        "inputMode": "dual_echo_phase",
+        "deltaTeMs": 2.46,
+        "unwrapMethod": "laplacian_congruent",
+        "shimMode": "volume",
+        "ordersPreset": "0,1,2",
+        "scannerPreset": "siemens_prisma_fit",
+        "optimizerMethod": "lin_lsq",
+        "sliceFactor": 1,
+        "maskDilationKernel": "sphere",
+        "maskDilationSize": 3,
+        "regFactor": 0,
+        "autoMaskThreshold": 0.1,
+        "phaseUnits": "auto"
+      }
+    }
+  }
+]

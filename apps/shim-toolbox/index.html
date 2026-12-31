@@ -1,0 +1,287 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Shimming Toolbox — Neurodesk</title>
+  </head>
+  <body>
+    <header id="controls">
+      <details class="nd-sidebar-section" id="inputSection" open>
+        <summary class="nd-section-title">Inputs</summary>
+        <div class="nd-section-content">
+          <div id="exampleControl"></div>
+
+          <div class="nd-field">
+            <label for="fmapInput">B0 field map or phase</label>
+            <label class="nd-file" id="fmapDropZone">
+              <input id="fmapInput" type="file" data-neurodesk-input="image" data-queues multiple aria-label="Choose B0 field map or phase files" />
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+              <span>NIfTI (+ optional BIDS JSON) or DICOM</span>
+            </label>
+            <p id="fileInfo" class="nd-file-info" hidden></p>
+          </div>
+
+          <div class="nd-field">
+            <label for="targetInput">Target / magnitude image <small>optional</small></label>
+            <label class="nd-file" id="targetDropZone">
+              <input id="targetInput" type="file" data-neurodesk-input="image" data-queues multiple aria-label="Choose optional target or magnitude image" />
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+              <span>Target geometry or magnitude</span>
+            </label>
+            <p id="targetInfo" class="nd-file-info" hidden></p>
+          </div>
+
+          <div class="nd-field">
+            <label for="maskInput">ROI mask <small>optional</small></label>
+            <label class="nd-file" id="maskDropZone">
+              <input id="maskInput" type="file" data-neurodesk-input="mask" data-queues aria-label="Choose optional ROI mask NIfTI" />
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+              <span>Binary or weighted NIfTI mask</span>
+            </label>
+            <p id="maskInfo" class="nd-file-info" hidden></p>
+          </div>
+
+          <details class="nd-sidebar-section" id="extraInputsSection">
+            <summary class="nd-section-title">Supplementary inputs</summary>
+            <div class="nd-section-content">
+              <div class="nd-field">
+                <label for="echo2Input">Echo-2 phase <small>optional</small></label>
+                <label class="nd-file" id="echo2DropZone">
+                  <input id="echo2Input" type="file" data-neurodesk-input="mask" data-queues aria-label="Choose optional second echo phase NIfTI" />
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                  <span>Second echo phase NIfTI</span>
+                </label>
+                <p id="echo2Info" class="nd-file-info" hidden></p>
+              </div>
+
+              <div class="nd-field">
+                <label for="customCoilInput">Custom coil 4D map <small>optional</small></label>
+                <label class="nd-file" id="customCoilDropZone">
+                  <input id="customCoilInput" type="file" data-neurodesk-input="mask" data-queues aria-label="Choose optional 4D custom coil profile NIfTI" />
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                  <span>4D coil profiles (Hz/A)</span>
+                </label>
+                <p id="customCoilInfo" class="nd-file-info" hidden></p>
+              </div>
+
+              <div class="nd-field">
+                <label for="customCoilConstraintsInput">Custom coil JSON <small>optional</small></label>
+                <label class="nd-file" id="customCoilConstraintsDropZone">
+                  <input id="customCoilConstraintsInput" type="file" data-neurodesk-input="metadata" data-queues aria-label="Choose optional custom coil constraints JSON" />
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                  <span>Custom coil bounds JSON</span>
+                </label>
+                <p id="customCoilConstraintsInfo" class="nd-file-info" hidden></p>
+              </div>
+
+              <div class="nd-field">
+                <label for="scannerConstraintsInput">Scanner constraints JSON <small>optional</small></label>
+                <label class="nd-file" id="scannerConstraintsDropZone">
+                  <input id="scannerConstraintsInput" type="file" data-neurodesk-input="metadata" data-queues aria-label="Choose optional scanner constraints JSON" />
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                  <span>Scanner coil bounds JSON</span>
+                </label>
+                <p id="scannerConstraintsInfo" class="nd-file-info" hidden></p>
+              </div>
+
+              <button id="clearAuxiliaryBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" hidden>Clear optional inputs</button>
+            </div>
+          </details>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="taskSection" open>
+        <summary class="nd-section-title">Shimming</summary>
+        <div class="nd-section-content">
+          <div class="nd-field">
+            <label for="inputMode">Field map input type</label>
+            <select id="inputMode">
+              <option value="fieldmap_hz">Pre-computed B0 field map (Hz)</option>
+              <option value="fieldmap_rads">Pre-computed B0 field map (rad/s)</option>
+              <option value="dual_echo_phase" selected>Dual-echo phase (unwrap to Hz)</option>
+            </select>
+          </div>
+
+          <div class="nd-field" id="deltaTeField">
+            <label for="deltaTeMs">Echo-time difference ΔTE <small>ms</small></label>
+            <input id="deltaTeMs" type="number" min="0.05" max="100" step="any" value="2.46" />
+          </div>
+
+          <div class="nd-field" id="unwrapField">
+            <label for="unwrapMethod">Phase unwrapping</label>
+            <select id="unwrapMethod">
+              <option value="laplacian_congruent" selected>2π-congruent 3D Laplacian</option>
+              <option value="sunwrap">Magnitude-sorted (sunwrap)</option>
+              <option value="none">None (already unwrapped)</option>
+            </select>
+          </div>
+
+          <div class="nd-field">
+            <label for="shimMode">Shim mode</label>
+            <select id="shimMode">
+              <option value="volume">Static (whole volume)</option>
+              <option value="ascending" selected>Dynamic slicewise (ascending)</option>
+              <option value="interleaved">Dynamic slicewise (interleaved)</option>
+              <option value="descending">Dynamic slicewise (descending)</option>
+              <option value="slabwise">Dynamic slabwise (contiguous slabs)</option>
+            </select>
+          </div>
+
+          <div class="nd-field">
+            <label for="ordersPreset">Spherical harmonic orders</label>
+            <select id="ordersPreset">
+              <option value="0,1,2" selected>0th–2nd order (f0 + XYZ + 2nd)</option>
+              <option value="0,1">0th–1st order (f0 + XYZ)</option>
+              <option value="0,1,2,3">0th–3rd order (f0 + 1st–3rd)</option>
+              <option value="1,2">1st–2nd order (XYZ + 2nd)</option>
+              <option value="0">0th order only (f0)</option>
+              <option value="1">1st order only (XYZ)</option>
+              <option value="2">2nd order only</option>
+              <option value="none">Custom coil only (no scanner SH)</option>
+            </select>
+          </div>
+
+          <div class="nd-field">
+            <label for="scannerPreset">Scanner constraints</label>
+            <select id="scannerPreset">
+              <option value="siemens_prisma_fit" selected>Siemens Prisma fit 3T (LAI)</option>
+              <option value="siemens_terra_7t">Siemens Terra 7T (LAI, 3rd order)</option>
+              <option value="philips_ingenia">Philips Ingenia 3T (RPI)</option>
+              <option value="ge_generic">GE 3T (LPI, unconstrained)</option>
+              <option value="generic_unconstrained">Generic RAS (unconstrained)</option>
+            </select>
+          </div>
+
+          <div class="nd-field">
+            <label for="optimizerMethod">Optimizer</label>
+            <select id="optimizerMethod">
+              <option value="lin_lsq" selected>Constrained least-squares (lin_lsq)</option>
+              <option value="pseudo_inverse">Unconstrained pseudo-inverse</option>
+              <option value="quad_prog">Quadratic programming (bounds + sum)</option>
+            </select>
+          </div>
+
+          <details class="nd-sidebar-section" id="advancedSettings">
+            <summary class="nd-section-title">Advanced settings</summary>
+            <div class="nd-section-content">
+              <div class="nd-field">
+                <label for="sliceFactor">
+                  Slices per shim group
+                  <span class="nd-info-icon" tabindex="0" aria-label="About slice factor">i<span class="nd-info-tooltip">Number of target slices combined per dynamic shim group (SMS factor or slab size). Ignored in static volume mode.</span></span>
+                </label>
+                <input id="sliceFactor" type="number" min="1" max="64" step="1" value="1" />
+              </div>
+
+              <div class="nd-field">
+                <label for="maskDilationKernel">Mask dilation kernel</label>
+                <select id="maskDilationKernel">
+                  <option value="sphere" selected>Sphere (6-connected Manhattan)</option>
+                  <option value="cube">Cube (26-connected)</option>
+                  <option value="cross">Axial cross</option>
+                  <option value="None">None</option>
+                </select>
+              </div>
+
+              <div class="nd-field">
+                <label for="maskDilationSize">
+                  Dilation kernel size <small>voxels</small>
+                  <span class="nd-info-icon" tabindex="0" aria-label="About mask dilation size">i<span class="nd-info-tooltip">Odd 3D kernel size used to dilate each slice mask inside the ROI so through-slice gradients can be estimated. Size 3 pads by 1 voxel.</span></span>
+                </label>
+                <select id="maskDilationSize">
+                  <option value="1">1 (no dilation)</option>
+                  <option value="3" selected>3 (1-voxel radius)</option>
+                  <option value="5">5 (2-voxel radius)</option>
+                  <option value="7">7 (3-voxel radius)</option>
+                </select>
+              </div>
+
+              <div class="nd-field">
+                <label for="regFactor">L2 regularization factor</label>
+                <input id="regFactor" type="number" min="0" max="10" step="0.01" value="0" />
+              </div>
+
+              <div class="nd-field">
+                <label for="autoMaskThreshold">Auto-mask threshold <small>×p99</small></label>
+                <input id="autoMaskThreshold" type="number" min="0" max="0.95" step="0.01" value="0.1" />
+              </div>
+
+              <div class="nd-field">
+                <label for="isocenterMm">
+                  Scanner isocenter <small>mm</small>
+                  <span class="nd-info-icon" tabindex="0" aria-label="About scanner isocenter">i<span class="nd-info-tooltip">Optional x, y, z scanner isocenter in mm. Leave blank to derive from BIDS TablePosition/PatientPosition or default to 0, 0, 0.</span></span>
+                </label>
+                <input id="isocenterMm" type="text" placeholder="Auto (BIDS or 0, 0, 0)" />
+              </div>
+
+              <div class="nd-field" id="phaseUnitsField">
+                <label for="phaseUnits">Phase units</label>
+                <select id="phaseUnits">
+                  <option value="auto" selected>Auto (radians or Siemens 12-bit)</option>
+                  <option value="radians">Radians (-π to π)</option>
+                  <option value="siemens_signed">Siemens signed (-4096 to 4094)</option>
+                  <option value="siemens_unsigned">Siemens unsigned (0 to 4095)</option>
+                </select>
+              </div>
+            </div>
+          </details>
+
+          <button id="runButton" class="nd-btn nd-btn-primary" type="button" disabled>Run B0 shimming</button>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="outputSection">
+        <summary class="nd-section-title">Output</summary>
+        <div class="nd-section-content">
+          <div id="resultList"></div>
+        </div>
+      </details>
+
+      <button id="aboutBtn" type="button" hidden>About</button>
+      <button id="privacyBtn" type="button" hidden>Privacy</button>
+    </header>
+
+    <main id="viewer">
+      <div class="nd-viewer-canvas-wrapper">
+        <canvas id="gl1" aria-label="B0 field map viewer"></canvas>
+        <p id="emptyState" class="nd-viewer-empty">Drop a B0 field map or dual-echo phase scan, or choose an example.</p>
+        <section class="nd-viewer-report" id="report" aria-label="B0 shimming metrics and slice comparison" hidden></section>
+      </div>
+      <div class="nd-viewer-info">
+        <span id="location" class="nd-viewer-info-primary"></span>
+      </div>
+    </main>
+
+    <footer id="status">
+      <span class="nd-status-label">Status</span>
+      <span id="statusText" class="nd-status-text" role="status" aria-live="polite">Drag and drop files</span>
+      <span id="elapsed" class="nd-status-elapsed"></span>
+      <progress id="progress" max="1" value="0" aria-label="Processing progress"></progress>
+      <button id="cancelButton" class="nd-btn-cancel" type="button" title="Cancel processing" aria-label="Cancel processing" hidden>×</button>
+    </footer>
+
+    <template id="aboutContent">
+      <p>
+        Shimming Toolbox computes static (volume) and dynamic (slicewise or slabwise) MRI B0 shimming
+        coefficients using spherical harmonic basis functions (orders 0–3) and optional custom 4D coil
+        profiles, ported locally to the browser from Shimming Toolbox (NeuroPoly Lab, GPL-3.0).
+      </p>
+      <p>
+        Accepts pre-computed B0 field maps (Hz or rad/s) as well as dual-echo gradient-echo phase and
+        magnitude scans, with scanner-specific coordinate conventions and coil limits (Siemens, Philips,
+        GE, and generic RAS). Outputs include predicted shimmed B0 field maps, per-coil Shimming Toolbox
+        coefficient tables (TXT/JSON/TSV), and slice-by-slice inhomogeneity comparisons.
+      </p>
+    </template>
+
+    <template id="privacyContent">
+      <p>
+        All B0 field map preparation, spherical harmonic basis generation, and constrained shimming
+        optimizations run locally inside your browser in a Web Worker. No MRI volumes, masks, coil
+        profiles, or shim coefficients are uploaded to any server.
+      </p>
+    </template>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

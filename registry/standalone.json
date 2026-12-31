@@ -9130,6 +9130,13 @@
       "assets": [],
       "downloads": [],
       "containers": []
+    },
+    "shim-toolbox": {
+      "desktop": true,
+      "profile": "interactive",
+      "assets": [],
+      "downloads": [],
+      "containers": []
     }
   },
   "scanners": {

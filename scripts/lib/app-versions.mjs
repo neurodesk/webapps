@@ -93,6 +93,7 @@ export const LINKED_PACKAGES = Object.freeze({
   '@neurodesk/sdc': 'sdc',
   '@neurodesk/noddi': 'noddi',
   '@neurodesk/seedseg': 'seedseg',
+  '@neurodesk/shim-toolbox': 'shim-toolbox',
   '@neurodesk/skin-chromophore': 'skin-chromophore',
   '@neurodesk/spinalcordtoolbox': 'spinalcordtoolbox',
   '@neurodesk/spot-detection': 'spot-detection',

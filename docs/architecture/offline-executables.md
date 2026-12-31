@@ -32,6 +32,7 @@ Paths in this table are relative to the repository root. Existing implementation
 | --- | --- | --- |
 | `rshrf` | BIDS-Apps rsHRF container | Browser engine reproduces rsHRF v1.8.0 locally; Standalone dialog lists the Neurodesk `rshrf 1.8.0` container. |
 | `radtract` | Browser tract parcellation and 105-feature IBSI radiomics | Offline browser workflow verified via `apps/radtract/test/offline.mjs` on pinned human FA + tract data. |
+| `shim-toolbox` | No separate command line | Shimming Toolbox runs locally in the browser workspace and its automation contract (`@neurodesk/shim-toolbox`); the upstream Python CLI (`st_b0shim`) is distributed via Neurocontainers. |
 | `b1-b0-mapping` | No separate command line | B1+ & B0 Field Mapping runs through the browser analysis workspace and its automation contract. |
 | `r2star-iron` | No separate command line | R2* & Iron runs through the browser analysis workspace and its automation contract. |
 | `pc-flow` | No separate command line | PC-MRI Flow Quantification runs through the browser analysis workspace and its automation contract. |
