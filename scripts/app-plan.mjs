@@ -68,6 +68,36 @@ if (hasOnly && only !== 'affected') {
   if (unknown.length) throw new Error(`Unknown app ids: ${unknown.join(', ')}`);
   changedPaths = [...onlyIds].map((id) => `apps/${id}/package.json`);
 }
+// `--release` (release.yml): the apps to publish are the ones the version
+// bumps reach, so release bookkeeping counts. Unlike CI tests, a release plan
+// for `affected` must never fall back to the whole catalog on an invalid/equal
+// base, unreadable diff, or unreadable workspace graph.
+const release = process.argv.includes('--release');
+if (release && !onlyIds) {
+  if (!base || /^0+$/.test(base)) {
+    throw new Error(
+      `Refusing to fall back to the whole catalog for --release: invalid --base (${JSON.stringify(base ?? '')}). `
+      + 'Pass a valid base commit before HEAD, or use apps=unreleased or an explicit app list.',
+    );
+  }
+  if (baseFallback) {
+    throw new Error(
+      `Refusing to fall back to the whole catalog for --release: ${baseFallback}. `
+      + 'Fix the diff or base revision, or use apps=unreleased or an explicit app list.',
+    );
+  }
+  const revParse = (ref) => execFileSync('git', ['rev-parse', '--verify', `${ref}^{commit}`], {
+    cwd: repoRoot,
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+  }).trim();
+  if (revParse(base) === revParse(head)) {
+    throw new Error(
+      `Refusing to fall back to the whole catalog for --release: base (${base}) and head (${head}) point to the same commit. `
+      + 'Pass an earlier --base commit, or use apps=unreleased or an explicit app list.',
+    );
+  }
+}
 const manifests = onlyIds
   ? new Map()
   : changedManifests({ base, head, cwd: repoRoot, changedPaths });
@@ -80,11 +110,20 @@ try {
   fallbackReason = error.message;
   console.error(`App planner: selecting the full catalog and site because ${fallbackReason}`);
 }
+if (release && !onlyIds && fallbackReason) {
+  throw new Error(
+    `Refusing to fall back to the whole catalog for --release: ${fallbackReason}. `
+    + 'Fix the workspace configuration, or use apps=unreleased or an explicit app list.',
+  );
+}
 const draft = process.env.GITHUB_EVENT_NAME === 'pull_request' && process.env.CI_DRAFT === 'true';
-// `--release` (release.yml): the apps to publish are the ones the version
-// bumps reach, so release bookkeeping counts.
-const release = process.argv.includes('--release');
 let plan = createAppPlan(registry, fallbackReason ? [] : changedPaths, graph, manifests, { draft, release, carried, releaseOnly: onlyIds });
+if (release && !onlyIds && plan.reasons.fallback) {
+  throw new Error(
+    `Refusing to fall back to the whole catalog for --release: ${plan.reasons.fallback}. `
+    + 'Use apps=unreleased or an explicit app list instead.',
+  );
+}
 
 // A push repeats no test that passed in the pull request it merges. The apps a
 // failed run on main left untested run again whatever a pull request showed, and

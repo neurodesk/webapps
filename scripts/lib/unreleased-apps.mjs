@@ -12,9 +12,14 @@ export function expectedNativePlatforms(sources = []) {
     .flatMap((source) => source.targets.map((platform) => ({ platform, source })));
 }
 
-/** Expected native platforms missing either their archive or validation receipt on a release. */
+/** Whether an asset is completely uploaded (ignoring cut-off `starter` uploads when `state` is known). */
+function isUploadedAsset(asset) {
+  return Boolean(asset) && (asset.state == null || asset.state === 'uploaded');
+}
+
+/** Expected native platforms missing either their uploaded archive or uploaded validation receipt on a release. */
 export function missingNativePlatforms(sources = [], release) {
-  const assets = release?.assets ?? [];
+  const assets = (release?.assets ?? []).filter(isUploadedAsset);
   const names = new Set(assets.map((asset) => asset.name));
   const missing = [];
   for (const { platform, source } of expectedNativePlatforms(sources)) {
@@ -27,23 +32,39 @@ export function missingNativePlatforms(sources = [], release) {
 }
 
 /**
- * Compare current app versions against published GitHub releases.
- * - `untagged`: app's package.json version has no published `<id>-v<version>` release.
- * - `unbuilt`: `<id>-v<version>` exists and is published, but lacks one or more
- *   expected native CLI archives (or receipts).
+ * Index published (non-draft, non-prerelease) GitHub releases by tag name.
  */
-export function planUnreleasedApps({ apps, releases, natives = new Map() }) {
+function publishedReleasesByTag(releases) {
   const publishedByTag = new Map();
   for (const release of releases) {
     if (!release || release.draft || release.prerelease) continue;
     publishedByTag.set(release.tag_name, release);
   }
+  return publishedByTag;
+}
+
+/** Whether a published release already contains the app's uploaded web archive. */
+export function hasUploadedWebArchive(release, id, version) {
+  if (!release || release.draft || release.prerelease) return false;
+  const archiveName = `${id}-${version}-web.zip`;
+  return (release.assets ?? []).some((asset) => asset?.name === archiveName && isUploadedAsset(asset));
+}
+
+/**
+ * Compare current app versions against published GitHub releases.
+ * - `untagged`: app's package.json version has no published `<id>-v<version>`
+ *   release with its uploaded `<id>-<version>-web.zip` archive.
+ * - `unbuilt`: `<id>-v<version>` is published with its web archive, but lacks
+ *   one or more expected uploaded native CLI archives (or receipts).
+ */
+export function planUnreleasedApps({ apps, releases, natives = new Map() }) {
+  const publishedByTag = publishedReleasesByTag(releases);
   const untagged = [];
   const unbuilt = [];
   for (const { id, version } of [...apps].sort((a, b) => a.id.localeCompare(b.id))) {
     const tag = `${id}-v${version}`;
     const existing = publishedByTag.get(tag);
-    if (!existing) {
+    if (!existing || !hasUploadedWebArchive(existing, id, version)) {
       untagged.push({ id, version, tag });
       continue;
     }
@@ -58,8 +79,10 @@ export function planUnreleasedApps({ apps, releases, natives = new Map() }) {
 
 /**
  * Find the commit that introduced `version` in `apps/<appId>/package.json` on the
- * current branch history, so a catch-up release tags the version bump itself
- * rather than shipping later unreleased commits under an older version.
+ * current branch history, so every release pins the version bump itself rather than
+ * shipping later unreleased commits under an older version.
+ * A commit where the manifest did not exist yet is not an error; any git read or
+ * JSON parse failure throws instead of returning a later commit.
  */
 export function versionCommit(appId, version, { cwd, git = defaultGit } = {}) {
   const manifestPath = `apps/${appId}/package.json`;
@@ -69,11 +92,14 @@ export function versionCommit(appId, version, { cwd, git = defaultGit } = {}) {
     .filter(Boolean);
   let introduced = null;
   for (const sha of commits) {
+    const treeEntry = git(['ls-tree', sha, '--', manifestPath], { cwd });
+    if (!treeEntry) break;
+    const raw = git(['show', `${sha}:${manifestPath}`], { cwd });
     let manifest;
     try {
-      manifest = JSON.parse(git(['show', `${sha}:${manifestPath}`], { cwd }));
-    } catch {
-      break;
+      manifest = JSON.parse(raw);
+    } catch (error) {
+      throw new Error(`Cannot parse ${sha}:${manifestPath}: ${error.message}`);
     }
     if (manifest.version === version) {
       introduced = sha;
@@ -87,7 +113,7 @@ export function versionCommit(appId, version, { cwd, git = defaultGit } = {}) {
 }
 
 function defaultGit(args, { cwd }) {
-  return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+  return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 }
 
 const COMMIT_SHA = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/i;
@@ -97,26 +123,13 @@ export function isPinnedCommit(value) {
   return typeof value === 'string' && COMMIT_SHA.test(value);
 }
 
-/** Refuse to emit release outputs when any targeted unreleased app lacks a pinned version commit. */
-export function requireVersionCommits(untagged, { onlyIds = null } = {}) {
-  const missing = untagged.filter((entry) => (!onlyIds || onlyIds.has(entry.id)) && !isPinnedCommit(entry.commit));
-  if (!missing.length) return;
-  const list = missing
-    .map((entry) => `${entry.id}@${entry.version}${entry.commit ? ` (${entry.commit})` : ''}`)
-    .join(', ');
-  throw new Error(
-    `Cannot determine a pinned version commit for unreleased app(s): ${list}. `
-    + 'Ensure full git history is checked out (fetch-depth: 0) and that each package.json version is committed.',
-  );
-}
-
 /** Attach each app's pinned version-introducing commit to a release matrix; never fall back to HEAD or GITHUB_SHA. */
 export function attachReleaseCommits(matrix, commits) {
   if (!matrix || !Array.isArray(matrix.include)) {
     throw new Error('release_apps matrix is missing its include array');
   }
   if (!commits || typeof commits !== 'object' || Array.isArray(commits)) {
-    throw new Error('UNTAGGED_COMMITS must be a JSON object mapping app ids to commit SHAs');
+    throw new Error('commits must be a JSON object mapping app ids to commit SHAs');
   }
   const missing = [];
   const include = matrix.include.map((entry) => {
@@ -130,31 +143,115 @@ export function attachReleaseCommits(matrix, commits) {
   if (missing.length) {
     throw new Error(
       `Refusing to release apps without a pinned version commit: ${missing.join(', ')}. `
-      + 'Each app in release_apps must have a full commit SHA in UNTAGGED_COMMITS.',
+      + 'Each app in release_apps must have a full commit SHA from its version-introducing commit.',
     );
   }
   return { ...matrix, include };
 }
 
-function lastOutputValue(outputText, key) {
-  const prefix = `${key}=`;
-  let found = null;
-  for (const rawLine of outputText.split(/\r?\n/)) {
-    if (rawLine.startsWith(prefix)) found = rawLine.slice(prefix.length);
+/**
+ * Build the final release plan across all three modes (`unreleased`, `affected`,
+ * or an explicit comma-separated list). Every mode resolves each released app's
+ * pinned version commit with `resolveCommit` and refuses when unknown.
+ */
+export function buildReleasePlan({
+  appsInput,
+  base = 'HEAD~1',
+  apps,
+  releases,
+  natives = new Map(),
+  runAppPlan,
+  resolveCommit,
+  notice = () => {},
+}) {
+  const trimmedInput = String(appsInput ?? '').trim();
+  if (!trimmedInput) {
+    throw new Error('apps input must be "affected", "unreleased", or a comma-separated list of app ids');
   }
-  return found;
-}
+  const appById = new Map(apps.map((entry) => [entry.id, entry]));
+  const versionById = new Map(apps.map(({ id, version }) => [id, version]));
+  const publishedByTag = publishedReleasesByTag(releases);
 
-/** Read `has_release_apps` and `release_apps` from a GITHUB_OUTPUT file and attach pinned commits when releases exist. */
-export function attachReleaseCommitsToOutput(outputText, commits) {
-  const hasReleaseApps = lastOutputValue(outputText, 'has_release_apps');
-  if (hasReleaseApps === 'false') return null;
-  if (hasReleaseApps !== 'true') {
-    throw new Error(`Expected has_release_apps=true or false in GITHUB_OUTPUT, got ${JSON.stringify(hasReleaseApps)}`);
+  let unbuilt = [];
+  let candidateRows = [];
+  const skippedPublished = [];
+
+  if (trimmedInput === 'unreleased') {
+    const plan = planUnreleasedApps({ apps, releases, natives });
+    unbuilt = plan.unbuilt;
+    if (plan.untagged.length) {
+      const appPlan = runAppPlan(['--only', plan.untagged.map((entry) => entry.id).join(',')]);
+      if (appPlan.has_release_apps === 'true') {
+        candidateRows = JSON.parse(appPlan.release_apps).include;
+      }
+    }
+  } else if (trimmedInput === 'affected') {
+    const appPlan = runAppPlan(['--release', '--base', base || 'HEAD~1', '--head', 'HEAD']);
+    const rawRows = appPlan.has_release_apps === 'true' ? JSON.parse(appPlan.release_apps).include : [];
+    for (const row of rawRows) {
+      const version = versionById.get(row.app);
+      const tag = `${row.app}-v${version}`;
+      if (hasUploadedWebArchive(publishedByTag.get(tag), row.app, version)) {
+        skippedPublished.push({ id: row.app, version, tag });
+      } else {
+        candidateRows.push(row);
+      }
+    }
+    if (skippedPublished.length) {
+      const list = skippedPublished.map(({ id, version, tag }) => `${id}@${version} (${tag})`).join(', ');
+      notice(`Skipping already published app release(s): ${list}`);
+    }
+  } else {
+    const requestedIds = [...new Set(trimmedInput.split(',').map((id) => id.trim()).filter(Boolean))];
+    if (!requestedIds.length) {
+      throw new Error('apps input must contain at least one app id');
+    }
+    const unknown = requestedIds.filter((id) => !appById.has(id));
+    if (unknown.length) {
+      throw new Error(`Unknown app id(s): ${unknown.join(', ')}`);
+    }
+    const nonReleasable = requestedIds.filter((id) => appById.get(id).release === false);
+    if (nonReleasable.length) {
+      throw new Error(
+        `Refusing to release app(s) with ci.release disabled in registry/apps.yml: ${nonReleasable.join(', ')}. `
+        + 'Enable ci.release for these apps or remove them from the explicit apps list.',
+      );
+    }
+    const alreadyPublished = requestedIds
+      .map((id) => ({ id, version: versionById.get(id), tag: `${id}-v${versionById.get(id)}` }))
+      .filter(({ id, version, tag }) => version && hasUploadedWebArchive(publishedByTag.get(tag), id, version));
+    if (alreadyPublished.length) {
+      const list = alreadyPublished.map(({ id, version, tag }) => `${id}@${version} (${tag})`).join(', ');
+      throw new Error(
+        `Refusing to release already published version(s): ${list}. `
+        + 'Published releases are immutable; bump the app version to publish a fix.',
+      );
+    }
+    const appPlan = runAppPlan(['--only', trimmedInput]);
+    if (appPlan.has_release_apps === 'true') {
+      candidateRows = JSON.parse(appPlan.release_apps).include;
+    }
+    const plannedIds = new Set(candidateRows.map((row) => row.app));
+    const dropped = requestedIds.filter((id) => !plannedIds.has(id));
+    if (dropped.length) {
+      throw new Error(`Refusing explicit release: app-plan excluded requested app(s): ${dropped.join(', ')}`);
+    }
   }
-  const rawMatrix = lastOutputValue(outputText, 'release_apps');
-  if (!rawMatrix) {
-    throw new Error('Expected release_apps in GITHUB_OUTPUT when has_release_apps=true');
-  }
-  return attachReleaseCommits(JSON.parse(rawMatrix), commits);
+
+  const commits = Object.fromEntries(candidateRows.map((row) => [
+    row.app,
+    resolveCommit(row.app, versionById.get(row.app)),
+  ]));
+  const releaseApps = candidateRows.length
+    ? attachReleaseCommits({ include: candidateRows }, commits)
+    : { include: [] };
+  const unbuiltReleases = { include: unbuilt };
+
+  return {
+    releaseApps,
+    hasReleaseApps: releaseApps.include.length > 0,
+    unbuiltReleases,
+    hasUnbuiltReleases: unbuilt.length > 0,
+    skippedPublished,
+  };
 }

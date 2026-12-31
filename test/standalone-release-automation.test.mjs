@@ -493,12 +493,23 @@ test('release tags name the app and version; specs are read from the tag itself'
   assert.ok(catalogReleases(catalog, natives).some(({ id, version }) => id === 'synthseg' && version === macos.version), 'a refresh still finds the Rust macOS installer');
 });
 
-// Runs scripts/dispatch-native-release.mjs with a stand-in gh that records each call instead of dispatching.
+// Runs scripts/dispatch-native-release.mjs with a stand-in gh that reports a published release
+// lacking native files and no active workflow runs, and records each workflow dispatch.
 async function dispatchedBy(app, tag) {
   const bin = await mkdtemp(join(tmpdir(), 'dispatch-native-release-'));
   try {
     const log = join(bin, 'calls');
-    const stub = stubCommand(bin, 'gh', `require('node:fs').appendFileSync(${JSON.stringify(log)}, process.argv.slice(2).join(' ') + '\\n');`);
+    const stub = stubCommand(bin, 'gh', `
+const fs = require('node:fs');
+const args = process.argv.slice(2);
+if (args[0] === 'api' && args[1].includes('/releases/tags/')) {
+  process.stdout.write(JSON.stringify({ id: 1, draft: false, target_commitish: '${'a'.repeat(40)}', assets: [] }));
+} else if (args[0] === 'api' && args[1].includes('/actions/workflows/')) {
+  process.stdout.write(JSON.stringify({ workflow_runs: [] }));
+} else {
+  fs.appendFileSync(${JSON.stringify(log)}, args.join(' ') + '\\n');
+}
+`);
     execFileSync(process.execPath, [fileURLToPath(new URL('../scripts/dispatch-native-release.mjs', import.meta.url)), app, tag], { env: { ...process.env, ...stub }, stdio: 'pipe' });
     return (await readFile(log, 'utf8').catch(() => '')).split('\n').filter(Boolean);
   } finally {
@@ -517,10 +528,11 @@ test('an app release starts every native command line build, Rust or portable, w
   assert.ok(install >= 0 && install < steps.indexOf(start), 'the dispatch script needs installed dependencies (yaml)');
   const natives = nativeReleases(await portableSpecs());
   assert.deepEqual(['greedy', 'synthseg', 'synthsr'].filter((app) => natives.get(app)?.some((source) => !source.portable)), ['greedy', 'synthseg', 'synthsr']);
+  const expectedRepo = process.env.GITHUB_REPOSITORY || 'neurodesk/webapps';
   for (const [app, all] of natives) {
     const sources = all.filter((source) => !source.external);
     const tag = `${app}-v0.1.20261014`;
-    assert.deepEqual(await dispatchedBy(app, tag), sources.map((source) => `workflow run ${source.workflow} --ref ${tag} -f ${source.publishInput}=true`), `${app}: the app release starts each of its sources at its tag`);
+    assert.deepEqual(await dispatchedBy(app, tag), sources.map((source) => `workflow run ${source.workflow} --repo ${expectedRepo} --ref ${tag} -f ${source.publishInput}=true`), `${app}: the app release starts each of its sources at its tag`);
     for (const native of sources) {
       const flow = await workflow(native.workflow);
       assert.equal(flow.on.workflow_dispatch.inputs[native.publishInput].type, 'boolean', `${app}: dispatched with ${native.publishInput}`);
@@ -626,7 +638,7 @@ test('the catalog workflow computes without write access and publishes without r
 });
 
 test('the scripts release jobs run without installing dependencies import only Node built-ins', async () => {
-  const pending = ['../scripts/dispatch-native-release.mjs', '../scripts/apply-catalog-update.mjs', '../scripts/verify-catalog-update.mjs', '../scripts/check-native-receipts.mjs', '../scripts/verify-compute-release.mjs', '../scripts/compute-release-notes.mjs'].map((path) => new URL(path, import.meta.url));
+  const pending = ['../scripts/dispatch-native-release.mjs', '../scripts/release-upload.mjs', '../scripts/apply-catalog-update.mjs', '../scripts/verify-catalog-update.mjs', '../scripts/check-native-receipts.mjs', '../scripts/verify-compute-release.mjs', '../scripts/compute-release-notes.mjs'].map((path) => new URL(path, import.meta.url));
   const seen = new Set();
   while (pending.length) {
     const url = pending.pop();
@@ -638,7 +650,7 @@ test('the scripts release jobs run without installing dependencies import only N
       else assert.match(specifier, /^node:/, `${url.pathname} imports ${specifier}, which the release job does not install`);
     }
   }
-  assert.ok(seen.size >= 6);
+  assert.ok(seen.size >= 7);
 });
 
 test('an external release is linked from its pins, never imported or dispatched here', async () => {
