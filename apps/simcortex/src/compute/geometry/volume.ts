@@ -49,33 +49,6 @@ export function binaryDilation(mask: Uint8Array, dims: Dims3, conn: 6 | 18 | 26,
   return cur === mask ? mask.slice() : cur;
 }
 
-/** scipy.ndimage.binary_erosion (border value 0): a voxel stays only if its whole neighbourhood is set. */
-export function binaryErosion(mask: Uint8Array, dims: Dims3, conn: 6 | 18 | 26, iterations = 1): Uint8Array {
-  const [D, H, W] = dims;
-  const offs = offsets(conn);
-  let cur = mask;
-  for (let it = 0; it < iterations; it++) {
-    const out = new Uint8Array(cur.length);
-    for (let z = 0; z < D; z++)
-      for (let y = 0; y < H; y++)
-        for (let x = 0; x < W; x++) {
-          const i = (z * H + y) * W + x;
-          if (!cur[i]) continue;
-          let keep = 1;
-          for (const [dz, dy, dx] of offs) {
-            const zz = z + dz, yy = y + dy, xx = x + dx;
-            if (zz < 0 || zz >= D || yy < 0 || yy >= H || xx < 0 || xx >= W || !cur[(zz * H + yy) * W + xx]) {
-              keep = 0;
-              break;
-            }
-          }
-          out[i] = keep;
-        }
-    cur = out;
-  }
-  return cur === mask ? mask.slice() : cur;
-}
-
 /**
  * Connected-component labelling of nonzero voxels (skimage.measure.label):
  * labels 1..n numbered in raster order of each component's first voxel.
