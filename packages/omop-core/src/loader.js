@@ -782,7 +782,7 @@ function collectTableSlashOrder(tableName, table, validIsoCache) {
   return { firstGt12, secondGt12 };
 }
 
-function auditAndNormalizeOmopDates(tables, warnings, resolveSkippedSlashOrder = null) {
+async function auditAndNormalizeOmopDates(tables, warnings, resolveSkippedSlashOrder = null) {
   const colTargets = [];
   const validIsoCache = new Set();
   let bundleFirstGt12 = false;
@@ -835,13 +835,14 @@ function auditAndNormalizeOmopDates(tables, warnings, resolveSkippedSlashOrder =
   if (!colTargets.length) return;
 
   // When allowedTables skipped other known OMOP tables and a loaded column has
-  // ambiguous slash dates, lazily scan skipped delimited tables for bundle-wide
-  // MDY vs DMY evidence so filtering never changes date normalization results.
+  // ambiguous slash dates, lazily compute exact bundle-wide MDY vs DMY evidence
+  // (using the same decompression budget, merge/conflict rules, and Parquet support)
+  // so filtering never alters date normalization results.
   const hasAmbiguousSlashCol = colTargets.some(
     target => target.hasSlash && !target.firstGt12 && !target.secondGt12,
   );
   if (hasAmbiguousSlashCol && resolveSkippedSlashOrder && !(bundleFirstGt12 && bundleSecondGt12)) {
-    const extra = resolveSkippedSlashOrder(validIsoCache);
+    const extra = await resolveSkippedSlashOrder(validIsoCache);
     if (extra?.firstGt12) bundleFirstGt12 = true;
     if (extra?.secondGt12) bundleSecondGt12 = true;
   }
@@ -946,10 +947,10 @@ function auditAndNormalizeOmopDates(tables, warnings, resolveSkippedSlashOrder =
  * Load an OMOP CDM bundle from File objects (ZIP archive, multiple CSV/TSV/Parquet files,
  * and optional JSON artifacts such as DQD results, Concept Sets or Circe cohorts).
  */
-export async function loadOmopFiles(files, { allowedTables = null, onProgress = null, maxDecompressedBytes = MAX_DECOMPRESSED_BYTES } = {}) {
+export async function loadOmopFiles(files, { allowedTables = null, onProgress = null, maxDecompressedBytes = MAX_DECOMPRESSED_BYTES, _probeSlashOrder = false } = {}) {
   const inputList = Array.from(files ?? []);
   if (!inputList.length) throw new Error('Select an OMOP ZIP archive, folder, CSV/Parquet tables or JSON file.');
-  const allowedTableSet = normalizeAllowedTables(allowedTables);
+  const allowedTableSet = _probeSlashOrder ? null : normalizeAllowedTables(allowedTables);
 
   let combinedInputBytes = 0;
   for (const f of inputList) {
@@ -966,9 +967,8 @@ export async function loadOmopFiles(files, { allowedTables = null, onProgress = 
   const formats = new Set();
 
   const rawItems = [];
-  const skippedZipSources = [];
-  const skippedLooseItems = [];
-  const delimitedExts = new Set(['csv', 'tsv', 'csv.gz', 'tsv.gz']);
+  let skippedKnownTable = false;
+  const tableExts = new Set(['csv', 'tsv', 'csv.gz', 'tsv.gz', 'parquet']);
   for (let fileIndex = 0; fileIndex < inputList.length; fileIndex += 1) {
     const file = inputList[fileIndex];
     const ext = fileExtension(file.name);
@@ -979,15 +979,11 @@ export async function loadOmopFiles(files, { allowedTables = null, onProgress = 
     if (ext === 'zip') {
       formats.add('zip');
       const archiveKey = `${fileIndex}:${file.name}`;
-      let skippedKnownDelimited = false;
       const unpacked = unpackZip(bytes, file.name, allowedTableSet, maxDecompressedBytes, {
         onSkippedEntry(tbl, entryExt) {
-          if (isKnownOmopTable(tbl) && delimitedExts.has(entryExt)) skippedKnownDelimited = true;
+          if (isKnownOmopTable(tbl) && tableExts.has(entryExt)) skippedKnownTable = true;
         },
       });
-      if (skippedKnownDelimited) {
-        skippedZipSources.push({ bytes, name: file.name });
-      }
       for (const item of unpacked) {
         rawItems.push({ ...item, archiveKey, archiveLabel: file.name });
       }
@@ -1062,8 +1058,8 @@ export async function loadOmopFiles(files, { allowedTables = null, onProgress = 
     const tableName = normalizeTableName(item.name);
     if (!tableName) continue;
     if (!shouldKeepTable(tableName, allowedTableSet)) {
-      if (isKnownOmopTable(tableName) && delimitedExts.has(ext)) {
-        skippedLooseItems.push({ tableName, ext, bytes: item.bytes, name: item.name });
+      if (isKnownOmopTable(tableName) && tableExts.has(ext)) {
+        skippedKnownTable = true;
       }
       continue;
     }
@@ -1120,67 +1116,29 @@ export async function loadOmopFiles(files, { allowedTables = null, onProgress = 
     );
   }
 
-  const resolveSkippedSlashOrder = (skippedZipSources.length || skippedLooseItems.length)
-    ? (validIsoCache) => {
-      let firstGt12 = false;
-      let secondGt12 = false;
-      let scanGzipBytes = cumulativeGzipBytes;
-      const scanDelimitedEntry = (tableName, ext, entryBytes, entryName) => {
-        try {
-          const remaining = Math.max(0, maxDecompressedBytes - scanGzipBytes);
-          const rawBytes = ext.endsWith('.gz') ? safeGunzip(entryBytes, entryName, remaining) : entryBytes;
-          if (ext.endsWith('.gz')) scanGzipBytes += rawBytes.byteLength;
-          const text = decodeTextBytes(rawBytes);
-          const sniffed = sniffDelimiter(text, ext.startsWith('tsv') ? '\t' : ',');
-          const parsed = parseDelimited(text, sniffed.delimiter, {
-            quoteNone: sniffed.quoteNone,
-            preserveUpperNa: VOCAB_CODE_TABLES.has(tableName),
-          });
-          if (!parsed.columns.length) return;
-          const flags = collectTableSlashOrder(tableName, parsed, validIsoCache);
-          if (flags.firstGt12) firstGt12 = true;
-          if (flags.secondGt12) secondGt12 = true;
-        } catch {
-          // Skipped tables are only consulted opportunistically for slash-date order.
-        }
-      };
-
-      for (const skipped of skippedLooseItems) {
-        scanDelimitedEntry(skipped.tableName, skipped.ext, skipped.bytes, skipped.name);
-        if (firstGt12 && secondGt12) return { firstGt12, secondGt12 };
-      }
-      for (const source of skippedZipSources) {
-        let plannedBytes = 0;
-        let seenEntries = 0;
-        let unpacked;
-        try {
-          unpacked = unzipSync(source.bytes, {
-            filter(file) {
-              seenEntries += 1;
-              if (seenEntries > MAX_ZIP_ENTRIES || isIgnoredArchivePath(file.name)) return false;
-              const baseName = file.name.split('/').pop();
-              const entryExt = fileExtension(baseName);
-              if (!delimitedExts.has(entryExt)) return false;
-              const tbl = normalizeTableName(baseName);
-              if (!tbl || !isKnownOmopTable(tbl) || allowedTableSet.has(tbl)) return false;
-              plannedBytes += Number(file.originalSize ?? 0);
-              return plannedBytes <= maxDecompressedBytes;
-            },
-          });
-        } catch {
-          continue;
-        }
-        for (const [key, data] of Object.entries(unpacked)) {
-          const baseName = key.split('/').pop();
-          scanDelimitedEntry(normalizeTableName(baseName), fileExtension(baseName), data, `${source.name}/${key}`);
-          if (firstGt12 && secondGt12) return { firstGt12, secondGt12 };
-        }
-      }
-      return { firstGt12, secondGt12 };
+  if (_probeSlashOrder) {
+    const validIsoCache = new Set();
+    let firstGt12 = false;
+    let secondGt12 = false;
+    for (const [tableName, table] of Object.entries(tables)) {
+      const flags = collectTableSlashOrder(tableName, table, validIsoCache);
+      if (flags.firstGt12) firstGt12 = true;
+      if (flags.secondGt12) secondGt12 = true;
+      if (firstGt12 && secondGt12) break;
     }
+    return { firstGt12, secondGt12 };
+  }
+
+  const resolveSkippedSlashOrder = skippedKnownTable
+    ? () => loadOmopFiles(inputList, {
+      allowedTables: null,
+      onProgress,
+      maxDecompressedBytes,
+      _probeSlashOrder: true,
+    })
     : null;
 
-  auditAndNormalizeOmopDates(tables, warnings, resolveSkippedSlashOrder);
+  await auditAndNormalizeOmopDates(tables, warnings, resolveSkippedSlashOrder);
 
   const tableNames = Object.keys(tables).sort();
   if (!tableNames.length && !jsonArtifacts.length) {

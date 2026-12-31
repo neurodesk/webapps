@@ -146,7 +146,7 @@ test('reloads after an installing worker activates when updatefound was missed',
   assert.equal(storage.get('coiReloadedBySelf'), 'notcontrolling');
 });
 
-function runtimeWorker({ stores = new Map(), routes, failStorage, delayClientCacheMatch, manifestUrl, bootstrap = true } = {}) {
+function runtimeWorker({ stores = new Map(), routes, failStorage, delayClientCacheMatch, delayClientCacheWrite, windowClientManifest, manifestUrl, bootstrap = true } = {}) {
   const listeners = new Map();
   const calls = [];
   const warnings = [];
@@ -160,9 +160,22 @@ function runtimeWorker({ stores = new Map(), routes, failStorage, delayClientCac
     self: {
       location: workerUrl,
       addEventListener: (type, listener) => listeners.set(type, listener),
-      clients: { claim: async () => {}, get: async () => undefined },
+      clients: {
+        claim: async () => {},
+        get: async (id) => (windowClientManifest && windowClientManifest.clientId === id
+          ? {
+            type: 'window',
+            postMessage(_msg, [port]) {
+              port.postMessage(windowClientManifest.url);
+            },
+          }
+          : undefined),
+      },
       skipWaiting() {},
     },
+    MessageChannel,
+    setTimeout,
+    clearTimeout,
     caches: {
       open: async (name) => {
         if (failStorage === 'open') throw new Error('storage denied');
@@ -171,13 +184,17 @@ function runtimeWorker({ stores = new Map(), routes, failStorage, delayClientCac
         return {
           match: async (key) => {
             if (failStorage === 'read') throw new Error('storage read failed');
+            const hit = entries.get(key)?.clone();
             if (name === 'neurodesk-runtime-clients-v1' && delayClientCacheMatch) {
               await delayClientCacheMatch(key);
             }
-            return entries.get(key)?.clone();
+            return hit;
           },
           put: async (key, value) => {
             if (failStorage === 'write') throw new Error('quota exceeded');
+            if (name === 'neurodesk-runtime-clients-v1' && delayClientCacheWrite) {
+              await delayClientCacheWrite(key);
+            }
             entries.set(key, value.clone());
           },
           delete: async (key) => entries.delete(key),
@@ -740,6 +757,44 @@ test('a delayed client-identity cache recovery cannot overwrite a newer unmanage
   // Both the in-flight request and any subsequent request must respect the cleared binding.
   assert.equal(await (await staleLookupFetch).text(), 'fresh unmanaged network bytes');
   assert.equal(await (await restarted.fetch(fixture.assetUrl, { clientId: 'document-one' })).text(), 'fresh unmanaged network bytes');
+  await restarted.flushBackground();
+});
+
+test('MessageChannel recovery re-reads current binding after awaiting cache persistence', async () => {
+  const fixture = runtimeFixture();
+  const stores = new Map();
+  const first = runtimeWorker({ ...fixture, stores });
+  await first.flushBackground();
+  await first.fetch(fixture.assetUrl);
+  // Clear client identity cache so the restarted worker must recover via MessageChannel.
+  stores.get('neurodesk-runtime-clients-v1').clear();
+
+  let releaseCacheWrite;
+  let writeStarted;
+  const started = new Promise(resolve => { writeStarted = resolve; });
+  fixture.routes.set(new URL('./', first.workerUrl).href, new Response('<html><body>unmanaged page</body></html>'));
+  fixture.routes.set(fixture.assetUrl, new Response('fresh unmanaged after messagechannel'));
+
+  const restarted = runtimeWorker({
+    ...fixture,
+    stores,
+    bootstrap: false,
+    windowClientManifest: { clientId: 'document-one', url: fixture.manifestUrl },
+    delayClientCacheWrite: () => new Promise(resolve => {
+      writeStarted();
+      releaseCacheWrite = resolve;
+    }),
+  });
+
+  const inFlight = restarted.fetch(fixture.assetUrl, { clientId: 'document-one' });
+  await started;
+
+  // Unmanaged navigation arrives while MessageChannel's bindClientReference() is awaiting cache.put().
+  await restarted.fetch('./', { mode: 'navigate', clientId: 'document-one' });
+  releaseCacheWrite();
+
+  assert.equal(await (await inFlight).text(), 'fresh unmanaged after messagechannel');
+  assert.equal(await (await restarted.fetch(fixture.assetUrl, { clientId: 'document-one' })).text(), 'fresh unmanaged after messagechannel');
   await restarted.flushBackground();
 });
 

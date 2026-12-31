@@ -161,7 +161,7 @@ if (typeof window === 'undefined') {
         });
         if (clientReferences.has(clientId)) return clientReferences.get(clientId) || undefined;
         if (reference) await bindClientReference(clientId, reference);
-        return reference;
+        return clientReferences.has(clientId) ? (clientReferences.get(clientId) || undefined) : reference;
     }
 
     async function runtimeCache(name = runtimeCacheName) {

@@ -198,6 +198,48 @@ test('allowedTables preserves bundle-wide slash-date order evidence from exclude
   const filteredLoose = await loadOmopFiles(looseFiles, { allowedTables: UTILIZATION_TABLES });
   assert.ok(!filteredLoose.tableNames.includes('measurement'));
   assert.deepEqual(runUtilizationProfile(filteredLoose, params), fullUtil);
+
+  // Conflicting-PK duplicate replacement in an excluded table must match full loader semantics:
+  // file 1 has MDY (01/25/2020) and file 2 replaces PK=1 with DMY (25/01/2020).
+  const dupLoose = [
+    ...looseFiles.filter(f => f.name !== 'measurement.csv'),
+    {
+      name: 'batch1/measurement.csv',
+      size: 130,
+      arrayBuffer: async () => {
+        const bytes = strToU8(
+          'measurement_id,person_id,measurement_concept_id,measurement_date,measurement_type_concept_id,value_as_number\n1,1,3004249,01/25/2020,32817,110\n',
+        );
+        return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+      },
+    },
+    {
+      name: 'batch2/measurement.csv',
+      size: 130,
+      arrayBuffer: async () => {
+        const bytes = strToU8(
+          'measurement_id,person_id,measurement_concept_id,measurement_date,measurement_type_concept_id,value_as_number\n1,1,3004249,25/01/2020,32817,120\n',
+        );
+        return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+      },
+    },
+  ];
+  const fullDup = await loadOmopFiles(dupLoose);
+  const filteredDup = await loadOmopFiles(dupLoose, { allowedTables: UTILIZATION_TABLES });
+  assert.deepEqual(
+    filteredDup.tables.visit_occurrence.rows,
+    fullDup.tables.visit_occurrence.rows,
+  );
+
+  // Decompression budget must be respected across retained + excluded tables when fallback runs.
+  const tightZip = makeZipFile('tight-slash.zip', {
+    'visit_occurrence.csv': 'visit_occurrence_id,person_id,visit_concept_id,visit_start_date,visit_end_date\n1,1,9201,01/05/2020,03/05/2020\n',
+    'measurement.csv': 'measurement_id,person_id,measurement_concept_id,measurement_date\n1,1,3004249,25/01/2020\n',
+  });
+  await assert.rejects(
+    loadOmopFiles([tightZip], { allowedTables: new Set(['visit_occurrence']), maxDecompressedBytes: 120 }),
+    /exceeds the decompressed workspace limit/,
+  );
 });
 
 test('omop-utilization allowedTables skips unrelated tables and preserves exact scientific output', async () => {
