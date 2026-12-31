@@ -801,6 +801,13 @@ export async function publishRelease({
   }
 
   // 7. Publish our own draft by ID (retrying transient 5xx/429/transport errors only after revalidating draft tag + assets + git tag).
+  const assertExpectedDraftTag = (release) => {
+    if (release && release.tag_name && release.tag_name !== tag) {
+      throw new Error(
+        `${tag}: draft #${draftId} ${release.draft ? 'has' : 'was published under'} unexpected tag_name ${JSON.stringify(release.tag_name)}`,
+      );
+    }
+  };
   const publishPayload = {
     draft: false,
     target_commitish: targetSha,
@@ -810,7 +817,8 @@ export async function publishRelease({
   for (let attempt = 1; ; attempt += 1) {
     publishError = null;
     try {
-      await rest.request('PATCH', `/repos/${repo}/releases/${encodeURIComponent(String(draftId))}`, { body: publishPayload });
+      const patched = await rest.request('PATCH', `/repos/${repo}/releases/${encodeURIComponent(String(draftId))}`, { body: publishPayload });
+      assertExpectedDraftTag(patched);
       break;
     } catch (error) {
       if (isAlreadyExistsError(error, 'tag_name')) {
@@ -846,26 +854,10 @@ export async function publishRelease({
           readReleaseById(rest, repo, draftId, readRetry),
           readPublishedReleaseByTag(rest, repo, tag, readRetry),
         ]);
-        if (byId && !byId.draft && byId.tag_name !== tag) {
-          throw new Error(
-            `${tag}: draft #${draftId} was published under unexpected tag_name ${JSON.stringify(byId.tag_name)}`,
-          );
-        }
+        assertExpectedDraftTag(byId);
         if (byTag && byTag.id !== draftId) {
-          log(`${tag}: release #${byTag.id} was published in the meantime; reconciling missing assets`);
-          return completePublishedRelease({
-            client: rest,
-            repo,
-            tag,
-            targetSha,
-            normalizedTarget,
-            published: byTag,
-            localFiles,
-            log,
-            retryDelays,
-            transientAttempts,
-            sleep,
-          });
+          // Defer concurrent reconciliation to Step 8 so inconclusive `byId` reads are rechecked first.
+          break;
         }
         if (byTag || (byId && !byId.draft)) {
           break;
@@ -887,6 +879,8 @@ export async function publishRelease({
   }
 
   // 8. Verify by ID and by tag (handles both eventual consistency and HTTP 500 after publish succeeded).
+  const requiredConcurrentRechecks = Math.min(2, retryDelays.length);
+  let concurrentRechecks = 0;
   try {
     const confirmed = await waitForRelease({
       read: async () => {
@@ -897,13 +891,26 @@ export async function publishRelease({
         return { byId, byTag };
       },
       check: ({ byId, byTag }) => {
-        if (byId && !byId.draft && byId.tag_name !== tag) {
+        if (byId && byId.tag_name && byId.tag_name !== tag) {
           return {
             status: 'fail',
-            message: `${tag}: draft #${draftId} was published under unexpected tag_name ${JSON.stringify(byId.tag_name)}`,
+            message: `${tag}: draft #${draftId} ${byId.draft ? 'has' : 'was published under'} unexpected tag_name ${JSON.stringify(byId.tag_name)}`,
           };
         }
         if (byTag && byTag.id !== draftId) {
+          if (!publishError) {
+            return {
+              status: 'retry',
+              message: `${tag}: draft #${draftId} is not yet visible as published on ${tag} (tag currently points to release #${byTag.id})`,
+            };
+          }
+          concurrentRechecks += 1;
+          if (concurrentRechecks <= requiredConcurrentRechecks) {
+            return {
+              status: 'retry',
+              message: `${tag}: rechecking draft #${draftId} before accepting concurrent release #${byTag.id}`,
+            };
+          }
           return { status: 'ok', value: { kind: 'concurrent', release: byTag } };
         }
         const release = byTag ?? (byId && !byId.draft ? byId : null);

@@ -1317,18 +1317,29 @@ test('PATCH retry revalidates draft tag and assets, upload propagates permanent 
     /unexpected tag_name "wrong-tag-v1"/,
   );
 
-  // 2c. Concurrent published release on `tag` must NOT mask our draft being published under a wrong tag (both PATCH 200 and 503).
-  for (const patchStatus of [200, 503]) {
+  // 2c. Concurrent published release on `tag` must NOT mask our draft being published under a wrong tag
+  //     (covering PATCH 200, PATCH 503, and stale draft or 404 reads on the first GET by ID).
+  for (const scenario of [
+    { patchStatus: 200, firstGetById: 'current' },
+    { patchStatus: 200, firstGetById: 'stale-draft', omitPatchTag: true },
+    { patchStatus: 503, firstGetById: 'current' },
+    { patchStatus: 503, firstGetById: 'stale-draft' },
+    { patchStatus: 503, firstGetById: '404' },
+  ]) {
     const concurrentWrongTag = createFakeGitHubRest({});
+    let postPatchGets = 0;
+    let sawPatch = false;
+    let staleDraftSnapshot = null;
     const concurrentWrongClient = {
       apiBase: concurrentWrongTag.client.apiBase,
       uploadAsset: (...args) => concurrentWrongTag.client.uploadAsset(...args),
       async request(method, path, opts) {
         if (method === 'PATCH') {
+          sawPatch = true;
           const draft = concurrentWrongTag.state.releases[0];
+          staleDraftSnapshot = structuredClone(draft);
           draft.tag_name = 'hijacked-tag-v1';
           draft.draft = false;
-          // Another release concurrently appears on the expected tag.
           concurrentWrongTag.state.releases.push({
             id: 999,
             tag_name: 'demo-v0.1.20261231',
@@ -1337,10 +1348,21 @@ test('PATCH retry revalidates draft tag and assets, upload propagates permanent 
             upload_url: `https://uploads.github.test/repos/${REPO}/releases/999/assets{?name,label}`,
             assets: structuredClone(draft.assets),
           });
-          if (patchStatus === 503) {
+          if (scenario.patchStatus === 503) {
             throw new GitHubApiError(`PATCH ${path}: HTTP 503 Service Unavailable`, { status: 503, method, url: path });
           }
-          return structuredClone(draft);
+          const resp = structuredClone(draft);
+          if (scenario.omitPatchTag) delete resp.tag_name;
+          return resp;
+        }
+        if (sawPatch && method === 'GET' && path === `/repos/${REPO}/releases/${concurrentWrongTag.state.releases[0].id}`) {
+          postPatchGets += 1;
+          if (postPatchGets === 1 && scenario.firstGetById === 'stale-draft') {
+            return structuredClone(staleDraftSnapshot);
+          }
+          if (postPatchGets === 1 && scenario.firstGetById === '404') {
+            throw new GitHubApiError(`GET ${path}: HTTP 404 Not Found`, { status: 404, method, url: path });
+          }
         }
         return concurrentWrongTag.client.request(method, path, opts);
       },
@@ -1348,7 +1370,7 @@ test('PATCH retry revalidates draft tag and assets, upload propagates permanent 
     await assert.rejects(
       publishRelease({ tag: 'demo-v0.1.20261231', targetSha: SHA_A, files: [archive], repo: REPO, client: concurrentWrongClient, log: () => {}, ...FAST }),
       /unexpected tag_name "hijacked-tag-v1"/,
-      `PATCH ${patchStatus}: wrong-tag publication of our draft must not be masked by a concurrent release`,
+      `${JSON.stringify(scenario)}: wrong-tag publication of our draft must not be masked by a concurrent release`,
     );
   }
 
