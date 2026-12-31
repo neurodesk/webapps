@@ -3218,7 +3218,9 @@ test('release bookkeeping selects nothing, even in shared packages', async () =>
 test('release.yml plans the apps to publish with version bumps counting', async () => {
   const flow = parse(await readFile(new URL('../.github/workflows/release.yml', import.meta.url), 'utf8'));
   const step = flow.jobs['app-plan'].steps.find((candidate) => candidate.id === 'plan');
-  assert.match(step.run, /node scripts\/app-plan\.mjs --release --base "\$\{BASE_SHA:-HEAD~1\}" --head HEAD/);
+  assert.match(step.run, /node scripts\/unreleased-apps\.mjs --plan --apps "\$APPS" --base "\$\{BASE_SHA:-HEAD~1\}" --github-output/);
+  const planner = await readFile(new URL('../scripts/lib/unreleased-apps.mjs', import.meta.url), 'utf8');
+  assert.match(planner, /'--release', '--base', base \|\| 'HEAD~1', '--head', 'HEAD'/);
 });
 
 test('a dispatched run tests what its branch changed since it left main, in the scope it asks for', async (t) => {

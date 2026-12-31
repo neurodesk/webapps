@@ -493,12 +493,23 @@ test('release tags name the app and version; specs are read from the tag itself'
   assert.ok(catalogReleases(catalog, natives).some(({ id, version }) => id === 'synthseg' && version === macos.version), 'a refresh still finds the Rust macOS installer');
 });
 
-// Runs scripts/dispatch-native-release.mjs with a stand-in gh that records each call instead of dispatching.
+// Runs scripts/dispatch-native-release.mjs with a stand-in gh that reports a published release
+// lacking native files and no active workflow runs, and records each workflow dispatch.
 async function dispatchedBy(app, tag) {
   const bin = await mkdtemp(join(tmpdir(), 'dispatch-native-release-'));
   try {
     const log = join(bin, 'calls');
-    const stub = stubCommand(bin, 'gh', `require('node:fs').appendFileSync(${JSON.stringify(log)}, process.argv.slice(2).join(' ') + '\\n');`);
+    const stub = stubCommand(bin, 'gh', `
+const fs = require('node:fs');
+const args = process.argv.slice(2);
+if (args[0] === 'release' && args[1] === 'view') {
+  process.stdout.write(JSON.stringify({ isDraft: false, targetCommitish: '${'a'.repeat(40)}', assets: [] }));
+} else if (args[0] === 'api' && args[1].includes('/actions/workflows/')) {
+  process.stdout.write(JSON.stringify({ workflow_runs: [] }));
+} else {
+  fs.appendFileSync(${JSON.stringify(log)}, args.join(' ') + '\\n');
+}
+`);
     execFileSync(process.execPath, [fileURLToPath(new URL('../scripts/dispatch-native-release.mjs', import.meta.url)), app, tag], { env: { ...process.env, ...stub }, stdio: 'pipe' });
     return (await readFile(log, 'utf8').catch(() => '')).split('\n').filter(Boolean);
   } finally {

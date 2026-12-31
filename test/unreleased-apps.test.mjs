@@ -7,12 +7,13 @@ import test from 'node:test';
 import { nativeReleases } from '../scripts/lib/native-releases.mjs';
 import {
   attachReleaseCommits,
-  attachReleaseCommitsToOutput,
+  buildReleasePlan,
   missingNativePlatforms,
   planUnreleasedApps,
   requireVersionCommits,
   versionCommit,
 } from '../scripts/lib/unreleased-apps.mjs';
+import { listRepositoryReleases } from '../scripts/unreleased-apps.mjs';
 
 const portableSpec = {
   app: 'demo',
@@ -112,6 +113,75 @@ test('versionCommit resolves the commit that introduced the current version even
   assert.equal(versionCommit('demo', '0.9.20261299', { cwd: dir }), null);
 });
 
+test('versionCommit fails on git read or JSON parse errors while allowing absent earlier manifests', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'version-commit-errors-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const git = (...args) => execFileSync('git', args, { cwd: dir, encoding: 'utf8' }).trim();
+  git('init', '-q');
+  git('config', 'user.name', 'Test');
+  git('config', 'user.email', 'test@example.com');
+
+  // Commit 1: repo exists before newapp manifest exists.
+  await writeFile(join(dir, 'README.md'), 'init\n');
+  git('add', '.');
+  git('commit', '-qm', 'initial commit');
+
+  // Commit 2: add newapp at 0.1.20261231.
+  await mkdir(join(dir, 'apps/newapp'), { recursive: true });
+  await writeFile(join(dir, 'apps/newapp/package.json'), JSON.stringify({ name: 'newapp', version: '0.1.20261231' }));
+  git('add', '.');
+  git('commit', '-qm', 'add newapp');
+  const addedSha = git('rev-parse', 'HEAD');
+
+  // Commit 3: delete newapp manifest, then Commit 4: re-add at 0.1.20261231.
+  await rm(join(dir, 'apps/newapp/package.json'));
+  git('add', '-A');
+  git('commit', '-qm', 'remove newapp');
+
+  await writeFile(join(dir, 'apps/newapp/package.json'), JSON.stringify({ name: 'newapp', version: '0.1.20261231' }));
+  git('add', '.');
+  git('commit', '-qm', 're-add newapp');
+  const readdedSha = git('rev-parse', 'HEAD');
+
+  // Absent manifest at the deletion commit is not an error; stops cleanly at readdedSha.
+  assert.notEqual(readdedSha, addedSha);
+  assert.equal(versionCommit('newapp', '0.1.20261231', { cwd: dir }), readdedSha);
+
+  // Git read error on an earlier commit must throw instead of returning the newer commit.
+  const shaNew = '1'.repeat(40);
+  const shaOld = '2'.repeat(40);
+  assert.throws(
+    () => versionCommit('demo', '0.2.20261231', {
+      cwd: dir,
+      git: (args) => {
+        if (args[0] === 'log') return `${shaNew}\n${shaOld}`;
+        if (args[0] === 'ls-tree') return `100644 blob ${'3'.repeat(40)}\tapps/demo/package.json`;
+        if (args[0] === 'show' && args[1] === `${shaNew}:apps/demo/package.json`) {
+          return JSON.stringify({ version: '0.2.20261231' });
+        }
+        throw new Error('fatal: unable to read object');
+      },
+    }),
+    /unable to read object/,
+  );
+
+  // Corrupt JSON in an earlier manifest must throw instead of returning the newer commit.
+  assert.throws(
+    () => versionCommit('demo', '0.2.20261231', {
+      cwd: dir,
+      git: (args) => {
+        if (args[0] === 'log') return `${shaNew}\n${shaOld}`;
+        if (args[0] === 'ls-tree') return `100644 blob ${'3'.repeat(40)}\tapps/demo/package.json`;
+        if (args[0] === 'show' && args[1] === `${shaNew}:apps/demo/package.json`) {
+          return JSON.stringify({ version: '0.2.20261231' });
+        }
+        return '{not-valid-json';
+      },
+    }),
+    new RegExp(`Cannot parse ${shaOld}:apps/demo/package\\.json`),
+  );
+});
+
 test('attachReleaseCommits and requireVersionCommits pin full commit SHAs and refuse missing or HEAD commits', () => {
   const shaA = 'a'.repeat(40);
   const shaB = 'b'.repeat(40);
@@ -140,31 +210,6 @@ test('attachReleaseCommits and requireVersionCommits pin full commit SHAs and re
     /toString/,
   );
 
-  const outputWithApps = [
-    `release_apps=${JSON.stringify({ include: [{ app: 'qsmbly' }] })}`,
-    'has_release_apps=true',
-  ].join('\n');
-  assert.deepEqual(
-    attachReleaseCommitsToOutput(outputWithApps, { qsmbly: shaA }),
-    { include: [{ app: 'qsmbly', commit: shaA }] },
-  );
-  assert.throws(
-    () => attachReleaseCommitsToOutput(outputWithApps, { qsmbly: 'HEAD' }),
-    /qsmbly \(HEAD\)/,
-  );
-
-  // When no untagged app has ci.release: true, app-plan writes has_release_apps=false with a __none__ placeholder.
-  const emptyOutput = [
-    `release_apps=${JSON.stringify({ include: [{ app: '__none__' }] })}`,
-    'has_release_apps=false',
-  ].join('\n');
-  assert.equal(attachReleaseCommitsToOutput(emptyOutput, {}), null);
-
-  assert.throws(
-    () => attachReleaseCommitsToOutput(`release_apps=${JSON.stringify({ include: [{ app: 'qsmbly' }] })}`, { qsmbly: shaA }),
-    /has_release_apps/,
-  );
-
   const untagged = [
     { id: 'qsmbly', version: '0.1.20261230', commit: shaA },
     { id: 'internal-only', version: '0.1.20261230', commit: null },
@@ -178,4 +223,113 @@ test('attachReleaseCommits and requireVersionCommits pin full commit SHAs and re
     () => requireVersionCommits([{ id: 'qsmbly', version: '0.1.20261230', commit: 'HEAD' }]),
     /qsmbly@0\.1\.20261230 \(HEAD\)/,
   );
+});
+
+test('buildReleasePlan enforces the same commit rule and published-version rules across all three modes', () => {
+  const shaA = 'a'.repeat(40);
+  const shaB = 'b'.repeat(40);
+  const apps = [
+    { id: 'published-app', version: '0.2.20261230' },
+    { id: 'fresh-app', version: '0.3.20261231' },
+    { id: 'draft-app', version: '0.1.20261231' },
+  ];
+  const releases = [
+    { tag_name: 'published-app-v0.2.20261230', draft: false, prerelease: false, assets: [{ name: 'published-app-0.2.20261230-web.zip' }] },
+    { tag_name: 'draft-app-v0.1.20261231', draft: true, prerelease: false, assets: [] },
+  ];
+  const commits = { 'published-app': shaA, 'fresh-app': shaA, 'draft-app': shaB };
+  const mockPlan = (ids) => () => ({
+    has_release_apps: String(ids.length > 0),
+    release_apps: JSON.stringify({ include: ids.map((app) => ({ app })) }),
+  });
+
+  // Explicit list naming an already published app stops before any test and names it.
+  assert.throws(
+    () => buildReleasePlan({
+      appsInput: 'published-app,fresh-app',
+      apps,
+      releases,
+      runAppPlan: mockPlan(['published-app', 'fresh-app']),
+      resolveCommit: (id) => commits[id],
+    }),
+    /published-app@0\.2\.20261230 \(published-app-v0\.2\.20261230\)/,
+  );
+
+  // Explicit list allows a draft release and pins version commits.
+  const explicitDraft = buildReleasePlan({
+    appsInput: 'fresh-app,draft-app',
+    apps,
+    releases,
+    runAppPlan: mockPlan(['fresh-app', 'draft-app']),
+    resolveCommit: (id) => commits[id],
+  });
+  assert.deepEqual(explicitDraft.releaseApps.include, [
+    { app: 'fresh-app', commit: shaA },
+    { app: 'draft-app', commit: shaB },
+  ]);
+
+  // affected leaves already-published apps out with a notice and pins remaining commits.
+  const notices = [];
+  const affectedArgs = [];
+  const affected = buildReleasePlan({
+    appsInput: 'affected',
+    base: 'HEAD~2',
+    apps,
+    releases,
+    runAppPlan: (args) => {
+      affectedArgs.push(args);
+      return mockPlan(['published-app', 'fresh-app'])();
+    },
+    resolveCommit: (id) => commits[id],
+    notice: (message) => notices.push(message),
+  });
+  assert.deepEqual(affectedArgs, [['--release', '--base', 'HEAD~2', '--head', 'HEAD']]);
+  assert.deepEqual(affected.releaseApps.include, [{ app: 'fresh-app', commit: shaA }]);
+  assert.equal(affected.hasReleaseApps, true);
+  assert.equal(notices.length, 1);
+  assert.match(notices[0], /published-app@0\.2\.20261230/);
+
+  // affected where every app is already published produces an empty matrix with a notice.
+  const allSkippedNotices = [];
+  const allSkipped = buildReleasePlan({
+    appsInput: 'affected',
+    apps,
+    releases,
+    runAppPlan: mockPlan(['published-app']),
+    resolveCommit: (id) => commits[id],
+    notice: (message) => allSkippedNotices.push(message),
+  });
+  assert.equal(allSkipped.hasReleaseApps, false);
+  assert.deepEqual(allSkipped.releaseApps, { include: [] });
+  assert.equal(allSkippedNotices.length, 1);
+
+  // All three modes refuse when a targeted app has an unknown version commit.
+  for (const mode of ['unreleased', 'affected', 'fresh-app']) {
+    assert.throws(
+      () => buildReleasePlan({
+        appsInput: mode,
+        apps: [{ id: 'fresh-app', version: '0.3.20261231' }],
+        releases: [],
+        runAppPlan: mockPlan(['fresh-app']),
+        resolveCommit: () => null,
+      }),
+      /fresh-app/,
+      `mode ${mode} must refuse unknown commit`,
+    );
+  }
+});
+
+test('listRepositoryReleases paginates through gh api until a page returns fewer than 100 releases', () => {
+  const pages = [];
+  const firstPage = Array.from({ length: 100 }, (_, i) => ({ tag_name: `app-v0.1.202601${String(i).padStart(2, '0')}` }));
+  const secondPage = [{ tag_name: 'last-v0.1.20261231' }];
+  const listed = listRepositoryReleases({
+    repo: 'neurodesk/webapps',
+    gh: (args) => {
+      pages.push(args);
+      return JSON.stringify(args[1].endsWith('&page=1') ? firstPage : secondPage);
+    },
+  });
+  assert.equal(listed.length, 101);
+  assert.equal(pages.length, 2);
 });

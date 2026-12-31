@@ -31,8 +31,8 @@ jobs:
     outputs:
       release_apps: ${{ steps.plan.outputs.release_apps }}
       has_release_apps: ${{ steps.plan.outputs.has_release_apps }}
-      unbuilt_releases: ${{ steps.unreleased.outputs.unbuilt_releases }}
-      has_unbuilt_releases: ${{ steps.unreleased.outputs.has_unbuilt_releases }}
+      unbuilt_releases: ${{ steps.plan.outputs.unbuilt_releases }}
+      has_unbuilt_releases: ${{ steps.plan.outputs.has_unbuilt_releases }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -44,35 +44,13 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - name: Inspect unreleased apps and incomplete native releases
-        id: unreleased
-        if: inputs.apps == 'unreleased'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: node scripts/unreleased-apps.mjs --github-output
       - name: Generate release plan from the app catalog
         id: plan
         env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           APPS: ${{ inputs.apps }}
           BASE_SHA: ${{ inputs.base_sha }}
-          UNTAGGED_APPS: ${{ steps.unreleased.outputs.untagged_apps }}
-          UNTAGGED_COMMITS: ${{ steps.unreleased.outputs.untagged_commits }}
-        run: |
-          if [[ "$APPS" == "affected" ]]; then
-            node scripts/app-plan.mjs --release --base "${BASE_SHA:-HEAD~1}" --head HEAD
-          elif [[ "$APPS" == "unreleased" ]]; then
-            if [[ -z "$UNTAGGED_APPS" ]]; then
-              echo 'release_apps={"include":[]}' >> "$GITHUB_OUTPUT"
-              echo 'has_release_apps=false' >> "$GITHUB_OUTPUT"
-            else
-              node scripts/app-plan.mjs --only "$UNTAGGED_APPS"
-              # Attach the exact version-introducing commit to each matrix entry so
-              # a catch-up release never ships later commits under an older version.
-              node scripts/unreleased-apps.mjs --attach-commits
-            fi
-          else
-            node scripts/app-plan.mjs --only "$APPS"
-          fi
+        run: node scripts/unreleased-apps.mjs --plan --apps "$APPS" --base "${BASE_SHA:-HEAD~1}" --github-output
 
   verify:
     needs: app-plan
@@ -85,7 +63,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ matrix.commit || github.sha }}
+          ref: ${{ matrix.commit }}
           fetch-depth: 0
           persist-credentials: false
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -148,7 +126,7 @@ jobs:
       - name: Apply Neurodesk app theme
         run: node scripts/theme-app-dist.mjs --app ${{ matrix.app }}
       - name: Ensure the workflow commit is available for catch-up tools
-        if: matrix.commit && matrix.commit != github.sha
+        if: matrix.commit != github.sha
         shell: bash
         env:
           WORKFLOW_SHA: ${{ github.sha }}
@@ -223,14 +201,14 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ matrix.commit || github.sha }}
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release-${{ matrix.app }}
           path: release-bundle
-      # dispatch-native-release.mjs reads the app registry, which imports the yaml package.
+      # Keep workflow tooling at the workflow commit so historical matrix.commit
+      # releases still run the current safe upload and native dispatch scripts.
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -241,27 +219,23 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           APP: ${{ matrix.app }}
-          TARGET_SHA: ${{ matrix.commit || github.sha }}
+          TARGET_SHA: ${{ matrix.commit }}
         run: |
-          VERSION="$(node -p "require('./apps/${APP}/package.json').version")"
-          TAG="${APP}-v${VERSION}"
-          ARCHIVE="release-bundle/${APP}-${VERSION}-web.zip"
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$ARCHIVE" --clobber
-          else
-            gh release create "$TAG" \
-              --target "$TARGET_SHA" \
-              --title "${APP} v${VERSION}" \
-              --generate-notes \
-              "$ARCHIVE"
-          fi
+          VERSION="$(git show "${TARGET_SHA}:apps/${APP}/package.json" | node -e "console.log(JSON.parse(require('node:fs').readFileSync(0, 'utf8')).version)")"
+          node scripts/release-upload.mjs \
+            --tag "${APP}-v${VERSION}" \
+            --target "$TARGET_SHA" \
+            --title "${APP} v${VERSION}" \
+            --generate-notes \
+            "release-bundle/${APP}-${VERSION}-web.zip"
       - name: Start the signed native build
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           APP: ${{ matrix.app }}
+          TARGET_SHA: ${{ matrix.commit }}
         run: |
-          VERSION="$(node -p "require('./apps/${APP}/package.json').version")"
-          node scripts/dispatch-native-release.mjs "$APP" "${APP}-v${VERSION}"
+          VERSION="$(git show "${TARGET_SHA}:apps/${APP}/package.json" | node -e "console.log(JSON.parse(require('node:fs').readFileSync(0, 'utf8')).version)")"
+          node scripts/dispatch-native-release.mjs "$APP" "${APP}-v${VERSION}" --ref "$TARGET_SHA"
 
   dispatch-native:
     needs: app-plan
@@ -278,7 +252,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ matrix.tag }}
           fetch-depth: 0
           persist-credentials: false
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -292,4 +265,4 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           APP: ${{ matrix.id }}
           TAG: ${{ matrix.tag }}
-        run: node scripts/dispatch-native-release.mjs "$APP" "$TAG"
+        run: node scripts/dispatch-native-release.mjs "$APP" "$TAG" --ref "refs/tags/$TAG"
