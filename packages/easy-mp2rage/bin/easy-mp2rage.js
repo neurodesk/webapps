@@ -26,6 +26,10 @@ correct options:
                             (seconds and degrees; required with --sa2rage)
   --mp2rage LIST            ${MP2RAGE_PARAMETERS.join(',')}
                             (seconds and degrees; required)
+  --b1-scale N              The MP2RAGE's reference voltage over the B1 scan's (default: from
+                            TxRefAmp in the .json sidecars beside --uni and --b1 or --sa2rage, or 1)
+  --t1-b1-slope MS          Take a residual slope of T1 on B1 out: this many ms off for each 0.1
+                            of B1 above 1, added below 1 (default 0, off; not a standard step)
   --fallback-uncorrected    Fill non-converged voxels with uncorrected values
 
 denoise options:
@@ -52,6 +56,8 @@ const OPTIONS = {
   'b1-type': { type: 'string' },
   'reference-angle': { type: 'string' },
   'extend-fov': { type: 'boolean' },
+  'b1-scale': { type: 'string' },
+  't1-b1-slope': { type: 'string' },
   sa2rage: { type: 'string' },
   'sa2rage-params': { type: 'string' },
   mp2rage: { type: 'string' },
@@ -62,7 +68,7 @@ const OPTIONS = {
 };
 
 const ALLOWED = {
-  correct: ['uni', 'inv2', 'b1', 'b1-type', 'reference-angle', 'extend-fov', 'sa2rage', 'sa2rage-params', 'mp2rage', 'fallback-uncorrected', 'report'],
+  correct: ['uni', 'inv2', 'b1', 'b1-type', 'reference-angle', 'extend-fov', 'b1-scale', 't1-b1-slope', 'sa2rage', 'sa2rage-params', 'mp2rage', 'fallback-uncorrected', 'report'],
   denoise: ['uni', 'inv1', 'inv2', 'regularization', 'report'],
   'self-check': [],
   'download-models': ['cache-dir'],
@@ -102,6 +108,8 @@ try {
           sa2rageParameters: values['sa2rage-params'] === undefined ? undefined : parseAcquisition(values['sa2rage-params'], SA2RAGE_PARAMETERS, '--sa2rage-params'),
           b1Type: values['b1-type'],
           referenceAngle: values['reference-angle'] === undefined ? undefined : number(values['reference-angle'], '--reference-angle'),
+          b1Scale: values['b1-scale'] === undefined ? undefined : number(values['b1-scale'], '--b1-scale'),
+          t1B1Slope: values['t1-b1-slope'] === undefined ? undefined : number(values['t1-b1-slope'], '--t1-b1-slope'),
           extendFov: values['extend-fov'] ?? false,
           fallbackUncorrected: values['fallback-uncorrected'] ?? false,
           output,
@@ -113,6 +121,7 @@ try {
           regularization: values.regularization === undefined ? undefined : number(values.regularization, '--regularization'),
           output,
         });
+      if (result.note) process.stderr.write(`${result.note}\n`);
       for (const file of result.files) process.stderr.write(`wrote ${file}\n`);
       if (values.report) {
         const roleFor = (name) => {

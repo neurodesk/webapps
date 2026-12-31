@@ -1,7 +1,7 @@
 //! Bloch signal model + MP2RAGE/SA2RAGE lookup tables.
 //! Direct port of `mp2rage_t1/model.py` (the "normal", nimages=2 branch).
 
-use crate::interp::{arange, argmax, argmin, interp_decreasing, np_interp_vec};
+use crate::interp::{arange, arange_rounded, argmax, argmin, interp_decreasing, np_interp_vec};
 
 /// MP2RAGE sequence parameters (mirrors the Python `MP` dict).
 #[derive(Clone, Debug)]
@@ -12,6 +12,10 @@ pub struct Mp2rageParams {
     pub nz: (f64, f64),
     pub flash_tr: f64,
     pub inv_eff: f64,
+    /// slope of T1 on B1 to take out, ms per 0.1 of B1 (0 = none, see `correct::level_b1`)
+    pub t1_b1_slope: f64,
+    /// the MP2RAGE's transmitter voltage over the B1 scan's (1 = the same)
+    pub b1_scale: f64,
 }
 
 /// SA2RAGE sequence parameters (mirrors the Python `SA` dict).
@@ -98,7 +102,7 @@ pub fn mp2rage_lookuptable(
     flash_tr: f64,
     inv_eff: f64,
 ) -> Result<(Vec<f64>, Vec<f64>), String> {
-    let t1vec = arange(0.05, 5.0 + 1e-9, 0.05);
+    let t1vec = arange_rounded(0.05, 5.0 + 1e-9, 0.05);
     let (s1, s2) = mprage_signal(tr, tis, nz, flash_tr, flip, &t1vec, inv_eff);
     let intensity: Vec<f64> = (0..t1vec.len())
         .map(|i| (s1[i] * s2[i]) / (s1[i] * s1[i] + s2[i] * s2[i]))

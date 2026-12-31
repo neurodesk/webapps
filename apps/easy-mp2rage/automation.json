@@ -95,6 +95,16 @@
           "maximum": 180,
           "default": 80
         },
+        "b1Scale": {
+          "type": "number",
+          "description": "The MP2RAGE's reference voltage over the B1 scan's; defaults to 1 when omitted",
+          "minimum": 0.001
+        },
+        "t1B1Slope": {
+          "type": "number",
+          "description": "Residual slope of T1 on B1 to take out, in ms for each 0.1 of B1; 0 is off, and it is not a standard step",
+          "default": 0
+        },
         "extendFov": {
           "type": "boolean",
           "description": "Extend B1 coverage beyond the measured field of view",

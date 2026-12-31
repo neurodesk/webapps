@@ -49,5 +49,16 @@ const back = await readNifti(gz.buffer.slice(gz.byteOffset, gz.byteOffset + gz.b
 let rt = 0;
 for (let i = 0; i < res.t1.length; i++) rt = Math.max(rt, Math.abs(res.t1[i] - back.data[i]));
 console.log(`download round-trip worst |diff| = ${rt}`);
-console.log(worst < 0.1 && rt === 0 ? 'PASS ✅' : 'FAIL ❌');
-process.exit(worst < 0.1 && rt === 0 ? 0 : 1);
+
+// a scl_slope of 0 means no scaling, so the intercept is not used either
+const header = new DataView(new ArrayBuffer(352 + 4));
+header.setInt32(0, 348, true);
+[3, 1, 1, 1, 1, 1, 1, 1].forEach((n, i) => header.setInt16(40 + 2 * i, n, true));
+header.setInt16(70, 16, true); header.setInt16(72, 32, true); header.setFloat32(108, 352, true);
+header.setFloat32(116, 5, true); header.setFloat32(352, 7, true);
+const unscaled = (await readNifti(header.buffer)).data[0] === 7;
+console.log(`slope 0 with an intercept is ${unscaled ? '' : 'not '}read as stored`);
+
+const pass = worst < 0.1 && rt === 0 && unscaled;
+console.log(pass ? 'PASS ✅' : 'FAIL ❌');
+process.exit(pass ? 0 : 1);

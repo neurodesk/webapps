@@ -89,6 +89,13 @@ export class DicomVolume {
         return v1;
     }
     /**
+     * @returns {number}
+     */
+    get flip_angle() {
+        const ret = wasm.dicomvolume_flip_angle(this.__wbg_ptr);
+        return ret;
+    }
+    /**
      * DICOM ImageType (0008,0008) tokens joined by '\' (e.g. "ORIGINAL\PRIMARY\M\ND").
      * @returns {string}
      */
@@ -114,6 +121,13 @@ export class DicomVolume {
         return v1;
     }
     /**
+     * @returns {number}
+     */
+    get ref_voltage() {
+        const ret = wasm.dicomvolume_ref_voltage(this.__wbg_ptr);
+        return ret;
+    }
+    /**
      * @returns {string}
      */
     get role() {
@@ -137,6 +151,22 @@ export class DicomVolume {
         let deferred1_1;
         try {
             const ret = wasm.dicomvolume_series_desc(this.__wbg_ptr);
+            deferred1_0 = ret[0];
+            deferred1_1 = ret[1];
+            return getStringFromWasm0(ret[0], ret[1]);
+        } finally {
+            wasm.__wbindgen_free(deferred1_0, deferred1_1, 1);
+        }
+    }
+    /**
+     * "N DICOM file(s) left out: reason", or empty.
+     * @returns {string}
+     */
+    get skipped() {
+        let deferred1_0;
+        let deferred1_1;
+        try {
+            const ret = wasm.dicomvolume_skipped(this.__wbg_ptr);
             deferred1_0 = ret[0];
             deferred1_1 = ret[1];
             return getStringFromWasm0(ret[0], ret[1]);
@@ -186,6 +216,14 @@ export class T1Result {
         var v1 = getArrayU32FromWasm0(ret[0], ret[1]).slice();
         wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
         return v1;
+    }
+    /**
+     * SA2RAGE voxels whose first image got its sign back (see `sign.rs`).
+     * @returns {number}
+     */
+    get sign_voxels() {
+        const ret = wasm.t1result_sign_voxels(this.__wbg_ptr);
+        return ret >>> 0;
     }
     /**
      * B1-corrected T1 (ms).
@@ -312,7 +350,8 @@ export function t1map_b1(uni, inv2, b1_map, dims, uni_aff, b1_dims, b1_aff, kind
  *
  * Pass an empty `inv2` slice to derive a mask from |UNI - median(UNI)|.
  * `dims`/`sa_dims` are `[nx,ny,nz]`; affines are row-major 4x4 (len 16);
- * `mp` = [TR,TI1,TI2,FA1,FA2,NZ1,NZ2,TRFLASH,invEff];
+ * `mp` = [TR,TI1,TI2,FA1,FA2,NZ1,NZ2,TRFLASH,invEff] and, if wanted, the slope of T1
+ * on B1 to take out (ms per 0.1 of B1) and the B1 factor (see `Mp2rageParams`);
  * `sa` params = [TR,TI1,TI2,FA1,FA2,NZ1,NZ2,TRFLASH,avgT1].
  * @param {Float32Array} uni
  * @param {Float32Array} inv2

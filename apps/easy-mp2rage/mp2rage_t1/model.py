@@ -21,8 +21,6 @@ References
 Marques et al., NeuroImage 49:1271-1281 (2010)  -- MP2RAGE T1 mapping
 Marques & Gruetter, PLoS ONE 8:e69294 (2013)     -- B1 correction / SA2RAGE
 Eggenschwiler et al., MRM 67:1609-1619 (2012)    -- SA2RAGE B1 mapping
-
-Author: refactor generated for T. Shaw (UQ), 2026.
 """
 
 from __future__ import annotations
@@ -112,15 +110,21 @@ def mprage_signal(mp2rage_tr, inversiontimes, nZslices, flash_tr,
 
 def _timing_valid(mp2rage_tr, TIs, nZslices, flash_tr):
     if np.ndim(nZslices) == 0:
-        nZ_bef = nZslices / 2.0
-        nZ_aft = nZslices / 2.0
+        nZ_bef = float(nZslices) / 2.0
+        nZ_aft = float(nZslices) / 2.0
         nZtot = float(nZslices)
     else:
         nZ_bef, nZ_aft = float(nZslices[0]), float(nZslices[1])
         nZtot = nZ_bef + nZ_aft
-    return ((TIs[1] - TIs[0]) >= nZtot * flash_tr
-            and TIs[0] >= nZ_bef * flash_tr
-            and TIs[1] <= (mp2rage_tr - nZ_aft * flash_tr))
+    vals = (float(mp2rage_tr), float(TIs[0]), float(TIs[1]), nZ_bef, nZ_aft, float(flash_tr))
+    if not all(np.isfinite(vals)):
+        return False
+    tr, ti1, ti2, _, _, fl = vals
+    if not (nZ_bef > 0 and nZ_aft > 0 and 0 < fl < 0.05 and 0 < ti1 < ti2 < tr):
+        return False
+    return ((ti2 - ti1) >= nZtot * fl
+            and ti1 >= nZ_bef * fl
+            and ti2 <= (tr - nZ_aft * fl))
 
 
 # ============================================================================
@@ -134,12 +138,15 @@ def mp2rage_lookuptable(mp2rage_tr, TIs, flip_deg, nZslices, flash_tr,
     By default only the monotonic branch is returned (endpoints padded to
     +0.5 / -0.5) so it can be used directly for interpolation.
     """
-    T1vector = np.arange(0.05, 5.0 + 1e-9, 0.05)
+    # rounded: arange gives 5.0 as 5.0000000000000036 in one of the two T1 lists, which left
+    # the darkest voxels (fluid) outside the lookup
+    T1vector = np.round(np.arange(0.05, 5.0 + 1e-9, 0.05), 6)
 
     if not _timing_valid(mp2rage_tr, TIs, nZslices, flash_tr):
         raise ValueError(
             "MP2RAGE timing invalid for these parameters (readout blocks do "
-            "not fit the inversion times). Check TRFLASH / NZslices / TIs.")
+            "not fit the inversion times). Check the pulse counts (--mp2rage-nz), "
+            "the time between pulses (--trflash) and the inversion times.")
 
     S1, S2 = mprage_signal(mp2rage_tr, TIs, nZslices, flash_tr, flip_deg,
                            T1vector, inversion_efficiency)
@@ -196,19 +203,11 @@ def sa2rage_lookuptable(mp2rage_tr, TIs, flip_deg, nZslices, flash_tr,
     B1vector = np.arange(0.005, 2.5 + 1e-9, 0.005)
     intensity = np.zeros_like(B1vector)
 
-    if np.ndim(nZslices) == 0:
-        nZ_bef = nZslices / 2.0
-        nZ_aft = nZslices / 2.0
-        nZtot = float(nZslices)
-    else:
-        nZ_bef, nZ_aft = float(nZslices[0]), float(nZslices[1])
-        nZtot = nZ_bef + nZ_aft
-
-    valid = ((TIs[1] - TIs[0]) >= nZtot * flash_tr
-             and TIs[0] >= nZ_bef * flash_tr
-             and TIs[1] <= (mp2rage_tr - nZ_aft * flash_tr))
-    if not valid:
-        raise ValueError("SA2RAGE timing invalid for these parameters.")
+    if not _timing_valid(mp2rage_tr, TIs, nZslices, flash_tr):
+        raise ValueError(
+            "SA2RAGE timing invalid for these parameters (the pulses do not fit around the "
+            "delays). Check --sa2rage-nz, --sa2rage-trflash, --sa2rage-td1, --sa2rage-td2 "
+            "and --sa2rage-tr.")
 
     for m, B1 in enumerate(B1vector):
         sat_eff = -np.cos(B1 * np.pi / 2.0)
@@ -252,7 +251,7 @@ def _build_mp2rage_t1_lookup(mp2rage, invEFF):
     (relative B1, UNI in [-0.5, 0.5]) -> T1 [s]  (NaN outside the grid range).
     """
     B1_vector = np.arange(0.005, 1.9 + 1e-9, 0.05)
-    T1_vector = np.arange(0.5, 5.2 + 1e-9, 0.05)
+    T1_vector = np.round(np.arange(0.5, 5.2 + 1e-9, 0.05), 6)
 
     MP2RAGEmatrix = np.full((B1_vector.size, T1_vector.size), np.nan)
     for k, b1val in enumerate(B1_vector):
@@ -266,15 +265,28 @@ def _build_mp2rage_t1_lookup(mp2rage, invEFF):
     T1matrix = np.zeros((B1_vector.size, MP2RAGE_vector.size))
     for k in range(B1_vector.size):
         T1matrix[k, :] = _pchip_safe(MP2RAGEmatrix[k, :], T1_vector, MP2RAGE_vector)
-    T1matrix = np.nan_to_num(T1matrix, nan=4.0)
+    # T1 past the dark end of the UNI is 4 s, "no answer". The bright end, below 0.5 s, stays
+    # NaN: 4 s there blended into the T1s next to it.
+    T1matrix = np.where(np.isnan(T1matrix) & (MP2RAGE_vector < 0.3), 4.0, T1matrix)
 
     fT1 = RegularGridInterpolator((B1_vector, MP2RAGE_vector), T1matrix,
                                   bounds_error=False, fill_value=np.nan)
     return B1_vector, MP2RAGE_vector, fT1
 
 
+def level_b1(t1, b1, slope):
+    """T1 [s] with a residual slope on B1 taken out: `slope` ms for each 0.1 of B1.
+
+    An option, not in the original scripts; a slope of 0 changes nothing. All of it is
+    taken out for a T1 of 0.7 to 2.5 s, fading to none at 0.5 s and at 4 s, so the ends of
+    the lookup and "no answer" (4 s) stay as they are.
+    """
+    part = np.clip(np.minimum((4.0 - t1) / 1.5, (t1 - 0.5) / 0.2), 0.0, 1.0)
+    return t1 - slope / 100.0 * (b1 - 1.0) * part
+
+
 def t1b1_correct(uni_img, sa2rage_ratio, mp2rage, sa2rage, brain=None,
-                 inversion_efficiency=0.96, n_iter=3):
+                 inversion_efficiency=0.96, n_iter=3, t1_b1_slope=0.0, b1_scale=1.0):
     """B1-corrected T1 from a UNI image and a SA2RAGE ratio image.
 
     uni_img       : MP2RAGE UNI (0..4095 DICOM), MP2RAGE grid
@@ -282,10 +294,16 @@ def t1b1_correct(uni_img, sa2rage_ratio, mp2rage, sa2rage, brain=None,
     mp2rage, sa2rage : dicts with keys TR, TRFLASH, TIs, NZslices, FlipDegrees
                        (sa2rage additionally averageT1)
     brain         : optional mask (nonzero where to compute)
+    t1_b1_slope   : slope of T1 on B1 to take out, ms per 0.1 of B1 (see level_b1)
+    b1_scale      : the MP2RAGE's transmitter voltage over the SA2RAGE's
 
     Returns dict with 'T1' [ms], 'B1' [relative, 1.0=nominal] and
     'MP2RAGEcorr' (0..4095).
     """
+    if not np.isfinite(t1_b1_slope):
+        raise ValueError("t1_b1_slope must be a finite number.")
+    if not (np.isfinite(b1_scale) and b1_scale > 0):
+        raise ValueError("b1_scale must be a finite number above 0.")
     uni = np.asarray(uni_img, dtype=float)
     ratio = np.asarray(sa2rage_ratio, dtype=float)
     shape = uni.shape
@@ -302,7 +320,7 @@ def t1b1_correct(uni_img, sa2rage_ratio, mp2rage, sa2rage, brain=None,
 
     # ---- T1(B1, UNI) lookup (shared with the B1-map corrector) ----------
     B1_vector, MP2RAGE_vector, fT1 = _build_mp2rage_t1_lookup(mp2rage, invEFF)
-    T1_vector = np.arange(0.5, 5.2 + 1e-9, 0.05)
+    T1_vector = np.round(np.arange(0.5, 5.2 + 1e-9, 0.05), 6)
 
     # ---- build SA2RAGE ratio as f(T1, B1), then invert to B1(T1, ratio) -
     Sa2RAGEmatrix = np.full((T1_vector.size, B1_vector.size), np.nan)
@@ -327,7 +345,7 @@ def t1b1_correct(uni_img, sa2rage_ratio, mp2rage, sa2rage, brain=None,
     T1temp = np.zeros(shape)
     B1temp = np.zeros(shape)
     brain[ratio == 0] = 0
-    brain[MP2RAGEimg == MP2RAGEimg.min()] = 0
+    brain[MP2RAGEimg == np.nanmin(MP2RAGEimg)] = 0
     T1temp[brain == 0] = 0.0
     T1temp[brain != 0] = 1.5
     Sa2_filled = Sa2RAGEimg.copy()
@@ -338,9 +356,10 @@ def t1b1_correct(uni_img, sa2rage_ratio, mp2rage, sa2rage, brain=None,
         b = fB1(np.column_stack([T1temp[idx], Sa2_filled[idx]]))
         b[np.isnan(b)] = 2.0
         B1temp[idx] = b
-        t = fT1(np.column_stack([B1temp[idx], MP2RAGEimg[idx]]))
+        t = fT1(np.column_stack([B1temp[idx] * b1_scale, MP2RAGEimg[idx]]))
         t[np.isnan(t)] = 4.0
         T1temp[idx] = t
+    T1temp[idx] = level_b1(T1temp[idx], B1temp[idx] * b1_scale, t1_b1_slope)
 
     # ---- corrected UNI and unit scaling --------------------------------
     I, T = mp2rage_lookuptable(mp2rage['TR'], mp2rage['TIs'],
@@ -353,7 +372,7 @@ def t1b1_correct(uni_img, sa2rage_ratio, mp2rage, sa2rage, brain=None,
 
     return {
         'T1': T1temp * 1000.0,     # ms
-        'B1': B1temp,              # relative (1.0 = nominal)
+        'B1': B1temp,              # relative (1.0 = nominal), as scanned
         'MP2RAGEcorr': MP2RAGEcorr,
     }
 
@@ -362,7 +381,7 @@ def t1b1_correct(uni_img, sa2rage_ratio, mp2rage, sa2rage, brain=None,
 # 5. B1-corrected T1 from a known B1 map  (port of func/T1B1correctpackageTFL.m)
 # ============================================================================
 def t1b1_correct_with_b1map(uni_img, b1_rel, mp2rage, brain=None,
-                            inversion_efficiency=0.96):
+                            inversion_efficiency=0.96, t1_b1_slope=0.0):
     """B1-corrected T1 from a UNI image and a *measured* relative B1 map.
 
     Use this when B1 has been mapped directly by any method (e.g. a Siemens
@@ -373,9 +392,12 @@ def t1b1_correct_with_b1map(uni_img, b1_rel, mp2rage, brain=None,
     b1_rel  : relative B1 (1.0 = nominal), already resampled to the MP2RAGE grid
     mp2rage : dict with keys TR, TRFLASH, TIs, NZslices, FlipDegrees
     brain   : optional mask (nonzero where to compute)
+    t1_b1_slope : slope of T1 on B1 to take out, ms per 0.1 of B1 (see level_b1)
 
     Returns dict with 'T1' [ms], 'B1' [relative] and 'MP2RAGEcorr' (0..4095).
     """
+    if not np.isfinite(t1_b1_slope):
+        raise ValueError("t1_b1_slope must be a finite number.")
     uni = np.asarray(uni_img, dtype=float)
     b1 = np.asarray(b1_rel, dtype=float)
     shape = uni.shape
@@ -392,13 +414,13 @@ def t1b1_correct_with_b1map(uni_img, b1_rel, mp2rage, brain=None,
     # do not solve where B1 is missing or the UNI is at its floor
     brain[~np.isfinite(b1)] = 0
     brain[b1 == 0] = 0
-    brain[MP2RAGEimg == MP2RAGEimg.min()] = 0
+    brain[MP2RAGEimg == np.nanmin(MP2RAGEimg)] = 0
 
     T1temp = np.zeros(shape)
     idx = brain != 0
     t = fT1(np.column_stack([b1[idx], MP2RAGEimg[idx]]))
     t[np.isnan(t)] = 4.0           # long-T1/out-of-range voxels (e.g. CSF)
-    T1temp[idx] = t
+    T1temp[idx] = level_b1(t, b1[idx], t1_b1_slope)
 
     # ---- corrected UNI and unit scaling --------------------------------
     I, T = mp2rage_lookuptable(mp2rage['TR'], mp2rage['TIs'],

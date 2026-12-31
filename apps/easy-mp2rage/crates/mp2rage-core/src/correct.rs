@@ -4,7 +4,7 @@
 
 use ndarray::{Array2, Array3};
 
-use crate::interp::{arange, np_interp, np_interp_vec, pchip_safe, round_half_even};
+use crate::interp::{arange, arange_rounded, np_interp, np_interp_vec, pchip_safe, round_half_even};
 use crate::model::{mp2rage_lookuptable, sa2rage_lookuptable, Mp2rageParams, Sa2rageParams};
 
 /// numpy-faithful `np.linspace(a, b, n)` (endpoint forced exactly).
@@ -49,7 +49,7 @@ fn rgi2(gx: &[f64], gy: &[f64], mat: &Array2<f64>, qx: f64, qy: f64, fill: f64) 
 /// Port of `_build_mp2rage_t1_lookup`.
 pub fn build_mp2rage_t1_lookup(p: &Mp2rageParams) -> Result<(Vec<f64>, Vec<f64>, Array2<f64>), String> {
     let b1_vector = arange(0.005, 1.9 + 1e-9, 0.05);
-    let t1_vector = arange(0.5, 5.2 + 1e-9, 0.05);
+    let t1_vector = arange_rounded(0.5, 5.2 + 1e-9, 0.05);
     let mp2rage_vector = linspace(-0.5, 0.5, 100);
     let mut t1matrix = Array2::<f64>::zeros((b1_vector.len(), mp2rage_vector.len()));
     for (k, &b1) in b1_vector.iter().enumerate() {
@@ -57,8 +57,10 @@ pub fn build_mp2rage_t1_lookup(p: &Mp2rageParams) -> Result<(Vec<f64>, Vec<f64>,
         let (i, t) = mp2rage_lookuptable(p.tr, p.tis, flip, p.nz, p.flash_tr, p.inv_eff)?;
         let row_i = np_interp_vec(&t1_vector, &t, &i, f64::NAN, f64::NAN);
         let mut t1row = pchip_safe(&row_i, &t1_vector, &mp2rage_vector);
-        for v in t1row.iter_mut() {
-            if v.is_nan() {
+        // T1 past the dark end of the UNI is 4 s, "no answer". The bright end, below 0.5 s, stays
+        // NaN: 4 s there blended into the T1s next to it.
+        for (v, &u) in t1row.iter_mut().zip(&mp2rage_vector) {
+            if v.is_nan() && u < 0.3 {
                 *v = 4.0;
             }
         }
@@ -71,7 +73,7 @@ pub fn build_mp2rage_t1_lookup(p: &Mp2rageParams) -> Result<(Vec<f64>, Vec<f64>,
 
 /// SA2RAGE ratio -> B1 lookup — returns `(T1_vector, Sa2RAGE_vector, B1matrix)`.
 fn build_sa2rage_b1_lookup(sa: &Sa2rageParams, b1_vector: &[f64]) -> (Vec<f64>, Vec<f64>, Array2<f64>) {
-    let t1_vector = arange(0.5, 5.2 + 1e-9, 0.05);
+    let t1_vector = arange_rounded(0.5, 5.2 + 1e-9, 0.05);
     let mut sa_matrix = Array2::<f64>::from_elem((t1_vector.len(), b1_vector.len()), f64::NAN);
     for (k, &t1val) in t1_vector.iter().enumerate() {
         let (b1v, iv) = sa2rage_lookuptable(sa.tr, sa.tis, sa.flip, sa.nz, sa.flash_tr, t1val);
@@ -100,7 +102,7 @@ fn build_sa2rage_b1_lookup(sa: &Sa2rageParams, b1_vector: &[f64]) -> (Vec<f64>, 
     (t1_vector, sa_vector, b1matrix)
 }
 
-/// Result of a B1 correction: T1 [ms], relative B1, corrected UNI (0..4095).
+/// Result of a B1 correction: T1 [ms], relative B1 as scanned, corrected UNI (0..4095).
 pub struct CorrResult {
     pub t1_ms: Array3<f64>,
     pub b1: Array3<f64>,
@@ -115,6 +117,15 @@ fn corrected_uni(t1temp: &Array3<f64>, p: &Mp2rageParams) -> Result<Array3<f64>,
         let v = if v.is_nan() { -0.5 } else { v };
         round_half_even(4095.0 * (v + 0.5))
     }))
+}
+
+/// T1 [s] with a residual slope on B1 taken out: `slope` ms for each 0.1 of B1 (port of
+/// `level_b1`). An option; a slope of 0 changes nothing. All of it is taken out for a T1 of
+/// 0.7 to 2.5 s, fading to none at 0.5 s and at 4 s, so the ends of the lookup and
+/// "no answer" (4 s) stay as they are.
+pub fn level_b1(t1: f64, b1: f64, slope: f64) -> f64 {
+    let part = ((4.0 - t1) / 1.5).min((t1 - 0.5) / 0.2).clamp(0.0, 1.0);
+    t1 - slope / 100.0 * (b1 - 1.0) * part
 }
 
 /// Iterative B1-corrected T1 (port of `t1b1_correct`).
@@ -162,11 +173,16 @@ pub fn t1b1_correct(
                 b = 2.0;
             }
             b1temp[idx] = b;
-            let mut t = rgi2(&b1_vector, &mp2rage_vector, &t1matrix, b1temp[idx], mp2rage_img[idx], f64::NAN);
+            let mut t = rgi2(&b1_vector, &mp2rage_vector, &t1matrix, b1temp[idx] * mp.b1_scale, mp2rage_img[idx], f64::NAN);
             if t.is_nan() {
                 t = 4.0;
             }
             t1temp[idx] = t;
+        }
+    }
+    for (idx, &a) in active.indexed_iter() {
+        if a {
+            t1temp[idx] = level_b1(t1temp[idx], b1temp[idx] * mp.b1_scale, mp.t1_b1_slope);
         }
     }
 
@@ -201,7 +217,7 @@ pub fn t1b1_correct_with_b1map(
         if t.is_nan() {
             t = 4.0;
         }
-        t1temp[idx] = t;
+        t1temp[idx] = level_b1(t, b1, mp.t1_b1_slope);
     }
     let uni_corr = corrected_uni(&t1temp, mp)?;
     Ok(CorrResult {

@@ -1,7 +1,7 @@
 {
-  "numpy": "2.3.5",
-  "scipy": "1.16.3",
-  "nibabel": "5.3.3",
+  "numpy": "2.5.5",
+  "scipy": "1.18.1",
+  "nibabel": "5.5.0",
   "mp2rage": {
     "B0": 7.0,
     "TR": 4.3,
@@ -30,6 +30,16 @@
       "baseline": null,
       "inv2": true,
       "b1_input": null
+    },
+    "sa2rage-sign": {
+      "b1_source": "sa2rage",
+      "args": [
+        "--sa2rage-params",
+        "2.4,0.15,1.5,6,6,24,24,0.005,1.5"
+      ],
+      "baseline": null,
+      "inv2": true,
+      "b1_input": "inputs/sign_SA2RAGE.nii.gz"
     },
     "sa2rage-no-inv2": {
       "b1_source": "sa2rage",
@@ -146,6 +156,30 @@
       "inv2": true,
       "b1_input": null
     },
+    "sa2rage-b1-scale": {
+      "b1_source": "sa2rage",
+      "args": [
+        "--sa2rage-params",
+        "2.4,0.15,1.5,6,6,24,24,0.005,1.5",
+        "--b1-scale",
+        "0.85"
+      ],
+      "baseline": "sa2rage",
+      "inv2": true,
+      "b1_input": null
+    },
+    "sa2rage-t1-b1-slope": {
+      "b1_source": "sa2rage",
+      "args": [
+        "--sa2rage-params",
+        "2.4,0.15,1.5,6,6,24,24,0.005,1.5",
+        "--t1-b1-slope",
+        "15"
+      ],
+      "baseline": "sa2rage",
+      "inv2": true,
+      "b1_input": null
+    },
     "tfl": {
       "b1_source": "tfl",
       "args": [
@@ -161,6 +195,30 @@
       "args": [
         "--reference-angle",
         "60"
+      ],
+      "baseline": "tfl",
+      "inv2": true,
+      "b1_input": null
+    },
+    "tfl-b1-scale": {
+      "b1_source": "tfl",
+      "args": [
+        "--reference-angle",
+        "80",
+        "--b1-scale",
+        "0.85"
+      ],
+      "baseline": "tfl",
+      "inv2": true,
+      "b1_input": null
+    },
+    "tfl-t1-b1-slope": {
+      "b1_source": "tfl",
+      "args": [
+        "--reference-angle",
+        "80",
+        "--t1-b1-slope",
+        "15"
       ],
       "baseline": "tfl",
       "inv2": true,

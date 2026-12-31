@@ -138,9 +138,13 @@ async function webDataPath() {
 function webOptions(args) {
   const angle = args.indexOf('--reference-angle');
   const sa2rage = args.indexOf('--sa2rage-params');
+  const b1Scale = args.indexOf('--b1-scale');
+  const t1B1Slope = args.indexOf('--t1-b1-slope');
   return {
     sa2rage: sa2rage === -1 ? undefined : args[sa2rage + 1].split(',').map(Number),
     referenceAngle: angle === -1 ? 80 : Number(args[angle + 1]),
+    b1Scale: b1Scale === -1 ? 1 : Number(args[b1Scale + 1]),
+    t1B1Slope: t1B1Slope === -1 ? 0 : Number(args[t1B1Slope + 1]),
     extendFov: args.includes('--extend-fov'),
     fallbackUncorrected: args.includes('--fallback-uncorrected'),
   };
@@ -148,9 +152,10 @@ function webOptions(args) {
 
 function webCorrect({ wasm, outputs }, { uni, mask, b1, sa, b1Type, mp2rage, options }) {
   const dims = Uint32Array.from(uni.dims.slice(0, 3));
+  const mp = Float64Array.from([...mp2rage, options.t1B1Slope ?? 0, options.b1Scale ?? 1]);
   const result = sa
-    ? wasm.t1map_sa2rage(uni.data, mask, sa.data, dims, uni.affine, Uint32Array.from(sa.dims.slice(0, 3)), sa.affine, Float64Array.from(mp2rage), Float64Array.from(options.sa2rage), options.fallbackUncorrected)
-    : wasm.t1map_b1(uni.data, mask, b1.data, dims, uni.affine, Uint32Array.from(b1.dims.slice(0, 3)), b1.affine, outputs.B1_MAP_KINDS[b1Type], options.referenceAngle, Float64Array.from(mp2rage), options.extendFov, options.fallbackUncorrected);
+    ? wasm.t1map_sa2rage(uni.data, mask, sa.data, dims, uni.affine, Uint32Array.from(sa.dims.slice(0, 3)), sa.affine, mp, Float64Array.from(options.sa2rage), options.fallbackUncorrected)
+    : wasm.t1map_b1(uni.data, mask, b1.data, dims, uni.affine, Uint32Array.from(b1.dims.slice(0, 3)), b1.affine, outputs.B1_MAP_KINDS[b1Type], options.referenceAngle, mp, options.extendFov, options.fallbackUncorrected);
   return { t1: result.t1, b1: result.b1, t1u: result.t1_uncorr, unic: result.uni_corr };
 }
 
@@ -159,6 +164,8 @@ function checkParameters(label, parameters, { mode, b1Type, options, maskSource 
     mode,
     b1_map_type: mode === 'b1map' ? b1Type : undefined,
     b1_reference_angle_deg: mode === 'b1map' && b1Type === 'tfl' ? options.referenceAngle : undefined,
+    b1_voltage_factor: options.b1Scale ?? 1,
+    t1_b1_slope_ms_per_tenth: options.t1B1Slope ?? 0,
     extend_fov: mode === 'b1map' ? options.extendFov : undefined,
     fallback_uncorrected: options.fallbackUncorrected,
     mask_source: maskSource,
@@ -184,9 +191,10 @@ try {
 
   for (const [name, spec] of Object.entries(goldenManifest.cases)) {
     const output = join(work, `phantom-${name}`);
-    const b1Path = spec.b1_input ? join(cliGolden, spec.b1_input) : inputs.b1;
-    const b1Volume = spec.b1_input ? await volume(b1Path) : phantomVolumes.b1;
-    const source = spec.b1_source === 'sa2rage' ? ['--sa2rage', inputs.sa2rage] : ['--b1', b1Path, '--b1-type', 'tfl'];
+    const b1Role = spec.b1_source === 'sa2rage' ? 'sa2rage' : 'b1';
+    const b1Path = spec.b1_input ? join(cliGolden, spec.b1_input) : inputs[b1Role];
+    const b1Volume = spec.b1_input ? await volume(b1Path) : phantomVolumes[b1Role];
+    const source = spec.b1_source === 'sa2rage' ? ['--sa2rage', b1Path] : ['--b1', b1Path, '--b1-type', 'tfl'];
     const inv2Args = spec.inv2 ? ['--inv2', inputs.inv2] : [];
     const args = ['correct', '--uni', inputs.uni, ...inv2Args, ...source, '--mp2rage', MP2RAGE, ...spec.args, output];
     const seconds = run(args);
@@ -196,7 +204,7 @@ try {
       uni: phantomVolumes.uni,
       mask: spec.inv2 ? phantomVolumes.inv2.data : new Float32Array(),
       b1: b1Volume,
-      sa: mode === 'sa2rage' ? phantomVolumes.sa2rage : null,
+      sa: mode === 'sa2rage' ? b1Volume : null,
       b1Type: 'tfl',
       mp2rage: MP2RAGE.split(',').map(Number),
       options,

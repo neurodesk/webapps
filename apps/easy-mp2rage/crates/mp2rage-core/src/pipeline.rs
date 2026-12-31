@@ -7,21 +7,23 @@ use ndarray::Array3;
 use crate::correct::{t1b1_correct, t1b1_correct_with_b1map};
 use crate::filt::gaussian_filter3;
 use crate::input::normalize_uni;
-use crate::interp::np_interp_vec;
+use crate::interp::{argmin, np_interp_vec};
 use crate::mask::{brain_mask, percentile};
 use crate::model::{sa2rage_lookuptable, t1_from_uni, Mp2rageParams, Sa2rageParams};
 use crate::resample::resample_to;
+use crate::sign::restore_sign;
 use crate::Affine;
 
 pub struct Outputs {
     pub t1_corr: Array3<f64>,   // B1-corrected T1 (ms), 0 outside mask / non-converged
-    pub b1: Array3<f64>,        // relative B1 on the MP2RAGE grid (0 outside mask)
+    pub b1: Array3<f64>,        // relative B1 for the MP2RAGE, on its grid (0 outside mask)
     pub t1_uncorr: Array3<f64>, // uncorrected T1 (ms)
     pub uni_corr: Array3<f64>,  // B1-corrected UNI (0..4095)
     pub mask: Array3<bool>,
+    pub sign_voxels: usize,     // SA2RAGE voxels whose first image got its sign back
 }
 
-fn median_finite(vals: &[f64]) -> f64 {
+pub(crate) fn median_finite(vals: &[f64]) -> f64 {
     let mut v: Vec<f64> = vals.iter().copied().filter(|x| x.is_finite()).collect();
     v.sort_by(|a, b| a.partial_cmp(b).unwrap());
     let n = v.len();
@@ -35,28 +37,27 @@ fn median_finite(vals: &[f64]) -> f64 {
     }
 }
 
+/// A relative B1 map smoothed over the voxels that have a value; NaN away from them
+/// (port of `_smooth_b1`).
+pub fn smooth_b1(rel: &Array3<f64>) -> Array3<f32> {
+    let has = |v: f64| v.is_finite() && v > 0.0;
+    let near = gaussian_filter3(&rel.mapv(|v| if has(v) { 1.0 } else { 0.0 }), 1.0, false);
+    let sum = gaussian_filter3(&rel.mapv(|v| if has(v) { v } else { 0.0 }), 1.0, false);
+    Array3::from_shape_fn(rel.dim(), |p| if near[p] > 0.01 { (sum[p] / near[p]) as f32 } else { f32::NAN })
+}
+
 /// INV2 is preferred; without it use the Python reference's UNI contrast heuristic.
 /// This is an application mask, not a mask prescribed by Marques' correction method.
-fn input_mask(uni: &Array3<f64>, inv2: Option<&Array3<f64>>) -> Array3<bool> {
+fn input_mask(uni: &Array3<f64>, inv2: Option<&Array3<f64>>) -> Result<Array3<bool>, String> {
     if let Some(inv2) = inv2 {
-        return brain_mask(inv2, 0.12);
-    }
-    let mut values: Vec<f64> = uni.iter().copied().collect();
-    // np.median propagates NaN; otherwise it includes infinities.
-    let median = if values.iter().any(|v| v.is_nan()) {
-        f64::NAN
-    } else {
-        values.sort_by(|a, b| a.total_cmp(b));
-        let n = values.len();
-        if n == 0 {
-            f64::NAN
-        } else if n % 2 == 1 {
-            values[n / 2]
-        } else {
-            0.5 * (values[n / 2 - 1] + values[n / 2])
+        if inv2.dim() != uni.dim() {
+            return Err(format!("UNI and INV2 are not the same size: {:?} and {:?} voxels.", uni.dim(), inv2.dim()));
         }
-    };
-    brain_mask(&uni.mapv(|v| (v - median).abs()), 0.12)
+        return Ok(brain_mask(inv2, 0.12));
+    }
+    let values: Vec<f64> = uni.iter().copied().collect();
+    let median = median_finite(&values);
+    Ok(brain_mask(&uni.mapv(|v| (v - median).abs()), 0.12))
 }
 
 #[inline]
@@ -78,6 +79,7 @@ fn uncorrected_t1_ms(uni: &Array3<f64>, mp: &Mp2rageParams, mask: &Array3<bool>)
 }
 
 /// SA2RAGE B1 source (port of the `b1_mode == 'sa2rage'` branch).
+/// `keep_sign` uses the first SA2RAGE image as saved (see `sign.rs`).
 pub fn run_sa2rage(
     uni: &Array3<f64>,
     inv2: Option<&Array3<f64>>,
@@ -88,35 +90,101 @@ pub fn run_sa2rage(
     mp: &Mp2rageParams,
     sa: &Sa2rageParams,
     fallback_uncorrected: bool,
+    keep_sign: bool,
 ) -> Result<Outputs, String> {
     mp.validate()?;
     sa.validate()?;
     let normalized = normalize_uni(uni)?;
     let uni = normalized.as_ref();
     let dim = uni.dim();
-    let mask = input_mask(uni, inv2);
+    let mask = input_mask(uni, inv2)?;
     let t1_uncorr = uncorrected_t1_ms(uni, mp, &mask)?;
 
-    // SA2RAGE ratio -> B1 lookup (sorted by intensity for np.interp)
+    if s_a.dim() != s_b.dim() {
+        return Err(format!("SA2RAGE volumes are not the same size: {:?} and {:?}.", s_a.dim(), s_b.dim()));
+    }
+    let has_overlap = s_a
+        .iter()
+        .zip(s_b.iter())
+        .any(|(&a, &b)| a.is_finite() && b.is_finite() && a != 0.0 && b != 0.0);
+    if !has_overlap {
+        return Err("The SA2RAGE images give no B1: both volumes must be non-empty with overlapping signal.".into());
+    }
+
+    // SA2RAGE ratio -> B1 lookup (sorted by intensity for np.interp), only as far as the
+    // ratio falls: beyond that it rises again, and two B1s share one negative ratio
     let (b1v, iv) = sa2rage_lookuptable(sa.tr, sa.tis, sa.flip, sa.nz, sa.flash_tr, sa.average_t1);
-    let mut order: Vec<usize> = (0..iv.len()).collect();
+    let mut order: Vec<usize> = (0..=argmin(&iv)).collect();
     order.sort_by(|&a, &b| iv[a].partial_cmp(&iv[b]).unwrap());
     let iv_s: Vec<f64> = order.iter().map(|&i| iv[i]).collect();
     let b1v_s: Vec<f64> = order.iter().map(|&i| b1v[i]).collect();
 
     // ratio / B1 are computed on the SA2RAGE grid, then resampled to the MP grid
     let sad = s_a.dim();
+    // Joint validity mask computed BEFORE sanitizing non-finite values so missing S1/S2
+    // voxels receive zero weight in signal-weighted smoothing (while genuine finite zeros stay).
+    let valid = Array3::from_shape_fn(sad, |ix| s_a[ix].is_finite() && s_b[ix].is_finite());
     let ratio_to_b1 = |num: &Array3<f64>, den: &Array3<f64>| -> (Array3<f64>, Array3<f64>) {
-        let r = Array3::from_shape_fn(sad, |ix| num[ix] / den[ix]);
+        let r = Array3::from_shape_fn(sad, |ix| {
+            if num[ix].is_finite() && den[ix].is_finite() && den[ix] != 0.0 {
+                num[ix] / den[ix]
+            } else {
+                f64::NAN
+            }
+        });
         let rflat: Vec<f64> = r.iter().copied().collect();
         let b1 = np_interp_vec(&rflat, &iv_s, &b1v_s, f64::NAN, f64::NAN);
         (r, Array3::from_shape_vec(sad, b1).unwrap())
     };
 
-    // sa_mask = S_b > 0.15 * percentile(S_b[S_b>0], 99)
-    let sbpos: Vec<f64> = s_b.iter().copied().filter(|&v| v > 0.0).collect();
-    let sb99 = percentile(&sbpos, 99.0);
-    let sa_mask = s_b.mapv(|v| v > 0.15 * sb99);
+    // Each orientation is scored against its own denominator magnitude mask so signed
+    // pairs are order-independent and empty numerators cannot borrow the other volume's mask.
+    let denom_mask = |d: &Array3<f64>| -> Array3<bool> {
+        let mag: Vec<f64> = d.iter().copied().filter(|&v| v.is_finite() && v != 0.0).map(f64::abs).collect();
+        if mag.is_empty() {
+            return Array3::from_elem(sad, false);
+        }
+        let p99 = percentile(&mag, 99.0);
+        d.mapv(|v| v.is_finite() && v.abs() > 0.15 * p99)
+    };
+    let mask_b = denom_mask(s_b);
+    let mask_a = denom_mask(s_a);
+
+    // pick the S1/S2 order that gives more voxels a B1: the wrong one gives next to none
+    let (_, b1_ab) = ratio_to_b1(s_a, s_b);
+    let (_, b1_ba) = ratio_to_b1(s_b, s_a);
+    let n_b1 = |b1: &Array3<f64>, m: &Array3<bool>| {
+        b1.indexed_iter().filter(|(ix, v)| valid[*ix] && m[*ix] && v.is_finite()).count()
+    };
+    let (n_ab, n_ba) = (n_b1(&b1_ab, &mask_b), n_b1(&b1_ba, &mask_a));
+    if n_ab + n_ba == 0 {
+        return Err("The SA2RAGE images give no B1 with these scan settings. Check that the series holds \
+                    the two images, and its scan settings.".into());
+    }
+    let use_ab = if n_ab != n_ba {
+        n_ab > n_ba
+    } else {
+        let med_over = |arr: &Array3<f64>, m: &Array3<bool>| -> f64 {
+            let vals: Vec<f64> = arr
+                .indexed_iter()
+                .filter(|(ix, _)| valid[*ix] && m[*ix])
+                .map(|(_, &v)| v)
+                .collect();
+            median_finite(&vals)
+        };
+        let (med_ab, med_ba) = (med_over(&b1_ab, &mask_b), med_over(&b1_ba, &mask_a));
+        let (d_ab, d_ba) = ((med_ab - 1.0).abs(), (med_ba - 1.0).abs());
+        if (d_ab - d_ba).abs() <= 1e-9 {
+            let differs = b1_ab.iter().zip(b1_ba.iter()).any(|(&a, &b)| {
+                (a.is_finite() || b.is_finite()) && !(a.is_finite() && b.is_finite() && (a - b).abs() <= 1e-9)
+            });
+            if differs {
+                return Err("Cannot determine SA2RAGE S1/S2 order: both orientations are equally plausible.".into());
+            }
+        }
+        !(d_ba < d_ab)
+    };
+    let (raw_num, raw_den, sa_mask) = if use_ab { (s_a, s_b, mask_b) } else { (s_b, s_a, mask_a) };
     let nanmed_over_samask = |arr: &Array3<f64>| -> f64 {
         let vals: Vec<f64> = arr
             .indexed_iter()
@@ -126,38 +194,38 @@ pub fn run_sa2rage(
         median_finite(&vals)
     };
 
-    // pick S1/S2 order that yields brain B1 closest to 1
-    let (_, b1_ab) = ratio_to_b1(s_a, s_b);
-    let (_, b1_ba) = ratio_to_b1(s_b, s_a);
-    let med_ab = nanmed_over_samask(&b1_ab);
-    let med_ba = nanmed_over_samask(&b1_ba);
-    // Python `min(cand, key=|median-1|)`: 'ab' is first, so it wins ties and
-    // 'ba' only replaces it when strictly closer to 1 (a NaN median never wins).
-    let d_ab = (med_ab - 1.0).abs();
-    let d_ba = (med_ba - 1.0).abs();
-    let use_ab = !(d_ba < d_ab);
-    let (num, den): (&Array3<f64>, &Array3<f64>) = if use_ab { (s_a, s_b) } else { (s_b, s_a) };
-    let (ratio_low, b1_low) = ratio_to_b1(num, den);
+    let num_clean = Array3::from_shape_fn(sad, |ix| if valid[ix] { raw_num[ix] } else { 0.0 });
+    let den_clean = Array3::from_shape_fn(sad, |ix| if valid[ix] { raw_den[ix] } else { 0.0 });
+    let vox = [0, 1, 2].map(|c| (0..3).map(|r| sa_aff[r][c].powi(2)).sum::<f64>().sqrt());
+    let (num, flipped) = if keep_sign {
+        (num_clean, Array3::from_elem(sad, false))
+    } else {
+        restore_sign(&num_clean, &den_clean, vox, &iv_s, &b1v_s)
+    };
+    let sign_voxels = flipped.iter().filter(|&&v| v).count();
+    // smoothed (f64) by the signal, excluding invalid pairs from both numerator and denominator
+    let prod_num = Array3::from_shape_fn(sad, |ix| if valid[ix] { num[ix] * den_clean[ix] } else { 0.0 });
+    let prod_den = Array3::from_shape_fn(sad, |ix| if valid[ix] { den_clean[ix] * den_clean[ix] } else { 0.0 });
+    let (ratio_low, b1_low) =
+        ratio_to_b1(&gaussian_filter3(&prod_num, 1.0, false), &gaussian_filter3(&prod_den, 1.0, false));
 
-    // relative B1 map -> smooth (f64) -> resample to MP grid
+    // relative B1 map -> resample to MP grid
     let med_b1 = nanmed_over_samask(&b1_low);
-    let b1_low_f = b1_low.mapv(|v| if v.is_finite() { v } else { med_b1 });
-    let b1_low_g = gaussian_filter3(&b1_low_f, 1.0, false).mapv(|v| v as f32);
-    let mut b1_out = resample_to(&b1_low_g, sa_aff, dim, uni_aff, f64::NAN).mapv(|v| v as f64);
+    let b1_low_f = b1_low.mapv(|v| if v.is_finite() { v } else { med_b1 } as f32);
+    let mut b1_out = resample_to(&b1_low_f, sa_aff, dim, uni_aff, f64::NAN).mapv(|v| v as f64);
     for (idx, &m) in mask.indexed_iter() {
         if !m {
             b1_out[idx] = f64::NAN;
         }
     }
 
-    // SA2RAGE ratio -> smooth (f64) -> resample -> correction input
+    // SA2RAGE ratio -> resample -> correction input
     let med_ratio = nanmed_over_samask(&ratio_low);
-    let ratio_f = ratio_low.mapv(|v| if v.is_finite() { v } else { med_ratio });
-    let ratio_g = gaussian_filter3(&ratio_f, 1.0, false).mapv(|v| v as f32);
-    let mut ratio_mp = resample_to(&ratio_g, sa_aff, dim, uni_aff, f64::NAN).mapv(|v| v as f64);
+    let ratio_f = ratio_low.mapv(|v| if v.is_finite() { v } else { med_ratio } as f32);
+    let mut ratio_mp = resample_to(&ratio_f, sa_aff, dim, uni_aff, f64::NAN).mapv(|v| v as f64);
     for (idx, &m) in mask.indexed_iter() {
-        if !m {
-            ratio_mp[idx] = 0.0;
+        if !m || ratio_mp[idx].is_nan() {
+            ratio_mp[idx] = 0.0; // outside the SA2RAGE's field of view: no B1, so no T1
         }
     }
 
@@ -172,9 +240,9 @@ pub fn run_sa2rage(
             t1_corr[idx] = if fallback_uncorrected { t1_uncorr[idx] } else { 0.0 };
         }
     }
-    let b1 = b1_out.mapv(|v| if v.is_nan() { 0.0 } else { v });
+    let b1 = b1_out.mapv(|v| if v.is_nan() { 0.0 } else { v * mp.b1_scale });
 
-    Ok(Outputs { t1_corr, b1, t1_uncorr, uni_corr: res.uni_corr, mask })
+    Ok(Outputs { t1_corr, b1, t1_uncorr, uni_corr: res.uni_corr, mask, sign_voxels })
 }
 
 /// Direct B1-map source (port of the `b1_mode == 'b1map'` branch).
@@ -196,23 +264,18 @@ pub fn run_b1map(
     let normalized = normalize_uni(uni)?;
     let uni = normalized.as_ref();
     let dim = uni.dim();
-    let mask = input_mask(uni, inv2);
+    let mask = input_mask(uni, inv2)?;
     let t1_uncorr = uncorrected_t1_ms(uni, mp, &mask)?;
 
-    // to relative B1
-    let rel = b1_map.mapv(|v| match kind {
+    // to relative B1, at the MP2RAGE's transmitter voltage
+    let rel = b1_map.mapv(|v| mp.b1_scale * match kind {
         "tfl" => v / 10.0 / ref_angle,
         "percent" => v / 100.0,
         _ => v, // "relative"
     });
-    let finite: Vec<f64> = rel.iter().copied().filter(|v| v.is_finite()).collect();
-    let med = if finite.is_empty() { 1.0 } else { median_finite(&finite) };
-    // b1-map branch smooths in f32 (matches pipeline.py .astype(float32) before gaussian)
-    let rel_f = rel.mapv(|v| if v.is_finite() { v } else { med });
-    let rel_g = gaussian_filter3(&rel_f, 1.0, true).mapv(|v| v as f32);
     // Resample with NaN outside the measured B1 FOV so those voxels are distinct
     // from genuine low-B1 measurements.
-    let mut b1_grid = resample_to(&rel_g, b1_aff, dim, uni_aff, f64::NAN).mapv(|v| v as f64);
+    let mut b1_grid = resample_to(&smooth_b1(&rel), b1_aff, dim, uni_aff, f64::NAN).mapv(|v| v as f64);
 
     // Optionally extend a too-small B1 FOV to cover the whole brain by fitting a
     // smooth low-order polynomial to the measured field (B1⁺ is slowly varying).
@@ -226,7 +289,7 @@ pub fn run_b1map(
     for (idx, &m) in mask.indexed_iter() {
         if !m {
             t1_corr[idx] = 0.0;
-        } else if isclose_4000(t1_corr[idx]) {
+        } else if isclose_4000(t1_corr[idx]) || t1_corr[idx] == 0.0 {
             t1_corr[idx] = if fallback_uncorrected { t1_uncorr[idx] } else { 0.0 };
         }
     }
@@ -240,5 +303,5 @@ pub fn run_b1map(
             b1[idx] = 0.0;
         }
     }
-    Ok(Outputs { t1_corr, b1, t1_uncorr, uni_corr: res.uni_corr, mask })
+    Ok(Outputs { t1_corr, b1, t1_uncorr, uni_corr: res.uni_corr, mask, sign_voxels: 0 })
 }

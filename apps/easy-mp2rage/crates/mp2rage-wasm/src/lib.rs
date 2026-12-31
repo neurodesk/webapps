@@ -46,7 +46,10 @@ fn aff(a: &[f32]) -> Affine {
     m
 }
 fn mp_params(p: &[f64]) -> Mp2rageParams {
-    Mp2rageParams { tr: p[0], tis: (p[1], p[2]), flip: (p[3], p[4]), nz: (p[5], p[6]), flash_tr: p[7], inv_eff: p[8] }
+    Mp2rageParams {
+        tr: p[0], tis: (p[1], p[2]), flip: (p[3], p[4]), nz: (p[5], p[6]), flash_tr: p[7], inv_eff: p[8],
+        t1_b1_slope: p.get(9).copied().unwrap_or(0.0), b1_scale: p.get(10).copied().unwrap_or(1.0),
+    }
 }
 fn sa_params(p: &[f64]) -> Sa2rageParams {
     Sa2rageParams { tr: p[0], tis: (p[1], p[2]), flip: (p[3], p[4]), nz: (p[5], p[6]), flash_tr: p[7], average_t1: p[8] }
@@ -60,6 +63,7 @@ pub struct T1Result {
     uni_corr: Vec<f32>,
     t1_uncorr: Vec<f32>,
     dims: Vec<u32>,
+    sign_voxels: u32,
 }
 
 #[wasm_bindgen]
@@ -89,13 +93,19 @@ impl T1Result {
     pub fn dims(&self) -> Vec<u32> {
         self.dims.clone()
     }
+    /// SA2RAGE voxels whose first image got its sign back (see `sign.rs`).
+    #[wasm_bindgen(getter)]
+    pub fn sign_voxels(&self) -> u32 {
+        self.sign_voxels
+    }
 }
 
 /// B1-corrected T1 from MP2RAGE UNI + INV2 + SA2RAGE (2-volume) source.
 ///
 /// Pass an empty `inv2` slice to derive a mask from |UNI - median(UNI)|.
 /// `dims`/`sa_dims` are `[nx,ny,nz]`; affines are row-major 4x4 (len 16);
-/// `mp` = [TR,TI1,TI2,FA1,FA2,NZ1,NZ2,TRFLASH,invEff];
+/// `mp` = [TR,TI1,TI2,FA1,FA2,NZ1,NZ2,TRFLASH,invEff] and, if wanted, the slope of T1
+/// on B1 to take out (ms per 0.1 of B1) and the B1 factor (see `Mp2rageParams`);
 /// `sa` params = [TR,TI1,TI2,FA1,FA2,NZ1,NZ2,TRFLASH,avgT1].
 #[wasm_bindgen]
 pub fn t1map_sa2rage(
@@ -110,7 +120,7 @@ pub fn t1map_sa2rage(
     sa_p: &[f64],
     fallback_uncorrected: bool,
 ) -> Result<T1Result, JsError> {
-    if mp.len() != 9 {
+    if !(9..=11).contains(&mp.len()) {
         return Err(JsError::new("Supply all nine MP2RAGE acquisition parameters."));
     }
     if sa_p.len() != 9 {
@@ -129,6 +139,7 @@ pub fn t1map_sa2rage(
         &mp_params(mp),
         &sa_params(sa_p),
         fallback_uncorrected,
+        false, // the sign of the first SA2RAGE image is put back
     ).map_err(|message| JsError::new(&message))?;
     Ok(T1Result {
         t1: flat_ifast(&out.t1_corr),
@@ -136,6 +147,7 @@ pub fn t1map_sa2rage(
         uni_corr: flat_ifast(&out.uni_corr),
         t1_uncorr: flat_ifast(&out.t1_uncorr),
         dims: vec![nx as u32, ny as u32, nz as u32],
+        sign_voxels: out.sign_voxels as u32,
     })
 }
 
@@ -158,7 +170,7 @@ pub fn t1map_b1(
     extend_fov: bool,
     fallback_uncorrected: bool,
 ) -> Result<T1Result, JsError> {
-    if mp.len() != 9 {
+    if !(9..=11).contains(&mp.len()) {
         return Err(JsError::new("Supply all nine MP2RAGE acquisition parameters."));
     }
     let (nx, ny, nz) = (dims[0] as usize, dims[1] as usize, dims[2] as usize);
@@ -187,6 +199,7 @@ pub fn t1map_b1(
         uni_corr: flat_ifast(&out.uni_corr),
         t1_uncorr: flat_ifast(&out.t1_uncorr),
         dims: vec![nx as u32, ny as u32, nz as u32],
+        sign_voxels: out.sign_voxels as u32,
     })
 }
 
@@ -200,6 +213,9 @@ pub struct DicomVolume {
     params: Vec<f64>,     // MP2RAGE [TR,TI1,TI2,FA1,FA2,NZ1,NZ2] or empty
     image_type: String,   // DICOM (0008,0008) tokens joined by '\'
     series_desc: String,  // SeriesDescription / ProtocolName-ish label
+    flip_angle: f64,      // degrees, 0 if the header does not give it
+    ref_voltage: f64,     // volts, 0 if the header does not give it
+    skipped: String,      // why DICOM files were left out, empty if none were
 }
 
 #[wasm_bindgen]
@@ -220,6 +236,13 @@ impl DicomVolume {
     /// SeriesDescription (for duplicate/similar-series detection).
     #[wasm_bindgen(getter)]
     pub fn series_desc(&self) -> String { self.series_desc.clone() }
+    #[wasm_bindgen(getter)]
+    pub fn flip_angle(&self) -> f64 { self.flip_angle }
+    #[wasm_bindgen(getter)]
+    pub fn ref_voltage(&self) -> f64 { self.ref_voltage }
+    /// "N DICOM file(s) left out: reason", or empty.
+    #[wasm_bindgen(getter)]
+    pub fn skipped(&self) -> String { self.skipped.clone() }
 }
 
 /// Parse one DICOM series given all its files concatenated, with `offsets`
@@ -227,16 +250,20 @@ impl DicomVolume {
 #[wasm_bindgen]
 pub fn parse_dicom_series(concat: &[u8], offsets: &[u32]) -> Result<DicomVolume, JsValue> {
     let mut files = Vec::new();
+    let mut bad = Vec::new();
     for w in offsets.windows(2) {
         let (s, e) = (w[0] as usize, w[1] as usize);
         if e <= concat.len() && s < e {
-            if let Ok(df) = dicom::parse(&concat[s..e]) {
-                files.push(df);
+            match dicom::parse(&concat[s..e]) {
+                Ok(df) => files.push(df),
+                // files that are not DICOM at all need no message
+                Err(why) => if concat[s..e].get(128..132) == Some(b"DICM") { bad.push(why) },
             }
         }
     }
+    let skipped = bad.first().map(|why| format!("{} DICOM file(s) left out: {why}", bad.len())).unwrap_or_default();
     if files.is_empty() {
-        return Err(JsValue::from_str("no readable (uncompressed) DICOM files in this folder"));
+        return Err(JsValue::from_str(&format!("no readable (uncompressed) DICOM files in this folder. {skipped}")));
     }
     let params = dicom::mp2rage_params(&files[0]).unwrap_or_default();
     let s = dicom::assemble(files).map_err(|e| JsValue::from_str(&e))?;
@@ -248,6 +275,8 @@ pub fn parse_dicom_series(concat: &[u8], offsets: &[u32]) -> Result<DicomVolume,
     }
     let image_type = s.rep.image_type.join("\\");
     let series_desc = s.rep.series_desc.clone();
+    let flip_angle = s.rep.flip_angle;
+    let ref_voltage = dicom::reference_voltage(&s.rep);
     Ok(DicomVolume {
         data: s.data,
         dims: vec![s.nx as u32, s.ny as u32, s.nz as u32, s.nt as u32],
@@ -256,6 +285,9 @@ pub fn parse_dicom_series(concat: &[u8], offsets: &[u32]) -> Result<DicomVolume,
         params,
         image_type,
         series_desc,
+        flip_angle,
+        ref_voltage,
+        skipped,
     })
 }
 
@@ -310,4 +342,20 @@ pub fn denoise_uni(uni: &[f32], inv1: &[f32], inv2: &[f32], dims: &[u32], mf: f6
 #[wasm_bindgen]
 pub fn version() -> String {
     env!("CARGO_PKG_VERSION").to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn says_how_many_dicom_files_were_left_out() {
+        let us = |elem: u8, value: u8| [0x28, 0, elem, 0, b'U', b'S', 2, 0, value, 0];
+        let header = [&[0; 128][..], b"DICM", &us(0x10, 1), &us(0x11, 1)].concat();
+        let image = [&header[..], &[0xE0, 0x7F, 0x10, 0, b'O', b'W', 0, 0, 2, 0, 0, 0, 7, 0]].concat();
+        let skipped = |extra: &[u8]| {
+            let ends = [0, image.len() as u32, (image.len() + extra.len()) as u32];
+            super::parse_dicom_series(&[&image, extra].concat(), &ends).ok().unwrap().skipped()
+        };
+        assert!(skipped(&header).starts_with("1 DICOM file(s) left out: no pixel data"));
+        assert_eq!(skipped(b"stray"), "");
+    }
 }

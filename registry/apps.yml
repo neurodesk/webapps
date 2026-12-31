@@ -580,7 +580,7 @@ apps:
     runtime: rust-wasm
     model_manifest: null
     asset_manifest_schema: null
-    source: thomshaw92/Easy-MP2RAGE-T1-Map@f421f4a946523ad88a936b939d3bc4c967df9ea5
+    source: thomshaw92/Easy-MP2RAGE-T1-Map@f45c5912302b7dbb0fde28b1308898c05026899b
     license: GPL-3.0-or-later
     maintainers: [thomshaw92]
     support_status: active

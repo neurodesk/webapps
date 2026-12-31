@@ -21,6 +21,60 @@ from __future__ import annotations
 import numpy as np
 
 
+def _foreground_range(uni):
+    """P0.5..P99.5 of finite non-zero voxels, matching input.rs and outputs.js."""
+    fg = uni[np.isfinite(uni) & (uni != 0.0)]
+    if fg.size == 0:
+        return None, None, fg
+    lo, hi = np.percentile(fg, [0.5, 99.5])
+    if lo == hi:
+        other = fg[fg != lo]
+        if other.size > 0:
+            lo, hi = np.percentile(other, [0.5, 99.5])
+    return float(lo), float(hi), fg
+
+
+def is_signed_dicom_uni(uni):
+    """True when UNI uses the signed DICOM scale (-4096..4094), via foreground percentiles."""
+    lo, hi, fg = _foreground_range(uni)
+    if fg.size == 0:
+        return False
+    outliers = np.count_nonzero((fg < -4100.0) | (fg > 4100.0))
+    return -4100.0 <= lo < -2200.0 and hi > lo and hi <= 4100.0 and outliers <= fg.size // 20
+
+
+def normalize_uni_for_t1(uni):
+    """Normalize UNI to 0..4095 using the same foreground-percentile contract as Rust and JS."""
+    uni = np.asarray(uni, dtype=float)
+    if not np.isfinite(uni).any():
+        raise ValueError("UNI image contains no finite values. Check the input image.")
+    lo, hi, fg = _foreground_range(uni)
+    if fg.size == 0:
+        raise ValueError("UNI image contains no non-zero foreground values. Check the input image.")
+    limit = fg.size // 20
+    signed_dicom_out = np.count_nonzero((fg < -4100.0) | (fg > 4100.0))
+    scanner_out = np.count_nonzero((fg < -650.0) | (fg > 4505.0))
+    signed_out = np.count_nonzero((fg < -0.66) | (fg > 0.6))
+    unit_out = np.count_nonzero((fg < -0.16) | (fg > 1.10))
+
+    if -4100.0 <= lo < -2200.0 and hi > lo and hi <= 4100.0 and signed_dicom_out <= limit:
+        offset, scale = 4096.0, 0.5
+    elif lo >= -650.0 and 50.0 <= hi <= 4505.0 and hi > lo and (lo >= -1.0 or hi >= -5.0 * lo) and scanner_out <= limit:
+        if np.all((fg >= 0.0) & (fg <= 4095.0)):
+            return uni
+        offset, scale = 0.0, 1.0
+    elif -0.66 <= lo <= -0.10 and hi <= 0.6 and hi > lo and signed_out <= limit:
+        offset, scale = 0.5, 4095.0
+    elif lo >= -0.16 and 0.1 < hi <= 1.10 and hi > lo and (lo >= -0.02 or hi > 0.6) and unit_out <= limit:
+        offset, scale = 0.0, 4095.0
+    else:
+        raise ValueError(
+            f"Foreground P0.5..P99.5 [{lo}, {hi}] is outside supported MP2RAGE UNI ranges. "
+            "Rescale UNI to 0..4095, -4096..4094, 0..1, or -0.5..0.5."
+        )
+    return np.where(np.isfinite(uni), np.clip((uni + offset) * scale, 0.0, 4095.0), np.nan)
+
+
 # ============================================================================
 # 1. Robust UNI combination  (port of RobustCombination.m, O'Brien 2014)
 # ============================================================================
@@ -57,10 +111,18 @@ def robust_combination(uni, inv1, inv2, mf=6.0):
     uni = uni.astype(float)
     inv1 = inv1.astype(float)
     inv2 = inv2.astype(float)
+    if is_signed_dicom_uni(uni):
+        uni = np.where(np.isfinite(uni), np.clip((uni + 4096.0) / 2.0, 0.0, 4095.0), np.nan)
 
     # detect the 0..4095 Siemens-scaled UNI and map it to the model's -0.5..0.5
-    maxv = uni.max()
-    integer = uni.min() >= 0 and maxv >= 0.51
+    maxv = np.nanmax(uni)
+    minv = np.nanmin(uni)
+    lo, hi, fg = _foreground_range(uni)
+    scanner_fg = (
+        fg.size > 0 and lo >= -650.0 and 50.0 <= hi <= 4505.0 and hi > lo
+        and (lo >= -1.0 or hi >= -5.0 * lo)
+    )
+    integer = (minv >= 0 and maxv >= 0.51) or scanner_fg
     u = (uni - maxv / 2.0) / maxv if integer else uni
 
     # sign-correct |INV1| using the sign of the (scaled) UNI, then pick the root

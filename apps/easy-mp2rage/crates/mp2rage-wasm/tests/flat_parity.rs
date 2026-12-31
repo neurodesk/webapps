@@ -3,6 +3,7 @@
 
 use std::path::PathBuf;
 
+use mp2rage_core::correct::level_b1;
 use mp2rage_wasm::{t1map_b1, t1map_sa2rage};
 use ndarray::{Array3, Array4};
 use ndarray_npy::read_npy;
@@ -95,7 +96,7 @@ fn wasm_api_b1map_matches_golden() {
     let b1 = g3("v_b1map_tfl");
     let (nx, ny, nz) = uni.dim();
     let (bx, by, bz) = b1.dim();
-    let res = t1map_b1(
+    let run = |mp: &[f64]| t1map_b1(
         &flat3(&uni),
         &flat3(&inv2),
         &flat3(&b1),
@@ -105,9 +106,17 @@ fn wasm_api_b1map_matches_golden() {
         &SA_AFF,
         0, // tfl
         80.0,
-        &MP,
+        mp,
         false, // extend_fov off → golden parity
         false, // fallback_uncorrected off → golden parity
-    ).unwrap();
-    assert_ifast("B1 t1", &res.t1(), &g3("v_b1map_corr_T1_ms"), 1e-6, 1e-4);
+    )
+    .unwrap();
+    let (res, t1) = (run(&MP), g3("v_b1map_corr_T1_ms"));
+    assert_ifast("B1 t1", &res.t1(), &t1, 1e-6, 1e-4);
+    // a tenth value in `mp` is the slope of T1 on B1 to take out
+    let b1 = res.b1();
+    let want = Array3::from_shape_fn(t1.dim(), |(i, j, k)| {
+        1000.0 * level_b1(t1[[i, j, k]] / 1000.0, b1[i + nx * (j + ny * k)] as f64, 15.0)
+    });
+    assert_ifast("B1 t1, slope", &run(&[&MP[..], &[15.0]].concat()).t1(), &want, 1e-6, 1e-4);
 }

@@ -9,7 +9,7 @@ import { fileURLToPath, pathToFileURL } from 'url';
 import { dirname, resolve } from 'path';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const { parseEntities, indexBids } = await import(pathToFileURL(resolve(here, '../js/bids.js')).href);
+const { bidsPath, parseEntities, indexBids } = await import(pathToFileURL(resolve(here, '../js/bids.js')).href);
 
 // Opaque "file" objects — must be passed through unchanged.
 const F = (tag) => ({ tag });
@@ -251,6 +251,71 @@ const sess = (id, ses) => subj(id).sessions.find((s) => s.id === ses);
   for (const g of freeTextB1.subjects[0].sessions) {
     ok(g.roles.B1SOURCE && /acq-siemens_TB1map/.test(g.roles.B1SOURCE.path), `${g.group} shares acq-siemens_TB1map`);
   }
+
+  // INV1 and INV2 are those of the UNI's own acquisition.
+  const oneUni = indexBids([
+    entry('sub-06/anat/sub-06_UNIT1.nii.gz'),
+    entry('sub-06/anat/sub-06_acq-bbb_inv-2_MP2RAGE.nii.gz'),
+    entry('sub-06/anat/sub-06_inv-1_MP2RAGE.nii.gz'),
+    entry('sub-06/anat/sub-06_inv-2_MP2RAGE.nii.gz'),
+  ]);
+  eq(oneUni.nSessions, 1, 'a lone INV2 of another acquisition makes no entry');
+  ok(/sub-06_inv-2/.test(oneUni.subjects[0].sessions[0].roles.INV2.path), "INV2 is of the UNI's acquisition");
+}
+
+// Files under derivatives/ and sourcedata/ are not inputs; the picked folder may have any name.
+eq(bidsPath('ds/sub-01/anat/sub-01_UNIT1.nii.gz'), 'sub-01/anat/sub-01_UNIT1.nii.gz', 'path starts at the subject');
+eq(bidsPath('ds/derivatives/x/sub-01/anat/sub-01_UNIT1.nii.gz'), null, 'derivatives left out');
+eq(bidsPath('ds/sourcedata/sub-01/anat/sub-01_UNIT1.nii.gz'), null, 'sourcedata left out');
+eq(bidsPath('derivatives/sub-01/anat/sub-01_UNIT1.nii.gz'), 'sub-01/anat/sub-01_UNIT1.nii.gz', 'a picked folder of that name is read');
+eq(bidsPath('ds/UNIT1.json'), 'ds/UNIT1.json', 'top-level sidecar kept');
+
+// Sidecars at the top level and beside the ses-XX folders belong to every session, the nearest last.
+{
+  const inherited = indexBids([
+    entry('ds/inv-1_MP2RAGE.json'),
+    entry('ds/task-rest_bold.json'),
+    entry('sub-01/sub-01_inv-1_MP2RAGE.json'),
+    entry('sub-01/ses-1/anat/sub-01_ses-1_UNIT1.nii.gz'),
+    entry('sub-01/ses-1/anat/sub-01_ses-1_inv-1_MP2RAGE.json'),
+    entry('sub-01/ses-2/anat/sub-01_ses-2_UNIT1.nii.gz'),
+  ]);
+  eq(inherited.nSessions, 2, 'subject-level sidecars make no session of their own');
+  const [one, two] = inherited.subjects[0].sessions.map((s) => s.sidecars.map((j) => j.path).join(' '));
+  eq(one, 'ds/inv-1_MP2RAGE.json sub-01/sub-01_inv-1_MP2RAGE.json sub-01/ses-1/anat/sub-01_ses-1_inv-1_MP2RAGE.json', 'nearest sidecar last');
+  eq(two, 'ds/inv-1_MP2RAGE.json sub-01/sub-01_inv-1_MP2RAGE.json', 'ses-2 inherits both');
+}
+
+// A SA2RAGE in two files is one B1 source; one file of the two is none. RB1COR is a receive map.
+{
+  const withB1 = (...names) =>
+    indexBids(
+      ['anat/sub-01_UNIT1', 'anat/sub-01_inv-2_MP2RAGE', ...names.map((n) => `fmap/sub-01_${n}`)].map((n) =>
+        entry(`sub-01/${n}.nii.gz`)
+      )
+    ).subjects[0].sessions[0];
+  const pair = withB1('inv-1_TB1SRGE', 'inv-2_TB1SRGE');
+  eq(pair.b1kind, 'sa2rage', 'two-file SA2RAGE kind');
+  ok(/inv-1_TB1SRGE/.test(pair.roles.B1SOURCE.path), 'first image is the source');
+  ok(/inv-2_TB1SRGE/.test(pair.roles.B1SOURCE.second.path), 'second image goes with it');
+  eq(pair.runnable.t1, true, 'two-file SA2RAGE runs');
+  const half = withB1('inv-2_TB1SRGE');
+  eq(half.runnable.t1, false, 'half a SA2RAGE does not run');
+  ok(half.warnings.some((w) => /one of two SA2RAGE images/.test(w)), 'half a SA2RAGE is named');
+  const receive = withB1('RB1COR');
+  eq(receive.roles.B1SOURCE, null, 'RB1COR is no B1 source');
+  ok(receive.warnings.some((w) => /receive field map/.test(w)), 'RB1COR is named');
+
+  // Magnitude and phase TB1SRGE files must never be paired together.
+  const magPhase = withB1('inv-1_part-mag_TB1SRGE', 'inv-2_part-phase_TB1SRGE');
+  eq(magPhase.runnable.t1, false, 'mag + phase TB1SRGE does not pair');
+  eq(magPhase.roles.B1SOURCE, null, 'unpaired mag TB1SRGE is not selected');
+  const magPair = withB1('inv-1_part-mag_TB1SRGE', 'inv-2_part-mag_TB1SRGE', 'inv-1_part-phase_TB1SRGE', 'inv-2_part-phase_TB1SRGE');
+  eq(magPair.runnable.t1, true, 'matching part-mag TB1SRGE pair runs');
+  ok(/inv-1_part-mag_TB1SRGE/.test(magPair.roles.B1SOURCE.path), 'mag inv-1 selected');
+  ok(/inv-2_part-mag_TB1SRGE/.test(magPair.roles.B1SOURCE.second.path), 'mag inv-2 paired');
+  const echoMismatch = withB1('inv-1_echo-1_TB1SRGE', 'inv-2_echo-2_TB1SRGE');
+  eq(echoMismatch.runnable.t1, false, 'mismatched echo TB1SRGE does not pair');
 }
 
 console.log(`bids.js: ${checks} assertions`);

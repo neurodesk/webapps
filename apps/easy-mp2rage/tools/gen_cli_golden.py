@@ -46,6 +46,7 @@ SA = dict(TR=2.4, TRFLASH=0.005, TIs=(0.150, 1.500), FlipDegrees=(6.0, 6.0),
 # overestimate B1 enough that some brain voxels do not converge, which the fallback then fills.
 CASES = {
     'sa2rage': dict(sa2rage=SA),
+    'sa2rage-sign': dict(sa2rage=SA, sign_input=True),
     'sa2rage-no-inv2': dict(sa2rage=SA, no_inv2=True),
     'tfl-no-inv2': dict(b1_ref_angle=80.0, no_inv2=True),
     'sa2rage-no-inv2-fa12': dict(sa2rage=dict(SA, FlipDegrees=(12.0, 12.0)), no_inv2=True),
@@ -63,8 +64,12 @@ CASES = {
     'sa2rage-fa12': dict(sa2rage=dict(SA, FlipDegrees=(12.0, 12.0)), baseline='sa2rage'),
     'sa2rage-fa12-fallback': dict(sa2rage=dict(SA, FlipDegrees=(12.0, 12.0)), fallback_uncorrected=True,
                                   baseline='sa2rage-fa12'),
+    'sa2rage-b1-scale': dict(sa2rage=SA, b1_scale=0.85, baseline='sa2rage'),
+    'sa2rage-t1-b1-slope': dict(sa2rage=SA, t1_b1_slope=15.0, baseline='sa2rage'),
     'tfl': dict(b1_ref_angle=80.0),
     'tfl-reference-60': dict(b1_ref_angle=60.0, baseline='tfl'),
+    'tfl-b1-scale': dict(b1_ref_angle=80.0, b1_scale=0.85, baseline='tfl'),
+    'tfl-t1-b1-slope': dict(b1_ref_angle=80.0, t1_b1_slope=15.0, baseline='tfl'),
     'tfl-extend-fov': dict(b1_ref_angle=80.0, extend_fov=True, baseline='tfl'),
     'tfl-reference-40': dict(b1_ref_angle=40.0, baseline='tfl'),
     'tfl-reference-40-fallback': dict(b1_ref_angle=40.0, fallback_uncorrected=True,
@@ -85,6 +90,10 @@ def cli_args(case):
         args.append('--extend-fov')
     if case.get('fallback_uncorrected'):
         args.append('--fallback-uncorrected')
+    if 'b1_scale' in case:
+        args.extend(['--b1-scale', f"{case['b1_scale']:g}"])
+    if 't1_b1_slope' in case:
+        args.extend(['--t1-b1-slope', f"{case['t1_b1_slope']:g}"])
     return args
 
 
@@ -107,12 +116,13 @@ def run_case(name, case):
     if not case.get('no_inv2'):
         inputs.append(record('inv2', 'phantom_INV2.nii.gz'))
     if 'sa2rage' in case:
-        inputs.append(record('sa2rage', 'phantom_SA2RAGE.nii.gz'))
+        inputs.append(record('sa2rage', os.path.join(OUT, 'inputs', 'sign_SA2RAGE.nii.gz')
+                             if case.get('sign_input') else 'phantom_SA2RAGE.nii.gz'))
     dio.survey = lambda _paths: inputs
     dio.detect_b0 = lambda _by, _override=None: MP['B0']
     dio.subject_label = lambda _rec: 'phantom'
-    dio.build_mp2rage_params = lambda *_a, **_k: dict(MP)
-    dio.build_sa2rage_params = lambda *_a, **_k: dict(case.get('sa2rage', SA))
+    dio.build_mp2rage_params = lambda *_a, **_k: dict(MP, TRFLASH_from='--trflash', NZslices_from='--mp2rage-nz')
+    dio.build_sa2rage_params = lambda *_a, **_k: dict(case.get('sa2rage', SA), assumed=[])
     work = tempfile.mkdtemp(prefix='easy-mp2rage-golden-')
     try:
         P.run([], work, inv_eff=INV_EFF,
@@ -121,6 +131,7 @@ def run_case(name, case):
                        os.path.join(OUT, 'inputs', 'plane_B1map_tfl.nii.gz') if case.get('plane_input') else
                        os.path.join(PHA, 'phantom_B1map_tfl.nii.gz')),
               b1_map_type='tfl', b1_ref_angle=case.get('b1_ref_angle', 80.0),
+              b1_scale=case.get('b1_scale', 1.0), t1_b1_slope=case.get('t1_b1_slope', 0.0),
               fallback_uncorrected=case.get('fallback_uncorrected', False),
               extend_fov=case.get('extend_fov', False), work_dir=work, log=lambda _m: None)
         destination = os.path.join(OUT, name)
@@ -161,6 +172,12 @@ def main():
     y = np.arange(20) * 2.0 - 20.0
     plane = np.broadcast_to(800.0 * (1.0 + 0.005 * y[None, :, None]), (1, 20, 18)).copy()
     write_gz(nib.Nifti1Image(plane, affine), os.path.join(OUT, 'inputs', 'plane_B1map_tfl.nii.gz'))
+    # The SA2RAGE pair of tools/gen_golden.py whose first image lost its sign, a 4 mm head
+    # around the phantom: B1 is 1.3 in the middle.
+    pair = np.load(os.path.join(GOLDEN, 'u_sign_pair.npy'))
+    centred = np.diag([4.0, 4.0, 4.0, 1.0])
+    centred[:3, 3] = [-2.0 * (n - 1) for n in pair.shape[:3]]
+    write_gz(nib.Nifti1Image(pair, centred), os.path.join(OUT, 'inputs', 'sign_SA2RAGE.nii.gz'))
     # Independent component goldens for minimum-norm rank-deficient fitting
     # and the even-sized median fallback. Includes measured out-of-range values.
     component_dir = os.path.join(OUT, 'b1fill')
@@ -198,6 +215,7 @@ def main():
                                       args=cli_args(case), baseline=case.get('baseline'),
                                       inv2=not case.get('no_inv2', False),
                                       b1_input='inputs/clamp_B1map_tfl.nii.gz' if case.get('clamp_input') else
+                                               'inputs/sign_SA2RAGE.nii.gz' if case.get('sign_input') else
                                                'inputs/plane_B1map_tfl.nii.gz' if case.get('plane_input') else None)
                            for name, case in CASES.items()})
     with open(os.path.join(OUT, 'manifest.json'), 'w') as f:

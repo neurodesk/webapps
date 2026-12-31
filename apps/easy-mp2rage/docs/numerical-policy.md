@@ -34,6 +34,45 @@ WASM boundary. The browser and portable CLI pass that absence through rather
 than substituting UNI as INV2. This changes all no-INV2 result files through
 the mask, including uncorrected T1 and B1 output.
 
+Hole filling covers holes that are open to the outside (dark vessels, sinuses)
+where more than 80% of the 15 x 15 x 15 voxels around them are in the mask. The
+volume is padded before the closing, so a head that reaches the edge of the volume
+keeps its outer voxels.
+
+## SA2RAGE
+
+The first SA2RAGE image passes zero at a relative B1 near 1.1 and is negative
+above it, but scanners save magnitudes. Read as saved, a B1 of 1.3 gives 0.93, a
+false dip in the middle of the brain at 7T. `restore_sign` in
+`mp2rage_t1/pipeline.py` finds the dip and puts the sign back before the ratio is
+taken. Its thresholds are heuristics for the usual 4 mm grid, and users should
+inspect the B1 map. A pair that has negative values already is left alone. The
+browser log gives the number of voxels. `--sa2rage-keep-sign` turns the step off
+in the Python and Rust command lines.
+
+The ratio to B1 lookup stops at its lowest ratio, because it rises again beyond
+that and two B1 values would share one ratio. The images are smoothed as
+`S1 * S2` over `S2 * S2`, which weights each voxel by its signal and keeps noise
+in the air out of the edge of the head.
+
+Either order of the two images is accepted. The order that gives more voxels in the
+mask a B1 is used. Brain outside the SA2RAGE field of view has no B1 and gets no T1.
+
+## B1 map smoothing
+
+A B1 map is smoothed over the voxels that have a value. Zeros outside the head do not
+lower B1 at its edge.
+
+## Range of T1
+
+UNI above the brightest value in the lookup table, a T1 below about 0.5 s, gives no T1.
+With the fallback on, brain voxels without a corrected T1 take the uncorrected T1.
+
+## UNI scale
+
+UNI is accepted as 0..4095, 0..1, -0.5..0.5 and -4096..4094 (DICOM rescale slope 2 and
+intercept -4096). Anything else is refused.
+
 ## B1 field of view
 
 The optional degree-three polynomial extension retains Python's 0.35 to 1.7

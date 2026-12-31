@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -139,6 +139,60 @@ test('parameters.json records every setting that changes the result', async (t) 
   assert.equal(Object.hasOwn(sa2rage, 'extend_fov'), false, 'SA2RAGE has no FOV extension');
   const denoise = await parameters(['denoise', '--uni', UNI, '--inv1', INV2, '--inv2', INV2, '--regularization', '2.5']);
   assert.equal(denoise.regularization, 2.5);
+});
+
+test("B1 goes to the MP2RAGE's reference voltage, from the sidecars or --b1-scale", async (t) => {
+  const root = await workspace(t);
+  const uni = join(root, 'uni.nii.gz');
+  const b1 = join(root, 'b1.nii.gz');
+  await cp(UNI, uni);
+  await cp(B1, b1);
+  await writeFile(join(root, 'uni.json'), JSON.stringify({ TxRefAmp: 200 }));
+  let count = 0;
+  const go = async (...extra) => {
+    const output = join(root, `out${count += 1}`);
+    const result = run(['correct', '--uni', uni, '--inv2', INV2, '--b1', b1, '--b1-type', 'tfl', '--mp2rage', MP2RAGE, ...extra, output]);
+    assert.equal(result.status, 0, result.stderr);
+    const read = async (name) => (await readNifti((await readFile(join(output, name))).buffer)).data;
+    return { log: result.stderr, record: JSON.parse(await readFile(join(output, 'parameters.json'))), t1: await read('T1map.nii.gz'), b1: await read('B1map.nii.gz') };
+  };
+  const none = await go();
+  assert.equal(none.record.b1_voltage_factor, 1);
+  assert.match(none.log, /do not give the reference voltage/);
+  await writeFile(join(root, 'b1.json'), JSON.stringify({ TxRefAmp: 250 }));
+  const read = await go();
+  assert.equal(read.record.b1_voltage_factor, 0.8);
+  assert.match(read.log, /multiplied by 0\.800: .* 200 V and the B1 scan at 250 V/);
+  assert.ok(read.b1.every((value, i) => Math.abs(value - 0.8 * none.b1[i]) < 1e-6));
+  assert.notDeepEqual(read.t1, none.t1);
+  const given = await go('--b1-scale', '0.8');
+  assert.deepEqual(given.t1, read.t1);
+  assert.deepEqual((await go('--b1-scale', '1')).t1, none.t1, 'a given factor goes before the sidecars');
+  const refused = run(['correct', '--uni', uni, '--b1', b1, '--b1-type', 'tfl', '--mp2rage', MP2RAGE, '--b1-scale', '0', join(root, 'none')]);
+  assert.match(refused.stderr, /must be above 0/);
+  await writeFile(join(root, 'b1.json'), '{');
+  assert.match(run(['correct', '--uni', uni, '--b1', b1, '--b1-type', 'tfl', '--mp2rage', MP2RAGE, join(root, 'none')]).stderr, /b1\.json/);
+});
+
+test('--t1-b1-slope takes 15 ms off T1 for each 0.1 of B1 and is recorded', async (t) => {
+  const root = await workspace(t);
+  const go = async (name, ...extra) => {
+    const output = join(root, name);
+    const result = run(['correct', '--uni', UNI, '--inv2', INV2, '--b1', B1, '--b1-type', 'tfl', '--mp2rage', MP2RAGE, ...extra, output]);
+    assert.equal(result.status, 0, result.stderr);
+    const read = async (file) => (await readNifti((await readFile(join(output, file))).buffer)).data;
+    return { record: JSON.parse(await readFile(join(output, 'parameters.json'))), t1: await read('T1map.nii.gz'), b1: await read('B1map.nii.gz') };
+  };
+  const off = await go('off');
+  const on = await go('on', '--t1-b1-slope', '15');
+  assert.deepEqual([off, on].map((result) => result.record.t1_b1_slope_ms_per_tenth), [0, 15]);
+  let seen = 0;
+  off.t1.forEach((t1, i) => {
+    if (!(t1 > 700 && t1 < 2500)) return;
+    assert.ok(Math.abs(on.t1[i] - (t1 - 150 * (off.b1[i] - 1))) < 0.01);
+    if (Math.abs(off.b1[i] - 1) > 0.05) seen += 1;
+  });
+  assert.ok(seen > 100);
 });
 
 test('a non-empty output directory is refused and left untouched', async (t) => {
@@ -704,5 +758,6 @@ test('MP2RAGE readouts must fit before, between and after inversion times', asyn
   // Exact fits at all three boundaries and the pinned 7 T protocol.
   assert.equal(validateMp2rageParams([3, 0.5, 2, 5, 6, 64, 128, 0.0078125, 0.96]), null);
   assert.equal(validateMp2rageParams([6, 0.8, 2.7, 4, 5, 35, 72, 0.0067, 0.96]), null);
-  assert.equal(validateSa2rageParams([2.4, 0.15, 1.5, 6, 6, 32, 32, 0.005, 1.5]), null);
+  assert.equal(validateSa2rageParams([2.4, 0.15, 1.5, 6, 6, 24, 24, 0.005, 1.5]), null);
+  assert.match(validateSa2rageParams([2.4, 0.15, 1.5, 6, 6, 32, 32, 0.005, 1.5]), /NZ1 x TRFLASH.*TD1 = 0\.15/);
 });

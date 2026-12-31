@@ -39,10 +39,24 @@ fn assert_close(name: &str, got: &Array3<f64>, want: &Array3<f64>, rtol: f64, at
 }
 
 fn mp() -> Mp2rageParams {
-    Mp2rageParams { tr: 4.3, tis: (0.840, 2.370), flip: (5.0, 6.0), nz: (64.0, 128.0), flash_tr: 7.0e-3, inv_eff: 0.96 }
+    Mp2rageParams { tr: 4.3, tis: (0.840, 2.370), flip: (5.0, 6.0), nz: (64.0, 128.0), flash_tr: 7.0e-3, inv_eff: 0.96, t1_b1_slope: 0.0, b1_scale: 1.0 }
 }
 fn sa() -> Sa2rageParams {
     Sa2rageParams { tr: 2.4, tis: (0.150, 1.500), flip: (6.0, 6.0), nz: (24.0, 24.0), flash_tr: 5.0e-3, average_t1: 1.5 }
+}
+
+#[test]
+fn b1_factor_scales_the_map() {
+    let [uni, inv2, b1] = ["UNI", "INV2", "B1map_tfl"].map(|n| read_nifti(&phantom(&format!("phantom_{n}.nii.gz"))).unwrap());
+    let go = |stored: f64, b1_scale: f64| {
+        let p = Mp2rageParams { b1_scale, ..mp() };
+        run_b1map(&uni.to_array3(), Some(&inv2.to_array3()), &b1.to_array3().mapv(|v| v * stored), &uni.affine, &b1.affine,
+                  "tfl", 80.0, &p, false, false).unwrap()
+    };
+    let (same, other) = (go(1.0, 1.0), go(1.25, 0.8));
+    assert_close("B1", &other.b1, &same.b1, 1e-6, 1e-9);
+    assert_close("T1", &other.t1_corr, &same.t1_corr, 1e-5, 1e-3);
+    assert!(mp().b1_scale == 1.0 && go(1.25, 1.0).t1_corr != same.t1_corr);
 }
 
 #[test]
@@ -60,9 +74,13 @@ fn sa2rage_pipeline_matches_golden() {
         &mp(),
         &sa(),
         false, // fallback_uncorrected off → golden parity
+        false, // keep_sign off → golden parity
     ).unwrap();
     assert_close("SA T1_corr(ms)", &out.t1_corr, &golden("v_corr_T1_ms"), 1e-6, 1e-4);
     assert_close("SA UNI_corr", &out.uni_corr, &golden("v_corr_UNI"), 0.0, 0.0);
+    let b1: Array3<f32> = read_npy(repo().join("tools/golden/v_b1_resampled_mp.npy")).unwrap();
+    let b1 = Array3::from_shape_fn(b1.dim(), |p| if out.mask[p] && !b1[p].is_nan() { b1[p] as f64 } else { 0.0 });
+    assert_close("SA B1", &out.b1, &b1, 1e-6, 1e-6);
     // (uncorrected T1 = t1_from_uni is validated unmasked in the core parity test;
     //  here it is masked to brain, so we don't re-compare it against v_uncorr_T1_s.)
 }
@@ -86,6 +104,18 @@ fn b1map_pipeline_matches_golden() {
     ).unwrap();
     assert_close("B1map T1_corr(ms)", &out.t1_corr, &golden("v_b1map_corr_T1_ms"), 1e-6, 1e-4);
     assert_close("B1map UNI_corr", &out.uni_corr, &golden("v_b1map_corr_UNI"), 0.0, 0.0);
+}
+
+#[test]
+fn nifti_scaling_and_qform_match_nibabel() {
+    let v = read_nifti(&phantom("scaled_int16.nii.gz")).unwrap();
+    assert_close("int16, slope", &v.to_array3(), &golden("u_nifti_data"), 0.0, 1e-9);
+    let want: ndarray::Array2<f64> = read_npy(repo().join("tools/golden/u_nifti_affine.npy")).unwrap();
+    for r in 0..4 {
+        for c in 0..4 {
+            assert!((v.affine[r][c] - want[[r, c]]).abs() < 1e-5, "affine {r} {c}: {} {}", v.affine[r][c], want[[r, c]]);
+        }
+    }
 }
 
 #[test]
@@ -137,7 +167,7 @@ fn optional_inv2_and_clamp_match_python_files() {
             let mut params = sa();
             params.flip = (angle, angle);
             run_sa2rage(&uni.to_array3(), mask_input, &sa_v.component(0), &sa_v.component(1),
-                        &uni.affine, &sa_v.affine, &mp(), &params, fallback)
+                        &uni.affine, &sa_v.affine, &mp(), &params, fallback, false)
         } else {
             run_b1map(&uni.to_array3(), mask_input, &b1.to_array3(), &uni.affine, &b1.affine,
                       "tfl", angle, &mp(), clamp, fallback)
