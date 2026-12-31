@@ -423,6 +423,13 @@ def test_review_regressions():
     o1 = run(b1, sa2rage_fa=(12.0, 6.0), change=lambda f: f.update(sa=(np.stack([130 * np.ones(SHAPE), 100 * np.ones(SHAPE)], -1), f['sa'][1])))[0]
     o2 = run(b1, sa2rage_fa=(12.0, 6.0), change=lambda f: f.update(sa=(np.stack([100 * np.ones(SHAPE), 130 * np.ones(SHAPE)], -1), f['sa'][1])))[0]
     assert np.allclose(o1['b1'][HEAD], o2['b1'][HEAD], atol=1e-9)
+    comp_a = np.where(np.arange(SHAPE[0])[:, None, None] < SHAPE[0] // 2, 130.0, 100.0)
+    comp_b = np.where(np.arange(SHAPE[0])[:, None, None] < SHAPE[0] // 2, 100.0, 130.0)
+    try:
+        run(b1, sa2rage_fa=(12.0, 6.0), change=lambda f: f.update(sa=(np.stack([comp_a, comp_b], -1), f['sa'][1])))
+        raise AssertionError('complementary ambiguous SA2RAGE orientation was accepted')
+    except SystemExit:
+        pass
 
     # One infinite voxel in signed UNI without INV2 must not wipe out the UNI-derived mask.
     def inf_no_inv2(f):

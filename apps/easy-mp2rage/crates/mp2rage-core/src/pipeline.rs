@@ -174,8 +174,13 @@ pub fn run_sa2rage(
         };
         let (med_ab, med_ba) = (med_over(&b1_ab, &mask_b), med_over(&b1_ba, &mask_a));
         let (d_ab, d_ba) = ((med_ab - 1.0).abs(), (med_ba - 1.0).abs());
-        if (d_ab - d_ba).abs() <= 1e-9 && (med_ab - med_ba).abs() > 1e-9 {
-            return Err("Cannot determine SA2RAGE S1/S2 order: both orientations are equally plausible.".into());
+        if (d_ab - d_ba).abs() <= 1e-9 {
+            let differs = b1_ab.iter().zip(b1_ba.iter()).any(|(&a, &b)| {
+                (a.is_finite() || b.is_finite()) && !(a.is_finite() && b.is_finite() && (a - b).abs() <= 1e-9)
+            });
+            if differs {
+                return Err("Cannot determine SA2RAGE S1/S2 order: both orientations are equally plausible.".into());
+            }
         }
         !(d_ba < d_ab)
     };

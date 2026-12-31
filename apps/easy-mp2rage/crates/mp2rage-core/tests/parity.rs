@@ -601,6 +601,11 @@ fn empty_and_signed_sa2rage_pairs_are_symmetric_and_missing_s1_unbiased() {
     assert_close("equal-score B1 symmetry", o1.b1.as_slice().unwrap(), o2.b1.as_slice().unwrap(), 1e-12, 1e-12);
     assert_close("equal-score T1 symmetry", o1.t1_corr.as_slice().unwrap(), o2.t1_corr.as_slice().unwrap(), 1e-12, 1e-12);
 
+    // Complementary 130/100 and 100/130 halves produce equal counts AND equal medians yet distinct maps -> must be rejected.
+    let comp_a = Array3::from_shape_fn(dim, |(i, _, _)| if i < 5 { 130.0 } else { 100.0 });
+    let comp_b = Array3::from_shape_fn(dim, |(i, _, _)| if i < 5 { 100.0 } else { 130.0 });
+    assert!(pipeline::run_sa2rage(&uni, Some(&inv2), &comp_a, &comp_b, &aff, &aff, &mp_params(), &sa_asym, false, false).is_err());
+
     // One infinite background voxel in signed UNI without INV2 must not wipe out the UNI mask.
     let mut signed_uni = Array3::from_shape_fn((16, 16, 16), |(i, j, k)| {
         let d2 = (i as f64 - 7.5).powi(2) + (j as f64 - 7.5).powi(2) + (k as f64 - 7.5).powi(2);

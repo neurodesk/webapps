@@ -411,9 +411,9 @@ def run(inputs, output, *, trflash_ms=None, inv_eff=0.96, t1_b1_slope=0.0,
             _, b1 = ratio_to_b1(n, d)
             sel = valid & dm
             med = float(np.nanmedian(b1[sel])) if np.any(np.isfinite(b1[sel])) else float('nan')
-            cand[tag] = (int(np.isfinite(b1[sel]).sum()), med, (n, d, dm))
-        n_ab, med_ab, _ = cand['ab']
-        n_ba, med_ba, _ = cand['ba']
+            cand[tag] = (int(np.isfinite(b1[sel]).sum()), med, b1, (n, d, dm))
+        n_ab, med_ab, b1_ab, _ = cand['ab']
+        n_ba, med_ba, b1_ba, _ = cand['ba']
         if n_ab + n_ba == 0:
             raise SystemExit("The SA2RAGE images give no B1 with these scan settings. Check "
                              "that the series holds the two images, and the --sa2rage options.")
@@ -421,10 +421,13 @@ def run(inputs, output, *, trflash_ms=None, inv_eff=0.96, t1_b1_slope=0.0,
             best = 'ab' if n_ab > n_ba else 'ba'
         else:
             d_ab, d_ba = abs(med_ab - 1.0), abs(med_ba - 1.0)
-            if abs(d_ab - d_ba) <= 1e-9 and abs(med_ab - med_ba) > 1e-9:
-                raise SystemExit("Cannot determine SA2RAGE S1/S2 order: both orientations are equally plausible.")
+            if abs(d_ab - d_ba) <= 1e-9:
+                either = np.isfinite(b1_ab) | np.isfinite(b1_ba)
+                same = np.isfinite(b1_ab) & np.isfinite(b1_ba) & (np.abs(b1_ab - b1_ba) <= 1e-9)
+                if np.any(either & ~same):
+                    raise SystemExit("Cannot determine SA2RAGE S1/S2 order: both orientations are equally plausible.")
             best = 'ba' if d_ba < d_ab else 'ab'
-        raw_n, raw_d, sa_mask = cand[best][2]
+        raw_n, raw_d, sa_mask = cand[best][3]
         n_ = np.where(valid, raw_n, 0.0)
         d_ = np.where(valid, raw_d, 0.0)
         SA['sign_restored_voxels'] = 0

@@ -2456,7 +2456,7 @@ function bidsAssignRole(ses, rk, file) {
   // Reassigning inputs invalidates any computed result. If it is done but unsaved,
   // offer to download it before it is discarded, then free its blob (previously it
   // leaked and became UI-unreachable with no prompt).
-  if (["loaded", "done", "unloaded"].includes(ses._state)) {
+  if (["loaded", "done", "unloaded", "error"].includes(ses._state)) {
     if (ses._dlUrl) {
       let triggered = false;
       if (

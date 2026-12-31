@@ -413,14 +413,16 @@ test('phase-only TB1SRGE sidecars are excluded from magnitude SA2RAGE parameter 
 });
 
 test('reassigning a loaded BIDS role clears stale state.files and batch picker refuses 3 SA2RAGE halves', () => {
-  const ses = { ...session('one'), _state: 'loaded' };
-  const { ctx } = bidsPage(ses);
-  ctx.bidsCurrent = ses;
-  ctx.state.files = [{ name: 'old.nii.gz', role: 'B1 map' }];
-  ctx.bidsAssignRole(ses, 'B1SOURCE', { path: 'new_TB1map.nii.gz' });
-  assert.equal(ses._state, 'pending');
-  assert.equal(ctx.bidsCurrent, null);
-  assert.equal(ctx.state.files.length, 0);
+  for (const stateName of ['loaded', 'error']) {
+    const ses = { ...session('one'), _state: stateName };
+    const { ctx } = bidsPage(ses);
+    ctx.bidsCurrent = ses;
+    ctx.state.files = [{ name: 'old.nii.gz', role: 'B1 map' }];
+    ctx.bidsAssignRole(ses, 'B1SOURCE', { path: 'new_TB1map.nii.gz' });
+    assert.equal(ses._state, 'pending');
+    assert.equal(ctx.bidsCurrent, null);
+    assert.equal(ctx.state.files.length, 0);
+  }
 
   // Batch helper refuses to eagerly pair when 3 single-volume SA2RAGE folders are loaded.
   const logs = [];
