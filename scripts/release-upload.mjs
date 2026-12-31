@@ -435,10 +435,30 @@ async function uploadAndVerifyById({
     } catch (verifyError) {
       // Only retry upload on visibility timeout; propagate auth, validation, and integrity errors immediately.
       if (verifyError instanceof VerificationTimeoutError && canRetryUpload && budget.remaining() > 0) {
+        const continueWaitingForDigest = async () => {
+          const remainingDelays = retryDelays.slice(verifyDelays.length);
+          const asset = await waitForRelease({
+            read: () => readReleaseById(client, repo, releaseId, readRetry),
+            check: (release) => {
+              if (!release) return { status: 'retry', message: `${tag}: release #${releaseId} not visible yet after uploading ${local.name}` };
+              const current = (release.assets ?? []).find((item) => item.name === local.name);
+              return inspectUploadedAsset(tag, local, current);
+            },
+            retryDelays: remainingDelays.length ? remainingDelays : retryDelays,
+            sleep,
+            budget,
+          });
+          log(`${tag}: verified ${local.name} on release #${releaseId} after upload error (${firstErrorLine(uploadError)}): ${local.size} bytes, sha256:${local.sha256}`);
+          return asset;
+        };
         const latest = await readReleaseById(client, repo, releaseId, readRetry);
         const candidate = (latest?.assets ?? []).find((item) => item.name === local.name);
         if (candidate && isUploadedAsset(candidate)) {
           if (assetMatchesLocal(candidate, local)) return candidate;
+          if (candidate.size === local.size && !candidate.digest) {
+            const slept = await budget.sleep(retryDelays[verifyDelays.length] ?? retryDelays.at(-1) ?? 1000);
+            if (slept) return continueWaitingForDigest();
+          }
           throw new Error(`${tag}: failed to upload ${local.name} (${firstErrorLine(uploadError)}); ${verifyError.message}`);
         }
         if (candidate && candidate.state === 'starter' && candidate.id != null) {
@@ -453,6 +473,10 @@ async function uploadAndVerifyById({
           });
           if (cleanup.status === 'uploaded') {
             if (assetMatchesLocal(cleanup.asset, local)) return cleanup.asset;
+            if (cleanup.asset.size === local.size && !cleanup.asset.digest) {
+              const slept = await budget.sleep(retryDelays[verifyDelays.length] ?? retryDelays.at(-1) ?? 1000);
+              if (slept) return continueWaitingForDigest();
+            }
             throw new Error(`${tag}: failed to upload ${local.name} (${firstErrorLine(uploadError)}); ${describeAssetMismatch(tag, local, cleanup.asset)}`);
           }
           log(`${tag}: deleted incomplete starter asset #${candidate.id} (${local.name}) before retrying upload`);
@@ -822,6 +846,11 @@ export async function publishRelease({
           readReleaseById(rest, repo, draftId, readRetry),
           readPublishedReleaseByTag(rest, repo, tag, readRetry),
         ]);
+        if (byId && !byId.draft && byId.tag_name !== tag) {
+          throw new Error(
+            `${tag}: draft #${draftId} was published under unexpected tag_name ${JSON.stringify(byId.tag_name)}`,
+          );
+        }
         if (byTag && byTag.id !== draftId) {
           log(`${tag}: release #${byTag.id} was published in the meantime; reconciling missing assets`);
           return completePublishedRelease({
@@ -837,11 +866,6 @@ export async function publishRelease({
             transientAttempts,
             sleep,
           });
-        }
-        if (byId && !byId.draft && byId.tag_name !== tag) {
-          throw new Error(
-            `${tag}: draft #${draftId} was published under unexpected tag_name ${JSON.stringify(byId.tag_name)}`,
-          );
         }
         if (byTag || (byId && !byId.draft)) {
           break;
@@ -873,14 +897,14 @@ export async function publishRelease({
         return { byId, byTag };
       },
       check: ({ byId, byTag }) => {
-        if (byTag && byTag.id !== draftId) {
-          return { status: 'ok', value: { kind: 'concurrent', release: byTag } };
-        }
         if (byId && !byId.draft && byId.tag_name !== tag) {
           return {
             status: 'fail',
             message: `${tag}: draft #${draftId} was published under unexpected tag_name ${JSON.stringify(byId.tag_name)}`,
           };
+        }
+        if (byTag && byTag.id !== draftId) {
+          return { status: 'ok', value: { kind: 'concurrent', release: byTag } };
         }
         const release = byTag ?? (byId && !byId.draft ? byId : null);
         if (!release || release.draft) {

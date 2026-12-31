@@ -1317,7 +1317,80 @@ test('PATCH retry revalidates draft tag and assets, upload propagates permanent 
     /unexpected tag_name "wrong-tag-v1"/,
   );
 
-  // 3. Upload returns 503 followed by verification GET returning 403 -> propagates 403 immediately, no second upload!
+  // 2c. Concurrent published release on `tag` must NOT mask our draft being published under a wrong tag (both PATCH 200 and 503).
+  for (const patchStatus of [200, 503]) {
+    const concurrentWrongTag = createFakeGitHubRest({});
+    const concurrentWrongClient = {
+      apiBase: concurrentWrongTag.client.apiBase,
+      uploadAsset: (...args) => concurrentWrongTag.client.uploadAsset(...args),
+      async request(method, path, opts) {
+        if (method === 'PATCH') {
+          const draft = concurrentWrongTag.state.releases[0];
+          draft.tag_name = 'hijacked-tag-v1';
+          draft.draft = false;
+          // Another release concurrently appears on the expected tag.
+          concurrentWrongTag.state.releases.push({
+            id: 999,
+            tag_name: 'demo-v0.1.20261231',
+            target_commitish: SHA_A,
+            draft: false,
+            upload_url: `https://uploads.github.test/repos/${REPO}/releases/999/assets{?name,label}`,
+            assets: structuredClone(draft.assets),
+          });
+          if (patchStatus === 503) {
+            throw new GitHubApiError(`PATCH ${path}: HTTP 503 Service Unavailable`, { status: 503, method, url: path });
+          }
+          return structuredClone(draft);
+        }
+        return concurrentWrongTag.client.request(method, path, opts);
+      },
+    };
+    await assert.rejects(
+      publishRelease({ tag: 'demo-v0.1.20261231', targetSha: SHA_A, files: [archive], repo: REPO, client: concurrentWrongClient, log: () => {}, ...FAST }),
+      /unexpected tag_name "hijacked-tag-v1"/,
+      `PATCH ${patchStatus}: wrong-tag publication of our draft must not be masked by a concurrent release`,
+    );
+  }
+
+  // 3. Upload returns 503 after landing on server with delayed digest (> 3 s) -> keeps polling within 30 s budget without re-uploading!
+  const delayedDigestFake = createFakeGitHubRest({});
+  let delayedUploadCalls = 0;
+  let delayedSleptMs = 0;
+  const expectedDelayedDigest = `sha256:${sha256Hex(bytes)}`;
+  const delayedDigestClient = {
+    apiBase: delayedDigestFake.client.apiBase,
+    async request(method, path, opts) {
+      if (delayedUploadCalls > 0 && method === 'GET' && path.startsWith(`/repos/${REPO}/releases/`)) {
+        const rel = await delayedDigestFake.client.request(method, path, opts);
+        if (delayedSleptMs < 4000) {
+          for (const asset of rel.assets ?? []) asset.digest = null;
+        }
+        return rel;
+      }
+      return delayedDigestFake.client.request(method, path, opts);
+    },
+    async uploadAsset(uploadUrl, local) {
+      delayedUploadCalls += 1;
+      await delayedDigestFake.client.uploadAsset(uploadUrl, local);
+      throw new GitHubApiError(`POST ${uploadUrl}: HTTP 503 Service Unavailable`, { status: 503, method: 'POST', url: uploadUrl });
+    },
+  };
+  const delayedRes = await publishRelease({
+    tag: 'demo-v0.1.20261231',
+    targetSha: SHA_A,
+    files: [archive],
+    repo: REPO,
+    client: delayedDigestClient,
+    log: () => {},
+    retryDelays: DEFAULT_RETRY_DELAYS_MS,
+    sleep: async (ms) => { delayedSleptMs += ms; },
+  });
+  assert.equal(delayedRes.status, 'created');
+  assert.equal(delayedUploadCalls, 1, 'delayed digest after server-side upload must not trigger a second upload');
+  assert.ok(delayedSleptMs >= 4000 && delayedSleptMs <= 30000, `slept ${delayedSleptMs}ms waiting for delayed digest`);
+  assert.equal(delayedDigestFake.publishedForTag('demo-v0.1.20261231').assets[0].digest, expectedDelayedDigest);
+
+  // 4. Upload returns 503 followed by verification GET returning 403 -> propagates 403 immediately, no second upload!
   const forbiddenVerify = createFakeGitHubRest({});
   let uploadCalls403 = 0;
   let sawUpload = false;
@@ -1341,23 +1414,24 @@ test('PATCH retry revalidates draft tag and assets, upload propagates permanent 
   );
   assert.equal(uploadCalls403, 1, 'permanent 403 verification error must stop immediately without re-uploading');
 
-  // 4. Nested upload + GET retries stay within the documented 30 s budget.
+  // 5. Nested upload + GET retries exercise multiple upload attempts and stay within the documented 30 s budget.
   const budgetFake = createFakeGitHubRest({});
   let budgetSleptMs = 0;
-  let inUploadPhase = false;
+  let budgetUploads = 0;
+  let budgetGets = 0;
   const budgetClient = {
     apiBase: budgetFake.client.apiBase,
     async request(method, path, opts) {
-      if (inUploadPhase && method === 'GET' && path.startsWith(`/repos/${REPO}/releases/`)) {
-        // Alternate 502 and empty assets to trigger both inner read retries and outer upload retries.
-        if (budgetSleptMs % 2 === 0) {
+      if (budgetUploads > 0 && method === 'GET' && path.startsWith(`/repos/${REPO}/releases/`)) {
+        budgetGets += 1;
+        if (budgetGets % 2 === 1) {
           throw new GitHubApiError(`GET ${path}: HTTP 502 Bad Gateway`, { status: 502, method, url: path });
         }
       }
       return budgetFake.client.request(method, path, opts);
     },
     async uploadAsset(uploadUrl) {
-      inUploadPhase = true;
+      budgetUploads += 1;
       throw new GitHubApiError(`POST ${uploadUrl}: HTTP 503 Service Unavailable`, { status: 503, method: 'POST', url: uploadUrl });
     },
   };
@@ -1374,6 +1448,7 @@ test('PATCH retry revalidates draft tag and assets, upload propagates permanent 
     }),
     /failed to upload|HTTP 502/,
   );
+  assert.ok(budgetUploads >= 2, `expected multiple upload attempts, got ${budgetUploads}`);
   assert.ok(budgetSleptMs <= 30000, `nested upload retries slept ${budgetSleptMs}ms (> 30000ms budget)`);
 });
 
