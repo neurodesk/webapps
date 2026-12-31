@@ -237,31 +237,60 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: Ensure the workflow commit is available for catch-up tools
+        if: matrix.commit && matrix.commit != github.sha
+        shell: bash
+        env:
+          WORKFLOW_SHA: ${{ github.sha }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if ! git cat-file -e "${WORKFLOW_SHA}^{commit}" 2>/dev/null; then
+            AUTH_HEADER="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
+            git -c "http.${GITHUB_SERVER_URL%/}/.extraheader=${AUTH_HEADER}" fetch --no-tags --depth=1 origin "$WORKFLOW_SHA"
+          fi
       - name: Create app release
+        shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           APP: ${{ matrix.app }}
           TARGET_SHA: ${{ matrix.commit || github.sha }}
+          WORKFLOW_SHA: ${{ github.sha }}
         run: |
           VERSION="$(node -p "require('./apps/${APP}/package.json').version")"
           TAG="${APP}-v${VERSION}"
           ARCHIVE="release-bundle/${APP}-${VERSION}-web.zip"
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$ARCHIVE" --clobber
-          else
-            gh release create "$TAG" \
+          if [ "$(git rev-parse HEAD)" = "$WORKFLOW_SHA" ]; then
+            node scripts/publish-app-release.mjs \
+              --tag "$TAG" \
               --target "$TARGET_SHA" \
               --title "${APP} v${VERSION}" \
-              --generate-notes \
-              "$ARCHIVE"
+              --archive "$ARCHIVE"
+          else
+            TOOL_DIR="$(mktemp -d "${RUNNER_TEMP:-.}/publish-release.XXXXXX")"
+            trap 'rm -rf "$TOOL_DIR"' EXIT
+            git archive "$WORKFLOW_SHA" scripts/publish-app-release.mjs scripts/lib/github-release.mjs | tar -x -C "$TOOL_DIR"
+            node "$TOOL_DIR/scripts/publish-app-release.mjs" \
+              --tag "$TAG" \
+              --target "$TARGET_SHA" \
+              --title "${APP} v${VERSION}" \
+              --archive "$ARCHIVE"
           fi
       - name: Start the signed native build
+        shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           APP: ${{ matrix.app }}
+          WORKFLOW_SHA: ${{ github.sha }}
         run: |
           VERSION="$(node -p "require('./apps/${APP}/package.json').version")"
-          node scripts/dispatch-native-release.mjs "$APP" "${APP}-v${VERSION}"
+          if [ "$(git rev-parse HEAD)" = "$WORKFLOW_SHA" ]; then
+            node scripts/dispatch-native-release.mjs "$APP" "${APP}-v${VERSION}"
+          else
+            TOOL_DIR="$(mktemp -d "${RUNNER_TEMP:-.}/dispatch-native.XXXXXX")"
+            trap 'rm -rf "$TOOL_DIR"' EXIT
+            git archive "$WORKFLOW_SHA" scripts/dispatch-native-release.mjs scripts/lib/native-releases.mjs scripts/lib/portable-command.mjs scripts/lib/github-release.mjs | tar -x -C "$TOOL_DIR"
+            node "$TOOL_DIR/scripts/dispatch-native-release.mjs" --root "$PWD" "$APP" "${APP}-v${VERSION}"
+          fi
 
   dispatch-native:
     needs: app-plan
@@ -287,9 +316,29 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: Ensure the workflow commit is available for catch-up tools
+        shell: bash
+        env:
+          WORKFLOW_SHA: ${{ github.sha }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if [ "$(git rev-parse HEAD)" != "$WORKFLOW_SHA" ] && ! git cat-file -e "${WORKFLOW_SHA}^{commit}" 2>/dev/null; then
+            AUTH_HEADER="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
+            git -c "http.${GITHUB_SERVER_URL%/}/.extraheader=${AUTH_HEADER}" fetch --no-tags --depth=1 origin "$WORKFLOW_SHA"
+          fi
       - name: Re-dispatch missing signed native builds
+        shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           APP: ${{ matrix.id }}
           TAG: ${{ matrix.tag }}
-        run: node scripts/dispatch-native-release.mjs "$APP" "$TAG"
+          WORKFLOW_SHA: ${{ github.sha }}
+        run: |
+          if [ "$(git rev-parse HEAD)" = "$WORKFLOW_SHA" ]; then
+            node scripts/dispatch-native-release.mjs "$APP" "$TAG"
+          else
+            TOOL_DIR="$(mktemp -d "${RUNNER_TEMP:-.}/dispatch-native.XXXXXX")"
+            trap 'rm -rf "$TOOL_DIR"' EXIT
+            git archive "$WORKFLOW_SHA" scripts/dispatch-native-release.mjs scripts/lib/native-releases.mjs scripts/lib/portable-command.mjs scripts/lib/github-release.mjs | tar -x -C "$TOOL_DIR"
+            node "$TOOL_DIR/scripts/dispatch-native-release.mjs" --root "$PWD" "$APP" "$TAG"
+          fi

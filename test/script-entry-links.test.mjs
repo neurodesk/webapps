@@ -11,7 +11,9 @@ const root = fileURLToPath(new URL('..', import.meta.url));
 // Each script refuses to run without its arguments or settings, so silence means it never started.
 const scripts = {
   'scripts/desktop/scientific-evidence.mjs': /Unknown evidence command/,
+  'scripts/dispatch-native-release.mjs': /Usage: dispatch-native-release\.mjs/,
   'scripts/package-compute-server.mjs': /Missing --binary/,
+  'scripts/publish-app-release.mjs': /Usage: node scripts\/publish-app-release\.mjs/,
   'scripts/verify-compute-release.mjs': /Usage: node scripts\/verify-compute-release\.mjs/,
   'scripts/verify-nesvor-browser.mjs': /NESVOR_BROWSER_URL/,
   'scripts/verify-nesvor-real.mjs': /Set TMPDIR/,

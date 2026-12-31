@@ -6,6 +6,7 @@ import { appendFile, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { loadAppsRegistry, repoRoot } from './lib/apps-registry.mjs';
+import { fetchGitHubReleases } from './lib/github-release.mjs';
 import { nativeReleases, portableSpecs } from './lib/native-releases.mjs';
 import {
   attachReleaseCommitsToOutput,
@@ -33,18 +34,6 @@ if (values['attach-commits']) {
   const headers = { accept: 'application/vnd.github+json' };
   if (process.env.GH_TOKEN) headers.authorization = `Bearer ${process.env.GH_TOKEN}`;
 
-  const allReleases = async () => {
-    const releases = [];
-    for (let page = 1; ; page += 1) {
-      const response = await fetch(`https://api.github.com/repos/neurodesk/webapps/releases?per_page=100&page=${page}`, { headers });
-      if (!response.ok) throw new Error(`releases page ${page}: HTTP ${response.status}`);
-      const batch = await response.json();
-      releases.push(...batch);
-      if (batch.length < 100) break;
-    }
-    return releases;
-  };
-
   const registry = await loadAppsRegistry();
   const releasableIds = new Set(registry.apps.filter((app) => app.ci.release).map((app) => app.id));
   const apps = await Promise.all(registry.apps.map(async (app) => {
@@ -52,7 +41,7 @@ if (values['attach-commits']) {
     return { id: app.id, version: manifest.version };
   }));
   const natives = nativeReleases(await portableSpecs());
-  const plan = planUnreleasedApps({ apps, releases: await allReleases(), natives });
+  const plan = planUnreleasedApps({ apps, releases: await fetchGitHubReleases({ headers }), natives });
   const untagged = plan.untagged.map((entry) => ({
     ...entry,
     commit: versionCommit(entry.id, entry.version, { cwd: repoRoot }),

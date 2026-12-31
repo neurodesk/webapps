@@ -37,6 +37,7 @@ import { buildSignedCatalogIndex, inspectArchiveScannerMarker } from '../scripts
 import { generateEd25519Keypair, signScannerCatalog } from '../scripts/scanner-catalog.mjs';
 import { descriptorSha256 } from '../scripts/lib/scanner-descriptor.mjs';
 import { verifyComputeReleaseDir } from '../scripts/verify-compute-release.mjs';
+import { dispatchNativeRelease } from '../scripts/dispatch-native-release.mjs';
 import { stubCommand } from '../test-utils/stub-command.mjs';
 
 const CATALOG_DISPATCH = 'gh api "repos/$GITHUB_REPOSITORY/dispatches" -f event_type=standalone-catalog -f "client_payload[releases]=$RELEASE"';
@@ -626,7 +627,7 @@ test('the catalog workflow computes without write access and publishes without r
 });
 
 test('the scripts release jobs run without installing dependencies import only Node built-ins', async () => {
-  const pending = ['../scripts/dispatch-native-release.mjs', '../scripts/apply-catalog-update.mjs', '../scripts/verify-catalog-update.mjs', '../scripts/check-native-receipts.mjs', '../scripts/verify-compute-release.mjs', '../scripts/compute-release-notes.mjs'].map((path) => new URL(path, import.meta.url));
+  const pending = ['../scripts/dispatch-native-release.mjs', '../scripts/publish-app-release.mjs', '../scripts/apply-catalog-update.mjs', '../scripts/verify-catalog-update.mjs', '../scripts/check-native-receipts.mjs', '../scripts/verify-compute-release.mjs', '../scripts/compute-release-notes.mjs'].map((path) => new URL(path, import.meta.url));
   const seen = new Set();
   while (pending.length) {
     const url = pending.pop();
@@ -638,7 +639,46 @@ test('the scripts release jobs run without installing dependencies import only N
       else assert.match(specifier, /^node:/, `${url.pathname} imports ${specifier}, which the release job does not install`);
     }
   }
-  assert.ok(seen.size >= 6);
+  assert.ok(seen.size >= 7);
+});
+
+test('dispatchNativeRelease retries transient GitHub 5xx errors and fails immediately on client errors', async () => {
+  const calls = [];
+  let transientFailures = 0;
+  const workflows = await dispatchNativeRelease({
+    app: 'greedy',
+    tag: 'greedy-v0.3.20261230',
+    baseDelayMs: 10,
+    sleep: async () => {},
+    log: () => {},
+    gh: (args) => {
+      calls.push(args.join(' '));
+      if (transientFailures === 0) {
+        transientFailures += 1;
+        throw Object.assign(new Error('gh failed'), { stderr: 'HTTP 502: Bad Gateway' });
+      }
+      return '';
+    },
+  });
+  assert.deepEqual(workflows, ['greedy-native.yml']);
+  assert.equal(calls.length, 2);
+
+  let authCalls = 0;
+  await assert.rejects(
+    dispatchNativeRelease({
+      app: 'greedy',
+      tag: 'greedy-v0.3.20261230',
+      baseDelayMs: 10,
+      sleep: async () => {},
+      log: () => {},
+      gh: () => {
+        authCalls += 1;
+        throw Object.assign(new Error('gh failed'), { stderr: 'HTTP 403: Forbidden' });
+      },
+    }),
+    (error) => /HTTP 403/.test(error.stderr),
+  );
+  assert.equal(authCalls, 1);
 });
 
 test('an external release is linked from its pins, never imported or dispatched here', async () => {

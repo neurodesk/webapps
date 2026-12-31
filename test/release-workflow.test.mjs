@@ -7,6 +7,7 @@ import test from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import YAML from 'yaml';
+import { stubCommand } from '../test-utils/stub-command.mjs';
 
 const execFileAsync = promisify(execFile);
 const repoRoot = fileURLToPath(new URL('../', import.meta.url));
@@ -171,4 +172,87 @@ test('apps=unreleased attaches pinned version commits and refuses missing or HEA
   await writeFile(emptyOut, emptyText);
   await attach(emptyOut, {});
   assert.equal(await readFile(emptyOut, 'utf8'), emptyText);
+});
+
+test('release and dispatch-native jobs extract retried release helpers from WORKFLOW_SHA for historical checkouts', async (t) => {
+  const releaseSteps = parsedWorkflow.jobs.release.steps;
+  const ensureTools = releaseSteps.findIndex((step) => step.name === 'Ensure the workflow commit is available for catch-up tools');
+  const createRelease = releaseSteps.findIndex((step) => step.name === 'Create app release');
+  const startNative = releaseSteps.findIndex((step) => step.name === 'Start the signed native build');
+  assert.ok(ensureTools >= 0 && ensureTools < createRelease && createRelease < startNative);
+  assert.equal(releaseSteps[createRelease].env.WORKFLOW_SHA, '${{ github.sha }}');
+  assert.match(releaseSteps[createRelease].run, /node scripts\/publish-app-release\.mjs/);
+  assert.match(releaseSteps[createRelease].run, /git archive "\$WORKFLOW_SHA" scripts\/publish-app-release\.mjs scripts\/lib\/github-release\.mjs/);
+  assert.equal(releaseSteps[startNative].env.WORKFLOW_SHA, '${{ github.sha }}');
+  assert.match(releaseSteps[startNative].run, /git archive "\$WORKFLOW_SHA" scripts\/dispatch-native-release\.mjs scripts\/lib\/native-releases\.mjs scripts\/lib\/portable-command\.mjs scripts\/lib\/github-release\.mjs/);
+  assert.match(releaseSteps[startNative].run, /--root "\$PWD"/);
+
+  const dispatchSteps = parsedWorkflow.jobs['dispatch-native'].steps;
+  const dispatchEnsure = dispatchSteps.findIndex((step) => step.name === 'Ensure the workflow commit is available for catch-up tools');
+  const redispatch = dispatchSteps.findIndex((step) => step.name === 'Re-dispatch missing signed native builds');
+  assert.ok(dispatchEnsure >= 0 && dispatchEnsure < redispatch);
+  assert.equal(dispatchSteps[redispatch].env.WORKFLOW_SHA, '${{ github.sha }}');
+  assert.match(dispatchSteps[redispatch].run, /git archive "\$WORKFLOW_SHA" scripts\/dispatch-native-release\.mjs scripts\/lib\/native-releases\.mjs scripts\/lib\/portable-command\.mjs scripts\/lib\/github-release\.mjs/);
+  assert.match(dispatchSteps[redispatch].run, /--root "\$PWD"/);
+
+  // Run the extracted standalone scripts outside the repository (no node_modules) against a stubbed gh.
+  const scratch = await mkdtemp(join(tmpdir(), 'neurodesk-release-tools-'));
+  t.after(() => rm(scratch, { recursive: true, force: true }));
+  const toolDir = join(scratch, 'tools');
+  const binDir = join(scratch, 'bin');
+  const historicalRepo = join(scratch, 'historical');
+  await mkdir(join(toolDir, 'scripts', 'lib'), { recursive: true });
+  await mkdir(binDir, { recursive: true });
+  await mkdir(join(historicalRepo, 'packages', 'demo'), { recursive: true });
+  for (const rel of [
+    'scripts/publish-app-release.mjs',
+    'scripts/dispatch-native-release.mjs',
+    'scripts/lib/github-release.mjs',
+    'scripts/lib/native-releases.mjs',
+    'scripts/lib/portable-command.mjs',
+  ]) {
+    await cp(join(repoRoot, rel), join(toolDir, rel));
+  }
+  await writeFile(join(historicalRepo, 'packages', 'demo', 'release.json'), JSON.stringify({
+    app: 'demo',
+    run: 'input.nii.gz out',
+    targets: { 'linux-x64': { archive: 'tar.gz', executable: 'demo' } },
+  }));
+
+  const logFile = join(scratch, 'gh.log');
+  const stubEnv = stubCommand(binDir, 'gh', `
+    const fs = require('node:fs');
+    const args = process.argv.slice(2);
+    fs.appendFileSync(${JSON.stringify(logFile)}, args.join(' ') + '\\n');
+    if (args[0] === 'release' && args[1] === 'view') {
+      process.stderr.write('release not found\\n');
+      process.exit(1);
+    }
+  `);
+
+  const publishResult = await execFileAsync(process.execPath, [
+    join(toolDir, 'scripts', 'publish-app-release.mjs'),
+    '--tag', 'demo-v0.1.20261230',
+    '--target', 'a'.repeat(40),
+    '--title', 'demo v0.1.20261230',
+    '--archive', 'release-bundle/demo-0.1.20261230-web.zip',
+  ], { cwd: historicalRepo, env: { ...process.env, ...stubEnv } });
+  assert.match(publishResult.stdout, /demo-v0\.1\.20261230: published/);
+
+  const dispatchResult = await execFileAsync(process.execPath, [
+    join(toolDir, 'scripts', 'dispatch-native-release.mjs'),
+    '--root', historicalRepo,
+    'demo',
+    'demo-v0.1.20261230',
+  ], { cwd: scratch, env: { ...process.env, ...stubEnv } });
+  assert.match(dispatchResult.stdout, /demo: started demo-native\.yml at demo-v0\.1\.20261230/);
+
+  const recorded = (await readFile(logFile, 'utf8')).trim().split(/\r?\n/);
+  assert.deepEqual(recorded, [
+    'release view demo-v0.1.20261230 --json isDraft,targetCommitish,assets',
+    `release create demo-v0.1.20261230 --draft --target ${'a'.repeat(40)} --title demo v0.1.20261230 --generate-notes`,
+    'release upload demo-v0.1.20261230 release-bundle/demo-0.1.20261230-web.zip --clobber',
+    `release edit demo-v0.1.20261230 --target ${'a'.repeat(40)} --title demo v0.1.20261230 --draft=false`,
+    'workflow run demo-native.yml --ref demo-v0.1.20261230 -f publish_release=true',
+  ]);
 });
