@@ -4927,32 +4927,32 @@
         {
           "kind": "cli",
           "platform": "linux-x64",
-          "version": "0.1.20261124",
-          "url": "https://github.com/neurodesk/webapps/releases/download/calcium-imaging-v0.1.20261124/calcium-imaging-0.1.20261124-linux-x64.tar.gz",
-          "sha256": "d6484b4a17bb1acf1264edf6db07348d11aef14e997db2e65776a1e84ee486d8",
-          "bytes": 47645879,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/calcium-imaging-v0.1.20261124/calcium-imaging-0.1.20261124-linux-x64.tar.gz.validation.txt",
-          "command": "tar -xzf calcium-imaging-0.1.20261124-linux-x64.tar.gz\n./calcium-imaging-0.1.20261124-linux-x64/calcium-imaging movie.tif results"
+          "version": "0.2.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/calcium-imaging-v0.2.20261230/calcium-imaging-0.2.20261230-linux-x64.tar.gz",
+          "sha256": "32ad648cd091b8f46d40c64631aa9cbb81447d1000935c7d4aa753ee8918c032",
+          "bytes": 47827331,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/calcium-imaging-v0.2.20261230/calcium-imaging-0.2.20261230-linux-x64.tar.gz.validation.txt",
+          "command": "tar -xzf calcium-imaging-0.2.20261230-linux-x64.tar.gz\n./calcium-imaging-0.2.20261230-linux-x64/calcium-imaging movie.tif results"
         },
         {
           "kind": "cli",
           "platform": "macos-arm64",
-          "version": "0.1.20261124",
-          "url": "https://github.com/neurodesk/webapps/releases/download/calcium-imaging-v0.1.20261124/calcium-imaging-0.1.20261124-macos-arm64.pkg",
-          "sha256": "e818bb3a2667ac87af2ca0df43061d388b05c3bf375dab45eb57c11e860badfd",
-          "bytes": 41337695,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/calcium-imaging-v0.1.20261124/calcium-imaging-0.1.20261124-macos-arm64.pkg.validation.txt",
-          "command": "sudo installer -pkg calcium-imaging-0.1.20261124-macos-arm64.pkg -target /\ncalcium-imaging self-check\ncalcium-imaging movie.tif results"
+          "version": "0.2.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/calcium-imaging-v0.2.20261230/calcium-imaging-0.2.20261230-macos-arm64.pkg",
+          "sha256": "11724fce31ac621301cd16a363b6f5e8e4225e1890d77eada01b0c21d1358111",
+          "bytes": 41518370,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/calcium-imaging-v0.2.20261230/calcium-imaging-0.2.20261230-macos-arm64.pkg.validation.txt",
+          "command": "sudo installer -pkg calcium-imaging-0.2.20261230-macos-arm64.pkg -target /\ncalcium-imaging self-check\ncalcium-imaging movie.tif results"
         },
         {
           "kind": "cli",
           "platform": "windows-x64",
-          "version": "0.1.20261124",
-          "url": "https://github.com/neurodesk/webapps/releases/download/calcium-imaging-v0.1.20261124/calcium-imaging-0.1.20261124-windows-x64.zip",
-          "sha256": "c8ee46ddb79d3fab499f9a3d18be421497525fc7b11b6e47c068ede357bb4d33",
-          "bytes": 38425476,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/calcium-imaging-v0.1.20261124/calcium-imaging-0.1.20261124-windows-x64.zip.validation.txt",
-          "command": "Expand-Archive -Path .\\calcium-imaging-0.1.20261124-windows-x64.zip -DestinationPath .\n.\\calcium-imaging-0.1.20261124-windows-x64\\calcium-imaging.exe movie.tif results"
+          "version": "0.2.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/calcium-imaging-v0.2.20261230/calcium-imaging-0.2.20261230-windows-x64.zip",
+          "sha256": "bde4debe1dcbd995ec1bf3bf80234dfe014f1cc550736a4d434c2f00d5c4476c",
+          "bytes": 38630503,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/calcium-imaging-v0.2.20261230/calcium-imaging-0.2.20261230-windows-x64.zip.validation.txt",
+          "command": "Expand-Archive -Path .\\calcium-imaging-0.2.20261230-windows-x64.zip -DestinationPath .\n.\\calcium-imaging-0.2.20261230-windows-x64\\calcium-imaging.exe movie.tif results"
         }
       ],
       "containers": []
@@ -5155,32 +5155,32 @@
         {
           "kind": "cli",
           "platform": "linux-x64",
-          "version": "0.1.20261124",
-          "url": "https://github.com/neurodesk/webapps/releases/download/structure-tensor-v0.1.20261124/structure-tensor-0.1.20261124-linux-x64.tar.gz",
-          "sha256": "e389fc6c6afc2836cfd80030c8cce0c271fd7dd1fcd61251f9f56a77567ba29b",
-          "bytes": 47884880,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/structure-tensor-v0.1.20261124/structure-tensor-0.1.20261124-linux-x64.tar.gz.validation.txt",
-          "command": "tar -xzf structure-tensor-0.1.20261124-linux-x64.tar.gz\n./structure-tensor-0.1.20261124-linux-x64/structure-tensor input.tif results"
+          "version": "0.2.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/structure-tensor-v0.2.20261230/structure-tensor-0.2.20261230-linux-x64.tar.gz",
+          "sha256": "d0c4d64fcc9b1831ea1517ea3b995a50f8e9caabd9e466d02d08efe8947eedb0",
+          "bytes": 48061993,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/structure-tensor-v0.2.20261230/structure-tensor-0.2.20261230-linux-x64.tar.gz.validation.txt",
+          "command": "tar -xzf structure-tensor-0.2.20261230-linux-x64.tar.gz\n./structure-tensor-0.2.20261230-linux-x64/structure-tensor input.tif results"
         },
         {
           "kind": "cli",
           "platform": "macos-arm64",
-          "version": "0.1.20261124",
-          "url": "https://github.com/neurodesk/webapps/releases/download/structure-tensor-v0.1.20261124/structure-tensor-0.1.20261124-macos-arm64.pkg",
-          "sha256": "1e54d3d4e6da6da14b6ca1738bd47a007b9e11bbab86a00818c6d53f46dc0522",
-          "bytes": 41584012,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/structure-tensor-v0.1.20261124/structure-tensor-0.1.20261124-macos-arm64.pkg.validation.txt",
-          "command": "sudo installer -pkg structure-tensor-0.1.20261124-macos-arm64.pkg -target /\nstructure-tensor self-check\nstructure-tensor input.tif results"
+          "version": "0.2.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/structure-tensor-v0.2.20261230/structure-tensor-0.2.20261230-macos-arm64.pkg",
+          "sha256": "3a9bead889501e634e318f277579678e73b98a3e28cd1fe952148e0f735d757b",
+          "bytes": 41765731,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/structure-tensor-v0.2.20261230/structure-tensor-0.2.20261230-macos-arm64.pkg.validation.txt",
+          "command": "sudo installer -pkg structure-tensor-0.2.20261230-macos-arm64.pkg -target /\nstructure-tensor self-check\nstructure-tensor input.tif results"
         },
         {
           "kind": "cli",
           "platform": "windows-x64",
-          "version": "0.1.20261124",
-          "url": "https://github.com/neurodesk/webapps/releases/download/structure-tensor-v0.1.20261124/structure-tensor-0.1.20261124-windows-x64.zip",
-          "sha256": "a610ffa5d9fa9c6998000a7d0cfbffb31487f181ef5fc9d770ecb7ee3b98d389",
-          "bytes": 38722753,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/structure-tensor-v0.1.20261124/structure-tensor-0.1.20261124-windows-x64.zip.validation.txt",
-          "command": "Expand-Archive -Path .\\structure-tensor-0.1.20261124-windows-x64.zip -DestinationPath .\n.\\structure-tensor-0.1.20261124-windows-x64\\structure-tensor.exe input.tif results"
+          "version": "0.2.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/structure-tensor-v0.2.20261230/structure-tensor-0.2.20261230-windows-x64.zip",
+          "sha256": "9e1d8219f5bcdea59bdae9150c392be078d7b5cc2f6465cb9119ae4b3e4562ca",
+          "bytes": 38927849,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/structure-tensor-v0.2.20261230/structure-tensor-0.2.20261230-windows-x64.zip.validation.txt",
+          "command": "Expand-Archive -Path .\\structure-tensor-0.2.20261230-windows-x64.zip -DestinationPath .\n.\\structure-tensor-0.2.20261230-windows-x64\\structure-tensor.exe input.tif results"
         }
       ],
       "containers": []
@@ -5600,35 +5600,35 @@
         {
           "kind": "cli",
           "platform": "linux-x64",
-          "version": "0.2.20261124",
-          "url": "https://github.com/neurodesk/webapps/releases/download/cellpose-v0.2.20261124/cellpose-0.2.20261124-linux-x64.tar.gz",
-          "sha256": "afa2ba4bbadd491cece902145a886614829588bcbba765076afca277d7a0f299",
-          "bytes": 114331955,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/cellpose-v0.2.20261124/cellpose-0.2.20261124-linux-x64.tar.gz.validation.txt",
+          "version": "0.3.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/cellpose-v0.3.20261230/cellpose-0.3.20261230-linux-x64.tar.gz",
+          "sha256": "81e424b548a2e2a346647c88d79a9ab593b99e0a8e9d3bcffdb51bc091f339d7",
+          "bytes": 114513660,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/cellpose-v0.3.20261230/cellpose-0.3.20261230-linux-x64.tar.gz.validation.txt",
           "modelsIncluded": true,
-          "command": "tar -xzf cellpose-0.2.20261124-linux-x64.tar.gz\n./cellpose-0.2.20261124-linux-x64/cellpose image.tif results"
+          "command": "tar -xzf cellpose-0.3.20261230-linux-x64.tar.gz\n./cellpose-0.3.20261230-linux-x64/cellpose image.tif results"
         },
         {
           "kind": "cli",
           "platform": "macos-arm64",
-          "version": "0.2.20261124",
-          "url": "https://github.com/neurodesk/webapps/releases/download/cellpose-v0.2.20261124/cellpose-0.2.20261124-macos-arm64.pkg",
-          "sha256": "7f9453ce0a5c72fb36c2a558a646509854cc3ad78fdd3dc3a38012fb4b431fd2",
-          "bytes": 115954496,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/cellpose-v0.2.20261124/cellpose-0.2.20261124-macos-arm64.pkg.validation.txt",
+          "version": "0.3.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/cellpose-v0.3.20261230/cellpose-0.3.20261230-macos-arm64.pkg",
+          "sha256": "9bbef68f307e92be39c95791bc5b9368b513ec1616e02cc58e441851499ee05a",
+          "bytes": 116135060,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/cellpose-v0.3.20261230/cellpose-0.3.20261230-macos-arm64.pkg.validation.txt",
           "modelsIncluded": true,
-          "command": "sudo installer -pkg cellpose-0.2.20261124-macos-arm64.pkg -target /\ncellpose self-check\ncellpose image.tif results"
+          "command": "sudo installer -pkg cellpose-0.3.20261230-macos-arm64.pkg -target /\ncellpose self-check\ncellpose image.tif results"
         },
         {
           "kind": "cli",
           "platform": "windows-x64",
-          "version": "0.2.20261124",
-          "url": "https://github.com/neurodesk/webapps/releases/download/cellpose-v0.2.20261124/cellpose-0.2.20261124-windows-x64.zip",
-          "sha256": "f6309c82a6529e3014a9240ab545cbac633e978e78643ff615c495e3570800ff",
-          "bytes": 116671658,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/cellpose-v0.2.20261124/cellpose-0.2.20261124-windows-x64.zip.validation.txt",
+          "version": "0.3.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/cellpose-v0.3.20261230/cellpose-0.3.20261230-windows-x64.zip",
+          "sha256": "2ca3e1ebd60665071f1713c83d89f65bc3bc7ea197e9057bc8619466502ff642",
+          "bytes": 116876124,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/cellpose-v0.3.20261230/cellpose-0.3.20261230-windows-x64.zip.validation.txt",
           "modelsIncluded": true,
-          "command": "Expand-Archive -Path .\\cellpose-0.2.20261124-windows-x64.zip -DestinationPath .\n.\\cellpose-0.2.20261124-windows-x64\\cellpose.exe image.tif results"
+          "command": "Expand-Archive -Path .\\cellpose-0.3.20261230-windows-x64.zip -DestinationPath .\n.\\cellpose-0.3.20261230-windows-x64\\cellpose.exe image.tif results"
         }
       ],
       "containers": []
@@ -5715,32 +5715,32 @@
         {
           "kind": "cli",
           "platform": "linux-x64",
-          "version": "0.1.20261124",
-          "url": "https://github.com/neurodesk/webapps/releases/download/dermoscope-v0.1.20261124/dermoscope-0.1.20261124-linux-x64.tar.gz",
-          "sha256": "6c8887ca6608e5c36012730a93c675871dd652cdf746431c86f2ab0ecfa71d64",
-          "bytes": 47883762,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/dermoscope-v0.1.20261124/dermoscope-0.1.20261124-linux-x64.tar.gz.validation.txt",
-          "command": "tar -xzf dermoscope-0.1.20261124-linux-x64.tar.gz\n./dermoscope-0.1.20261124-linux-x64/dermoscope lesion.jpg out"
+          "version": "0.2.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/dermoscope-v0.2.20261230/dermoscope-0.2.20261230-linux-x64.tar.gz",
+          "sha256": "f6f0225431dced1d45d4529e34421d854c79b65b4df3175751508256fb89dfc5",
+          "bytes": 48059022,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/dermoscope-v0.2.20261230/dermoscope-0.2.20261230-linux-x64.tar.gz.validation.txt",
+          "command": "tar -xzf dermoscope-0.2.20261230-linux-x64.tar.gz\n./dermoscope-0.2.20261230-linux-x64/dermoscope lesion.jpg out"
         },
         {
           "kind": "cli",
           "platform": "macos-arm64",
-          "version": "0.1.20261124",
-          "url": "https://github.com/neurodesk/webapps/releases/download/dermoscope-v0.1.20261124/dermoscope-0.1.20261124-macos-arm64.pkg",
-          "sha256": "5b6d77e365763f2517a77764bc4fedf51949bb5d5e027e8e89617743d5b8f92a",
-          "bytes": 41583122,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/dermoscope-v0.1.20261124/dermoscope-0.1.20261124-macos-arm64.pkg.validation.txt",
-          "command": "sudo installer -pkg dermoscope-0.1.20261124-macos-arm64.pkg -target /\ndermoscope self-check\ndermoscope lesion.jpg out"
+          "version": "0.2.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/dermoscope-v0.2.20261230/dermoscope-0.2.20261230-macos-arm64.pkg",
+          "sha256": "ae2e52498841a138bf77dcfe54dac1e7d241bb534c7ce22864363ca1197653b0",
+          "bytes": 41769201,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/dermoscope-v0.2.20261230/dermoscope-0.2.20261230-macos-arm64.pkg.validation.txt",
+          "command": "sudo installer -pkg dermoscope-0.2.20261230-macos-arm64.pkg -target /\ndermoscope self-check\ndermoscope lesion.jpg out"
         },
         {
           "kind": "cli",
           "platform": "windows-x64",
-          "version": "0.1.20261124",
-          "url": "https://github.com/neurodesk/webapps/releases/download/dermoscope-v0.1.20261124/dermoscope-0.1.20261124-windows-x64.zip",
-          "sha256": "e5dc3bdb2eca53fdf80692922229b10f77ec0b0b24cb9cf06f525236d53771aa",
-          "bytes": 38697722,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/dermoscope-v0.1.20261124/dermoscope-0.1.20261124-windows-x64.zip.validation.txt",
-          "command": "Expand-Archive -Path .\\dermoscope-0.1.20261124-windows-x64.zip -DestinationPath .\n.\\dermoscope-0.1.20261124-windows-x64\\dermoscope.exe lesion.jpg out"
+          "version": "0.2.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/dermoscope-v0.2.20261230/dermoscope-0.2.20261230-windows-x64.zip",
+          "sha256": "3edd9954541e281575255904b4f90f056a7e2e69635bb856b14c845b78337108",
+          "bytes": 38906370,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/dermoscope-v0.2.20261230/dermoscope-0.2.20261230-windows-x64.zip.validation.txt",
+          "command": "Expand-Archive -Path .\\dermoscope-0.2.20261230-windows-x64.zip -DestinationPath .\n.\\dermoscope-0.2.20261230-windows-x64\\dermoscope.exe lesion.jpg out"
         }
       ],
       "containers": []
@@ -6704,32 +6704,32 @@
         {
           "kind": "cli",
           "platform": "linux-x64",
-          "version": "0.1.20261212",
-          "url": "https://github.com/neurodesk/webapps/releases/download/fastq-qc-v0.1.20261212/fastq-qc-0.1.20261212-linux-x64.tar.gz",
-          "sha256": "a95ffc598c46f6ef4dd447e37ed6963bdda3753ebd8fbd800db88f5a54225926",
-          "bytes": 43633702,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/fastq-qc-v0.1.20261212/fastq-qc-0.1.20261212-linux-x64.tar.gz.validation.txt",
-          "command": "tar -xzf fastq-qc-0.1.20261212-linux-x64.tar.gz\n./fastq-qc-0.1.20261212-linux-x64/fastq-qc reads.fastq.gz results"
+          "version": "0.2.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/fastq-qc-v0.2.20261230/fastq-qc-0.2.20261230-linux-x64.tar.gz",
+          "sha256": "b64575d387b4ab92543302583ca9ac890be26e7c913ecddb1c4d413e693e6548",
+          "bytes": 43721541,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/fastq-qc-v0.2.20261230/fastq-qc-0.2.20261230-linux-x64.tar.gz.validation.txt",
+          "command": "tar -xzf fastq-qc-0.2.20261230-linux-x64.tar.gz\n./fastq-qc-0.2.20261230-linux-x64/fastq-qc reads.fastq.gz results"
         },
         {
           "kind": "cli",
           "platform": "macos-arm64",
-          "version": "0.1.20261212",
-          "url": "https://github.com/neurodesk/webapps/releases/download/fastq-qc-v0.1.20261212/fastq-qc-0.1.20261212-macos-arm64.pkg",
-          "sha256": "54fd84fcdd8190b7ed9004a7df8996a044c456f08b564ec4bd9bad99d4b36894",
-          "bytes": 37082902,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/fastq-qc-v0.1.20261212/fastq-qc-0.1.20261212-macos-arm64.pkg.validation.txt",
-          "command": "sudo installer -pkg fastq-qc-0.1.20261212-macos-arm64.pkg -target /\nfastq-qc self-check\nfastq-qc reads.fastq.gz results"
+          "version": "0.2.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/fastq-qc-v0.2.20261230/fastq-qc-0.2.20261230-macos-arm64.pkg",
+          "sha256": "d9634adbf66caa0406b483413dad7fa6cc6742026e9753f6427a2e21187b6ed8",
+          "bytes": 37172487,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/fastq-qc-v0.2.20261230/fastq-qc-0.2.20261230-macos-arm64.pkg.validation.txt",
+          "command": "sudo installer -pkg fastq-qc-0.2.20261230-macos-arm64.pkg -target /\nfastq-qc self-check\nfastq-qc reads.fastq.gz results"
         },
         {
           "kind": "cli",
           "platform": "windows-x64",
-          "version": "0.1.20261212",
-          "url": "https://github.com/neurodesk/webapps/releases/download/fastq-qc-v0.1.20261212/fastq-qc-0.1.20261212-windows-x64.zip",
-          "sha256": "92c172263769b461b4543ab777f91770ddeaa17d14b1fb63d46d32056c2b7200",
-          "bytes": 33316315,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/fastq-qc-v0.1.20261212/fastq-qc-0.1.20261212-windows-x64.zip.validation.txt",
-          "command": "Expand-Archive -Path .\\fastq-qc-0.1.20261212-windows-x64.zip -DestinationPath .\n.\\fastq-qc-0.1.20261212-windows-x64\\fastq-qc.exe reads.fastq.gz results"
+          "version": "0.2.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/fastq-qc-v0.2.20261230/fastq-qc-0.2.20261230-windows-x64.zip",
+          "sha256": "c58f47150cc4052022c783a2d1830e2ce4ed0e53f76b46680bc2e001f50b9337",
+          "bytes": 33405321,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/fastq-qc-v0.2.20261230/fastq-qc-0.2.20261230-windows-x64.zip.validation.txt",
+          "command": "Expand-Archive -Path .\\fastq-qc-0.2.20261230-windows-x64.zip -DestinationPath .\n.\\fastq-qc-0.2.20261230-windows-x64\\fastq-qc.exe reads.fastq.gz results"
         }
       ],
       "containers": []
@@ -6843,32 +6843,32 @@
         {
           "kind": "cli",
           "platform": "linux-x64",
-          "version": "0.1.20261212",
-          "url": "https://github.com/neurodesk/webapps/releases/download/interval-tools-v0.1.20261212/interval-tools-0.1.20261212-linux-x64.tar.gz",
-          "sha256": "2c2757f4164403057a4b812a562c5d16bd667ecc66f7983c42d9378b890416da",
-          "bytes": 43632519,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/interval-tools-v0.1.20261212/interval-tools-0.1.20261212-linux-x64.tar.gz.validation.txt",
-          "command": "tar -xzf interval-tools-0.1.20261212-linux-x64.tar.gz\n./interval-tools-0.1.20261212-linux-x64/interval-tools a.bed b.bed results"
+          "version": "0.2.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/interval-tools-v0.2.20261230/interval-tools-0.2.20261230-linux-x64.tar.gz",
+          "sha256": "160ed1a9d5c9a8a2d0675d586bb3265b7222efd76c4052af6a7272f7c22908b6",
+          "bytes": 43723469,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/interval-tools-v0.2.20261230/interval-tools-0.2.20261230-linux-x64.tar.gz.validation.txt",
+          "command": "tar -xzf interval-tools-0.2.20261230-linux-x64.tar.gz\n./interval-tools-0.2.20261230-linux-x64/interval-tools a.bed b.bed results"
         },
         {
           "kind": "cli",
           "platform": "macos-arm64",
-          "version": "0.1.20261212",
-          "url": "https://github.com/neurodesk/webapps/releases/download/interval-tools-v0.1.20261212/interval-tools-0.1.20261212-macos-arm64.pkg",
-          "sha256": "69d71a62090552f76b49cf4dd000700a85b4e37713f1c40a9e69b5962bffea06",
-          "bytes": 37083577,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/interval-tools-v0.1.20261212/interval-tools-0.1.20261212-macos-arm64.pkg.validation.txt",
-          "command": "sudo installer -pkg interval-tools-0.1.20261212-macos-arm64.pkg -target /\ninterval-tools self-check\ninterval-tools a.bed b.bed results"
+          "version": "0.2.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/interval-tools-v0.2.20261230/interval-tools-0.2.20261230-macos-arm64.pkg",
+          "sha256": "cfb9bf1c481b61543df465b98b18837b6d1befe80cfa1c5c60635c5a337dc79f",
+          "bytes": 37174675,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/interval-tools-v0.2.20261230/interval-tools-0.2.20261230-macos-arm64.pkg.validation.txt",
+          "command": "sudo installer -pkg interval-tools-0.2.20261230-macos-arm64.pkg -target /\ninterval-tools self-check\ninterval-tools a.bed b.bed results"
         },
         {
           "kind": "cli",
           "platform": "windows-x64",
-          "version": "0.1.20261212",
-          "url": "https://github.com/neurodesk/webapps/releases/download/interval-tools-v0.1.20261212/interval-tools-0.1.20261212-windows-x64.zip",
-          "sha256": "9eb6adb00114fd6075d5519d765424fbf3e41bdd794c824933084e1a0375c800",
-          "bytes": 33318624,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/interval-tools-v0.1.20261212/interval-tools-0.1.20261212-windows-x64.zip.validation.txt",
-          "command": "Expand-Archive -Path .\\interval-tools-0.1.20261212-windows-x64.zip -DestinationPath .\n.\\interval-tools-0.1.20261212-windows-x64\\interval-tools.exe a.bed b.bed results"
+          "version": "0.2.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/interval-tools-v0.2.20261230/interval-tools-0.2.20261230-windows-x64.zip",
+          "sha256": "f58db2be6859387c30e9b85e2f4deece93299e5eed8f5e539aaa6e9a169326ee",
+          "bytes": 33407960,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/interval-tools-v0.2.20261230/interval-tools-0.2.20261230-windows-x64.zip.validation.txt",
+          "command": "Expand-Archive -Path .\\interval-tools-0.2.20261230-windows-x64.zip -DestinationPath .\n.\\interval-tools-0.2.20261230-windows-x64\\interval-tools.exe a.bed b.bed results"
         }
       ],
       "containers": []
@@ -6895,32 +6895,32 @@
         {
           "kind": "cli",
           "platform": "linux-x64",
-          "version": "0.1.20261212",
-          "url": "https://github.com/neurodesk/webapps/releases/download/coverage-qc-v0.1.20261212/coverage-qc-0.1.20261212-linux-x64.tar.gz",
-          "sha256": "70b3d80c40742b9e7dc650d25bd84b06420d29e4c7ff059483567bd41ad63eab",
-          "bytes": 43632932,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/coverage-qc-v0.1.20261212/coverage-qc-0.1.20261212-linux-x64.tar.gz.validation.txt",
-          "command": "tar -xzf coverage-qc-0.1.20261212-linux-x64.tar.gz\n./coverage-qc-0.1.20261212-linux-x64/coverage-qc reads.bam results"
+          "version": "0.2.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/coverage-qc-v0.2.20261230/coverage-qc-0.2.20261230-linux-x64.tar.gz",
+          "sha256": "0bfa379e65ad7e5bcd3a16a0bb5f43334ce33ebc6d61c3922cef5a474d2675c2",
+          "bytes": 43723400,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/coverage-qc-v0.2.20261230/coverage-qc-0.2.20261230-linux-x64.tar.gz.validation.txt",
+          "command": "tar -xzf coverage-qc-0.2.20261230-linux-x64.tar.gz\n./coverage-qc-0.2.20261230-linux-x64/coverage-qc reads.bam results"
         },
         {
           "kind": "cli",
           "platform": "macos-arm64",
-          "version": "0.1.20261212",
-          "url": "https://github.com/neurodesk/webapps/releases/download/coverage-qc-v0.1.20261212/coverage-qc-0.1.20261212-macos-arm64.pkg",
-          "sha256": "af51463037608b795c234391dac27ae96c96764c23ff549dc506e101c8be3b2e",
-          "bytes": 37082897,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/coverage-qc-v0.1.20261212/coverage-qc-0.1.20261212-macos-arm64.pkg.validation.txt",
-          "command": "sudo installer -pkg coverage-qc-0.1.20261212-macos-arm64.pkg -target /\ncoverage-qc self-check\ncoverage-qc reads.bam results"
+          "version": "0.2.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/coverage-qc-v0.2.20261230/coverage-qc-0.2.20261230-macos-arm64.pkg",
+          "sha256": "110328a08b297fc732224a516b64e271987c1e9a63d9db2991b8d042bde52c38",
+          "bytes": 37172480,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/coverage-qc-v0.2.20261230/coverage-qc-0.2.20261230-macos-arm64.pkg.validation.txt",
+          "command": "sudo installer -pkg coverage-qc-0.2.20261230-macos-arm64.pkg -target /\ncoverage-qc self-check\ncoverage-qc reads.bam results"
         },
         {
           "kind": "cli",
           "platform": "windows-x64",
-          "version": "0.1.20261212",
-          "url": "https://github.com/neurodesk/webapps/releases/download/coverage-qc-v0.1.20261212/coverage-qc-0.1.20261212-windows-x64.zip",
-          "sha256": "dbd28a30532d2adea8df21f60a0204e5c0a6fb65d742e30c0f9bac3d4aeb709e",
-          "bytes": 33317708,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/coverage-qc-v0.1.20261212/coverage-qc-0.1.20261212-windows-x64.zip.validation.txt",
-          "command": "Expand-Archive -Path .\\coverage-qc-0.1.20261212-windows-x64.zip -DestinationPath .\n.\\coverage-qc-0.1.20261212-windows-x64\\coverage-qc.exe reads.bam results"
+          "version": "0.2.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/coverage-qc-v0.2.20261230/coverage-qc-0.2.20261230-windows-x64.zip",
+          "sha256": "2ae24a36b48f5c94696207e0019aa066f9f723a89acadc3e9332a2ae3876a121",
+          "bytes": 33406727,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/coverage-qc-v0.2.20261230/coverage-qc-0.2.20261230-windows-x64.zip.validation.txt",
+          "command": "Expand-Archive -Path .\\coverage-qc-0.2.20261230-windows-x64.zip -DestinationPath .\n.\\coverage-qc-0.2.20261230-windows-x64\\coverage-qc.exe reads.bam results"
         }
       ],
       "containers": []
@@ -7749,32 +7749,32 @@
         {
           "kind": "cli",
           "platform": "linux-x64",
-          "version": "0.2.20261224",
-          "url": "https://github.com/neurodesk/webapps/releases/download/pet-kinetics-v0.2.20261224/pet-kinetics-0.2.20261224-linux-x64.tar.gz",
-          "sha256": "4a9b481dc74444d370c9eddb89221cbba92b2a7276e3797609ef966b8f376c0e",
-          "bytes": 43289819,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/pet-kinetics-v0.2.20261224/pet-kinetics-0.2.20261224-linux-x64.tar.gz.validation.txt",
-          "command": "tar -xzf pet-kinetics-0.2.20261224-linux-x64.tar.gz\n./pet-kinetics-0.2.20261224-linux-x64/pet-kinetics pet_4d.nii.gz atlas_3d.nii.gz timing.csv results --model SRTM --reference 6"
+          "version": "0.2.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/pet-kinetics-v0.2.20261230/pet-kinetics-0.2.20261230-linux-x64.tar.gz",
+          "sha256": "affd8cbe9395b7692259a408c569e9bd858e03e2c866746d52e8d4d6bbbf07a8",
+          "bytes": 43289440,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/pet-kinetics-v0.2.20261230/pet-kinetics-0.2.20261230-linux-x64.tar.gz.validation.txt",
+          "command": "tar -xzf pet-kinetics-0.2.20261230-linux-x64.tar.gz\n./pet-kinetics-0.2.20261230-linux-x64/pet-kinetics pet_4d.nii.gz atlas_3d.nii.gz timing.csv results --model SRTM --reference 6"
         },
         {
           "kind": "cli",
           "platform": "macos-arm64",
-          "version": "0.2.20261224",
-          "url": "https://github.com/neurodesk/webapps/releases/download/pet-kinetics-v0.2.20261224/pet-kinetics-0.2.20261224-macos-arm64.pkg",
-          "sha256": "fd2fcb14addc953e39b425341af43a0498427425ada8ce819e9a419b1d73d9d0",
-          "bytes": 36738073,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/pet-kinetics-v0.2.20261224/pet-kinetics-0.2.20261224-macos-arm64.pkg.validation.txt",
-          "command": "sudo installer -pkg pet-kinetics-0.2.20261224-macos-arm64.pkg -target /\npet-kinetics self-check\npet-kinetics pet_4d.nii.gz atlas_3d.nii.gz timing.csv results --model SRTM --reference 6"
+          "version": "0.2.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/pet-kinetics-v0.2.20261230/pet-kinetics-0.2.20261230-macos-arm64.pkg",
+          "sha256": "68a9fb06c5ac694e8f5460b4d7f014e47ddee790bc07312356bb613b24d40cb9",
+          "bytes": 36738318,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/pet-kinetics-v0.2.20261230/pet-kinetics-0.2.20261230-macos-arm64.pkg.validation.txt",
+          "command": "sudo installer -pkg pet-kinetics-0.2.20261230-macos-arm64.pkg -target /\npet-kinetics self-check\npet-kinetics pet_4d.nii.gz atlas_3d.nii.gz timing.csv results --model SRTM --reference 6"
         },
         {
           "kind": "cli",
           "platform": "windows-x64",
-          "version": "0.2.20261224",
-          "url": "https://github.com/neurodesk/webapps/releases/download/pet-kinetics-v0.2.20261224/pet-kinetics-0.2.20261224-windows-x64.zip",
-          "sha256": "41c4f43c2b0810897926e7e715b20c7aad2cfeda610d33587c244fd56ce1956f",
-          "bytes": 32952133,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/pet-kinetics-v0.2.20261224/pet-kinetics-0.2.20261224-windows-x64.zip.validation.txt",
-          "command": "Expand-Archive -Path .\\pet-kinetics-0.2.20261224-windows-x64.zip -DestinationPath .\n.\\pet-kinetics-0.2.20261224-windows-x64\\pet-kinetics.exe pet_4d.nii.gz atlas_3d.nii.gz timing.csv results --model SRTM --reference 6"
+          "version": "0.2.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/pet-kinetics-v0.2.20261230/pet-kinetics-0.2.20261230-windows-x64.zip",
+          "sha256": "56e88763ed9fa66a12a34a1b2a7dfe4dd63427823a885291a804744b550f5eb7",
+          "bytes": 32950903,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/pet-kinetics-v0.2.20261230/pet-kinetics-0.2.20261230-windows-x64.zip.validation.txt",
+          "command": "Expand-Archive -Path .\\pet-kinetics-0.2.20261230-windows-x64.zip -DestinationPath .\n.\\pet-kinetics-0.2.20261230-windows-x64\\pet-kinetics.exe pet_4d.nii.gz atlas_3d.nii.gz timing.csv results --model SRTM --reference 6"
         }
       ],
       "containers": []
@@ -7915,32 +7915,32 @@
         {
           "kind": "cli",
           "platform": "linux-x64",
-          "version": "0.2.20261224",
-          "url": "https://github.com/neurodesk/webapps/releases/download/microct-bone-v0.2.20261224/microct-bone-0.2.20261224-linux-x64.tar.gz",
-          "sha256": "8e86b9a6cedf5151a1b3099f64ac22a8ced8946907ea5774e0ded4b09080dd2a",
-          "bytes": 43310651,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/microct-bone-v0.2.20261224/microct-bone-0.2.20261224-linux-x64.tar.gz.validation.txt",
-          "command": "tar -xzf microct-bone-0.2.20261224-linux-x64.tar.gz\n./microct-bone-0.2.20261224-linux-x64/microct-bone bone_3d.nii.gz results --analysis-mode trabecular --threshold-mode auto"
+          "version": "0.2.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/microct-bone-v0.2.20261230/microct-bone-0.2.20261230-linux-x64.tar.gz",
+          "sha256": "fd566e0f47fce409553e82d3deeace92cdd7b65dd24c38b5f8bac58dffdf14b4",
+          "bytes": 43310691,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/microct-bone-v0.2.20261230/microct-bone-0.2.20261230-linux-x64.tar.gz.validation.txt",
+          "command": "tar -xzf microct-bone-0.2.20261230-linux-x64.tar.gz\n./microct-bone-0.2.20261230-linux-x64/microct-bone bone_3d.nii.gz results --analysis-mode trabecular --threshold-mode auto"
         },
         {
           "kind": "cli",
           "platform": "macos-arm64",
-          "version": "0.2.20261224",
-          "url": "https://github.com/neurodesk/webapps/releases/download/microct-bone-v0.2.20261224/microct-bone-0.2.20261224-macos-arm64.pkg",
-          "sha256": "ecfb505b4507ec2af8c0823f04aad405654f549121c2c475b8ecce18bd403d17",
-          "bytes": 36745551,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/microct-bone-v0.2.20261224/microct-bone-0.2.20261224-macos-arm64.pkg.validation.txt",
-          "command": "sudo installer -pkg microct-bone-0.2.20261224-macos-arm64.pkg -target /\nmicroct-bone self-check\nmicroct-bone bone_3d.nii.gz results --analysis-mode trabecular --threshold-mode auto"
+          "version": "0.2.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/microct-bone-v0.2.20261230/microct-bone-0.2.20261230-macos-arm64.pkg",
+          "sha256": "c3e1c7554d731880d46731bf25d7c74f3f3cdff15e3cc33c0b0ed8f3b925ee91",
+          "bytes": 36745988,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/microct-bone-v0.2.20261230/microct-bone-0.2.20261230-macos-arm64.pkg.validation.txt",
+          "command": "sudo installer -pkg microct-bone-0.2.20261230-macos-arm64.pkg -target /\nmicroct-bone self-check\nmicroct-bone bone_3d.nii.gz results --analysis-mode trabecular --threshold-mode auto"
         },
         {
           "kind": "cli",
           "platform": "windows-x64",
-          "version": "0.2.20261224",
-          "url": "https://github.com/neurodesk/webapps/releases/download/microct-bone-v0.2.20261224/microct-bone-0.2.20261224-windows-x64.zip",
-          "sha256": "d21333a8cab7163f9a435b7f7aad7b4b671d8b79ee5023e9cbb95630db43b441",
-          "bytes": 32962984,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/microct-bone-v0.2.20261224/microct-bone-0.2.20261224-windows-x64.zip.validation.txt",
-          "command": "Expand-Archive -Path .\\microct-bone-0.2.20261224-windows-x64.zip -DestinationPath .\n.\\microct-bone-0.2.20261224-windows-x64\\microct-bone.exe bone_3d.nii.gz results --analysis-mode trabecular --threshold-mode auto"
+          "version": "0.2.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/microct-bone-v0.2.20261230/microct-bone-0.2.20261230-windows-x64.zip",
+          "sha256": "39bfabeefeea06abaaeceb7d92b09d6fb6ec4427a4eec452cfa9d220fb485558",
+          "bytes": 32961588,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/microct-bone-v0.2.20261230/microct-bone-0.2.20261230-windows-x64.zip.validation.txt",
+          "command": "Expand-Archive -Path .\\microct-bone-0.2.20261230-windows-x64.zip -DestinationPath .\n.\\microct-bone-0.2.20261230-windows-x64\\microct-bone.exe bone_3d.nii.gz results --analysis-mode trabecular --threshold-mode auto"
         }
       ],
       "containers": []
@@ -8344,32 +8344,32 @@
         {
           "kind": "cli",
           "platform": "linux-x64",
-          "version": "0.2.20261224",
-          "url": "https://github.com/neurodesk/webapps/releases/download/lung-ct-densitometry-v0.2.20261224/lung-ct-densitometry-0.2.20261224-linux-x64.tar.gz",
-          "sha256": "2371b050f651eb24279cc4b39e7c5cad19ec25baeb8783c67b2da1c2c1cbe62a",
-          "bytes": 43289247,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/lung-ct-densitometry-v0.2.20261224/lung-ct-densitometry-0.2.20261224-linux-x64.tar.gz.validation.txt",
-          "command": "tar -xzf lung-ct-densitometry-0.2.20261224-linux-x64.tar.gz\n./lung-ct-densitometry-0.2.20261224-linux-x64/lung-ct-densitometry chest_ct.nii.gz results --aeration-preset clinical_gattinoni"
+          "version": "0.2.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/lung-ct-densitometry-v0.2.20261230/lung-ct-densitometry-0.2.20261230-linux-x64.tar.gz",
+          "sha256": "c079e20fa74ce59291543aebf8bd468d0f5687ced6e7e128e21d1307b27923e8",
+          "bytes": 43289857,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/lung-ct-densitometry-v0.2.20261230/lung-ct-densitometry-0.2.20261230-linux-x64.tar.gz.validation.txt",
+          "command": "tar -xzf lung-ct-densitometry-0.2.20261230-linux-x64.tar.gz\n./lung-ct-densitometry-0.2.20261230-linux-x64/lung-ct-densitometry chest_ct.nii.gz results --aeration-preset clinical_gattinoni"
         },
         {
           "kind": "cli",
           "platform": "macos-arm64",
-          "version": "0.2.20261224",
-          "url": "https://github.com/neurodesk/webapps/releases/download/lung-ct-densitometry-v0.2.20261224/lung-ct-densitometry-0.2.20261224-macos-arm64.pkg",
-          "sha256": "7315b429dd39b870e38db68a6646cae0a6e8383daef0d04ffa833dc7ceb640b8",
-          "bytes": 36734571,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/lung-ct-densitometry-v0.2.20261224/lung-ct-densitometry-0.2.20261224-macos-arm64.pkg.validation.txt",
-          "command": "sudo installer -pkg lung-ct-densitometry-0.2.20261224-macos-arm64.pkg -target /\nlung-ct-densitometry self-check\nlung-ct-densitometry chest_ct.nii.gz results --aeration-preset clinical_gattinoni"
+          "version": "0.2.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/lung-ct-densitometry-v0.2.20261230/lung-ct-densitometry-0.2.20261230-macos-arm64.pkg",
+          "sha256": "716f80ce69bdb393c90948c4eec5a33467e8bac1f0c4ed1ec612f0cec9da1d97",
+          "bytes": 36736508,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/lung-ct-densitometry-v0.2.20261230/lung-ct-densitometry-0.2.20261230-macos-arm64.pkg.validation.txt",
+          "command": "sudo installer -pkg lung-ct-densitometry-0.2.20261230-macos-arm64.pkg -target /\nlung-ct-densitometry self-check\nlung-ct-densitometry chest_ct.nii.gz results --aeration-preset clinical_gattinoni"
         },
         {
           "kind": "cli",
           "platform": "windows-x64",
-          "version": "0.2.20261224",
-          "url": "https://github.com/neurodesk/webapps/releases/download/lung-ct-densitometry-v0.2.20261224/lung-ct-densitometry-0.2.20261224-windows-x64.zip",
-          "sha256": "c24df6fbef980536d0fa10aaff19bea4570e74cec5d8e1694c7a98d7576d935e",
-          "bytes": 32950056,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/lung-ct-densitometry-v0.2.20261224/lung-ct-densitometry-0.2.20261224-windows-x64.zip.validation.txt",
-          "command": "Expand-Archive -Path .\\lung-ct-densitometry-0.2.20261224-windows-x64.zip -DestinationPath .\n.\\lung-ct-densitometry-0.2.20261224-windows-x64\\lung-ct-densitometry.exe chest_ct.nii.gz results --aeration-preset clinical_gattinoni"
+          "version": "0.2.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/lung-ct-densitometry-v0.2.20261230/lung-ct-densitometry-0.2.20261230-windows-x64.zip",
+          "sha256": "03009d34fc45aaa270571172b2662c4e96b2a9d13c041c7684af3c83f787854e",
+          "bytes": 32951706,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/lung-ct-densitometry-v0.2.20261230/lung-ct-densitometry-0.2.20261230-windows-x64.zip.validation.txt",
+          "command": "Expand-Archive -Path .\\lung-ct-densitometry-0.2.20261230-windows-x64.zip -DestinationPath .\n.\\lung-ct-densitometry-0.2.20261230-windows-x64\\lung-ct-densitometry.exe chest_ct.nii.gz results --aeration-preset clinical_gattinoni"
         }
       ],
       "containers": []
@@ -8957,32 +8957,32 @@
         {
           "kind": "cli",
           "platform": "linux-x64",
-          "version": "0.2.20261224",
-          "url": "https://github.com/neurodesk/webapps/releases/download/tumor-kinetics-v0.2.20261224/tumor-kinetics-0.2.20261224-linux-x64.tar.gz",
-          "sha256": "ef17d7adfc74a59adda3c0b77445f2fe7b82cd4bdb067debcc653200e09c8d0b",
-          "bytes": 43312200,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/tumor-kinetics-v0.2.20261224/tumor-kinetics-0.2.20261224-linux-x64.tar.gz.validation.txt",
-          "command": "tar -xzf tumor-kinetics-0.2.20261224-linux-x64.tar.gz\n./tumor-kinetics-0.2.20261224-linux-x64/tumor-kinetics visit1.nii.gz visit2.nii.gz visit3.nii.gz results --timepoints 0,52,140"
+          "version": "0.2.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/tumor-kinetics-v0.2.20261230/tumor-kinetics-0.2.20261230-linux-x64.tar.gz",
+          "sha256": "9939882c157a46b20490b3b4d4585afc1f0c3199ba02cbb6e3bd4908c93990b4",
+          "bytes": 43314495,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/tumor-kinetics-v0.2.20261230/tumor-kinetics-0.2.20261230-linux-x64.tar.gz.validation.txt",
+          "command": "tar -xzf tumor-kinetics-0.2.20261230-linux-x64.tar.gz\n./tumor-kinetics-0.2.20261230-linux-x64/tumor-kinetics visit1.nii.gz visit2.nii.gz visit3.nii.gz results --timepoints 0,52,140"
         },
         {
           "kind": "cli",
           "platform": "macos-arm64",
-          "version": "0.2.20261224",
-          "url": "https://github.com/neurodesk/webapps/releases/download/tumor-kinetics-v0.2.20261224/tumor-kinetics-0.2.20261224-macos-arm64.pkg",
-          "sha256": "be965bfca55346c5347a055da04f3496badbafb8a4b1eb2b752f382ced3fdcca",
-          "bytes": 36747378,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/tumor-kinetics-v0.2.20261224/tumor-kinetics-0.2.20261224-macos-arm64.pkg.validation.txt",
-          "command": "sudo installer -pkg tumor-kinetics-0.2.20261224-macos-arm64.pkg -target /\ntumor-kinetics self-check\ntumor-kinetics visit1.nii.gz visit2.nii.gz visit3.nii.gz results --timepoints 0,52,140"
+          "version": "0.2.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/tumor-kinetics-v0.2.20261230/tumor-kinetics-0.2.20261230-macos-arm64.pkg",
+          "sha256": "e52bea6784ee4868154ccdbd16a3d415eab904ee7a6e7dc80074f3696f368021",
+          "bytes": 36754190,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/tumor-kinetics-v0.2.20261230/tumor-kinetics-0.2.20261230-macos-arm64.pkg.validation.txt",
+          "command": "sudo installer -pkg tumor-kinetics-0.2.20261230-macos-arm64.pkg -target /\ntumor-kinetics self-check\ntumor-kinetics visit1.nii.gz visit2.nii.gz visit3.nii.gz results --timepoints 0,52,140"
         },
         {
           "kind": "cli",
           "platform": "windows-x64",
-          "version": "0.2.20261224",
-          "url": "https://github.com/neurodesk/webapps/releases/download/tumor-kinetics-v0.2.20261224/tumor-kinetics-0.2.20261224-windows-x64.zip",
-          "sha256": "378696ba7b30d5a1025a1e2ef814578a0ab4768d01ce265abab767b88e2104a7",
-          "bytes": 32964349,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/tumor-kinetics-v0.2.20261224/tumor-kinetics-0.2.20261224-windows-x64.zip.validation.txt",
-          "command": "Expand-Archive -Path .\\tumor-kinetics-0.2.20261224-windows-x64.zip -DestinationPath .\n.\\tumor-kinetics-0.2.20261224-windows-x64\\tumor-kinetics.exe visit1.nii.gz visit2.nii.gz visit3.nii.gz results --timepoints 0,52,140"
+          "version": "0.2.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/tumor-kinetics-v0.2.20261230/tumor-kinetics-0.2.20261230-windows-x64.zip",
+          "sha256": "39ff6af105d2dd7d304fae519074a42ac154d7e40bdcf2bc28541fa7766eb1fc",
+          "bytes": 32966196,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/tumor-kinetics-v0.2.20261230/tumor-kinetics-0.2.20261230-windows-x64.zip.validation.txt",
+          "command": "Expand-Archive -Path .\\tumor-kinetics-0.2.20261230-windows-x64.zip -DestinationPath .\n.\\tumor-kinetics-0.2.20261230-windows-x64\\tumor-kinetics.exe visit1.nii.gz visit2.nii.gz visit3.nii.gz results --timepoints 0,52,140"
         }
       ],
       "containers": []
