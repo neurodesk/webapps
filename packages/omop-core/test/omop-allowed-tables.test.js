@@ -263,6 +263,21 @@ test('allowedTables preserves bundle-wide slash-date order evidence from exclude
     /exceeds the decompressed workspace limit/,
   );
 
+  // Retained gzipped NDJSON bytes also count toward the combined probe decompression budget.
+  const ndjsonGzBytes = gzipSync(strToU8('{"resourceType":"Patient","id":"1","note":"padded payload for budget check"}\n'));
+  const ndjsonGzFile = {
+    name: 'patients.ndjson.gz',
+    size: ndjsonGzBytes.byteLength,
+    arrayBuffer: async () => ndjsonGzBytes.buffer.slice(ndjsonGzBytes.byteOffset, ndjsonGzBytes.byteOffset + ndjsonGzBytes.byteLength),
+  };
+  await assert.rejects(
+    loadOmopFiles([zipPartA, ndjsonGzFile, gzMeas], {
+      allowedTables: new Set(['visit_occurrence']),
+      maxDecompressedBytes: 200,
+    }),
+    /exceeds the decompressed workspace limit/,
+  );
+
   // Malformed excluded tables must not abort a filtered import when slash-date probing runs.
   const vocabWithCorruptNote = makeZipFile('vocab-corrupt-note.zip', {
     'concept.csv': 'concept_id,concept_name,domain_id,vocabulary_id,concept_class_id,concept_code,valid_start_date,valid_end_date\n9201,Inpatient,Visit,Visit,Visit,IP,01/05/2020,12/12/2099\n',

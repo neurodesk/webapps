@@ -356,7 +356,7 @@ function shouldKeepTable(tableName, allowedTables) {
   return allowedSet.has(tableName);
 }
 
-async function readParquetTablesWithDuckDb(entries, onProgress) {
+async function readParquetTablesWithDuckDb(entries, onProgress, { skipInvalid = false } = {}) {
   onProgress?.({ message: 'Loading DuckDB-WASM for Parquet tables…', fraction: 0.15 });
   const [duckdb, workerResponse] = await Promise.all([
     import(/* @vite-ignore */ DUCKDB_ESM_URL),
@@ -411,6 +411,8 @@ async function readParquetTablesWithDuckDb(entries, onProgress) {
           rows[r] = rec;
         }
         tables.push({ name: tableName, columns, rows, sourceName, format: 'parquet' });
+      } catch (err) {
+        if (!skipInvalid) throw err;
       } finally {
         await db.dropFile(virtualName);
       }
@@ -1039,11 +1041,21 @@ export async function loadOmopFiles(files, { allowedTables = null, onProgress = 
       continue;
     }
     if (ext === 'ndjson' || ext === 'ndjson.gz') {
+      let rawBytes = item.bytes;
+      if (ext === 'ndjson.gz') {
+        try {
+          const remaining = Math.max(0, maxDecompressedBytes - cumulativeDecompressedBytes);
+          rawBytes = safeGunzip(item.bytes, item.name, remaining);
+          cumulativeDecompressedBytes += rawBytes.byteLength;
+        } catch (err) {
+          if (!_probeSlashOrder || /decompressed workspace limit/i.test(err?.message ?? '')) {
+            throw err;
+          }
+          continue;
+        }
+      }
       if (_probeSlashOrder) continue;
       formats.add('ndjson');
-      const remaining = Math.max(0, maxDecompressedBytes - cumulativeDecompressedBytes);
-      const rawBytes = ext === 'ndjson.gz' ? safeGunzip(item.bytes, item.name, remaining) : item.bytes;
-      if (ext === 'ndjson.gz') cumulativeDecompressedBytes += rawBytes.byteLength;
       const lines = decodeTextBytes(rawBytes).split(/\r?\n/);
       const records = [];
       for (const line of lines) {
@@ -1114,7 +1126,9 @@ export async function loadOmopFiles(files, { allowedTables = null, onProgress = 
 
   if (parquetQueue.length) {
     try {
-      const pqTables = await readParquetTablesWithDuckDb(parquetQueue, onProgress);
+      const pqTables = await readParquetTablesWithDuckDb(parquetQueue, onProgress, {
+        skipInvalid: _probeSlashOrder,
+      });
       for (const tbl of pqTables) {
         try {
           validateParsedTable(tbl.name, tbl.columns, tbl.sourceName);
