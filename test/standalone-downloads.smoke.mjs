@@ -30,7 +30,11 @@ async function waitForStableIsolation(page) {
   const deadline = Date.now() + 20_000;
   while (Date.now() < deadline) {
     try {
-      const settled = await page.evaluate(() => Boolean(window.crossOriginIsolated || !navigator.serviceWorker));
+      const settled = await page.evaluate(() => Boolean(
+        window.crossOriginIsolated
+        || !navigator.serviceWorker
+        || (document.readyState !== 'loading' && !document.querySelector('script[src*="coi-serviceworker.js"]')),
+      ));
       if (settled) return;
     } catch {
       // Expected while the COI service worker reloads the document.
