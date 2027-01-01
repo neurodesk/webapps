@@ -5424,6 +5424,37 @@ importers:
         specifier: 6.4.6
         version: 6.4.6(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.14)(yaml@2.9.1)
 
+  apps/tractseg:
+    dependencies:
+      '@neurodesk/runtime-support':
+        specifier: workspace:*
+        version: link:../../packages/runtime-support
+      '@neurodesk/tractseg':
+        specifier: workspace:*
+        version: link:../../packages/tractseg
+      '@neurodesk/webapp-components':
+        specifier: workspace:*
+        version: link:../../packages/components
+      '@niivue/niivue':
+        specifier: 1.0.0-rc.300
+        version: 1.0.0-rc.300(@webgpu/types@0.1.71)
+      fflate:
+        specifier: 0.8.3
+        version: 0.8.3
+      onnxruntime-web:
+        specifier: 1.29.0
+        version: 1.29.0
+    devDependencies:
+      '@playwright/test':
+        specifier: 1.64.0
+        version: 1.64.0
+      playwright:
+        specifier: 1.64.0
+        version: 1.64.0
+      vite:
+        specifier: ^6.4.6
+        version: 6.4.6(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.14)(yaml@2.9.1)
+
   apps/tractstudio:
     dependencies:
       '@neurodesk/runtime-support':
@@ -7210,6 +7241,19 @@ importers:
         specifier: workspace:*
         version: link:../components
       onnxruntime-node:
+        specifier: 1.29.0
+        version: 1.29.0
+
+  packages/tractseg:
+    dependencies:
+      '@neurodesk/webapp-components':
+        specifier: workspace:*
+        version: link:../components
+      fflate:
+        specifier: 0.8.3
+        version: 0.8.3
+    devDependencies:
+      onnxruntime-web:
         specifier: 1.29.0
         version: 1.29.0
 

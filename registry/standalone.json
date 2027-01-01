@@ -9151,6 +9151,22 @@
       "assets": [],
       "downloads": [],
       "containers": []
+    },
+    "tractseg": {
+      "desktop": true,
+      "profile": "interactive",
+      "assets": [],
+      "downloads": [],
+      "containers": [
+        {
+          "id": "tractseg",
+          "label": "TractSeg 2.10.0 (20261016)",
+          "url": "https://hub.docker.com/r/vnmd/tractseg_2.10.0",
+          "dockerImage": "vnmd/tractseg_2.10.0:20261016",
+          "apptainerUrl": "https://neurocontainers.neurodesk.workers.dev/tractseg_2.10.0_20261016.simg",
+          "apptainerName": "tractseg_2.10.0_20261016"
+        }
+      ]
     }
   },
   "scanners": {

@@ -8343,3 +8343,41 @@ apps:
         title: NiiVue
         reference: "NiiVue Contributors. NiiVue: a WebGL2 medical image viewer [Computer software]."
         url: https://github.com/niivue/niivue
+
+  tractseg:
+    about:
+      - TractSeg segments 72 major white-matter tracts (TractQuerier+ definitions) and 144 bundle start/end regions directly in your browser using the official MIC-DKFZ/TractSeg 2.10.0 2D multi-view DeepSup U-Net weights exported to ONNX (float16 weight storage, float32 computation) via ONNX Runtime Web (WebGPU with WASM CPU fallback). Supply 9-channel MRtrix3 CSD FOD peaks (sh2peaks) directly for reference container parity, or raw 4D DWI with FSL .bval/.bvec files (or DICOM) for an approximate in-browser single-shell Constrained Spherical Deconvolution peak estimator.
+    packages:
+      - { name: TractSeg, url: https://github.com/MIC-DKFZ/TractSeg, role: "pretrained 2D multi-view U-Net weights and white-matter tract definitions (v2.10.0, Apache-2.0)" }
+      - { name: "@neurodesk/tractseg", url: https://github.com/neurodesk/webapps/tree/main/packages/tractseg, role: "approximate browser CSD peak estimator, preprocessing, multi-view ONNX inference and postprocessing" }
+      - { name: ONNX Runtime Web, url: https://onnxruntime.ai, role: "runs the 2D multi-view U-Net on WebGPU or WebAssembly CPU" }
+      - { name: dcm2niix (WebAssembly), url: https://github.com/rordenlab/dcm2niix, role: "DICOM diffusion series conversion" }
+      - { name: NiiVue, url: https://github.com/niivue/niivue, role: "interactive 3-plane and 3D image viewer" }
+    citations:
+      - group: White-matter tract segmentation
+        title: TractSeg
+        reference: "Wasserthal J, Neher P, Maier-Hein KH. TractSeg - Fast and accurate white matter tract segmentation. NeuroImage. 2018;183:239–253."
+        doi: 10.1016/j.neuroimage.2018.07.070
+        code: https://github.com/MIC-DKFZ/TractSeg
+      - group: Bundle endings and tract orientation
+        title: TractSeg endings and bundle-specific tractography
+        reference: "Wasserthal J, Neher PF, Hirjak D, Maier-Hein KH. Combined tract segmentation and orientation mapping for bundle-specific tractography. Medical Image Analysis. 2019;58:101559."
+        doi: 10.1016/j.media.2019.101559
+        code: https://github.com/MIC-DKFZ/TractSeg
+      - group: Spherical deconvolution
+        title: Constrained spherical deconvolution (CSD)
+        reference: "Tournier JD, Calamante F, Connelly A. Robust determination of the fibre orientation distribution in diffusion MRI: non-negativity constrained super-resolved spherical deconvolution. NeuroImage. 2007;35(4):1459–1472."
+        doi: 10.1016/j.neuroimage.2007.02.016
+      - group: Browser inference
+        title: ONNX Runtime Web
+        reference: "Microsoft. ONNX Runtime: cross-platform, high performance ML inferencing and training accelerator [Computer software]."
+        url: https://onnxruntime.ai
+      - group: DICOM conversion
+        title: dcm2niix
+        reference: "Li X, Morgan PS, Ashburner J, Smith J, Rorden C. The first step for neuroimaging data analysis: DICOM to NIfTI conversion. Journal of Neuroscience Methods. 2016;264:47–56."
+        doi: 10.1016/j.jneumeth.2016.03.001
+        code: https://github.com/rordenlab/dcm2niix
+      - group: Visualization
+        title: NiiVue
+        reference: "NiiVue Contributors. NiiVue: a WebGL2 medical image viewer [Computer software]."
+        url: https://github.com/niivue/niivue

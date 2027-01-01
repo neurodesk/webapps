@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>TractSeg — NeuroDesk</title>
+  </head>
+  <body>
+    <header id="controls">
+      <details class="nd-sidebar-section" id="inputSection" open>
+        <summary class="nd-section-title">Diffusion input</summary>
+        <div class="nd-section-content">
+          <div id="exampleControl"></div>
+          <label class="nd-file" id="dropZone">
+            <input id="imageInput" type="file" data-neurodesk-input="image" multiple aria-label="Choose CSD peaks NIfTI or DWI with bval and bvec" />
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            <span>Drop CSD peaks (9 ch) or DWI + bval/bvec (approx. CSD)</span>
+          </label>
+          <p id="fileInfo" class="nd-file-info" hidden></p>
+          <div class="nd-field" id="seriesPickerField" hidden>
+            <label for="seriesPicker">Diffusion series</label>
+            <select id="seriesPicker"></select>
+          </div>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="taskSection" open>
+        <summary class="nd-section-title">Segmentation</summary>
+        <div class="nd-section-content">
+          <div class="nd-field">
+            <label for="outputType">Output type
+              <span class="nd-info-icon" tabindex="0" aria-label="About output types">i<span class="nd-info-tooltip">White-matter bundles segments 72 major TractQuerier+ tracts. Bundle endings segments the 144 cortical start and end regions (start _b and end _e per tract).</span></span>
+            </label>
+            <select id="outputType">
+              <option value="tract_segmentation" selected>White-matter bundles (72 tracts)</option>
+              <option value="endings_segmentation">Bundle endings (144 regions)</option>
+            </select>
+          </div>
+
+          <div class="nd-field">
+            <label for="orientationMode">Orientation fusion
+              <span class="nd-info-icon" tabindex="0" aria-label="About orientation fusion">i<span class="nd-info-tooltip">Standard TractSeg runs its 2D U-Net across sagittal, coronal, and axial planes and averages probabilities. Coronal-only runs 3x faster with slightly lower boundary smoothness.</span></span>
+            </label>
+            <select id="orientationMode">
+              <option value="triplanar" selected>3-orientation fusion (X / Y / Z)</option>
+              <option value="single">Coronal only (Y, faster)</option>
+            </select>
+          </div>
+
+          <details class="nd-sidebar-section" id="advancedSettings">
+            <summary class="nd-section-title">Advanced settings</summary>
+            <div class="nd-section-content">
+              <div class="nd-row">
+                <div class="nd-field">
+                  <label for="threshold">Threshold</label>
+                  <input id="threshold" type="number" min="0.05" max="0.95" step="0.05" value="0.5" />
+                </div>
+                <div class="nd-field">
+                  <label for="blobSizeThr">Min blob (vox)</label>
+                  <input id="blobSizeThr" type="number" min="0" max="500" step="5" value="25" />
+                </div>
+              </div>
+
+              <div class="nd-field">
+                <label for="backend">Inference backend</label>
+                <select id="backend">
+                  <option value="auto" selected>Automatic (WebGPU / CPU)</option>
+                  <option value="wasm">CPU (WebAssembly)</option>
+                </select>
+              </div>
+
+              <label class="nd-check"><input id="bundleSpecificPost" type="checkbox" checked /> Bundle-specific closing (CA, FX)</label>
+              <label class="nd-check"><input id="postprocess" type="checkbox" checked /> Remove small disconnected blobs</label>
+              <label class="nd-check"><input id="saveProbabilities" type="checkbox" /> Export 4D probability map</label>
+
+              <div class="nd-field">
+                <label for="maskInput">Brain mask <small>optional, raw DWI</small>
+                  <span class="nd-info-icon" tabindex="0" aria-label="About optional brain mask">i<span class="nd-info-tooltip">Used only when estimating CSD peaks from raw DWI. If omitted, a brain mask is estimated from the mean b0 image.</span></span>
+                </label>
+                <label class="nd-file" id="maskDrop">
+                  <input id="maskInput" type="file" data-neurodesk-input="mask" aria-label="Choose optional brain mask NIfTI" />
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                  <span>Drop optional brain mask</span>
+                </label>
+                <p id="maskInfo" class="nd-file-info" hidden></p>
+                <button id="clearMaskButton" class="nd-btn nd-btn-secondary" type="button" hidden>Clear mask</button>
+              </div>
+            </div>
+          </details>
+
+          <button id="runButton" class="nd-btn nd-btn-primary" type="button" disabled>Run TractSeg</button>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="outputSection">
+        <summary class="nd-section-title">Output</summary>
+        <div class="nd-section-content">
+          <div class="nd-field" id="groupFilterField" hidden>
+            <label for="groupFilter">Tract group</label>
+            <select id="groupFilter"></select>
+          </div>
+          <div class="nd-field" id="tractFilterField" hidden>
+            <label for="tractFilter">Inspect tract overlay</label>
+            <select id="tractFilter"></select>
+          </div>
+          <div id="resultList"></div>
+          <button id="downloadZipButton" class="nd-btn nd-btn-secondary" type="button" hidden>Download individual tracts (.zip)</button>
+          <table id="statsTable" class="nd-data-table" aria-label="Segmented tract volumes" hidden>
+            <thead>
+              <tr>
+                <th>Tract</th>
+                <th>Voxels</th>
+                <th>Volume (mL)</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </details>
+
+      <button id="privacyBtn" type="button" hidden>Privacy</button>
+    </header>
+
+    <main id="viewer">
+      <div class="nd-viewer-canvas-wrapper">
+        <canvas id="gl1" aria-label="White-matter tract segmentation viewer"></canvas>
+        <p id="emptyState" class="nd-viewer-empty">Drop CSD peaks or DWI with bval/bvec, or choose an example.</p>
+      </div>
+      <div class="nd-viewer-info"><span id="location" class="nd-viewer-info-primary"></span></div>
+    </main>
+
+    <footer id="status">
+      <span class="nd-status-label">Status</span>
+      <span id="statusText" class="nd-status-text" role="status" aria-live="polite">Drag and drop files</span>
+      <span id="elapsed" class="nd-status-elapsed"></span>
+      <progress id="progress" max="1" value="0" aria-label="Segmentation progress"></progress>
+      <button id="cancelButton" class="nd-btn-cancel" type="button" title="Cancel segmentation" aria-label="Cancel segmentation" hidden>×</button>
+    </footer>
+
+    <template id="privacyContent">
+      <p>Diffusion scans and CSD peaks are processed entirely in your browser and are never uploaded. TractSeg ONNX weights are downloaded once from the Neurodesk model store and cached locally in browser storage.</p>
+    </template>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

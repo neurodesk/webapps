@@ -7491,3 +7491,30 @@ apps:
       shared_runtime: false
       browser_test: true
       release: false
+  - id: tractseg
+    path: tractseg
+    catalog: neuro
+    title: TractSeg
+    description: Segment 72 white-matter tracts from diffusion MRI or peaks.
+    categories: [diffusion-imaging]
+    keywords: [tractseg, white matter, tract segmentation, diffusion MRI, DWI, CSD, FOD peaks, tractography, bundle endings]
+    anatomy: [brain]
+    modalities: [mri]
+    inputs: [dicom, nifti]
+    handoff: dicom
+    hardware: webgpu-optional
+    legacy_domain: null
+    runtime: vite-webgpu
+    model_manifest: models/tractseg.manifest.json
+    asset_manifest_schema: scientific-assets-v1
+    source: neurodesk/webapps@local
+    license: Apache-2.0
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    app_scoped_runtime_families: []
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false

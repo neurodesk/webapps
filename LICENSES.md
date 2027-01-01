@@ -203,6 +203,12 @@ canonical source commit and declared licence for each app are recorded in
   it normalizes to the open `tpl-MNI152NLin2009cAsym` 1 mm brain template
   downloaded from Hugging Face under the permissive McConnell Brain Imaging
   Centre (McGill University) notice (`packages/syncro/data/MNI152-LICENSE.txt`)
+- `apps/tractseg` and `packages/tractseg`: Apache-2.0 (`apps/tractseg/LICENSE`,
+  `packages/tractseg/LICENSE`, `apps/tractseg/NOTICE`, `packages/tractseg/NOTICE`);
+  exports the official MIC-DKFZ/TractSeg 2.10.0 pretrained 2D multi-view U-Net
+  bundle and endings weights (Apache-2.0, `models/tractseg.manifest.json`) to ONNX
+  for ONNX Runtime Web, and uses OpenNeuro `ds006676` diffusion MRI data (CC0) as
+  its pinned example and reference validation dataset
 
 Model and atlas licences are separate from application source licences. Scientific
 asset manifests record their known licence and provenance; `NOASSERTION` means the
@@ -279,6 +285,7 @@ Complete inventory of every application in `registry/apps.yml` and every workspa
 | `apps/synthsr` | `Apache-2.0` | `apps/synthsr/LICENSE`, `apps/synthsr/NOTICE` |
 | `apps/topofit` | `GPL-3.0-only` | `packages/topofit/LICENSE`, `packages/topofit/NOTICE` |
 | `apps/totalsegmentator` | `Apache-2.0` | `packages/totalsegmentator/LICENSE`, `packages/totalsegmentator/NOTICE` |
+| `apps/tractseg` | `Apache-2.0` | `apps/tractseg/LICENSE`, `apps/tractseg/NOTICE` |
 | `apps/tumour-report` | `Apache-2.0` | `packages/tumour-report/LICENSE`, `packages/tumour-report/NOTICE` |
 | `apps/videpe` | `AGPL-3.0-only` | `apps/videpe/LICENSE`, `apps/videpe/NOTICE` |
 | `apps/white-matter-lesions` | `Apache-2.0` | `packages/white-matter-lesions/LICENSE`, `packages/white-matter-lesions/NOTICE` |
@@ -347,5 +354,6 @@ Complete inventory of every application in `registry/apps.yml` and every workspa
 | `packages/synthstrip` | `Apache-2.0` | `packages/synthstrip/LICENSE`, `packages/synthstrip/NOTICE` |
 | `packages/topofit` | `GPL-3.0-only` | `packages/topofit/LICENSE`, `packages/topofit/NOTICE` |
 | `packages/totalsegmentator` | `Apache-2.0` | `packages/totalsegmentator/LICENSE`, `packages/totalsegmentator/NOTICE` |
+| `packages/tractseg` | `Apache-2.0` | `packages/tractseg/LICENSE`, `packages/tractseg/NOTICE` |
 | `packages/tumour-report` | `Apache-2.0` | `packages/tumour-report/LICENSE`, `packages/tumour-report/NOTICE` |
 | `packages/white-matter-lesions` | `Apache-2.0` | `packages/white-matter-lesions/LICENSE`, `packages/white-matter-lesions/NOTICE` |

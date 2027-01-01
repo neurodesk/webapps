@@ -1,0 +1,6 @@
+# TractSeg webapp invariants
+
+- **Model source & precision:** Official MIC-DKFZ/TractSeg 2.10.0 `UNet_Pytorch_DeepSup` weights (`tract_segmentation_v3` for 72 TractQuerier+ tracts and `endings_segmentation_v4` for 144 start/end regions) are exported to ONNX opset 17 by `packages/tractseg/scripts/export_model.py` with Sigmoid baked into the output and convolution weights stored as float16 cast to float32 inside the graph so arithmetic stays float32 on both WebGPU and WASM.
+- **Spatial & normalization parity:** Nearest-neighbor resizing in `packages/tractseg/src/preprocess.js` uses `Math.floor(i * scale + 0.5)` to match SciPy `ndimage.zoom(..., order=0)`. Slice normalization applies global zero-mean unit-variance (`eps = 1e-7`) across all `9 × 144 × 144` slice elements, and MNI affine sign flipping runs before cropping and is undone after postprocessing.
+- **CSD coordinate convention:** `packages/tractseg/src/csd.js` converts FSL `.bvec` to world/scanner RAS coordinates using `det(affine[:3,:3]) > 0 ? flip X : keep X` followed by `R @ bvec_vox`, matching MRtrix3 `-fslgrad` and `sh2peaks`.
+- **Offline tests:** `packages/tractseg/test/tractseg.test.js` runs completely offline (`pnpm test:packages`). Real-data container parity lives in `packages/tractseg/test/reference-parity.mjs` (`test:reference`).
