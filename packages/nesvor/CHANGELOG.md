@@ -1,5 +1,11 @@
 # @neurodesk/nesvor
 
+## 0.4.20270101
+
+### Patch Changes
+
+- @neurodesk/synthsr@0.7.20270101
+
 ## 0.4.20261230
 
 ### Patch Changes

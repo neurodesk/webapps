@@ -1,5 +1,12 @@
 # limbstack
 
+## 0.2.20270101
+
+### Patch Changes
+
+- @neurodesk/musclemap@1.5.20270101
+- @neurodesk/limbstack@0.2.20270101
+
 ## 0.2.20261230
 
 ### Patch Changes

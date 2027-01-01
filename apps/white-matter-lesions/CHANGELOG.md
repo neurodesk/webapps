@@ -1,5 +1,12 @@
 # white-matter-lesions
 
+## 0.7.20270101
+
+### Patch Changes
+
+- @neurodesk/synthsr@0.7.20270101
+- @neurodesk/white-matter-lesions@0.7.20270101
+
 ## 0.7.20261230
 
 ### Patch Changes

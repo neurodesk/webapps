@@ -1,5 +1,11 @@
 # @neurodesk/aurora
 
+## 0.2.20270101
+
+### Patch Changes
+
+- @neurodesk/brats-preprocess@0.2.2
+
 ## 0.2.20261230
 
 ### Patch Changes

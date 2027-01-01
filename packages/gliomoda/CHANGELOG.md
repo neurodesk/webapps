@@ -1,5 +1,12 @@
 # @neurodesk/gliomoda
 
+## 0.3.20270101
+
+### Patch Changes
+
+- @neurodesk/synthsr@0.7.20270101
+- @neurodesk/brats-preprocess@0.2.2
+
 ## 0.3.20261230
 
 ### Patch Changes

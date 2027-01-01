@@ -1,5 +1,12 @@
 # dcm2niix
 
+## 0.2.20270101
+
+### Patch Changes
+
+- Publish a versioned web archive for self-hosting through GitHub Releases.
+- @neurodesk/mri2vid@0.6.20270101
+
 ## 0.2.20261230
 
 ### Patch Changes

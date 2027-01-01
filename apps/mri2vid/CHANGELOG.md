@@ -1,5 +1,12 @@
 # mri2vid
 
+## 0.6.20270101
+
+### Patch Changes
+
+- 47afc0c: Update the Python reference tools to pydicom 3.0.2 to address a high-severity DICOM parsing vulnerability.
+  - @neurodesk/mri2vid@0.6.20270101
+
 ## 0.6.20261230
 
 ### Patch Changes

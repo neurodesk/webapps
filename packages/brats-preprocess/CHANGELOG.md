@@ -1,5 +1,12 @@
 # @neurodesk/brats-preprocess
 
+## 0.2.2
+
+### Patch Changes
+
+- @neurodesk/brain-extraction@0.7.20270101
+- @neurodesk/synthsr@0.7.20270101
+
 ## 0.2.1
 
 ### Patch Changes
