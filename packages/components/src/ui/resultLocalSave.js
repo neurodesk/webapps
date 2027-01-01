@@ -16,10 +16,13 @@ import { clearFieldError, showFieldError } from '../core/fieldError.js';
 import { fileFormat, materializedResultFile } from '../core/resultFile.js';
 import { classifiedInputs } from '../file-io/detectFiles.js';
 import { getSharedLocalMounts, saveFilesToDirectory } from '../local-mounts/manager.js';
+import { requestHandlePermission } from '../local-mounts/permissions.js';
 import { localMountsPolicy } from '../local-mounts/schema.js';
 import { renderSidebarSection } from './renderSidebarSection.js';
 
 let nextId = 0;
+const PLACEHOLDER_VALUE = '';
+const PICKED_VALUE = '__picked__';
 const PICK_NEW_VALUE = '__pick_new__';
 
 function isElectronDesktop(view) {
@@ -153,6 +156,9 @@ export function renderResultLocalSave(list, rows, previous) {
 
   let currentChoices = choices;
   let pending = null;
+  let picking = false;
+  let pickedHandle = null;
+  let lastSelectedValue = PLACEHOLDER_VALUE;
   let enabled = true;
   let restoredOnce = false;
 
@@ -175,27 +181,39 @@ export function renderResultLocalSave(list, rows, previous) {
     singleLabel.textContent = multi ? '' : nextChoices[0].text;
   }
 
-  function syncFolderOptions() {
-    const prev = folderSelect.value;
+  function syncFolderOptions(preferredValue) {
+    const prev = preferredValue ?? (folderSelect.value !== PICK_NEW_VALUE ? folderSelect.value : lastSelectedValue);
     const fsaEntries = manager.entries().filter((entry) => entry.kind === 'fsa');
     folderSelect.replaceChildren();
+    if (fsaEntries.length === 0 && !pickedHandle) {
+      const placeholder = option(PLACEHOLDER_VALUE, 'Select a folder…');
+      placeholder.hidden = true;
+      folderSelect.append(placeholder);
+    }
     for (const entry of fsaEntries) {
       const key = entry.state === 'mounted' ? `alias:${entry.alias}` : `saved:${entry.savedId}`;
       const suffix = entry.state === 'mounted' ? '' : ' (reconnect on save)';
       folderSelect.append(option(key, `${entry.label}${suffix}`));
     }
+    if (pickedHandle) {
+      folderSelect.append(option(PICKED_VALUE, pickedHandle.name || 'Selected folder'));
+    }
     folderSelect.append(option(PICK_NEW_VALUE, 'Choose folder…'));
-    if (prev && [...folderSelect.options].some((opt) => opt.value === prev)) {
+    const has = (val) => [...folderSelect.options].some((opt) => opt.value === val);
+    if (prev && prev !== PICK_NEW_VALUE && has(prev)) {
       folderSelect.value = prev;
+    } else if (pickedHandle) {
+      folderSelect.value = PICKED_VALUE;
     } else if (fsaEntries.length > 0) {
       folderSelect.selectedIndex = 0;
     } else {
-      folderSelect.value = PICK_NEW_VALUE;
+      folderSelect.value = PLACEHOLDER_VALUE;
     }
+    lastSelectedValue = folderSelect.value;
   }
 
   function syncControls() {
-    const disabled = !enabled || Boolean(pending);
+    const disabled = !enabled || Boolean(pending) || picking;
     resultSelect.disabled = disabled;
     folderSelect.disabled = disabled;
     subfolderInput.disabled = disabled;
@@ -208,20 +226,49 @@ export function renderResultLocalSave(list, rows, previous) {
   }
 
   const unsubManager = manager.onChange(() => {
-    if (root.isConnected) syncFolderOptions();
+    if (root.isConnected && !picking) syncFolderOptions();
   });
 
   root.addEventListener('toggle', () => {
     if (root.open && !restoredOnce) {
       restoredOnce = true;
       void manager.restore().then(() => {
-        if (root.isConnected) syncFolderOptions();
+        if (root.isConnected && !picking) syncFolderOptions();
       }).catch(() => {});
     }
   });
 
+  folderSelect.addEventListener('change', async () => {
+    if (folderSelect.disabled || pending || picking || !root.isConnected) return;
+    clearFieldError(folderSelect);
+    if (folderSelect.value !== PICK_NEW_VALUE) {
+      lastSelectedValue = folderSelect.value;
+      return;
+    }
+    const revertTo = lastSelectedValue;
+    picking = true;
+    syncControls();
+    try {
+      // FIRST await inside select change gesture: open directory picker synchronously.
+      const chosen = await view.showDirectoryPicker({ mode: 'readwrite' });
+      if (!root.isConnected) return;
+      pickedHandle = chosen;
+      syncFolderOptions(PICKED_VALUE);
+    } catch (error) {
+      if (root.isConnected) {
+        syncFolderOptions(revertTo);
+        if (error?.name !== 'AbortError') {
+          showFieldError(folderSelect, error?.message || 'Could not access the chosen folder.');
+        }
+      }
+    } finally {
+      picking = false;
+      if (root.isConnected) syncControls();
+    }
+  });
+
   saveButton.addEventListener('click', async () => {
-    if (saveButton.disabled || pending || !root.isConnected) return;
+    if (saveButton.disabled || pending || picking || !root.isConnected) return;
     clearFieldError(folderSelect);
     clearFieldError(subfolderInput);
 
@@ -260,8 +307,15 @@ export function renderResultLocalSave(list, rows, previous) {
     try {
       // FIRST await inside click gesture: acquire readwrite access synchronously.
       const dest = folderSelect.value;
-      if (dest === PICK_NEW_VALUE) {
+      if (dest === PICKED_VALUE && pickedHandle) {
+        await requestHandlePermission(pickedHandle, 'readwrite', pickedHandle.name || 'folder');
+        dirHandle = pickedHandle;
+      } else if (dest === PLACEHOLDER_VALUE || dest === PICK_NEW_VALUE) {
         dirHandle = await view.showDirectoryPicker({ mode: 'readwrite' });
+        if (root.isConnected) {
+          pickedHandle = dirHandle;
+          syncFolderOptions(PICKED_VALUE);
+        }
       } else if (dest.startsWith('alias:')) {
         const requested = await manager.requestWriteHandle(dest.slice('alias:'.length));
         dirHandle = requested.handle;
@@ -276,6 +330,10 @@ export function renderResultLocalSave(list, rows, previous) {
         savedId = requested.savedId;
       } else {
         dirHandle = await view.showDirectoryPicker({ mode: 'readwrite' });
+        if (root.isConnected) {
+          pickedHandle = dirHandle;
+          syncFolderOptions(PICKED_VALUE);
+        }
       }
     } catch (error) {
       pending = null;
@@ -442,6 +500,7 @@ export function renderResultLocalSave(list, rows, previous) {
     },
     destroy() {
       cancel();
+      pickedHandle = null;
       unsubManager();
       root.remove();
     },

@@ -197,3 +197,81 @@ test('resultLocalSave evaluates lazy All results one at a time when filename met
   ]);
   window.close();
 });
+
+test('resultLocalSave opens showDirectoryPicker immediately when Choose folder… is selected and reuses the chosen handle on Save', async () => {
+  const dom = new JSDOM('<!doctype html><html><body><div id="results"></div><footer id="status"><span class="nd-status-text"></span><progress></progress></footer></body></html>');
+  const { window } = dom;
+  const firstDir = createStubDir('tractseg_out');
+  const secondDir = createStubDir('tractseg_out_v2');
+  const pickerCalls = [];
+  const queue = [
+    async (opts) => { pickerCalls.push(opts); return firstDir; },
+    async (opts) => { pickerCalls.push(opts); throw Object.assign(new Error('cancelled'), { name: 'AbortError' }); },
+    async (opts) => { pickerCalls.push(opts); return secondDir; },
+    async (opts) => { pickerCalls.push(opts); throw new Error('Permission denied'); },
+  ];
+  window.showDirectoryPicker = async (opts) => {
+    const next = queue.shift();
+    assert.ok(next, 'unexpected extra showDirectoryPicker call');
+    return await next(opts);
+  };
+
+  const list = createResultList({ element: 'results' }, window.document);
+  list.render({
+    atlas: { description: 'Bundle atlas', file: new File(['atlas-bytes'], 'atlas.nii.gz') },
+  });
+  await list.actionsReady;
+
+  const disclosure = list.querySelector('.nd-result-local-save');
+  const folderSelect = disclosure.querySelector('select[id$="-folder"]');
+  const saveButton = disclosure.querySelector('button');
+
+  // Starts on placeholder so "Choose folder…" is selectable and fires change.
+  assert.notEqual(folderSelect.value, '__pick_new__');
+  assert.ok([...folderSelect.options].some((opt) => opt.value === '__pick_new__' && opt.textContent === 'Choose folder…'));
+
+  const pickOption = async () => {
+    const done = new Promise((resolve) => {
+      const obs = new window.MutationObserver(() => {
+        if (folderSelect.disabled) return;
+        obs.disconnect();
+        resolve();
+      });
+      obs.observe(folderSelect, { attributes: true, attributeFilter: ['disabled'] });
+    });
+    folderSelect.value = '__pick_new__';
+    folderSelect.dispatchEvent(new window.Event('change', { bubbles: true }));
+    assert.ok(folderSelect.disabled, 'controls disable while OS folder picker is open');
+    await done;
+  };
+
+  // 1. Selecting "Choose folder…" opens the picker immediately and selects the chosen folder.
+  await pickOption();
+  assert.equal(pickerCalls.length, 1);
+  assert.deepEqual(pickerCalls[0], { mode: 'readwrite' });
+  assert.equal(folderSelect.selectedOptions[0]?.textContent, 'tractseg_out');
+
+  // 2. Cancelling a subsequent pick reverts cleanly back to the previously chosen folder with no error.
+  await pickOption();
+  assert.equal(pickerCalls.length, 2);
+  assert.equal(folderSelect.selectedOptions[0]?.textContent, 'tractseg_out');
+  assert.equal(disclosure.querySelector('.nd-field-error'), null);
+
+  // 3. Picking a different folder replaces the selection.
+  await pickOption();
+  assert.equal(pickerCalls.length, 3);
+  assert.equal(folderSelect.selectedOptions[0]?.textContent, 'tractseg_out_v2');
+
+  // 4. A non-abort error reverts selection and reports a field error.
+  await pickOption();
+  assert.equal(pickerCalls.length, 4);
+  assert.equal(folderSelect.selectedOptions[0]?.textContent, 'tractseg_out_v2');
+  assert.match(disclosure.querySelector('.nd-field-error')?.textContent || '', /Permission denied/);
+
+  // 5. Clicking Save writes to the chosen folder without reopening showDirectoryPicker.
+  await saveAndWait(saveButton);
+  assert.equal(pickerCalls.length, 4, 'Save reuses already-picked directory handle without re-prompting');
+  assert.equal(secondDir.written.get('atlas.nii.gz'), 'atlas-bytes');
+  assert.equal(firstDir.written.size, 0);
+  window.close();
+});
