@@ -981,15 +981,27 @@ test('SynthSeg verifies native parity before its isolated signing job', async ()
   assert.equal(evidence.if, 'always()');
   assert.match(evidence.with.path, /validation\/report.json/);
   const steps = flow.jobs.release.steps;
+  const extract = steps.findIndex(step => step.name === 'Extract release uploader from workflow commit');
   const target = steps.findIndex(step => step.name === 'Check release target');
   const sign = steps.findIndex(step => step.name === 'Sign and notarize installer');
   const publish = steps.findIndex(step => step.name === 'Attach verified release assets');
-  assert.ok(target >= 0 && target < sign && sign < publish);
-  assert.match(steps[target].run, /node scripts\/release-upload\.mjs --check-target/);
+  assert.ok(extract >= 0 && extract < target && target < sign && sign < publish);
+  assert.match(steps[extract].run, /git archive "\$GITHUB_SHA" scripts \| tar -x -C "\$RUNNER_TEMP\/release-tools"/);
+  assert.match(steps[target].run, /node "\$RUNNER_TEMP\/release-tools\/scripts\/release-upload\.mjs" --check-target/);
   assert.doesNotMatch(steps[target].run, /gh release view|isDraft|isPrerelease/);
   assert.match(steps[target].run, /GITHUB_SHA/);
-  assert.match(steps[publish].run, /node scripts\/release-upload\.mjs --attach-sets/);
+  assert.match(steps[publish].run, /node "\$RUNNER_TEMP\/release-tools\/scripts\/release-upload\.mjs" --attach-sets/);
   assert.doesNotMatch(steps[publish].run, /--clobber/);
+  // Normal tag dispatch and backfill dispatch for the same release share one concurrency group.
+  const evalGroup = (eventName, releaseTag, ref) => flow.concurrency.group.replace(/\$\{\{(.*?)\}\}/g, (_, expr) => runInNewContext(expr, {
+    github: { event_name: eventName, ref },
+    inputs: { release_tag: releaseTag },
+    format: (tpl, arg) => tpl.replace('{0}', arg),
+  }));
+  assert.equal(
+    evalGroup('workflow_dispatch', 'synthseg-v0.5.20261231', 'refs/heads/main'),
+    evalGroup('workflow_dispatch', '', 'refs/tags/synthseg-v0.5.20261231'),
+  );
   // A backfill builds a published tag's own source with main's workflow, never another ref's.
   assert.equal(flow.on.workflow_dispatch.inputs.release_tag.type, 'string');
   for (const job of [flow.jobs.verify, flow.jobs.release]) {

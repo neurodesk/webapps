@@ -29,7 +29,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: synthseg-native-${{ github.event_name }}-${{ inputs.release_tag || github.ref }}
+  group: synthseg-native-${{ github.event_name }}-${{ inputs.release_tag != '' && format('refs/tags/{0}', inputs.release_tag) || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -102,6 +102,17 @@ jobs:
         with:
           node-version: 22
       - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
+      - name: Extract release uploader from workflow commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! git cat-file -e "${GITHUB_SHA}^{commit}" 2>/dev/null; then
+            AUTH_HEADER="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
+            git -c "http.${GITHUB_SERVER_URL%/}/.extraheader=${AUTH_HEADER}" fetch --no-tags --depth=1 origin "$GITHUB_SHA"
+          fi
+          rm -rf "$RUNNER_TEMP/release-tools"
+          mkdir -p "$RUNNER_TEMP/release-tools"
+          git archive "$GITHUB_SHA" scripts | tar -x -C "$RUNNER_TEMP/release-tools"
       - name: Check release target
         id: target
         env:
@@ -120,7 +131,7 @@ jobs:
             test "$(git rev-parse "$tag^{commit}")" = "$GITHUB_SHA"
             target_sha="$GITHUB_SHA"
           fi
-          node scripts/release-upload.mjs --check-target --tag "$tag" --target "$target_sha"
+          node "$RUNNER_TEMP/release-tools/scripts/release-upload.mjs" --check-target --tag "$tag" --target "$target_sha"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "target=$target_sha" >> "$GITHUB_OUTPUT"
           echo "release=synthseg@$version" >> "$GITHUB_OUTPUT"
@@ -148,7 +159,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ steps.target.outputs.tag }}
           TARGET_SHA: ${{ steps.target.outputs.target }}
-        run: node scripts/release-upload.mjs --attach-sets --tag "$RELEASE_TAG" --target "$TARGET_SHA" exes/synthseg/dist/*.pkg exes/synthseg/dist/*.sha256 exes/synthseg/dist/*.validation.txt
+        run: node "$RUNNER_TEMP/release-tools/scripts/release-upload.mjs" --attach-sets --tag "$RELEASE_TAG" --target "$TARGET_SHA" exes/synthseg/dist/*.pkg exes/synthseg/dist/*.sha256 exes/synthseg/dist/*.validation.txt
       - name: Publish to the Standalone catalog
         env:
           GH_TOKEN: ${{ github.token }}

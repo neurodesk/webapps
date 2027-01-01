@@ -551,7 +551,7 @@ test('an app release starts every native command line build, Rust or portable, w
       assert.equal(job.if, `github.event_name == 'workflow_dispatch' && inputs.${native.publishInput}`);
       const target = job.steps.find((step) => step.id === 'target').run;
       assert.match(target, new RegExp(`tag="${app}-v\\$version"`), `${app}: targets the app release tag`);
-      assert.match(target, /node scripts\/release-upload\.mjs --check-target/, `${app}: verifies published target release via retry-safe REST client`);
+      assert.match(target, /node (?:"\$RUNNER_TEMP\/release-tools\/)?scripts\/release-upload\.mjs"? --check-target/, `${app}: verifies published target release via retry-safe REST client`);
       assert.doesNotMatch(target, /gh release view|isDraft|isPrerelease/, `${app}: does not use gh release view or wait for a draft`);
       assert.ok(target.includes('test "$(git rev-parse "$tag^{commit}")" = "$GITHUB_SHA"'), `${app}: builds exactly the tagged commit`);
       assert.ok(target.includes(`echo "release=${app}@$version"`));
@@ -843,6 +843,7 @@ test('compute-server-native publishes new versions automatically on main and ann
     queue: 'max',
     'cancel-in-progress': false,
   });
+  assert.deepEqual(draft.concurrency, release.concurrency, 'draft-release serializes in the same concurrency group as release');
   assert.deepEqual(release.permissions, { contents: 'write' });
   assert.equal(release.steps.find((step) => step.uses?.startsWith('actions/checkout@')).with['persist-credentials'], false);
   assert.ok(!release.steps.some((step) => step.uses?.startsWith('pnpm/') || /\b(pnpm|npm) (install|ci)\b/.test(step.run || '')), 'no dependency code runs with the write token');

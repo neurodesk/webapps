@@ -134,13 +134,15 @@ that tag is active and uploaded native files are missing. Signed native builds
 archive sets (`archive`, `.sha256`, `.validation.txt`, including Greedy's npm
 tarball and validation receipts) through the same Node-built-in
 `scripts/release-upload.mjs` client: complete `uploaded` sets are kept
-untouched, absent sets upload with validation receipts last, incomplete sets
-from another build are replaced only after two reads at least 10 seconds apart
-confirm no uploaded receipt and `registry/standalone.json` on `main` does not
-reference the set, and every set's checksum and receipt are verified against
-the release's live archive digest before announcing to the Standalone catalog.
-Because native release jobs run at the release tag using that tag's scripts,
-this retry-safe upload behaviour takes effect from each app's next version on.
+untouched, absent or matching incomplete sets repair `starter` assets and
+upload missing files with validation receipts last, incomplete sets from
+another build are refused without ever deleting an `uploaded` file (while
+healthy sibling sets in the same run are still uploaded and verified), and
+every set's checksum and receipt are verified against the release's live
+archive digest before announcing to the Standalone catalog. Because native
+release jobs run at the release tag using that tag's scripts, this retry-safe
+upload behaviour takes effect from each app's next version on (SynthSeg
+backfills extract the uploader from the workflow commit).
 `compute-server-native.yml` publishes new versions through the same fresh-draft
 route (not marked latest), never replacing published versions, ignoring
 leftover auto-drafts from interrupted publishing runs while keeping deliberate

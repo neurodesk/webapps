@@ -423,6 +423,14 @@ test('changed native and compute-server workflow run steps execute cleanly again
   await git('init', '-q');
   await git('config', 'core.autocrlf', 'false');
 
+  // First commit: historical SynthSeg tag that predates scripts/release-upload.mjs!
+  await mkdir(join(work, 'exes/synthseg'), { recursive: true });
+  await writeFile(join(work, 'exes/synthseg/Cargo.toml'), '[package]\nname = "synthseg"\nversion = "0.5.20261231"\n');
+  await git('add', '.');
+  await git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-qm', 'historical synthseg tag without release-upload');
+  const synthsegOldTagSha = await git('rev-parse', 'HEAD');
+  await git('tag', 'synthseg-v0.5.20261231');
+
   await mkdir(join(work, 'scripts/lib'), { recursive: true });
   for (const rel of [
     'scripts/release-upload.mjs',
@@ -437,8 +445,8 @@ test('changed native and compute-server workflow run steps execute cleanly again
     await cp(join(repoRoot, rel), join(work, rel));
   }
   await writeFile(join(work, 'scripts/lib/windows_signing.py'), 'import sys\nsys.exit(0)\n');
-  const binDir = join(work, 'fake-bin');
-  await mkdir(binDir, { recursive: true });
+  const binDir = await mkdtemp(join(tmpdir(), 'neurodesk-native-bin-'));
+  t.after(() => rm(binDir, { recursive: true, force: true }));
   const shasumJs = join(binDir, 'shasum.cjs');
   await writeFile(shasumJs, `
 const fs = require('node:fs');
@@ -473,8 +481,6 @@ for (const file of args.slice(checkIdx + 1)) {
   await writeFile(join(work, 'apps/syncro/package.json'), JSON.stringify({ version: '1.1.20261231' }));
   await mkdir(join(work, 'exes/synthsr'), { recursive: true });
   await writeFile(join(work, 'exes/synthsr/Cargo.toml'), '[package]\nname = "synthsr"\nversion = "0.4.20261231"\n');
-  await mkdir(join(work, 'exes/synthseg'), { recursive: true });
-  await writeFile(join(work, 'exes/synthseg/Cargo.toml'), '[package]\nname = "synthseg"\nversion = "0.5.20261231"\n');
   await mkdir(join(work, 'exes/qiba-msk'), { recursive: true });
   await writeFile(join(work, 'exes/qiba-msk/Cargo.toml'), '[package]\nname = "qiba-msk"\nversion = "0.2.20261231"\n');
   await mkdir(join(work, 'exes/compute-server'), { recursive: true });
@@ -486,7 +492,7 @@ for (const file of args.slice(checkIdx + 1)) {
   await git('add', '.');
   await git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-qm', 'release commit');
   const headSha = await git('rev-parse', 'HEAD');
-  for (const tag of ['demo-v0.1.20261231', 'greedy-v0.11.20261231', 'synthsr-v0.4.20261231', 'synthseg-v0.5.20261231', 'syncro-v1.1.20261231']) {
+  for (const tag of ['demo-v0.1.20261231', 'greedy-v0.11.20261231', 'synthsr-v0.4.20261231', 'syncro-v1.1.20261231']) {
     await git('tag', tag);
   }
 
@@ -536,7 +542,7 @@ for (const file of args.slice(checkIdx + 1)) {
   const mock = await startLocalGitHubMock(t, {
     releases: [
       { id: 10, tag_name: 'demo-v0.1.20261231', target_commitish: headSha, draft: false, assets: [] },
-      { id: 11, tag_name: 'synthseg-v0.5.20261231', target_commitish: headSha, draft: false, assets: [] },
+      { id: 11, tag_name: 'synthseg-v0.5.20261231', target_commitish: synthsegOldTagSha, draft: false, assets: [] },
       { id: 12, tag_name: 'neurodesk-compute-v0.9.20261231', target_commitish: headSha, draft: true, body: `old\n\n${AUTO_DRAFT_MARKER}\n`, assets: [] },
       { id: 13, tag_name: 'greedy-v0.11.20261231', target_commitish: headSha, draft: false, assets: [] },
       { id: 14, tag_name: 'synthsr-v0.4.20261231', target_commitish: headSha, draft: false, assets: [] },
@@ -546,7 +552,7 @@ for (const file of args.slice(checkIdx + 1)) {
       'demo-v0.1.20261231': { ref: 'refs/tags/demo-v0.1.20261231', object: { type: 'commit', sha: headSha } },
       'greedy-v0.11.20261231': { ref: 'refs/tags/greedy-v0.11.20261231', object: { type: 'commit', sha: headSha } },
       'synthsr-v0.4.20261231': { ref: 'refs/tags/synthsr-v0.4.20261231', object: { type: 'commit', sha: headSha } },
-      'synthseg-v0.5.20261231': { ref: 'refs/tags/synthseg-v0.5.20261231', object: { type: 'commit', sha: headSha } },
+      'synthseg-v0.5.20261231': { ref: 'refs/tags/synthseg-v0.5.20261231', object: { type: 'commit', sha: synthsegOldTagSha } },
       'syncro-v1.1.20261231': { ref: 'refs/tags/syncro-v1.1.20261231', object: { type: 'commit', sha: headSha } },
       'neurodesk-compute-v0.9.20261231': { ref: 'refs/tags/neurodesk-compute-v0.9.20261231', object: { type: 'commit', sha: headSha } },
     },
@@ -621,18 +627,29 @@ for (const file of args.slice(checkIdx + 1)) {
   await runBash(synthsrAttach, { RELEASE_TAG: synthsrOut.tag });
   assert.equal(mock.state.releases.find((r) => r.id === 14).assets.length, 6);
 
-  // 4. synthseg-native.yml: Check release target (backfill mode) + Attach verified release assets.
+  // 4. synthseg-native.yml: Backfill on an older tag that genuinely lacks scripts/release-upload.mjs!
+  const synthsegExtract = parsed['synthseg-native.yml'].jobs.release.steps.find((s) => s.name === 'Extract release uploader from workflow commit').run;
   const synthsegTarget = parsed['synthseg-native.yml'].jobs.release.steps.find((s) => s.id === 'target').run;
   const synthsegAttach = parsed['synthseg-native.yml'].jobs.release.steps.find((s) => s.name === 'Attach verified release assets').run;
+  const synthsegRunnerTemp = join(work, 'synthseg-runner-temp');
+  await mkdir(synthsegRunnerTemp, { recursive: true });
+  const synthsegRunnerTempPosix = process.platform === 'win32'
+    ? synthsegRunnerTemp.replace(/^([A-Za-z]):/, (_, drive) => `/${drive.toLowerCase()}`).replaceAll('\\', '/')
+    : synthsegRunnerTemp;
+  await git('checkout', '-q', 'synthseg-v0.5.20261231');
+  assert.equal(existsSync(join(work, 'scripts/release-upload.mjs')), false, 'older SynthSeg tag must genuinely lack scripts/release-upload.mjs');
+  await runBash(synthsegExtract, { RUNNER_TEMP: synthsegRunnerTempPosix, GITHUB_SHA: headSha });
   const synthsegOut = await runBash(synthsegTarget, {
+    RUNNER_TEMP: synthsegRunnerTempPosix,
     BACKFILL_TAG: 'synthseg-v0.5.20261231',
     GITHUB_REF: 'refs/heads/main',
-    GITHUB_SHA: 'f'.repeat(40),
+    GITHUB_SHA: headSha,
   });
   assert.equal(synthsegOut.tag, 'synthseg-v0.5.20261231');
-  assert.equal(synthsegOut.target, headSha);
-  await runBash(synthsegAttach, { RELEASE_TAG: synthsegOut.tag, TARGET_SHA: synthsegOut.target });
+  assert.equal(synthsegOut.target, synthsegOldTagSha);
+  await runBash(synthsegAttach, { RUNNER_TEMP: synthsegRunnerTempPosix, RELEASE_TAG: synthsegOut.tag, TARGET_SHA: synthsegOut.target });
   assert.equal(mock.state.releases.find((r) => r.id === 11).assets.length, 3);
+  await git('checkout', '-q', headSha);
 
   // 5. syncro-native.yml: Check release target + Attach verified packages.
   const syncroTarget = parsed['syncro-native.yml'].jobs.release.steps.find((s) => s.id === 'target').run;

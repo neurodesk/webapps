@@ -130,6 +130,10 @@ jobs:
   draft-release:
     if: github.event_name == 'workflow_dispatch' && inputs.draft_release && !inputs.publish_release
     needs: build
+    concurrency:
+      group: compute-server-release
+      queue: max
+      cancel-in-progress: false
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
