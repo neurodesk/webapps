@@ -1,0 +1,216 @@
+{
+  "schemaVersion": 2,
+  "app": "rapidtide",
+  "title": "Rapidtide",
+  "description": "Map hemodynamic blood arrival time lags and denoise systemic low-frequency oscillations (sLFO) in 4D BOLD fMRI.",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Run Rapidtide",
+      "description": "Compute voxel-wise hemodynamic time lags (maxtime), cross-correlation strength (maxcorr), peak width (maxwidth), refined sLFO probe regressor, and optional lag-shifted GLM physiological denoising.",
+      "mode": "batch",
+      "inputs": {
+        "image": {
+          "source": "files",
+          "type": "neuro:volume",
+          "formats": [
+            "nifti",
+            "dicom"
+          ],
+          "description": "4D BOLD fMRI NIfTI or DICOM series.",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "mask": {
+          "source": "files",
+          "type": "neuro:mask",
+          "formats": [
+            "nifti"
+          ],
+          "description": "Optional 3D brain mask aligned to the BOLD volume.",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "regressor": {
+          "source": "files",
+          "type": "neuro:table",
+          "formats": [
+            "tsv",
+            "txt",
+            "csv"
+          ],
+          "description": "Optional 1D external probe regressor timecourse (one value per TR).",
+          "minimum": 0,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "filterBand": {
+          "type": "string",
+          "description": "Temporal bandpass filter preset",
+          "default": "lfo",
+          "enum": [
+            "lfo",
+            "lfo_legacy",
+            "lfo_tight",
+            "vlf",
+            "resp",
+            "arb",
+            "None"
+          ]
+        },
+        "lowerPassHz": {
+          "type": "number",
+          "description": "Custom lower passband frequency (Hz)",
+          "default": 0.01,
+          "minimum": 0,
+          "maximum": 2
+        },
+        "upperPassHz": {
+          "type": "number",
+          "description": "Custom upper passband frequency (Hz)",
+          "default": 0.15,
+          "minimum": 0.01,
+          "maximum": 5
+        },
+        "trSec": {
+          "type": "number",
+          "description": "Repetition time TR (s); omit to read from the NIfTI header",
+          "minimum": 0.1,
+          "maximum": 20
+        },
+        "lagMinSec": {
+          "type": "number",
+          "description": "Minimum lag search bound (s)",
+          "default": -15,
+          "minimum": -60,
+          "maximum": -0.5
+        },
+        "lagMaxSec": {
+          "type": "number",
+          "description": "Maximum lag search bound (s)",
+          "default": 15,
+          "minimum": 0.5,
+          "maximum": 60
+        },
+        "passes": {
+          "type": "integer",
+          "description": "Number of iterative refinement passes",
+          "default": 3,
+          "minimum": 1,
+          "maximum": 6
+        },
+        "corrWeighting": {
+          "type": "string",
+          "description": "Cross-correlation spectral weighting",
+          "default": "phat",
+          "enum": [
+            "phat",
+            "None",
+            "liang",
+            "eckart",
+            "regressor"
+          ]
+        },
+        "peakFitType": {
+          "type": "string",
+          "description": "Correlation peak fitting method",
+          "default": "gauss",
+          "enum": [
+            "gauss",
+            "quad",
+            "fastquad"
+          ]
+        },
+        "refineType": {
+          "type": "string",
+          "description": "sLFO regressor refinement method",
+          "default": "pca",
+          "enum": [
+            "pca",
+            "weighted_average",
+            "unweighted_average"
+          ]
+        },
+        "despecklePasses": {
+          "type": "integer",
+          "description": "3D median lag-map despeckling subpasses",
+          "default": 2,
+          "minimum": 0,
+          "maximum": 4
+        },
+        "spatialSigmaMm": {
+          "type": "number",
+          "description": "3D Gaussian spatial smoothing sigma in mm (-1 = auto, 0 = off)",
+          "default": -1,
+          "minimum": -1,
+          "maximum": 12
+        },
+        "doDenoise": {
+          "type": "boolean",
+          "description": "Perform lag-shifted GLM physiological denoising",
+          "default": true
+        }
+      },
+      "artifacts": {
+        "maxtime": {
+          "type": "neuro:volume",
+          "mediaType": "application/gzip",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "maxcorr": {
+          "type": "neuro:volume",
+          "mediaType": "application/gzip",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "maxwidth": {
+          "type": "neuro:volume",
+          "mediaType": "application/gzip",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "r2": {
+          "type": "neuro:volume",
+          "mediaType": "application/gzip",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "fitmask": {
+          "type": "neuro:mask",
+          "mediaType": "application/gzip",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "denoised_bold": {
+          "type": "neuro:volume",
+          "mediaType": "application/gzip",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "regressors": {
+          "type": "neuro:table",
+          "mediaType": "text/tab-separated-values",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "lag_histogram": {
+          "type": "neuro:table",
+          "mediaType": "text/tab-separated-values",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "summary": {
+          "type": "neuro:table",
+          "mediaType": "text/tab-separated-values",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

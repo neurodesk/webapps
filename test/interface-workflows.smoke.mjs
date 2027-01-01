@@ -2122,6 +2122,36 @@ try {
     await expect(page.locator('#parcellationType')).toHaveValue('geodesic');
     await expect(page.locator('#runButton')).toBeEnabled();
   });
+  await check('rapidtide', async (page) => {
+    const { makeSyntheticBoldNifti } = await import('../apps/rapidtide/test/offline.mjs');
+    const boldBuf = makeSyntheticBoldNifti({ nx: 12, ny: 12, nz: 10, nt: 36, trSec: 2.0 });
+    await expect(page.locator('#statusText')).toHaveText('Drag and drop files', { timeout: 60000 });
+    await expect(page.locator('#technicalLog')).toHaveClass(/collapsed/);
+    await expect(page.locator('#runButton')).toBeDisabled();
+    await page.locator('#imageInput').setInputFiles({
+      name: 'interface_bold.nii',
+      mimeType: 'application/octet-stream',
+      buffer: boldBuf,
+    });
+    await expect(page.locator('#fileInfo')).toContainText('interface_bold.nii', { timeout: 30000 });
+    await expect(page.locator('#runButton')).toBeEnabled();
+    const advSummary = page.locator('#advancedSettings > summary');
+    await expect(page.locator('#corrWeighting')).toBeHidden();
+    await advSummary.tap();
+    await page.locator('#corrWeighting').selectOption('None');
+    await page.locator('#despecklePasses').fill('0');
+    await advSummary.tap();
+    await expect(page.locator('#corrWeighting')).toBeHidden();
+    await advSummary.tap();
+    await expect(page.locator('#corrWeighting')).toHaveValue('None');
+    await expect(page.locator('#despecklePasses')).toHaveValue('0');
+    await page.locator('#passes').fill('2');
+    await page.locator('#runButton').tap();
+    await expect(page.locator('#statusText')).toContainText('Rapidtide complete', { timeout: 60000 });
+    await expect(page.locator('#outputSection')).toHaveAttribute('open', '');
+    await expect(page.locator('#resultList')).toContainText('Lag time (maxtime, s)');
+    await expect(page.locator('#resultList')).toContainText('Max correlation (maxcorr, r)');
+  });
 } finally { await browser.close(); await site.close(); }
 if (failures.length) throw new Error(failures.join('\n'));
 requireChecked(checked, selection, 'Interface workflows');

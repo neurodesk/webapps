@@ -8281,3 +8281,31 @@ apps:
         title: NiiVue
         reference: "NiiVue Contributors. NiiVue: a WebGL2 medical image viewer [Computer software]."
         url: https://github.com/niivue/niivue
+
+  rapidtide:
+    about:
+      - "Rapidtide maps voxel-wise hemodynamic blood arrival time lags and systemic low-frequency oscillations (sLFOs, 0.01–0.15 Hz) directly in the browser from 4D BOLD fMRI runs, ported from Blaise Frederick's rapidtide suite (Apache-2.0)."
+      - "The browser port implements Rapidtide's core hemodynamic pipeline—3D spatial smoothing, automatic EPI or user brain masking, zero-phase trapezoidal FFT bandpass filtering, oversampled FFT cross-correlation (PHAT/GCC weighting), Gaussian or parabolic peak fitting, 3D median despeckling, iterative sLFO probe refinement, and voxel-wise lag-shifted GLM denoising—omitting regression-based delay refinement and permutation null-distribution thresholding."
+      - "Inspect maxtime, maxcorr, maxwidth, and R² maps interactively in NiiVue alongside the Diagnostics tab (lag-time histogram, pass-by-pass sLFO regressor traces, and power spectrum), and download NIfTI maps and BIDS-style TSV tables."
+    packages:
+      - { name: rapidtide (algorithmic port), url: https://github.com/bbfrederick/rapidtide, role: hemodynamic lag mapping and sLFO denoising }
+      - { name: NiiVue, url: https://github.com/niivue/niivue, role: image viewer }
+      - { name: dcm2niix, url: https://github.com/rordenlab/dcm2niix, role: DICOM to NIfTI conversion }
+    citations:
+      - group: Hemodynamic lag mapping & sLFO denoising
+        title: rapidtide
+        reference: "Frederick B, Salo T, Drucker DM, Zhang D, Han X. rapidtide: a suite of Python programs used to perform time delay analysis on functional imaging data [Software]. Zenodo."
+        doi: 10.5281/zenodo.814990
+        code: https://github.com/bbfrederick/rapidtide
+      - group: Hemodynamic lag mapping & sLFO denoising
+        title: Blood arrival time correction (RIPTiDe)
+        reference: "Erdoğan SB, Tong Y, Hocke LM, Lindsey KP, Frederick BdeB. Correcting for Blood Arrival Time in Global Mean Regression Enhances Functional Connectivity Analysis of Resting State fMRI-BOLD Signals. Frontiers in Human Neuroscience. 2016;10:311."
+        doi: 10.3389/fnhum.2016.00311
+      - group: Hemodynamic lag mapping & sLFO denoising
+        title: Systemic low-frequency oscillations (sLFOs) in BOLD fMRI
+        reference: "Tong Y, Frederick BdeB. Studying the spatial distribution of physiological effects on BOLD signals using ultrafast fMRI. Frontiers in Human Neuroscience. 2014;8:196."
+        doi: 10.3389/fnhum.2014.00196
+      - group: Visualization
+        title: NiiVue
+        reference: "NiiVue Contributors. NiiVue: a WebGL2 medical image viewer [Computer software]."
+        url: https://github.com/niivue/niivue

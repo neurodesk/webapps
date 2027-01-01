@@ -15361,6 +15361,38 @@
         "bytes": 470227,
         "kind": "example"
       }
+    ],
+    "rapidtide": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/me-ica/motor-3echo-compact/sub-01_task-motor_echo-2_bold.nii.gz",
+        "sha256": "e120cb611bd774129c80cd00551370cd65c6e3973ae8a9b00b4bcb823e375a7b",
+        "bytes": 9116321,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/me-ica/motor-3echo-compact/README.md",
+        "sha256": "55de6170be4d36e83c766ee978d37fe0f2c86048ec5cc47aeb94e35c7581ae30",
+        "bytes": 3361,
+        "kind": "attribution"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/me-ica/motor-3echo-compact/LICENSE",
+        "sha256": "48f7b32be687bb6d74d8fb5c1989af4f82d349b43ff856e19bc5bca2d4fb83a5",
+        "bytes": 365,
+        "kind": "attribution"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/me-ica/motor-3echo-compact/NOTICE.txt",
+        "sha256": "12f68ed3ac296a5c12a7fac087d7b239aa74c7f9ecbd87d942a2d48d03897768",
+        "bytes": 2331,
+        "kind": "attribution"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/b97f8e10ff81a7cca7963a71422740d016059f77/me-ica/motor-3echo-moco/example/sub-01_task-motor_echo-2_bold.nii.gz",
+        "sha256": "0f7c061c5004ed9dfc4b9c2fb85a4d9eef5648347655e222913b0af87dadbfa6",
+        "bytes": 25783474,
+        "kind": "example"
+      }
     ]
   },
   "exclusions": [],

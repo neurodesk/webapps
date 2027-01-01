@@ -1,0 +1,37 @@
+[
+  {
+    "id": "motor-bold-compact",
+    "label": "3T human BOLD fMRI · 60 vols (TR 2.0 s)",
+    "description": "Motion-corrected 3T Siemens echo-2 BOLD fMRI (42 × 56 × 38 × 60, 3.4 mm isotropic, TR 2.0 s, CC0-1.0, Chris Rorden). Suitable for rapid hemodynamic time-lag mapping and sLFO denoising.",
+    "expectedResult": "Hemodynamic arrival lag map (maxtime), cross-correlation map (maxcorr), peak width map (maxwidth), GLM R² map, denoised 4D BOLD, lag-time histogram, and refined sLFO regressor.",
+    "license": "CC0-1.0",
+    "files": [
+      {
+        "role": "image",
+        "name": "sub-01_task-motor_echo-2_bold.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/me-ica/motor-3echo-compact/sub-01_task-motor_echo-2_bold.nii.gz",
+        "sha256": "e120cb611bd774129c80cd00551370cd65c6e3973ae8a9b00b4bcb823e375a7b",
+        "bytes": 9116321
+      }
+    ]
+  },
+  {
+    "id": "motor-bold-100",
+    "label": "3T human BOLD fMRI · 100 vols (motion-corrected)",
+    "description": "Motion-corrected 3T Siemens echo-2 BOLD fMRI (51 × 68 × 46 × 100, 2.8 mm, TR 2.0 s, CC0-1.0, Chris Rorden) with longer time series for higher frequency resolution in the 0.01–0.15 Hz LFO band.",
+    "expectedResult": "Full-brain hemodynamic lag map (maxtime), correlation strength (maxcorr), peak width (maxwidth), GLM R² map, cleaned 4D BOLD, and multi-pass sLFO diagnostics.",
+    "license": "CC0-1.0",
+    "parameters": {
+      "trSec": 2
+    },
+    "files": [
+      {
+        "role": "image",
+        "name": "sub-01_task-motor_echo-2_bold_100.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/b97f8e10ff81a7cca7963a71422740d016059f77/me-ica/motor-3echo-moco/example/sub-01_task-motor_echo-2_bold.nii.gz",
+        "sha256": "0f7c061c5004ed9dfc4b9c2fb85a4d9eef5648347655e222913b0af87dadbfa6",
+        "bytes": 25783474
+      }
+    ]
+  }
+]

@@ -9137,6 +9137,13 @@
       "assets": [],
       "downloads": [],
       "containers": []
+    },
+    "rapidtide": {
+      "desktop": true,
+      "profile": "interactive",
+      "assets": [],
+      "downloads": [],
+      "containers": []
     }
   },
   "scanners": {
