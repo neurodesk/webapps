@@ -263,6 +263,7 @@ Complete inventory of every application in `registry/apps.yml` and every workspa
 | `apps/openads` | `JHU-Non-Profit-Research` | `apps/openads/LICENSE`, `apps/openads/NOTICE` |
 | `apps/petpvc` | `Apache-2.0` | `packages/petpvc/LICENSE`, `packages/petpvc/NOTICE` |
 | `apps/phantomkit` | `Apache-2.0 AND BSD-3-Clause AND MPL-2.0` | `apps/phantomkit/LICENSE`, `apps/phantomkit/NOTICE` |
+| `apps/pypet2bids` | `MIT AND BSD-2-Clause` | `apps/pypet2bids/LICENSE` |
 | `apps/radtract` | `Apache-2.0 AND BSD-3-Clause` | `apps/radtract/LICENSE`, `apps/radtract/LICENSE-pyradiomics`, `apps/radtract/NOTICE` |
 | `apps/rapidtide` | `Apache-2.0` | `apps/rapidtide/LICENSE`, `apps/rapidtide/NOTICE` |
 | `apps/samsrf` | `BSD-3-Clause` | `packages/samsrf/LICENSE`, `packages/samsrf/NOTICE` |

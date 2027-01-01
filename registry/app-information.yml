@@ -8309,3 +8309,37 @@ apps:
         title: NiiVue
         reference: "NiiVue Contributors. NiiVue: a WebGL2 medical image viewer [Computer software]."
         url: https://github.com/niivue/niivue
+
+  pypet2bids:
+    packages:
+      - { name: PET2BIDS / pypet2bids, url: https://github.com/openneuropet/PET2BIDS, role: PET-BIDS conversion reference (MIT / BSD-2-Clause) }
+      - { name: dcm2niix, url: https://github.com/rordenlab/dcm2niix, role: DICOM to NIfTI WebAssembly converter }
+      - { name: NiiVue, url: https://github.com/niivue/niivue, role: 3D/4D WebGL2 image viewer }
+      - { name: fflate, url: https://github.com/101arrowz/fflate, role: ZIP and gzip archive compression }
+    citations:
+      - group: PET-BIDS conversion
+        title: PET2BIDS
+        reference: "Galassi A, Nørgaard M, Thomas AG, Gonzalez-Escamilla G, Svarer C, Rorden C, Matheson GJ, Knudsen GM, Innis RB, Ganz M, Pernet C. PET2BIDS: a library for converting Positron Emission Tomography data to BIDS. Journal of Open Source Software. 2024;9(100):6067."
+        doi: 10.21105/joss.06067
+        code: https://github.com/openneuropet/PET2BIDS
+      - group: PET-BIDS specification
+        title: PET-BIDS
+        reference: "Nørgaard M, Matheson GJ, Hansen HD, Thomas A, Searle G, Rizzo G, Veronese M, Giacomel A, Yaqub M, Tonietto M, Funck T, Gillman A, Boniface H, Routier A, Dalenberg JR, Betthauser T, Feingold F, Markiewicz CJ, Gorgolewski KJ, Blair RW, Appelhoff S, Gau R, Salo T, Niso G, Poldrack RA, Petersen ET, Knudsen GM, Innis RB, Ganz M. PET-BIDS, an extension to the brain imaging data structure for positron emission tomography. Scientific Data. 2022;9:65."
+        doi: 10.1038/s41597-022-01164-1
+      - group: Standard
+        title: BIDS
+        reference: "Gorgolewski KJ, Auer T, Calhoun VD, et al. The brain imaging data structure, a format for organizing and describing outputs of neuroimaging experiments. Scientific Data. 2016;3:160044."
+        doi: 10.1038/sdata.2016.44
+      - group: DICOM conversion
+        title: dcm2niix
+        reference: "Li X, Morgan PS, Ashburner J, Smith J, Rorden C. The first step for neuroimaging data analysis: DICOM to NIfTI conversion. Journal of Neuroscience Methods. 2016;264:47–56."
+        doi: 10.1016/j.jneumeth.2016.03.001
+        code: https://github.com/rordenlab/dcm2niix
+      - group: Example data
+        title: OpenNeuroPET Phantoms
+        reference: "Baarsgaard Hansen S, Bilgel M, Ciantar K, Galassi A, Gonzalez-Escamilla G, Høgild Kelle S, Yaqub M, Pernet C. OpenNeuroPET Phantoms [dataset]. PublicNeuro Datasets. 2024."
+        doi: 10.70883/igqp1334
+      - group: Visualization
+        title: NiiVue
+        reference: "NiiVue Contributors. NiiVue: a WebGL2 medical image viewer [Computer software]."
+        url: https://github.com/niivue/niivue
