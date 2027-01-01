@@ -9144,6 +9144,13 @@
       "assets": [],
       "downloads": [],
       "containers": []
+    },
+    "pypet2bids": {
+      "desktop": true,
+      "profile": "interactive",
+      "assets": [],
+      "downloads": [],
+      "containers": []
     }
   },
   "scanners": {
