@@ -1,4 +1,4 @@
-import { JSDOM } from 'jsdom';
+/** @jest-environment ./scripts/jest-dom-environment.mjs */
 import { formatDependencyVersion, showDependencyVersion } from './BuildVersions.js';
 
 const QSMXT = {
@@ -35,7 +35,7 @@ describe('showDependencyVersion', () => {
   let previousDocument;
   beforeEach(() => {
     previousDocument = globalThis.document;
-    globalThis.document = new JSDOM('').window.document;
+    globalThis.document = new globalThis.JSDOM('').window.document;
   });
   afterEach(() => {
     globalThis.document.defaultView.close();

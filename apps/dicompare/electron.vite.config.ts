@@ -1,7 +1,8 @@
 import { resolve } from 'path'
 import { defineConfig, externalizeDepsPlugin } from 'electron-vite'
 import react from '@vitejs/plugin-react'
-import { copyFileSync, cpSync, existsSync, mkdirSync } from 'fs'
+import { cpSync, existsSync, mkdirSync } from 'fs'
+import { stripAnalyticsFromHtml } from '../../scripts/lib/disable-analytics.mjs'
 
 // Plugin to copy Pyodide files for offline support
 function copyPyodidePlugin() {
@@ -24,19 +25,12 @@ function copyPyodidePlugin() {
   }
 }
 
-// The desktop app makes no network requests of its own: Pyodide and its wheels
-// are bundled (copyPyodidePlugin), and the website's analytics are removed here.
-// Fails the build if the markers go missing, so the script can't slip back in.
-const ANALYTICS_BLOCK = /<!-- Cloudflare Web Analytics -->[\s\S]*?<!-- End Cloudflare Web Analytics -->\n?/
+// The monorepo already removes the upstream beacon. Apply the same filter as
+// the offline bundles in case an upstream sync reintroduces analytics.
 function stripWebAnalyticsPlugin() {
   return {
     name: 'strip-web-analytics',
-    transformIndexHtml(html: string) {
-      if (!ANALYTICS_BLOCK.test(html)) {
-        throw new Error('strip-web-analytics: Cloudflare Web Analytics markers not found in index.html')
-      }
-      return html.replace(ANALYTICS_BLOCK, '')
-    }
+    transformIndexHtml: stripAnalyticsFromHtml
   }
 }
 
