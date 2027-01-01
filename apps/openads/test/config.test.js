@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  APP,
   classifyFileName,
   assignRoles,
   detectMode,
@@ -16,8 +15,7 @@ import {
   matchSidecar,
 } from '../src/config.js';
 
-test('APP metadata and filename role classification cover DWI, ADC, b0, PWI, JSON and MNI masks', () => {
-  assert.equal(APP.id, 'openads');
+test('filename role classification covers DWI, ADC, b0, PWI, JSON and MNI masks', () => {
   assert.equal(classifyFileName('02e8eb42_DWI.nii.gz'), 'dwi');
   assert.equal(classifyFileName('02e8eb42_ADC.nii.gz'), 'adc');
   assert.equal(classifyFileName('02e8eb42_b0.nii.gz'), 'b0');

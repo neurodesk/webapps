@@ -1,34 +1,18 @@
 // DOM-independent unit tests for config, pinned example verification, and parameter validation.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { assertDentalPhantom } from "../../../test-utils/dental-phantom.mjs";
 import {
   APP,
-  PINNED_EXAMPLE_FILENAME,
-  PINNED_EXAMPLE_SHA256,
   SettingsError,
   isVerifiedPinnedExample,
   parseSeedMmJson,
   readSettings,
 } from "../src/config.js";
 
-test("app id is lowercase kebab-case and config is frozen", () => {
-  assert.match(APP.id, /^[a-z][a-z0-9-]*$/);
-  assert.ok(Object.isFrozen(APP));
-  assert.equal(
-    APP.disclaimer,
-    "Research and educational tool only; not a medical device or clinical diagnosis.",
-  );
-});
-
-test("isVerifiedPinnedExample requires BOTH exact filename and exact SHA-256", () => {
-  assert.equal(isVerifiedPinnedExample(PINNED_EXAMPLE_FILENAME, PINNED_EXAMPLE_SHA256), true);
-  assert.equal(
-    isVerifiedPinnedExample(PINNED_EXAMPLE_FILENAME, PINNED_EXAMPLE_SHA256.toUpperCase()),
-    true,
-  );
-  assert.equal(isVerifiedPinnedExample("other-scan.nii.gz", PINNED_EXAMPLE_SHA256), false);
-  assert.equal(isVerifiedPinnedExample(PINNED_EXAMPLE_FILENAME, "0".repeat(64)), false);
-  assert.equal(isVerifiedPinnedExample("", ""), false);
+test("only the matching dental-airway fixture activates phantom defaults", () => {
+  const { name, sha256 } = assertDentalPhantom(APP.id, isVerifiedPinnedExample);
+  assert.equal(isVerifiedPinnedExample(name, sha256.toUpperCase()), true);
 });
 
 test("parseSeedMmJson parses array and object forms and rejects invalid inputs", () => {

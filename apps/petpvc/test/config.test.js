@@ -1,7 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  APP,
   METHOD_LABELS,
   SETTINGS,
   formatNumericValue,
@@ -42,7 +41,6 @@ test("petpvcSettings applies defaults and validates method, FWHM, and iteration 
   assert.equal(maxIterationsForMethod("IY"), 50);
   assert.equal(maxIterationsForMethod("RL"), 100);
   assert.equal(SETTINGS.method.default, "IY");
-  assert.equal(APP.id, "petpvc");
   assert.equal(METHOD_LABELS.IY, "Iterative Yang (IY)");
 });
 

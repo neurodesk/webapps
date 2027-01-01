@@ -260,9 +260,11 @@ test('fails closed on zero matched files and parse errors, and accepts relative/
   const brokenRoot = await fixtureRepo(t, {
     'apps/demo/test/broken.test.js': 'test("unclosed", () => { assert.ok(1);\n',
   });
-  const report = scanTestQuality({ cwd: brokenRoot, files: ['./apps/demo/test/broken.test.js'] });
-  assert.equal(report.findings.length, 1);
-  assert.equal(report.findings[0].rule, 'parse-error');
+  const file = 'apps/demo/test/broken.test.js';
+  for (const path of [`./${file}`, join(brokenRoot, file)]) {
+    const report = scanTestQuality({ cwd: brokenRoot, files: [path] });
+    assert.deepEqual(report.findings.map(({ file, rule }) => [file, rule]), [[file, 'parse-error']], path);
+  }
 });
 
 test('quality workflow runs the test-quality check in its correctness job', async () => {

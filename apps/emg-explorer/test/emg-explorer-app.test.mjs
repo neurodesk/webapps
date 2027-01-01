@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import test from "node:test";
+import { parseEmgInput } from "@neurodesk/emg-explorer";
 import { fileURLToPath } from "node:url";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -10,39 +11,31 @@ const contract = JSON.parse(readFileSync(join(appDir, "automation.json"), "utf8"
 const examples = JSON.parse(readFileSync(join(appDir, "examples.json"), "utf8"));
 const html = readFileSync(join(appDir, "index.html"), "utf8");
 
-test("automation.json parameters match index.html form controls and example presets", () => {
-  assert.equal(contract.schemaVersion, 2);
-  assert.equal(contract.app, "emg-explorer");
-  const params = contract.operations.analyze.parameters;
-  for (const paramId of Object.keys(params)) {
-    assert.ok(
-      html.includes(`id="${paramId}"`),
-      `index.html is missing form control for automation parameter "${paramId}"`,
-    );
+test("each automated parameter has a form control and the example presets use supported options", () => {
+  const { parameters } = contract.operations.analyze;
+  for (const id of Object.keys(parameters)) {
+    assert.ok(html.includes(`id="${id}"`), `Missing form control for ${id}`);
   }
-  assert.equal(examples.length, 2);
-  for (const ex of examples) {
-    assert.ok(ex.expectedResult && ex.expectedResult.length > 20);
-    for (const key of Object.keys(ex.parameters)) {
-      assert.ok(key in params, `Example "${ex.id}" sets unknown parameter "${key}"`);
-    }
-    for (const file of ex.files) {
-      assert.equal(file.role, "signal");
-      assert.match(
-        file.url,
-        /^https:\/\/huggingface\.co\/datasets\/neurodeskorg\/webapps\/resolve\/[0-9a-f]{40}\/emg-explorer\//,
-      );
-      assert.match(file.sha256, /^[0-9a-f]{64}$/);
+  for (const example of examples) {
+    for (const [id, value] of Object.entries(example.parameters)) {
+      const spec = parameters[id];
+      assert.ok(spec, `${example.id} sets an unknown parameter ${id}`);
+      if (spec.enum) assert.ok(spec.enum.includes(value), `${example.id} sets unsupported ${id}=${value}`);
     }
   }
 });
 
-test("index.html adheres to imaging-workspace structure without inline styles or dialog markup", () => {
-  assert.ok(html.includes('id="controls"'));
-  assert.ok(html.includes('id="viewer"'));
-  assert.ok(html.includes('id="status"'));
-  assert.ok(html.includes('id="runButton"'));
-  assert.ok(html.includes('id="privacyTemplate"'));
-  assert.equal(html.includes("<dialog"), false);
-  assert.equal(html.includes("<style"), false);
+test("the two example presets interpret equivalent millivolt and microvolt traces identically", async () => {
+  const cases = [
+    ["hipbridge-prone-hip-extension", 0.125],
+    ["biceps-pushups-fatigue", 125],
+  ];
+  for (const [id, amplitude] of cases) {
+    const { parameters } = examples.find((example) => example.id === id);
+    const csv = `Time,EMG\n0,0\n0.001,${amplitude}\n0.002,-${amplitude}\n0.003,0\n`;
+    const trace = await parseEmgInput(new TextEncoder().encode(csv), { ...parameters, filename: "emg.csv" });
+    assert.equal(trace.sampleRateHz, 1000, id);
+    assert.equal(trace.outputUnit, "µV", id);
+    assert.deepEqual(Array.from(trace.channels[0]), [0, 125, -125, 0], id);
+  }
 });

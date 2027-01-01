@@ -23,6 +23,9 @@ test("computeWindow handles exact numpy-style auto MRI percentile, CT presets an
   assert.ok(Math.abs(autoWin.lo - 5.995) < 1e-4, `lo=${autoWin.lo}`);
   assert.ok(Math.abs(autoWin.hi - 995.005) < 1e-4, `hi=${autoWin.hi}`);
   assert.deepEqual(computeWindow(data, "ct-soft"), { lo: -160, hi: 240 });
+  assert.deepEqual(computeWindow(data, "ct-lung"), { lo: -1000, hi: 400 });
+  assert.deepEqual(computeWindow(data, "ct-bone"), { lo: -400, hi: 1000 });
+  assert.deepEqual(computeWindow(data, "ct-brain"), { lo: 0, hi: 80 });
   assert.deepEqual(computeWindow(data, "full"), { lo: 0, hi: 1000 });
 });
 

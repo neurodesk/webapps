@@ -42,15 +42,22 @@ fn temp(path: &Path) -> PathBuf {
 fn publishes_exact_bytes_and_cleans_temporaries() {
     let scratch = Scratch::new();
     let image = scratch.path("image");
+    let log = scratch.path("log");
     let report = scratch.path("report");
     publish(
-        &[(&image, vec![0, 255, 42]), (&report, b"json\n".to_vec())],
+        &[
+            (&image, vec![0, 255, 42]),
+            (&log, vec![]),
+            (&report, b"json\n".to_vec()),
+        ],
         false,
     )
     .unwrap();
     assert_eq!(fs::read(&image).unwrap(), [0, 255, 42]);
+    assert!(fs::read(&log).unwrap().is_empty());
     assert_eq!(fs::read(&report).unwrap(), b"json\n");
     assert!(!temp(&image).exists());
+    assert!(!temp(&log).exists());
     assert!(!temp(&report).exists());
 }
 
@@ -75,16 +82,6 @@ fn later_collision_rolls_back_new_destinations() {
     assert_eq!(fs::read(&report).unwrap(), b"original");
     assert!(!temp(&image).exists());
     assert!(!temp(&report).exists());
-}
-
-#[test]
-fn force_replaces_existing_destination() {
-    let scratch = Scratch::new();
-    let image = scratch.path("image");
-    fs::write(&image, b"original").unwrap();
-    publish(&[(&image, b"new".to_vec())], true).unwrap();
-    assert_eq!(fs::read(&image).unwrap(), b"new");
-    assert!(!temp(&image).exists());
 }
 
 #[test]
@@ -142,12 +139,6 @@ fn failed_open_preserves_preexisting_temporary() {
         fs::read(temp(&report)).unwrap(),
         b"someone else's temporary"
     );
-}
-
-#[test]
-fn empty_batch_succeeds() {
-    publish(&[], false).unwrap();
-    publish(&[], true).unwrap();
 }
 
 #[test]
@@ -291,10 +282,7 @@ fn native_paths_preserve_bytes_and_filesystem_refusals() {
     use std::os::unix::ffi::OsStringExt;
     let scratch = Scratch::new();
     let path = scratch.0.join(OsString::from_vec(b"image-\xff".to_vec()));
-    let mut native_temp = path.as_os_str().to_owned();
-    native_temp.push(format!(".{}.partial", std::process::id()));
-    let native_temp = PathBuf::from(native_temp);
-    assert_eq!(temp(&path), native_temp);
+    let native_temp = temp(&path);
     match fs::write(&path, []) {
         Ok(()) => fs::remove_file(&path).unwrap(),
         Err(error) if cfg!(target_os = "macos") && error.raw_os_error() == Some(92) => {

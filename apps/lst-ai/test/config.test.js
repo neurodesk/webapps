@@ -1,8 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  APP,
-  MCDONALD_CLASSES,
   legendOfRegions,
   mcdonaldColormap,
   overlayLayerOptions,
@@ -14,8 +12,6 @@ import { buildOutputEntries, lesionStatistics, lesionSummary, recomputeFromEdite
 import { writeHarmonizedNifti } from "@neurodesk/lst-ai/nifti";
 
 test("McDonald colormap and legend expose all four anatomical classes", () => {
-  assert.equal(APP.id, "lst-ai");
-  assert.equal(MCDONALD_CLASSES.length, 4);
   const cmap = mcdonaldColormap();
   assert.deepEqual(cmap.I, [0, 1, 2, 3, 4]);
   assert.deepEqual(cmap.labels, ["", "Periventricular", "Juxtacortical", "Subcortical", "Infratentorial"]);

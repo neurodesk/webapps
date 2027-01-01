@@ -68,32 +68,25 @@ test('the air spike clips instead of setting the scale', () => {
   assert.ok(h.peak > 0, 'peak must be positive');
 });
 
-test('a volume with few distinct values does not clip everything', () => {
-  // A mask leaves most bins empty. Including empty bins in the percentile would
-  // put the peak at zero and drive every bar to full height.
-  const data = new Float32Array(11000);
-  data.fill(0, 0, 10000);
-  data.fill(MAX, 10000);
-  const h = histogramBins({ data, channels: 1, dims: [11000, 1, 1] }, { min: 0, max: MAX, nBins: NB, maxSamples: 1e9 });
-  const bars = heights(h);
-  const full = bars.filter((v) => v >= 1).length;
-  assert.ok(full <= 2, `${full} bars clipped to full height on a two-value volume`);
-  assert.ok(h.peak > 0);
+test('a rare label stays distinguishable when most bins are empty', () => {
+  // Only three bins are occupied. Their counts are 100, 16 and 1,
+  // so the 99th percentile of the occupied heights is the middle one.
+  const data = new Float32Array(117);
+  data.fill(1, 100, 116);
+  data[116] = 2;
+  const h = histogramBins({ data, channels: 1, dims: [117, 1, 1] }, { min: 0, max: 2, nBins: NB });
+  assert.equal(h.peak, 4);
+  assert.deepEqual(heights(h).filter((height) => height > 0), [1, 1, 0.25]);
 });
 
-test('a flat volume produces finite heights and a positive peak', () => {
-  const data = new Float32Array(1000).fill(7);
-  const h = histogramBins({ data, channels: 1, dims: [1000, 1, 1] }, { min: 7, max: 7 });
-  assert.ok(h.peak > 0, 'peak must be positive when min === max');
-  assert.equal(h.max, 8, 'a degenerate range is widened so the divide is safe');
-  for (const b of h.bins) assert.ok(Number.isFinite(b), 'bin must be finite');
-});
-
-test('an empty range does not divide by zero', () => {
-  const data = new Float32Array([0, 0, 0, 0]);
-  const h = histogramBins({ data, channels: 1, dims: [4, 1, 1] }, { min: 0, max: 0 });
-  for (const b of h.bins) assert.ok(Number.isFinite(b));
-  assert.ok(Number.isFinite(h.peak) && h.peak > 0);
+test('a constant volume retains all samples in one bin on a usable display range', () => {
+  for (const value of [0, 7]) {
+    const data = new Float32Array(16).fill(value);
+    const h = histogramBins({ data, channels: 1, dims: [16, 1, 1] }, { min: value, max: value, nBins: 4 });
+    assert.deepEqual([h.min, h.max], [value, value + 1]);
+    assert.deepEqual(Array.from(h.bins), [4, 0, 0, 0]);
+    assert.equal(h.peak, 4);
+  }
 });
 
 test('every sample lands in a bin', () => {

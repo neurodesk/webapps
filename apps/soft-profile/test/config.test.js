@@ -2,39 +2,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  APP,
-  LANDMARK_DEFS,
-  LANDMARK_IDS,
-  PHANTOM_FILENAME,
-  PHANTOM_PX_PER_MM,
-  PHANTOM_SHA256,
-  SKELETAL_IDS,
-  SOFT_TISSUE_IDS,
   SettingsError,
   defaultLandmarksForSize,
   parseLandmarkOverrides,
   readSettings,
 } from "../src/config.js";
 
-test("app config is frozen with lowercase kebab-case id and pinned phantom constants", () => {
-  assert.match(APP.id, /^[a-z][a-z0-9-]*$/);
-  assert.equal(APP.id, "soft-profile");
-  assert.ok(Object.isFrozen(APP));
-  assert.equal(PHANTOM_FILENAME, "synthetic-soft-profile.png");
-  assert.equal(
-    PHANTOM_SHA256,
-    "098cc3427256cb86fb03cd411ff0276856372b41f6fcdc4b86e6a9a053294e3f",
-  );
-  assert.equal(PHANTOM_PX_PER_MM, 3.0);
-});
-
-test("landmark catalog defines 12 soft-tissue + 4 optional skeletal landmarks", () => {
-  assert.equal(LANDMARK_DEFS.length, 16);
-  assert.equal(LANDMARK_IDS.length, 16);
-  assert.equal(SOFT_TISSUE_IDS.length, 12);
-  assert.equal(SKELETAL_IDS.length, 4);
-  assert.deepEqual(SKELETAL_IDS, ["Po", "Or", "N", "B"]);
-  assert.deepEqual(SOFT_TISSUE_IDS, [
+test("photo-only placement keeps all soft-tissue points and drops only the four skeletal points", () => {
+  const photoOnly = defaultLandmarksForSize(800, 600, { includeSkeletal: false });
+  assert.deepEqual(Object.keys(photoOnly), [
     "Gp",
     "Np",
     "Pn",
@@ -48,20 +24,13 @@ test("landmark catalog defines 12 soft-tissue + 4 optional skeletal landmarks", 
     "Pgp",
     "Mep",
   ]);
-});
-
-test("defaultLandmarksForSize generates in-bounds landmarks with optional skeletal toggle", () => {
   const full = defaultLandmarksForSize(800, 600);
-  assert.equal(Object.keys(full).length, 16);
+  const { Po, Or, N, B, ...softTissue } = full;
+  assert.deepEqual(softTissue, photoOnly);
+  for (const point of [Po, Or, N, B]) assert.ok(point);
   for (const pt of Object.values(full)) {
     assert.ok(pt.x >= 0 && pt.x < 800);
     assert.ok(pt.y >= 0 && pt.y < 600);
-  }
-
-  const photoOnly = defaultLandmarksForSize(800, 600, { includeSkeletal: false });
-  assert.equal(Object.keys(photoOnly).length, 12);
-  for (const id of SKELETAL_IDS) {
-    assert.equal(photoOnly[id], undefined);
   }
 });
 

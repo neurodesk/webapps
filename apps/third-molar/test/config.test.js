@@ -1,51 +1,30 @@
 // DOM-independent unit tests for Third Molar Risk config & parameter parsing.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { assertDentalPhantom } from "../../../test-utils/dental-phantom.mjs";
 import {
   APP,
-  POINT_LANDMARK_IDS,
-  ROOD_SHEHAB_IDS,
-  SYNTHETIC_EXAMPLE_FILENAME,
-  SYNTHETIC_EXAMPLE_SHA256,
   SettingsError,
   isPinnedSyntheticExample,
   readSettings,
 } from "../src/config.js";
 
-test("app id is lowercase kebab-case and config is frozen", () => {
-  assert.match(APP.id, /^[a-z][a-z0-9-]*$/);
-  assert.equal(APP.id, "third-molar");
-  assert.ok(Object.isFrozen(APP));
-  assert.equal(POINT_LANDMARK_IDS.length, 9);
-  assert.equal(ROOD_SHEHAB_IDS.length, 7);
-});
-
-test("isPinnedSyntheticExample requires BOTH exact filename and exact SHA-256", () => {
-  assert.equal(
-    isPinnedSyntheticExample(SYNTHETIC_EXAMPLE_FILENAME, SYNTHETIC_EXAMPLE_SHA256),
-    true,
-  );
-  assert.equal(
-    isPinnedSyntheticExample("other-cbct.nii.gz", SYNTHETIC_EXAMPLE_SHA256),
-    false,
-  );
-  assert.equal(
-    isPinnedSyntheticExample(SYNTHETIC_EXAMPLE_FILENAME, "0".repeat(64)),
-    false,
-  );
+test("only the matching third-molar fixture activates phantom defaults", () => {
+  assertDentalPhantom(APP.id, isPinnedSyntheticExample);
 });
 
 test("readSettings validates toothFdi, canalRadiusMm, roodSignsJson, and landmarksJson", () => {
   const s = readSettings({
     toothFdi: "38",
     canalRadiusMm: 1.8,
-    roodSignsJson: JSON.stringify(["darkening_of_root", "interruption_white_line"]),
-    landmarksJson: JSON.stringify({ m3ApexMm: [1, 2, 3] }),
+    roodSignsJson: JSON.stringify(["darkening_of_root", "interruption_white_line", "darkening_of_root"]),
+    landmarksJson: JSON.stringify({ m3ApexMm: [1, 2, 3], canalPointsMm: [[1, 5, 2], [3, 4, 0]] }),
   });
   assert.equal(s.toothFdi, "38");
   assert.equal(s.canalRadiusMm, 1.8);
   assert.deepEqual(s.roodSignIds, ["darkening_of_root", "interruption_white_line"]);
   assert.deepEqual(s.landmarkOverrides.m3ApexMm, [1, 2, 3]);
+  assert.deepEqual(s.landmarkOverrides.canalPointsMm, [[1, 5, 2], [3, 4, 0]]);
 
   assert.throws(() => readSettings({ toothFdi: "18" }), SettingsError);
   assert.throws(() => readSettings({ canalRadiusMm: 0.1 }), SettingsError);

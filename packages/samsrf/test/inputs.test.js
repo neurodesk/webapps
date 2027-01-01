@@ -8,6 +8,8 @@ test('hemisphere inference agrees across FreeSurfer, BIDS and template names', (
     assert.equal(resolveHemisphere(['functional.gii', name], { required: true }), 'rh');
   }
   assert.equal(hemisphereOf('lh.white'), 'lh');
+  assert.equal(hemisphereOf('RH.run.gii'), 'rh');
+  assert.equal(hemisphereOf('bi_run.gii'), 'bi');
   assert.equal(hemisphereOf('sub-01_lh.gii'), 'lh');
   assert.equal(hemisphereOf('lhrun.gii'), 'srf');
   assert.throws(() => resolveHemisphere(['functional.gii'], { required: true }), /known hemisphere/);

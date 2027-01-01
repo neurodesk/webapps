@@ -30,49 +30,44 @@ function loadFolder(dir) {
 }
 
 const manifestPath = path.join(GOLDEN, 'manifest.json');
-const haveGolden = fs.existsSync(manifestPath);
+const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+assert.deepEqual(new Set(manifest.configs.map((cfg) => cfg.source)), new Set(['single', 'mf']),
+  'Both single-frame and multi-frame reference stacks must run');
 
-test('golden fixtures present', () => {
-  assert.ok(haveGolden, 'Run tools/gen_phantom.py and tools/gen_reference.py first');
-});
+const folders = {
+  single: () => loadFolder(path.join(PHANTOM, 'dicom_single')),
+  mf: () => loadFolder(path.join(PHANTOM, 'dicom_mf')),
+  // The single-frame series, RLE compressed: the reference reads the uncompressed files.
+  rle: () => loadFolder(path.join(PHANTOM, 'dicom_rle')),
+};
 
-if (haveGolden) {
-  const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
-  const folders = {
-    single: () => loadFolder(path.join(PHANTOM, 'dicom_single')),
-    mf: () => loadFolder(path.join(PHANTOM, 'dicom_mf')),
-    // The single-frame series, RLE compressed: the reference reads the uncompressed files.
-    rle: () => loadFolder(path.join(PHANTOM, 'dicom_rle')),
-  };
-
-  for (const cfg of manifest.configs) for (const source of cfg.source === 'single' ? ['single', 'rle'] : [cfg.source]) {
-    test(`parity: ${cfg.name}${source === cfg.source ? '' : ` (${source})`}`, async () => {
-      const vol = await readDicomSeries(folders[source](), { convertDicom });
-      const out = buildFrames(vol, {
-        orientation: cfg.orientation,
-        start: cfg.start,
-        end: cfg.end,
-        step: cfg.step,
-      });
-
-      const [gN, gH, gW] = cfg.shape;
-      assert.deepEqual([out.nFrames, out.fH, out.fW], [gN, gH, gW],
-        `shape mismatch for ${cfg.name}`);
-      assert.deepEqual(out.sliceIndices, cfg.slice_indices,
-        `slice indices mismatch for ${cfg.name}`);
-
-      const golden = new Uint8Array(readAB(path.join(GOLDEN, `${cfg.name}.bin`)));
-      assert.equal(out.frames.length, golden.length,
-        `frame buffer length mismatch for ${cfg.name}`);
-
-      let maxDiff = 0;
-      let firstBad = -1;
-      for (let i = 0; i < golden.length; i++) {
-        const d = Math.abs(out.frames[i] - golden[i]);
-        if (d > maxDiff) { maxDiff = d; if (firstBad < 0) firstBad = i; }
-      }
-      assert.equal(maxDiff, 0,
-        `max|diff| = ${maxDiff} for ${cfg.name} (first at flat index ${firstBad}: got ${out.frames[firstBad]}, want ${golden[firstBad]})`);
+for (const cfg of manifest.configs) for (const source of cfg.source === 'single' ? ['single', 'rle'] : [cfg.source]) {
+  test(`parity: ${cfg.name}${source === cfg.source ? '' : ` (${source})`}`, async () => {
+    const vol = await readDicomSeries(folders[source](), { convertDicom });
+    const out = buildFrames(vol, {
+      orientation: cfg.orientation,
+      start: cfg.start,
+      end: cfg.end,
+      step: cfg.step,
     });
-  }
+
+    const [gN, gH, gW] = cfg.shape;
+    assert.deepEqual([out.nFrames, out.fH, out.fW], [gN, gH, gW],
+      `shape mismatch for ${cfg.name}`);
+    assert.deepEqual(out.sliceIndices, cfg.slice_indices,
+      `slice indices mismatch for ${cfg.name}`);
+
+    const golden = new Uint8Array(readAB(path.join(GOLDEN, `${cfg.name}.bin`)));
+    assert.equal(out.frames.length, golden.length,
+      `frame buffer length mismatch for ${cfg.name}`);
+
+    let maxDiff = 0;
+    let firstBad = -1;
+    for (let i = 0; i < golden.length; i++) {
+      const d = Math.abs(out.frames[i] - golden[i]);
+      if (d > maxDiff) { maxDiff = d; if (firstBad < 0) firstBad = i; }
+    }
+    assert.equal(maxDiff, 0,
+      `max|diff| = ${maxDiff} for ${cfg.name} (first at flat index ${firstBad}: got ${out.frames[firstBad]}, want ${golden[firstBad]})`);
+  });
 }

@@ -82,12 +82,17 @@ test('order 1 is a slope through the origin', () => {
   assert.equal(out[3], Math.fround(-2 * fit.coefficients[0]));
 });
 
-test('non-finite voxels are left out of the histograms', () => {
-  const withNaN = Float32Array.from(source);
-  withNaN[5] = Number.NaN;
-  withNaN[6] = Number.POSITIVE_INFINITY;
-  const fit = fitVolumePol({ source: withNaN, target });
-  assert.ok(Number.isFinite(fit.coefficients[0]));
+test('non-finite voxels have the same effect as omitting them from each histogram', () => {
+  const damagedSource = source.slice();
+  damagedSource[5] = NaN;
+  damagedSource[6] = Infinity;
+  const damagedTarget = target.slice();
+  damagedTarget[17] = -Infinity;
+  const expected = fitVolumePol({
+    source: damagedSource.filter(Number.isFinite),
+    target: damagedTarget.filter(Number.isFinite),
+  });
+  assert.deepEqual(fitVolumePol({ source: damagedSource, target: damagedTarget }), expected);
 });
 
 test('the masked range keeps upstream volume_min_max quirk', () => {

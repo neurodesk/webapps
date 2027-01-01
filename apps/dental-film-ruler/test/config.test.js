@@ -1,32 +1,14 @@
 // DOM-independent unit tests for Dental Film Ruler config & settings validation.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import automation from "../automation.json" with { type: "json" };
 import {
-  APP,
-  CALIBRATION_MODES,
-  DEFAULTS,
-  DISCLAIMER,
-  REFERENCE_PLANES,
   SettingsError,
   readSettings,
 } from "../src/config.js";
 
-test("app config is valid and frozen", () => {
-  assert.equal(APP.id, "dental-film-ruler");
-  assert.match(APP.id, /^[a-z][a-z0-9-]*$/);
-  assert.equal(APP.title, "Dental Film Ruler");
-  assert.ok(Object.isFrozen(APP));
-  assert.equal(
-    DISCLAIMER,
-    "Research and educational tool only; not a medical device or clinical diagnosis.",
-  );
-  assert.deepEqual(CALIBRATION_MODES, ["none", "ruler", "dicom", "manual"]);
-  assert.deepEqual(REFERENCE_PLANES, ["object", "detector"]);
-});
-
 test("readSettings defaults to uncalibrated none mode and object reference plane", () => {
   const settings = readSettings();
-  assert.equal(DEFAULTS.calibrationMode, "none");
   assert.equal(settings.calibrationMode, "none");
   assert.equal(settings.referenceMm, 10.0);
   assert.equal(settings.referencePlane, "object");
@@ -34,6 +16,17 @@ test("readSettings defaults to uncalibrated none mode and object reference plane
   assert.equal(settings.magnificationFactor, 1.0);
   assert.equal(settings.ref1, null);
   assert.equal(settings.p1, null);
+});
+
+test("each calibration and reference plane offered to automation survives settings parsing", () => {
+  const { calibrationMode, referencePlane } = automation.operations.measure.parameters;
+  for (const mode of calibrationMode.enum) {
+    for (const plane of referencePlane.enum) {
+      const settings = readSettings({ calibrationMode: mode, referencePlane: plane, manualPixelsPerMm: 4 });
+      assert.equal(settings.calibrationMode, mode);
+      assert.equal(settings.referencePlane, plane);
+    }
+  }
 });
 
 test("readSettings parses valid coordinate overrides, referencePlane, and magnification", () => {

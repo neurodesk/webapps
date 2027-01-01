@@ -1,13 +1,10 @@
 // DOM-independent configuration & strict phantom guard unit tests for PA Ceph.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { assertDentalPhantom } from "../../../test-utils/dental-phantom.mjs";
 import { readFileSync } from "node:fs";
 import {
   APP,
-  LANDMARK_DEFS,
-  LANDMARK_IDS,
-  SYNTHETIC_EXAMPLE_FILENAME,
-  SYNTHETIC_EXAMPLE_SHA256,
   SettingsError,
   defaultLandmarksForSize,
   isVerifiedSyntheticPaPhantom,
@@ -18,13 +15,10 @@ const automation = JSON.parse(
   readFileSync(new URL("../automation.json", import.meta.url), "utf8"),
 );
 
-test("app config is frozen with lowercase kebab-case id and 19 PA landmarks", () => {
-  assert.match(APP.id, /^[a-z][a-z0-9-]*$/);
-  assert.equal(APP.id, "pa-ceph");
-  assert.ok(Object.isFrozen(APP));
-  assert.equal(LANDMARK_DEFS.length, 19);
-  assert.equal(new Set(LANDMARK_IDS).size, 19);
-  assert.deepEqual(LANDMARK_IDS, [
+test("mirroring the 19 PA landmarks preserves height and reverses horizontal position", () => {
+  const std = defaultLandmarksForSize(640, 720, { viewerLeftIsPatientRight: true });
+  const mirrored = defaultLandmarksForSize(640, 720, { viewerLeftIsPatientRight: false });
+  assert.deepEqual(Object.keys(std), [
     "Cg",
     "ZR",
     "ZL",
@@ -45,36 +39,16 @@ test("app config is frozen with lowercase kebab-case id and 19 PA landmarks", ()
     "AgL",
     "Me",
   ]);
-});
-
-test("strict phantom guard requires BOTH exact filename and exact SHA-256", () => {
-  assert.equal(
-    isVerifiedSyntheticPaPhantom(SYNTHETIC_EXAMPLE_FILENAME, SYNTHETIC_EXAMPLE_SHA256),
-    true,
-  );
-  assert.equal(
-    isVerifiedSyntheticPaPhantom("SYNTHETIC-PA-CEPH.PNG", SYNTHETIC_EXAMPLE_SHA256.toUpperCase()),
-    true,
-  );
-  assert.equal(
-    isVerifiedSyntheticPaPhantom("renamed-pa-ceph.png", SYNTHETIC_EXAMPLE_SHA256),
-    false,
-  );
-  assert.equal(
-    isVerifiedSyntheticPaPhantom(SYNTHETIC_EXAMPLE_FILENAME, "0".repeat(64)),
-    false,
-  );
-  assert.equal(isVerifiedSyntheticPaPhantom(null, SYNTHETIC_EXAMPLE_SHA256), false);
-});
-
-test("defaultLandmarksForSize respects image bounds and mirrors horizontally when toggled", () => {
-  const std = defaultLandmarksForSize(640, 720, { viewerLeftIsPatientRight: true });
-  const mirrored = defaultLandmarksForSize(640, 720, { viewerLeftIsPatientRight: false });
   assert.ok(std.ZR.x < std.ZL.x);
-  assert.ok(mirrored.ZR.x > mirrored.ZL.x);
-  assert.ok(Math.abs(std.ZR.x + mirrored.ZR.x - 640) < 0.2);
-  assert.equal(std.Cg.x, 320);
-  assert.equal(mirrored.Cg.x, 320);
+  for (const [id, point] of Object.entries(std)) {
+    assert.ok(Math.abs(point.x + mirrored[id].x - 640) < 0.2, id);
+    assert.equal(point.y, mirrored[id].y, id);
+  }
+});
+
+test("only the matching pa-ceph fixture activates phantom defaults", () => {
+  const { name, sha256 } = assertDentalPhantom(APP.id, isVerifiedSyntheticPaPhantom);
+  assert.equal(isVerifiedSyntheticPaPhantom("scans/" + name.toUpperCase(), sha256.toUpperCase()), true);
 });
 
 test("readSettings validates MSR mode, calibration parameters, and landmarksJson", () => {

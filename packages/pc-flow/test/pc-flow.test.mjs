@@ -1,7 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -13,10 +13,6 @@ import {
   fitBackgroundOffset,
   unwrapVelocity2D,
 } from "../src/index.js";
-
-const ORACLE = JSON.parse(
-  readFileSync(new URL("./fixtures/pc-flow-oracle-reference.json", import.meta.url), "utf8")
-);
 
 describe("@neurodesk/pc-flow", () => {
   it("decodes all five explicit phase encodings and rejects out-of-range values", () => {
@@ -368,7 +364,7 @@ describe("@neurodesk/pc-flow", () => {
     assert.ok(resEmpty.warnings.some((w) => /0 lumen pixels/i.test(w)));
   });
 
-  it("handles polarity invariance, oscillatory CSF waveforms, zero flow, and dynamic 4D ROIs", () => {
+  it("handles polarity invariance, oscillatory CSF waveforms and zero flow", () => {
     const nx = 4;
     const ny = 4;
     const nt = 8;
@@ -409,20 +405,18 @@ describe("@neurodesk/pc-flow", () => {
     assert.equal(mZero.flowResistiveIndex, null);
   });
 
-  it("records passing live container-oracle reference metrics across all four gates", () => {
-    assert.equal(ORACLE.schema, "pc-flow-oracle-reference-v1");
-    assert.ok(ORACLE.gate1.float64MaxFlowDiffMlMin < 1e-12);
-    assert.ok(ORACLE.gate1.csvReconciledMaxFlowDiffMlMin < 1e-4);
-    assert.equal(ORACLE.gate2.real.linear.maskDiffs, 0);
-    assert.ok(ORACLE.gate2.real.linear.maxSurfaceDiffCmS < 1e-12);
-    assert.equal(ORACLE.gate2.steadyContaminationOffsetErrCmS, 0);
-    assert.equal(ORACLE.gate3.realRewrap["35"].maxRoiErrCmS, 0);
-    assert.equal(ORACLE.gate3.realRewrap["35"].loopFailedPixelsInRoi, 0);
-    assert.ok(ORACLE.gate3.realRewrap["30"].loopFailedPixelsInRoi > 0);
-    assert.equal(ORACLE.gate4.vesselCount, 8);
-    assert.equal(ORACLE.gate4.maskDiffPixels, 0);
-    assert.ok(ORACLE.gate4.carotidFlowCrossCheck.leftWaveformCorr > 0.995);
-    assert.ok(ORACLE.gate4.carotidFlowCrossCheck.rightWaveformCorr > 0.995);
+  it("integrates the selected moving lumen at each frame, excluding neighbouring vessels", () => {
+    const result = computeVesselMetrics({
+      nx: 2, ny: 1, nt: 3, pixelAreaMm2: 2.5, rrIntervalMs: 900,
+      isDynamicRoi: true, labelId: 2,
+      roiMask: Uint16Array.of(2, 1, 1, 2, 2, 2),
+      velocity: Float64Array.of(10, 90, 90, 20, -4, -6),
+    });
+    // Each cm/s through 2.5 mm² contributes 0.025 mL/s. Each frame spans 0.3 s.
+    assert.deepEqual(result.waveform.areaMm2, [2.5, 2.5, 5]);
+    assert.deepEqual(result.waveform.flowMlMin, [15, 30, -15]);
+    assert.deepEqual(result.waveform.meanVelocityCmS, [10, 20, -5]);
+    assert.ok(Math.abs(result.netStrokeVolumeMl - 0.15) < 1e-12);
   });
 
   it("warns when cm/s encoding receives values within ±π at high VENC while staying silent for real cm/s", () => {

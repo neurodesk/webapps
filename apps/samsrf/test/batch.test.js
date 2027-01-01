@@ -17,7 +17,7 @@ import {
 function fakeFile(relPath, content = "x", sizeOverride = null) {
   const name = relPath.split("/").pop();
   const body = typeof content === "string" ? new TextEncoder().encode(content) : content;
-  const file = new File([body], name, { type: "application/octet-stream" });
+  const file = new File([body], name, { type: "application/octet-stream", lastModified: 1700000000000 });
   Object.defineProperty(file, "webkitRelativePath", { value: relPath, configurable: true });
   if (sizeOverride !== null) {
     Object.defineProperty(file, "size", { value: sizeOverride, configurable: true });
@@ -212,6 +212,22 @@ test("single participant is not auto-routed as batch, per-job sort errors are is
   assert.equal(volRenamed.name, "s01_r001_bold.nii.gz");
 });
 
+test("batch signatures survive rediscovery but invalidate results for a changed run", () => {
+  const model = buildModel("gaussian");
+  function signature(content, hash, reverse = false) {
+    const run = fakeFile("study/sub-01/lh_run1.gii", content);
+    const files = [fakeFile("study/aps_Bars.mat", "aps"), run];
+    const { jobs } = planBatch(reverse ? files.reverse() : files, { analysis: "prf", model });
+    assert.equal(jobs[0].status, "queued");
+    return jobInputSignature(jobs[0], hash ? new Map([[run, hash]]) : null);
+  }
+
+  // Paths and modification times stay fixed, including for new File instances.
+  assert.equal(signature("r1", "hash-a"), signature("r1", "hash-a", true));
+  assert.notEqual(signature("r1"), signature("longer run"));
+  assert.notEqual(signature("r1", "hash-a"), signature("r2", "hash-b"));
+});
+
 test("review regressions: equal-sized distinct aux files, single-subject subfolders, root-prefixed provenance, runFilter before session inference, and per-file niftiErrors", () => {
   const model = buildModel("gaussian");
 
@@ -312,16 +328,7 @@ test("review regressions: equal-sized distinct aux files, single-subject subfold
   assert.equal(niftiErrPlan.jobs[1].status, "blocked");
   assert.match(niftiErrPlan.jobs[1].problems.join(" "), /corrupt header/);
 
-  // 6. jobInputSignature is stable for unchanged inputs and changes when file size changes at same path.
-  assert.equal(jobInputSignature(niftiErrPlan.jobs[0]), jobInputSignature(niftiErrPlan.jobs[0]));
-  assert.notEqual(jobInputSignature(niftiErrPlan.jobs[0]), jobInputSignature(niftiErrPlan.jobs[1]));
-  const biggerRunPlan = planBatch([
-    fakeFile("study/aps_Bars.mat", "aps"),
-    fakeFile("study/sub-01/lh_run1.gii", "r1-much-longer-content"),
-  ], { analysis: "prf", model });
-  assert.notEqual(jobInputSignature(niftiErrPlan.jobs[0]), jobInputSignature(biggerRunPlan.jobs[0]));
-
-  // 7. Model names with path separators or leading dot block jobs.
+  // 6. Model names with path separators or leading dot block jobs.
   const badModelPlan = planBatch(twoExplicitSubs, { analysis: "prf", model: { ...model, Name: "../evil" } });
   assert.equal(badModelPlan.jobs[0].status, "blocked");
   assert.match(badModelPlan.jobs[0].problems.join(" "), /path separators/i);
@@ -329,7 +336,7 @@ test("review regressions: equal-sized distinct aux files, single-subject subfold
   assert.equal(dotModelPlan.jobs[0].status, "blocked");
   assert.match(dotModelPlan.jobs[0].problems.join(" "), /dot/i);
 
-  // 8. Selecting derivatives/ itself keeps it ignored even after root stripping.
+  // 7. Selecting derivatives/ itself keeps it ignored even after root stripping.
   const derivRootPlan = planBatch([
     fakeFile("derivatives/aps_Bars.mat", "aps"),
     fakeFile("derivatives/sub-01/lh_run1.gii", "r1"),
@@ -337,7 +344,7 @@ test("review regressions: equal-sized distinct aux files, single-subject subfold
   ], { analysis: "prf", model });
   assert.equal(derivRootPlan.jobs.length, 0);
 
-  // 9. Orphaned hemisphere-prefixed *_model.json sidecars are never picked up as studyModelFile.
+  // 8. Orphaned hemisphere-prefixed *_model.json sidecars are never picked up as studyModelFile.
   const orphanModelFile = fakeFile("study/sub-01/lh_OldFit_model.json", '{"Name":"OldFit","Prf_Function":"x"}');
   const orphanPlan = planBatch([
     fakeFile("study/aps_Bars.mat", "aps"),

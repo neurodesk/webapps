@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 
 import {
   EXTRA_COLORMAPS, ECCENTRICITY_RYGBP, ECCENTRICITY_RYBC, POLAR_ANGLE_YBGR,
-  POLAR_ANGLE_RYGBP, POLAR_ANGLE_RYBC, mirrorPolarAngle, sampleControlPoints,
+  POLAR_ANGLE_RYBC, mirrorPolarAngle, sampleControlPoints,
   colormapKey, baseColormap, isFlipped, canFlip, registerExtraColormaps, colormapWindow,
   colormapRole, cycleUnit
 } from '../src/niivue/colormaps.js';
@@ -64,8 +64,6 @@ test('the RYBC eccentricity map is the same sequence, ending on cyan rather than
   assert.deepEqual([0, 1, 2, 3].map((i) => rgbAt(ECCENTRICITY_RYBC, i)),
     [RED, YELLOW, BLUE, CYAN]);
   assert.equal(ECCENTRICITY_RYBC.I.length, 4, 'no wrap-around stop');
-  assert.equal(colormapRole('RYBC_eccentricity'), 'eccentricity');
-  assert.equal(colormapRole('RYBC_polar-angle'), 'polar_angle');
 });
 
 test('sampling a control-point map interpolates the way NiiVue does', () => {
@@ -173,18 +171,15 @@ test('the flip box composes the key and reads it back', () => {
   assert.equal(canFlip('gray'), false);
 });
 
-test('the RYGBP polar-angle map is gist_rainbow under a polar-angle role', () => {
-  // The same colours, deliberately: the point is to offer the convention many
-  // figures already use, with the wheel and the full-turn window it needs.
-  assert.equal(POLAR_ANGLE_RYGBP, EXTRA_COLORMAPS.gist_rainbow);
-  assert.equal(colormapRole('RYGBP_polar-angle'), 'polar_angle');
-  assert.equal(colormapRole('gist_rainbow'), null);
-  // Red, yellow, green, blue in that order along the scale.
-  const rgb = (i) => [POLAR_ANGLE_RYGBP.R[i], POLAR_ANGLE_RYGBP.G[i], POLAR_ANGLE_RYGBP.B[i]];
-  assert.deepEqual(rgb(1), [255, 0, 0]);
-  assert.deepEqual(rgb(2), [255, 255, 0]);
-  assert.deepEqual(rgb(3), [0, 255, 0]);
-  assert.deepEqual(rgb(5), [0, 0, 255]);
+test('the polar-angle and plain rainbow palettes reproduce the gist_rainbow colour stops', () => {
+  for (const key of ['RYGBP_polar-angle', 'gist_rainbow']) {
+    const palette = EXTRA_COLORMAPS[key];
+    assert.deepEqual(sampleControlPoints(palette, 8), [255, 0, 0, 255], key);
+    assert.deepEqual(sampleControlPoints(palette, 55), [255, 255, 0, 255], key);
+    assert.deepEqual(sampleControlPoints(palette, 102), [0, 255, 0, 255], key);
+    assert.deepEqual(sampleControlPoints(palette, 196), [0, 0, 255, 255], key);
+    assert.deepEqual(sampleControlPoints(palette, 255), [255, 0, 191, 255], key);
+  }
 });
 
 test('every colour map name spells out its role', () => {

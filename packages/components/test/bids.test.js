@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { bidsDiffusionSeries, chooseBidsRun, chosenBidsRun, parseBidsName, readBidsDiffusion } from '../src/file-io/index.js';
-import { readBidsDiffusion as readFromSubpath } from '../src/file-io/bids-diffusion.js';
+import { bidsDiffusionSeries, chooseBidsRun, chosenBidsRun, parseBidsName, readBidsDiffusion } from '@neurodesk/webapp-components/file-io';
+import { readBidsDiffusion as readFromSubpath } from '@neurodesk/webapp-components/file-io/bids';
 
 /** A File as a folder input gives it: a name, a webkitRelativePath and text(). */
 function fakeFile(path, content = '') {
@@ -65,12 +65,8 @@ test('reads one DWI run with its gradient tables and sidecar', async () => {
   assert.deepEqual(result.unpaired, []);
 });
 
-test('is exported from the file-io index and its own subpath', () => {
-  assert.equal(readBidsDiffusion, readFromSubpath);
-});
-
 test('returns one record per run', async () => {
-  const result = await readBidsDiffusion(tree({
+  const result = await readFromSubpath(tree({
     ...dwiRun('sub-01/dwi/sub-01_run-1'),
     ...dwiRun('sub-01/dwi/sub-01_run-2')
   }));

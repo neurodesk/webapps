@@ -50,8 +50,11 @@ function correlation(x, y) {
   return sxy / Math.sqrt(sxx * syy);
 }
 
-test('version is the crate version', () => {
-  assert.match(samsrf.version(), /^\d+\.\d+\.\d+$/);
+test('the loaded WebAssembly module reports the Rust workspace version', () => {
+  const manifest = readFileSync(new URL('../../../exes/samsrf/Cargo.toml', import.meta.url), 'utf8');
+  const workspace = manifest.split('[workspace.package]')[1].split('[')[0];
+  const version = workspace.match(/^version\s*=\s*"([^"]+)"/m)[1];
+  assert.equal(samsrf.version(), version);
 });
 
 test('writeGiftiMap round-trips through readGifti at float32 precision', () => {

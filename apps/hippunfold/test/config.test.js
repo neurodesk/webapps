@@ -1,18 +1,23 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { APP, SUBFIELD_LABELS, buildSubfieldColormap, subjectPrefixFromFilename } from "../src/config.js";
+import manifest from "../../../models/hippunfold.manifest.json" with { type: "json" };
+import { APP, buildSubfieldColormap, subjectPrefixFromFilename } from "../src/config.js";
 
-test("APP config exposes hippunfold metadata and 9-entry subfield colormap", () => {
-  assert.equal(APP.id, "hippunfold");
-  assert.equal(APP.title, "HippUnfold");
-  assert.equal(APP.upstreamVersion, "2.4.1");
-  assert.equal(SUBFIELD_LABELS.length, 9);
-
+test("the subfield colormap covers each model class and leaves background transparent", () => {
   const cmap = buildSubfieldColormap();
-  assert.equal(cmap.R.length, 9);
-  assert.equal(cmap.labels[1], "Sub");
-  assert.equal(cmap.labels[6], "DG");
-  assert.equal(cmap.labels[8], "Cyst");
+  assert.equal(APP.upstreamVersion, manifest.upstream_version);
+  const networks = manifest.assets.filter((asset) => asset.model);
+  assert.ok(networks.length > 0);
+  for (const network of networks) {
+    assert.equal(cmap.labels.length, network.num_classes, network.filename);
+  }
+  assert.deepEqual(cmap.I.map((id) => cmap.labels[id]), [
+    "Background", "Sub", "CA1", "CA2", "CA3", "CA4", "DG", "SRLM", "Cyst",
+  ]);
+  assert.equal(cmap.A[0], 0);
+  for (const id of cmap.I.slice(1)) {
+    assert.ok(cmap.A[id] > 0, cmap.labels[id]);
+  }
 });
 
 test("subjectPrefixFromFilename extracts BIDS subject prefix cleanly", () => {

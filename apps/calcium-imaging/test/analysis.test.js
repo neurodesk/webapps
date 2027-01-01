@@ -233,10 +233,14 @@ test("a seed just inside the margin is not suppressed by brighter pixels in the 
 });
 
 test("with neuropil subtraction off, an ROI without a neuropil ring keeps its trace", () => {
-  const F = Float64Array.from({ length: 50 }, (_, t) => 100 + (t % 10));
+  const F = new Float64Array(50).fill(100);
+  F[25] = 125;
   const Fneu = new Float64Array(50).fill(Number.NaN);
   const { dff } = deltaFOverF(F, Fneu, { coefficient: 0, window: 20 });
-  assert.ok(dff.every(Number.isFinite));
+  // A single transient cannot move the low-percentile baseline away from 100.
+  const expected = new Float64Array(50);
+  expected[25] = 0.25;
+  assert.deepEqual(dff, expected);
 });
 
 test("a constant background over most of the image does not hide an active cell", () => {

@@ -725,17 +725,18 @@ test('hollow ring cross-section measures outer envelope and reports hollowCenter
   assert.ok(morph.ranoW >= 23.5 && morph.ranoW <= 24.5);
 });
 
-test('committed container oracle fixture encodes verified PROTEAS P17a and P08 benchmarks', () => {
-  assert.equal(FIXTURE.hfDatasetCommit, '722f00b9f4ae6d369cf4597147be3176e5170ea8');
-  assert.equal(FIXTURE.cases.p17a.baselineTargetCount, 1);
-  assert.equal(FIXTURE.cases.p17a.baselineNonTargetCount, 2);
-  assert.equal(FIXTURE.cases.p17a.summary.recist1d.finalResponse, 'PD');
-  assert.equal(FIXTURE.cases.p17a.summary.rano2d.finalResponse, 'PD');
-  assert.equal(FIXTURE.cases.p17a.kinetics.modelSelection.selectedModel, 'logistic');
-  assert.equal(FIXTURE.cases.p08.baselineTargetCount, 3);
-  assert.equal(FIXTURE.cases.p08.summary.recist1d.finalResponse, 'PR');
-  assert.equal(FIXTURE.cases.p08.summary.rano2d.finalResponse, 'PR');
-  assert.equal(FIXTURE.cases.p08.summary.volumetricTarget.finalResponse, 'PR');
-  assert.equal(FIXTURE.gate3.reindexing48.maxLDiff48 <= 1e-9, true);
-  assert.equal(Math.abs(FIXTURE.gate3.anisoSheared.sliceSeparationMm - 1.0) < 1e-12, true);
+test('growth kinetics reproduce the PROTEAS P17a and P08 trajectories from their visit volumes', () => {
+  for (const { visits, kinetics } of [FIXTURE.cases.p17a, FIXTURE.cases.p08]) {
+    const result = analyzeGrowthKinetics(
+      visits.map((v) => v.day),
+      visits.map((v) => v.totalMaskVolumeMl),
+    );
+    assert.equal(result.modelSelection.selectedModel, kinetics.modelSelection.selectedModel);
+    assert.equal(result.nonMonotonic, kinetics.nonMonotonic);
+    assert.ok(Math.abs(result.endpoint.vdtDays - kinetics.endpoint.vdtDays) < 1e-9);
+    assert.equal(result.intervals.length, visits.length - 1);
+    for (const [i, interval] of result.intervals.entries()) {
+      assert.ok(Math.abs(interval.sgrPerDay - kinetics.intervals[i].sgrPerDay) < 1e-12);
+    }
+  }
 });

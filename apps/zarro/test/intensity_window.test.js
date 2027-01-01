@@ -34,26 +34,18 @@ test('estimates a useful uint16 window while ignoring zero background', () => {
   assert.ok(window.max <= 6500)
 })
 
-test('waits for signal instead of auto-windowing an empty chunk', () => {
+test('automatic windowing accumulates signal across chunks and excludes a lone hot pixel', () => {
   const estimator = new IntensityWindowEstimator('uint16')
-  assert.equal(estimator.observe(new Uint8Array(4096)), null)
-})
+  const stored = { min: 100, max: 500 }
+  const background = estimator.observe(new Uint8Array(4096))
+  assert.deepEqual(resolveIntensityWindow(stored, background, true), stored)
 
-test('uses the latest estimate when automatic windowing remains enabled', () => {
-  assert.deepEqual(
-    resolveIntensityWindow(
-      { min: 0, max: 6500 },
-      { min: 0, max: 610 },
-      true,
-    ),
-    { min: 0, max: 610 },
-  )
-  assert.deepEqual(
-    resolveIntensityWindow(
-      { min: 100, max: 500 },
-      { min: 0, max: 610 },
-      false,
-    ),
-    { min: 100, max: 500 },
-  )
+  // Of 200 nonzero samples, the 199th in sorted order is in the first chunk.
+  const first = new Uint16Array(32).fill(2048)
+  const second = new Uint16Array(168).fill(1024)
+  second[167] = 65535
+  estimator.observe(new Uint8Array(first.buffer))
+  const estimate = estimator.observe(new Uint8Array(second.buffer))
+  assert.deepEqual(resolveIntensityWindow(stored, estimate, true), { min: 0, max: 2048 })
+  assert.deepEqual(resolveIntensityWindow(stored, estimate, false), stored)
 })

@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import fs from "node:fs";
 import test from "node:test";
 import {
   SOUMPASIS_D_COEFF,
@@ -20,10 +19,6 @@ import {
   soumpasisDPhiDTauD,
   soumpasisPhi,
 } from "../src/index.js";
-
-const FIXTURE = JSON.parse(
-  fs.readFileSync(new URL("./fixtures/frap-kinetics-oracle-reference.json", import.meta.url), "utf8"),
-);
 
 test("Cephes Bessel I0e/I1e and Soumpasis basis + analytic derivative satisfy exact identities", () => {
   assert.ok(Math.abs(besselI0e(0) - 1) < 1e-15);
@@ -83,7 +78,7 @@ test("Synthetic 1-exp, 2-exp, Soumpasis, and immobile flat recovery curves fit a
   assert.ok(Math.abs(r1.models.single_exp.mobileFraction - 0.65 / 0.75) < 1e-6);
   assert.ok(Math.abs(r1.models.single_exp.immobileFraction - (1 - 0.65 / 0.75)) < 1e-6);
 
-  // 2-exp (with overall t1/2 & implicit SE check)
+  // The overall half-time must recover half of the combined amplitude.
   const r2 = analyzeFrapCurve(
     makeCurve((t) => 0.15 + 0.35 * (1 - Math.exp(-0.6 * t)) + 0.4 * (1 - Math.exp(-0.04 * t))),
     { normalization: "double" },
@@ -92,6 +87,9 @@ test("Synthetic 1-exp, 2-exp, Soumpasis, and immobile flat recovery curves fit a
   assert.ok(Math.abs(r2.models.double_exp.params.k1 - 0.6) / 0.6 < 1e-5);
   assert.ok(Math.abs(r2.models.double_exp.params.k2 - 0.04) / 0.04 < 1e-5);
   assert.ok(Math.abs(r2.models.double_exp.mobileFraction - 0.75 / 0.85) < 1e-5);
+  const half = r2.models.double_exp.halfTimeSec;
+  const remaining = 0.35 * Math.exp(-0.6 * half) + 0.4 * Math.exp(-0.04 * half);
+  assert.ok(Math.abs(remaining - 0.75 / 2) < 1e-6);
 
   // Soumpasis with confirmed circular radius w = 2.0 um, tauD = 4.0 s => D = 0.25 um^2/s
   const rS = analyzeFrapCurve(makeCurve((t) => 0.2 + 0.72 * soumpasisPhi(t, 4.0)), {
@@ -270,15 +268,6 @@ test("Otsu, 3x3 erosion, bleach-frame step detector, and normalization guards en
   const t = Float64Array.from({ length: 12 }, (_, i) => i);
   const shallow = Float64Array.from([100, 100, 100, 98, 98.5, 99, 99.2, 99.5, 99.7, 99.8, 99.9, 100]);
   assert.throws(() => normalizeFrapTrace({ timeSec: t, bleach: shallow, bleachFrame: 3, normalization: "single" }), /bleach depth/i);
-});
-
-test("Committed container oracle fixture records pinned verification metrics for both examples", () => {
-  assert.equal(FIXTURE.example1.modes.double.selectedModel, "soumpasis");
-  assert.equal(FIXTURE.example2.modes.double.selectedModel, "double_exp");
-  assert.equal(FIXTURE.example2.modes.single.selectedModel, "soumpasis");
-  assert.equal(FIXTURE.gate1.histoneSelected, "single_exp");
-  assert.ok(FIXTURE.gate1.maxErrI0e < 1e-13);
-  assert.ok(FIXTURE.gate1.maxErrI1e < 1e-13);
 });
 
 test("Regression guards: exclusive 1/2/3 masks, square-mask D suppression, blank bleach cell, # header, time rescaling, and mode validation", () => {

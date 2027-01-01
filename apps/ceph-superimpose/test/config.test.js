@@ -1,39 +1,30 @@
 // DOM-independent unit tests for Ceph Superimpose config & settings validation.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { regressionFixtures } from "../../../test-utils/example-fixtures.mjs";
+import automation from "../automation.json" with { type: "json" };
 import {
   APP,
   defaultLandmarksForSize,
-  LANDMARK_DEFS,
   LANDMARK_IDS,
-  METHOD_IDS,
   PHANTOM_GUARDS,
   readSettings,
   SettingsError,
 } from "../src/config.js";
 
-test("app id and metadata are frozen", () => {
-  assert.equal(APP.id, "ceph-superimpose");
-  assert.match(APP.id, /^[a-z][a-z0-9-]*$/);
-  assert.ok(Object.isFrozen(APP));
-  assert.equal(LANDMARK_DEFS.length, 19);
-  assert.equal(LANDMARK_IDS.length, 19);
-  assert.deepEqual(METHOD_IDS, [
-    "cranial-base-kabsch",
-    "sn-at-sella",
-    "maxillary-regional",
-    "mandibular-regional",
-  ]);
-});
-
-test("phantom guards pin exact filenames and sha256 digests", () => {
-  assert.equal(PHANTOM_GUARDS.t1.name, "synthetic-ceph-t1.png");
-  assert.match(PHANTOM_GUARDS.t1.sha256, /^[a-f0-9]{64}$/);
-  assert.equal(PHANTOM_GUARDS.t2.name, "synthetic-ceph-t2.png");
-  assert.match(PHANTOM_GUARDS.t2.sha256, /^[a-f0-9]{64}$/);
+test("the calibration presets match the baseline and follow-up scans in the regression pair", () => {
+  const [pair] = regressionFixtures(APP.id);
+  for (const [role, guard] of [["baseline", PHANTOM_GUARDS.t1], ["followup", PHANTOM_GUARDS.t2]]) {
+    const file = pair.files.find((item) => item.role === role);
+    assert.equal(guard.name, file.name);
+    assert.equal(guard.sha256, file.sha256);
+  }
 });
 
 test("readSettings validates methods, scales, and landmark JSON overrides", () => {
+  for (const method of automation.operations.superimpose.parameters.method.enum) {
+    assert.equal(readSettings({ method }).method, method);
+  }
   const defaults = readSettings({});
   assert.equal(defaults.method, "cranial-base-kabsch");
   assert.equal(defaults.pxPerMmT1, 0);
@@ -45,7 +36,6 @@ test("readSettings validates methods, scales, and landmark JSON overrides", () =
     pxPerMmT2: 4.5,
     landmarksT1Json: JSON.stringify({ S: { x: 210, y: 180 }, N: [420, 174] }),
   });
-  assert.equal(custom.method, "sn-at-sella");
   assert.equal(custom.pxPerMmT1, 3);
   assert.equal(custom.pxPerMmT2, 4.5);
   assert.deepEqual(custom.landmarksT1Overrides, {

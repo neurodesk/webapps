@@ -1,28 +1,19 @@
-import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { findModel, labelColormap, labelNamesMap, MODELS, stemFor, TISSUE_STAGES } from '../src/models.js';
+import { test } from 'node:test';
+import automation from '../automation.json' with { type: 'json' };
+import { findModel, MODELS, outputNames } from '../src/models.js';
 
-test('four v4.0 segmentation and tissue-fraction models are configured without skull stripping', () => {
-  assert.deepEqual(MODELS.map(model => model.id), ['mindmap', 'mindmap-fast', 'mindsnap', 'tissue-fractions']);
-  assert.ok(MODELS.every(model => model.coreModel !== 'mindgrab'));
-  assert.equal(findModel('mindsnap')?.classes, 104);
-  assert.equal(findModel('unknown'), null);
-});
-
-test('every label model exposes a built-in colormap and label names from @brainchop/core', () => {
-  for (const model of MODELS.filter(entry => entry.kind === 'labels')) {
-    const lut = labelColormap(model.id);
-    assert.ok(lut, model.id);
-    assert.equal(lut.labels.length, model.classes);
-    assert.equal(lut.A[0], 0);
-    assert.equal(lut.A[1], 255);
-    assert.equal(Object.keys(labelNamesMap(model.id)).length, model.classes);
+test('automated segmentation offers only models that produce a discrete label map', () => {
+  const { parameters, artifacts } = automation.operations.segment;
+  const labels = MODELS.filter((model) => model.kind === 'labels').map((model) => model.id);
+  assert.deepEqual(new Set(parameters.model.enum), new Set(labels));
+  assert.ok(labels.includes(parameters.model.default));
+  for (const id of parameters.model.enum) {
+    const model = findModel(id);
+    assert.equal(model.kind, 'labels', id);
+    assert.notEqual(model.coreModel, 'mindgrab');
+    const outputs = outputNames('sub-01.nii', model.id);
+    assert.deepEqual(Object.keys(outputs), Object.keys(artifacts));
+    assert.equal(outputs.segmentation, `sub-01_${id}.nii`);
   }
-  assert.equal(labelColormap('tissue-fractions'), null);
-  assert.equal(TISSUE_STAGES.length, 4);
-});
-
-test('stemFor strips .nii and .nii.gz suffixes', () => {
-  assert.equal(stemFor('sub-01_T1w.nii.gz'), 'sub-01_T1w');
-  assert.equal(stemFor('brain.nii'), 'brain');
 });

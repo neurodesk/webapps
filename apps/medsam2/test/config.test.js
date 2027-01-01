@@ -1,21 +1,20 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { APP, AXES, MODEL, WINDOW_PRESETS } from "../src/config.js";
+import manifest from "../../../models/medsam2.manifest.json" with { type: "json" };
+import automation from "../automation.json" with { type: "json" };
+import { MODEL, WINDOW_PRESETS } from "../src/config.js";
 
-test("app id is lowercase kebab-case and frozen", () => {
-  assert.match(APP.id, /^[a-z][a-z0-9-]*$/);
-  assert.equal(Object.isFrozen(APP), true);
-  assert.equal(Object.isFrozen(MODEL), true);
-  assert.deepEqual(AXES, ["axial", "coronal", "sagittal"]);
-  assert.ok(WINDOW_PRESETS.some((p) => p.id === "auto"));
-  assert.ok(WINDOW_PRESETS.some((p) => p.id === "ct-soft"));
+test("automated window choices are available in the interactive segmentation workflow", () => {
+  const { window } = automation.operations.segment.parameters;
+  assert.deepEqual(new Set(WINDOW_PRESETS.map((preset) => preset.id)), new Set(window.enum));
 });
 
-test("all four MedSAM2 ONNX assets come from commit-pinned Hugging Face URLs", () => {
-  const pinned = /^https:\/\/huggingface\.co\/datasets\/neurodeskorg\/webapps\/resolve\/[0-9a-f]{40}\/medsam2\/models\/medsam2-.*\.onnx$/;
-  for (const key of ["imageEncoder", "maskDecoder", "memoryEncoder", "memoryAttention"]) {
-    assert.match(MODEL[key].url, pinned, key);
-    assert.ok(MODEL[key].bytes > 0, key);
-    assert.match(MODEL[key].sha256, /^[0-9a-f]{64}$/, key);
+test("each segmentation stage resolves the weights for its own ONNX graph", () => {
+  for (const stage of ["imageEncoder", "maskDecoder", "memoryEncoder", "memoryAttention"]) {
+    const filename = `medsam2-${stage.replace(/[A-Z]/g, (letter) => "-" + letter.toLowerCase())}.onnx`;
+    const asset = manifest.assets.find((entry) => entry.filename === filename);
+    assert.equal(MODEL[stage].url, new URL(filename, manifest.base_url).href, stage);
+    assert.equal(MODEL[stage].bytes, asset.bytes, stage);
+    assert.equal(MODEL[stage].sha256, asset.sha256, stage);
   }
 });

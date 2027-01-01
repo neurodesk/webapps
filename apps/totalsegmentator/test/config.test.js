@@ -1,10 +1,9 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { APP, describePlan, distinctGroups, filterReportRows, formatMegabytes } from "../src/config.js";
+import { describePlan, distinctGroups, filterReportRows, formatMegabytes } from "../src/config.js";
 
 describe("totalsegmentator config helpers", () => {
   it("keeps sidebar plan hints concise (<= 90 characters)", () => {
-    assert.equal(APP.id, "totalsegmentator");
     const cases = [
       { task: "total", resolution: "fast", subset: "all" },
       { task: "total", resolution: "full", subset: "all" },

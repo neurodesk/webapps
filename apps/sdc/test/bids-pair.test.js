@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readDiffusionSeries } from "@neurodesk/runtime-support/dcm2niix-client";
 import * as pipeline from "../src/pipeline.js";
 
 const TRT = 0.05;
@@ -125,6 +126,18 @@ test("duplicate flat BIDS paths are refused instead of merging conflicting sidec
   await assert.rejects(pipeline.selectBidsPair(selection), /Repeated BIDS input path/);
 });
 
-test("non-BIDS inputs stay at the shared loose-image and DICOM boundary", async () => {
-  assert.equal(await pipeline.selectBidsPair([new File([""], "image.dcm")]), null);
+test("loose images keep their sidecars and the gradient-bearing scan leads the reverse pair", async () => {
+  const selection = files({
+    "blip-down.nii.gz": "",
+    "blip-up.nii.gz": "",
+    "blip-up.json": { PhaseEncodingDirection: "j-", TotalReadoutTime: TRT },
+    "blip-down.json": { PhaseEncodingDirection: "j", TotalReadoutTime: TRT },
+    "blip-up.bval": "0 1000",
+  });
+  const pair = await pipeline.selectBidsPair(selection) ?? pipeline.selectPair(await readDiffusionSeries(selection));
+  assert.deepEqual(pair.map(({ image, sidecar }) => [image.name, sidecar.PhaseEncodingDirection]), [
+    ["blip-up.nii.gz", "j-"],
+    ["blip-down.nii.gz", "j"],
+  ]);
+  assert.equal(await pair[0].bval.text(), "0 1000");
 });
