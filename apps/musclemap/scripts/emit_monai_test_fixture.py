@@ -58,8 +58,8 @@ def fixture(name, dims, affine, spacing, sparse_input=False):
 
 
 def main():
-    if (monai.__version__, torch.__version__.split("+")[0], np.__version__) != ("1.3.2", "2.4.1", "1.26.4"):
-        raise SystemExit("Use MONAI 1.3.2, torch 2.4.1 and NumPy 1.26.4")
+    if (monai.__version__, torch.__version__.split("+")[0], np.__version__) != ("1.6.1", "2.13.0", "1.26.4"):
+        raise SystemExit("Use MONAI 1.6.1, torch 2.13.0 and NumPy 1.26.4")
     torch.set_num_threads(1)
     root = Path(__file__).parents[1] / "test" / "fixtures"
     data = np.zeros((4, 3, 17), dtype=np.float32)
@@ -70,7 +70,7 @@ def main():
     affine[:3, 3] = [10, -20, 30]
     result = Spacing(pixdim=(1, 1, -1), mode="bilinear")(MetaTensor(data[None], affine=affine))
     native = {
-        "source": "MONAI 1.3.2 / torch 2.4.1, Spacing((1,1,-1), mode=bilinear), default float64",
+        "source": f"MONAI {monai.__version__} / torch {torch.__version__}, Spacing((1,1,-1), mode=bilinear), default float64",
         "dims": list(data.shape), "affine": affine.tolist(), "input": sparse(data),
         "outputDims": list(result.shape[1:]), "output": sparse(result[0].numpy()),
     }

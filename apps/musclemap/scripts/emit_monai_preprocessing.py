@@ -44,7 +44,8 @@ def main():
             Orientationd(keys=["image"], axcodes="RAS"),
             Spacingd(keys=["image"], pixdim=(1, 1, -1), mode="bilinear"),
             NormalizeIntensityd(keys=["image"], nonzero=True),
-            CropForegroundd(keys=["image"], source_key="image", margin=20),
+            # Upstream clips the 20-voxel margin at the image boundary.
+            CropForegroundd(keys=["image"], source_key="image", margin=20, allow_smaller=True),
             SpatialPadd(keys=["image"], spatial_size=(256, 256, 1), method="end", mode="constant"),
             EnsureTyped(keys=["image"]),
         ])

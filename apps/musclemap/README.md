@@ -31,7 +31,7 @@ Uploaded segmentation filenames containing `dseg`, `seg`, `label`, or `mask` are
 
 The release workflow separates conversion, scientific validation, publication, and activation. Do not activate a model from conversion results alone.
 
-Create the pinned Python 3.11 environment and convert the official v1.4 checkpoint:
+Create a fresh Python 3.11.16 environment with MONAI 1.6.1 and CPU PyTorch 2.13.0, then convert the official v1.4 checkpoint.
 
 ```bash
 corepack pnpm --filter musclemap model:env
@@ -147,7 +147,9 @@ Cases are `body-first17`, `body-first17-multichunk`, `knee-slab`, `body-single-s
 
 Run `body-single-slice` with `--backend webgpu`; `--software-webgpu` explicitly selects SwiftShader on hosts without hardware WebGPU. Reports record adapter details and require executed WebGPU kernels. Software results do not establish hardware GPU parity. The `musclemap-parity` workflow checks labeled WASM cases and the WebGPU single-slice case on pull requests; its manual `full_volumes` option adds both full-volume WASM cases.
 
-To regenerate upstream masks, install `scripts/requirements-reference.txt` in the pinned conversion environment, obtain the upstream revision and checkpoint named in `model-sources/release.json`, then run `scripts/generate_upstream_reference.py --help`. Source and checkpoint hashes are checked before inference. Only `knee-full` uses `--bounded-channel-inversion`. References compare implementation behavior, not anatomical ground truth.
+To regenerate upstream masks, install `scripts/requirements-reference.txt` in the pinned conversion environment and obtain the upstream revision named in `model-sources/release.json`. Run `scripts/generate_upstream_reference.py --help` for the input and output options. Supply a local file with `--checkpoint` or use `--download-checkpoint` to fetch the pinned weights. The runner verifies source and checkpoint hashes before inference. Only `knee-full` uses `--bounded-channel-inversion`.
+
+The reference runner and preprocessing check set `CropForegroundd(allow_smaller=True)` to clip the margin at image edges, as in the original MONAI 1.3.2 runs. Padding outside the image changes sliding-window positions and can change labels. The runner records the crop setting and library versions in `metadata.json`. Archived references retain their original provenance. Agreement with them does not establish anatomical accuracy.
 
 ## Verification
 
