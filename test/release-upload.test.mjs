@@ -2513,3 +2513,40 @@ test('compute-server target inspection and draft-route publish handle tag recove
     'ordinary app releases must read only page 1 for draft reporting',
   );
 });
+
+test('publishRelease fails immediately without retrying when a local file changes size during upload', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'release-upload-size-change-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const archive = join(dir, 'demo-0.1.20261231-web.zip');
+  await writeFile(archive, 'initial-bytes');
+  const fake = createFakeGitHubRest({});
+  let uploadAttempts = 0;
+  let sleeps = 0;
+  const client = {
+    apiBase: fake.client.apiBase,
+    request: (...args) => fake.client.request(...args),
+    async uploadAsset() {
+      uploadAttempts += 1;
+      const cause = Object.assign(new Error('Request body length does not match content-length header'), {
+        code: 'UND_ERR_REQ_CONTENT_LENGTH_MISMATCH',
+      });
+      throw new TypeError('fetch failed', { cause });
+    },
+  };
+  await assert.rejects(
+    publishRelease({
+      tag: 'demo-v0.1.20261231',
+      targetSha: SHA_A,
+      files: [archive],
+      repo: REPO,
+      client,
+      log: () => {},
+      retryDelays: [10, 20, 40],
+      transientAttempts: 5,
+      sleep: async () => { sleeps += 1; },
+    }),
+    /changed size while uploading/,
+  );
+  assert.equal(uploadAttempts, 1, 'must fail immediately without retrying a size-changed local file');
+  assert.equal(sleeps, 0, 'must not sleep when failing fast on a size-changed local file');
+});

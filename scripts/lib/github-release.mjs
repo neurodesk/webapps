@@ -91,17 +91,6 @@ export function readDraftRelease(gh, tag) {
   return JSON.parse(output);
 }
 
-export function readExistingRelease(gh, tag) {
-  let output;
-  try {
-    output = gh(['release', 'view', tag, '--json', 'isDraft,targetCommitish,assets']);
-  } catch (error) {
-    if (/release not found/i.test(String(error.stderr ?? ''))) return null;
-    throw error;
-  }
-  return JSON.parse(output);
-}
-
 /**
  * Reads the published desktop suite entry for `catalogId` and `version` from an
  * existing non-draft GitHub release's `standalone-catalog.json` asset. Returns
@@ -151,7 +140,8 @@ export async function resolveExistingReleaseAction(existing, { catalogId, versio
 
 async function defaultFetchJson(url) {
   const headers = { accept: 'application/octet-stream' };
-  if (process.env.GH_TOKEN) headers.authorization = `Bearer ${process.env.GH_TOKEN}`;
+  const token = process.env.GH_TOKEN || process.env.GITHUB_TOKEN;
+  if (token) headers.authorization = `Bearer ${token}`;
   const response = await fetch(url, { headers });
   if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
   return response.json();

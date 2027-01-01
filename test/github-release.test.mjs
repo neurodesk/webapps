@@ -1,16 +1,14 @@
 import test from 'node:test';
 import { execFileSync } from 'node:child_process';
 import assert from 'node:assert/strict';
-import { createSleepBudget, isPublishedSuiteMatch, isRetryableGhError, isRetryableHttpStatus, readDraftRelease, readExistingRelease, readPublishedSuite, resolveExistingReleaseAction, retryGh } from '../scripts/lib/github-release.mjs';
+import { createSleepBudget, isPublishedSuiteMatch, isRetryableGhError, isRetryableHttpStatus, readDraftRelease, readPublishedSuite, resolveExistingReleaseAction, retryGh } from '../scripts/lib/github-release.mjs';
 
 test('only a missing GitHub release permits creation; failures remain actionable', () => {
   const missing = Object.assign(new Error('gh failed'), { stderr: 'release not found' });
   assert.equal(readDraftRelease(() => { throw missing; }, 'tag'), null);
-  assert.equal(readExistingRelease(() => { throw missing; }, 'tag'), null);
   for (const stderr of ['HTTP 401: Bad credentials', 'HTTP 403: Forbidden', 'HTTP 404: repository not found', 'connection refused']) {
     const error = Object.assign(new Error('gh failed'), { stderr });
     assert.throws(() => readDraftRelease(() => { throw error; }, 'tag'), actual => actual === error);
-    assert.throws(() => readExistingRelease(() => { throw error; }, 'tag'), actual => actual === error);
   }
   assert.throws(() => readDraftRelease(() => 'invalid json', 'tag'), SyntaxError);
   assert.deepEqual(readDraftRelease(() => '{"isDraft":true}', 'tag'), { isDraft: true });
