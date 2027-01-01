@@ -34,6 +34,38 @@ jobs:
       - run: pnpm check:integration
       - uses: ./.github/actions/build-composite
 
+  # Open an issue when the build breaks and close it when it passes again
+  # (scripts/lib/main-broken.mjs). Never install packages in this job: it
+  # can write issues. A failed report must not turn a good push red.
+  main-broken:
+    needs: build
+    if: ${{ !cancelled() && (needs.build.result == 'success' || needs.build.result == 'failure') }}
+    concurrency:
+      group: main-broken
+      queue: max
+      cancel-in-progress: false
+    permissions:
+      actions: read
+      contents: read
+      issues: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: Open or close the main is broken issue
+        run: node scripts/report-main-build.mjs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD_RESULT: ${{ needs.build.result }}
+
   # Plan only after entering the test queue so cancelled pushes are covered
   # by the next diff. A broken build must not suppress unrelated app tests.
   checks:

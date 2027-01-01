@@ -647,6 +647,9 @@ the site before starting two independent jobs. The [deployment workflow](../arch
 runs its release checks while `checks` waits for the previous main test suite.
 An active release finishes even if a newer test suite replaces a pending one.
 A build failure blocks publication and still lets unrelated app tests run.
+It also opens a "main is broken" issue within minutes (the `main-broken` job,
+`scripts/lib/main-broken.mjs`). Further failed builds leave that issue alone and
+the next good build closes it. Failures in `checks` or `publish` do not open it.
 
 The main builder and the `composite-site` job on other events use
 [one build action](../../.github/actions/build-composite/action.yml).

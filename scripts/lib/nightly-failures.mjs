@@ -13,7 +13,7 @@ const READ_RETRY_DELAYS = [1000, 4000];
 
 const time = value => Date.parse(value);
 
-function numeric(value) {
+export function numeric(value) {
   if (!/^\d+$/.test(String(value))) throw new Error('Expected a numeric GitHub identifier');
   return String(value);
 }
@@ -40,7 +40,7 @@ export function sanitize(value, limit = 1000) {
     .replace(/@/g, '@\u200b');
 }
 
-function plain(value, limit = 250) {
+export function plain(value, limit = 250) {
   return sanitize(value, limit).replace(/[\r\n]/g, ' ').replace(/[\\`*_{}[\]()!|#]/g, '\\$&');
 }
 
