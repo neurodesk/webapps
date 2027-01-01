@@ -128,7 +128,26 @@ unreadable diff/graph, and release planning, publishing, and native dispatch
 retry transient GitHub 5xx/429/transport errors while publishing through a fresh
 draft by release ID (never touching existing drafts), repairing missing or
 incomplete `starter` assets, and dispatching native builds only when no run for
-that tag is active and uploaded native files are missing. Each release includes that app's
+that tag is active and uploaded native files are missing. Signed native builds
+(`node-cli-portable.yml`, `greedy-native.yml`, `synthsr-native.yml`,
+`synthseg-native.yml`, `syncro-native.yml`, `qiba-msk-native.yml`) attach
+archive sets (`archive`, `.sha256`, `.validation.txt`, including Greedy's npm
+tarball and validation receipts) through the same Node-built-in
+`scripts/release-upload.mjs` client: complete `uploaded` sets are kept
+untouched, absent or matching incomplete sets repair `starter` assets and
+upload missing files with validation receipts last, incomplete sets from
+another build are refused without ever deleting an `uploaded` file (while
+healthy sibling sets in the same run are still uploaded and verified), and
+every set's checksum and receipt are verified against the release's live
+archive digest before announcing to the Standalone catalog. Because native
+release jobs run at the release tag using that tag's scripts, this retry-safe
+upload behaviour takes effect from each app's next version on (SynthSeg
+backfills extract the uploader from the workflow commit).
+`compute-server-native.yml` publishes new versions through the same fresh-draft
+route (not marked latest), never replacing published versions, ignoring
+leftover auto-drafts from interrupted publishing runs while keeping deliberate
+drafts untouched, and recovering when an existing tag without a release points
+to the commit being built. Each release includes that app's
 static browser bundle; large model weights remain on Hugging Face and are
 fetched at runtime. Greedy's generated browser runtime is included in its
 standalone web archive; dispatch `release-apps` with `apps=greedy` for a

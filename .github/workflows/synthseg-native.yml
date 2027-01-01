@@ -29,7 +29,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: synthseg-native-${{ github.event_name }}-${{ inputs.release_tag || github.ref }}
+  group: synthseg-native-${{ github.event_name }}-${{ inputs.release_tag && 'refs/tags/' || '' }}${{ inputs.release_tag || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -86,6 +86,10 @@ jobs:
   release:
     if: github.event_name == 'workflow_dispatch' && inputs.sign_release
     needs: verify
+    concurrency:
+      group: native-release-packages/synthseg
+      queue: max
+      cancel-in-progress: false
     runs-on: macos-latest
     timeout-minutes: 90
     env:
@@ -98,7 +102,15 @@ jobs:
           ref: ${{ inputs.release_tag }}
           persist-credentials: false
           fetch-depth: 0
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: 22
       - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
+      - name: Extract release uploader from workflow commit
+        run: |
+          rm -rf "$RUNNER_TEMP/release-tools"
+          mkdir -p "$RUNNER_TEMP/release-tools"
+          git archive "$GITHUB_SHA" scripts | tar -x -C "$RUNNER_TEMP/release-tools"
       - name: Check release target
         id: target
         env:
@@ -107,16 +119,19 @@ jobs:
         run: |
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' exes/synthseg/Cargo.toml)
           tag="synthseg-v$version"
-          gh release view "$tag" >/dev/null
           if [ -n "$BACKFILL_TAG" ]; then
             # A backfill runs main's reviewed workflow on the tag's source, checked out above.
             test "$GITHUB_REF" = refs/heads/main
             test "$BACKFILL_TAG" = "$tag"
             test "$(git rev-parse "$tag^{commit}")" = "$(git rev-parse HEAD)"
+            target_sha=$(git rev-parse HEAD)
           else
             test "$(git rev-parse "$tag^{commit}")" = "$GITHUB_SHA"
+            target_sha="$GITHUB_SHA"
           fi
+          node "$RUNNER_TEMP/release-tools/scripts/release-upload.mjs" --check-target --tag "$tag" --target "$target_sha"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "target=$target_sha" >> "$GITHUB_OUTPUT"
           echo "release=synthseg@$version" >> "$GITHUB_OUTPUT"
       - name: Sign and notarize installer
         env:
@@ -141,7 +156,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ steps.target.outputs.tag }}
-        run: gh release upload "$RELEASE_TAG" exes/synthseg/dist/*.pkg exes/synthseg/dist/*.sha256 exes/synthseg/dist/*.validation.txt --clobber
+          TARGET_SHA: ${{ steps.target.outputs.target }}
+        run: node "$RUNNER_TEMP/release-tools/scripts/release-upload.mjs" --attach-sets --tag "$RELEASE_TAG" --target "$TARGET_SHA" exes/synthseg/dist/*.pkg exes/synthseg/dist/*.sha256 exes/synthseg/dist/*.validation.txt
       - name: Publish to the Standalone catalog
         env:
           GH_TOKEN: ${{ github.token }}

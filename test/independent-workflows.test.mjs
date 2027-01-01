@@ -440,10 +440,12 @@ test('native packages share one gated publisher while signing stays isolated', a
   const sign = steps.findIndex(step => step.name === 'Sign and notarize installer');
   const publish = steps.findIndex(step => step.name === 'Attach verified release assets');
   assert.ok(target >= 0 && target < sign && sign < publish);
-  assert.match(steps[target].run, /gh release view "\$tag" >\/dev\/null/);
-  assert.doesNotMatch(steps[target].run, /isDraft|isPrerelease/);
+  assert.match(steps[target].run, /node scripts\/release-upload\.mjs --check-target/);
+  assert.doesNotMatch(steps[target].run, /gh release view|isDraft|isPrerelease/);
   assert.match(steps[target].run, /git rev-parse/);
   assert.match(steps[target].run, /GITHUB_SHA/);
+  assert.match(steps[publish].run, /node scripts\/release-upload\.mjs --attach-sets/);
+  assert.doesNotMatch(steps[publish].run, /--clobber/);
   assert.ok(steps.some(step => step.uses?.startsWith('actions/download-artifact@')));
 });
 
@@ -979,13 +981,36 @@ test('SynthSeg verifies native parity before its isolated signing job', async ()
   assert.equal(evidence.if, 'always()');
   assert.match(evidence.with.path, /validation\/report.json/);
   const steps = flow.jobs.release.steps;
+  const extract = steps.findIndex(step => step.name === 'Extract release uploader from workflow commit');
   const target = steps.findIndex(step => step.name === 'Check release target');
   const sign = steps.findIndex(step => step.name === 'Sign and notarize installer');
   const publish = steps.findIndex(step => step.name === 'Attach verified release assets');
-  assert.ok(target >= 0 && target < sign && sign < publish);
-  assert.match(steps[target].run, /gh release view "\$tag" >\/dev\/null/);
-  assert.doesNotMatch(steps[target].run, /isDraft|isPrerelease/);
+  assert.ok(extract >= 0 && extract < target && target < sign && sign < publish);
+  assert.match(steps[extract].run, /git archive "\$GITHUB_SHA" scripts \| tar -x -C "\$RUNNER_TEMP\/release-tools"/);
+  assert.equal(steps[extract].env?.GH_TOKEN, undefined);
+  assert.doesNotMatch(steps[extract].run, /git\b.*\bfetch\b|AUTHORIZATION/);
+  assert.match(steps[target].run, /node "\$RUNNER_TEMP\/release-tools\/scripts\/release-upload\.mjs" --check-target/);
+  assert.doesNotMatch(steps[target].run, /gh release view|isDraft|isPrerelease/);
   assert.match(steps[target].run, /GITHUB_SHA/);
+  assert.match(steps[publish].run, /node "\$RUNNER_TEMP\/release-tools\/scripts\/release-upload\.mjs" --attach-sets/);
+  assert.doesNotMatch(steps[publish].run, /--clobber/);
+  // Normal tag dispatch and backfill dispatch for the same release share one concurrency group.
+  const evalGroup = (eventName, releaseTag, ref) => flow.concurrency.group.replace(/\$\{\{(.*?)\}\}/g, (_, expr) => runInNewContext(expr, {
+    github: { event_name: eventName, ref },
+    inputs: releaseTag === undefined ? {} : { release_tag: releaseTag },
+  }));
+  assert.equal(
+    evalGroup('workflow_dispatch', 'synthseg-v0.5.20261231', 'refs/heads/main'),
+    'synthseg-native-workflow_dispatch-refs/tags/synthseg-v0.5.20261231',
+  );
+  assert.equal(
+    evalGroup('workflow_dispatch', '', 'refs/tags/synthseg-v0.5.20261231'),
+    'synthseg-native-workflow_dispatch-refs/tags/synthseg-v0.5.20261231',
+  );
+  assert.equal(
+    evalGroup('pull_request', undefined, 'refs/pull/1/merge'),
+    'synthseg-native-pull_request-refs/pull/1/merge',
+  );
   // A backfill builds a published tag's own source with main's workflow, never another ref's.
   assert.equal(flow.on.workflow_dispatch.inputs.release_tag.type, 'string');
   for (const job of [flow.jobs.verify, flow.jobs.release]) {
@@ -1211,4 +1236,34 @@ test('portable native workflows keep generated app paths, app_only gates and run
   // Unmanaged computed workflows without stale isolation keys stay untouched.
   const dicompareRaw = await readFile(new URL('../.github/workflows/dicompare-native.yml', import.meta.url), 'utf8');
   assert.equal(syncNativeAppPathsInSource('dicompare-native.yml', dicompareRaw, { app: 'dicompare', computed: true, paths: [] }), dicompareRaw);
+});
+
+test('every workflow job running release-upload.mjs --attach-sets uses a ref-independent native-release- concurrency group', async () => {
+  const files = (await readdir(new URL('../.github/workflows/', import.meta.url))).filter((name) => /\.ya?ml$/.test(name)).sort();
+  const attachJobs = [];
+  for (const file of files) {
+    const flow = YAML.parse(await readFile(new URL(`../.github/workflows/${file}`, import.meta.url), 'utf8'));
+    for (const [jobId, job] of Object.entries(flow?.jobs ?? {})) {
+      const runsAttach = (job?.steps ?? []).some((step) => /release-upload\.mjs["']?\s+--attach-sets\b/.test(step?.run ?? ''));
+      if (!runsAttach) continue;
+      attachJobs.push({ file, jobId, job });
+      assert.ok(job.concurrency && typeof job.concurrency === 'object', `${file} job ${jobId} must declare job concurrency`);
+      assert.ok(
+        typeof job.concurrency.group === 'string' && job.concurrency.group.startsWith('native-release-'),
+        `${file} job ${jobId}: concurrency.group must start with native-release-, got ${JSON.stringify(job.concurrency.group)}`,
+      );
+      assert.equal(job.concurrency.queue, 'max', `${file} job ${jobId}: concurrency.queue must be max`);
+      assert.equal(job.concurrency['cancel-in-progress'], false, `${file} job ${jobId}: cancel-in-progress must be false`);
+      assert.equal(job.concurrency.group.includes('github.ref'), false, `${file} job ${jobId}: group must not depend on github.ref`);
+    }
+  }
+  assert.ok(attachJobs.length >= 6, `expected at least 6 attach-sets jobs, found ${attachJobs.length}`);
+  const synthsegJob = attachJobs.find(({ file }) => file === 'synthseg-native.yml');
+  const portableJob = attachJobs.find(({ file }) => file === 'node-cli-portable.yml');
+  assert.ok(synthsegJob && portableJob);
+  assert.equal(
+    synthsegJob.job.concurrency.group,
+    portableJob.job.concurrency.group.replace('${{ inputs.package }}', 'packages/synthseg'),
+    'synthseg-native and synthseg-portable must share one native-release concurrency group',
+  );
 });

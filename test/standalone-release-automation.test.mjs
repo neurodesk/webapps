@@ -551,10 +551,11 @@ test('an app release starts every native command line build, Rust or portable, w
       assert.equal(job.if, `github.event_name == 'workflow_dispatch' && inputs.${native.publishInput}`);
       const target = job.steps.find((step) => step.id === 'target').run;
       assert.match(target, new RegExp(`tag="${app}-v\\$version"`), `${app}: targets the app release tag`);
-      assert.match(target, /gh release view "\$tag" >\/dev\/null/, `${app}: attaches to the released tag`);
-      assert.doesNotMatch(target, /isDraft|isPrerelease/, `${app}: does not wait for a draft or prerelease`);
+      assert.match(target, /node (?:"\$RUNNER_TEMP\/release-tools\/)?scripts\/release-upload\.mjs"? --check-target/, `${app}: verifies published target release via retry-safe REST client`);
+      assert.doesNotMatch(target, /gh release view|isDraft|isPrerelease/, `${app}: does not use gh release view or wait for a draft`);
       assert.ok(target.includes('test "$(git rev-parse "$tag^{commit}")" = "$GITHUB_SHA"'), `${app}: builds exactly the tagged commit`);
       assert.ok(target.includes(`echo "release=${app}@$version"`));
+      assert.doesNotMatch(JSON.stringify(job.steps), /--clobber/, `${app}: never clobbers published release assets`);
       assert.equal(job.steps.at(-1).run, CATALOG_DISPATCH, `${app}: its release job announces the archives`);
     }
   }
@@ -842,17 +843,25 @@ test('compute-server-native publishes new versions automatically on main and ann
     queue: 'max',
     'cancel-in-progress': false,
   });
+  assert.deepEqual(draft.concurrency, release.concurrency, 'draft-release serializes in the same concurrency group as release');
   assert.deepEqual(release.permissions, { contents: 'write' });
   assert.equal(release.steps.find((step) => step.uses?.startsWith('actions/checkout@')).with['persist-credentials'], false);
   assert.ok(!release.steps.some((step) => step.uses?.startsWith('pnpm/') || /\b(pnpm|npm) (install|ci)\b/.test(step.run || '')), 'no dependency code runs with the write token');
   const targetStep = release.steps.find((step) => step.id === 'target');
-  assert.ok(targetStep.run.includes('git/ref/tags/$tag'), 'refuses to publish over an orphan git tag');
-  assert.ok(targetStep.run.includes('Draft release $tag already exists'), 'warns when a leftover draft blocks auto-publish');
+  assert.match(targetStep.run, /node scripts\/release-upload\.mjs --check-compute-target/, 'checks published release, drafts and git tag through retry-safe REST client');
+  assert.match(targetStep.run, /--target "\$GITHUB_SHA"/, 'checks tag commit against GITHUB_SHA');
+  assert.match(targetStep.run, /--event "\$EVENT_NAME"/, 'passes trigger event to target check');
+  assert.match(targetStep.run, /--github-output/, 'writes publish output cleanly');
   const publishStep = release.steps.find((step) => step.name === 'Verify and publish release');
   assert.ok(publishStep.run.includes('node scripts/verify-compute-release.mjs release-assets "$VERSION"'));
   assert.ok(publishStep.run.includes('node scripts/compute-release-notes.mjs "$VERSION" --out release-notes.md'), 'release reads release notes from the single source');
   assert.doesNotMatch(publishStep.run, /<<\s*'?NOTES'?/, 'release does not duplicate inline release notes');
-  assert.ok(publishStep.run.includes('--latest=false'));
+  assert.match(publishStep.run, /node scripts\/release-upload\.mjs/, 'publishes through fresh-draft-by-ID route');
+  assert.ok(publishStep.run.includes('--not-latest'));
+  assert.ok(publishStep.run.includes('--mark-auto-draft'));
+  assert.ok(publishStep.run.includes('--respect-deliberate-drafts'));
+  assert.ok(publishStep.run.includes('--no-complete-published'));
+  assert.doesNotMatch(publishStep.run, /gh release create|--clobber/);
   assert.equal(release.steps.at(-1).run, CATALOG_DISPATCH);
   const catalogUpdateSource = await readFile(new URL('../scripts/catalog-update.mjs', import.meta.url), 'utf8');
   assert.match(catalogUpdateSource, /releaseFromTag\(values\.tag\)\?\.id === COMPUTE_SERVER_ID/, 'catalog-update --tag accepts neurodesk-compute release events');

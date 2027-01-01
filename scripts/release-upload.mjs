@@ -7,19 +7,22 @@
 // Usage: node scripts/release-upload.mjs --tag TAG --target SHA [--title TITLE] [--notes-file FILE | --generate-notes] [--not-latest] FILE...
 import { createHash } from 'node:crypto';
 import { createReadStream, existsSync, realpathSync } from 'node:fs';
-import { readFile, stat } from 'node:fs/promises';
+import { appendFile, readFile, stat } from 'node:fs/promises';
 import { basename, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { createSleepBudget, ghErrorSummary, isRetryableGhError, isRetryableHttpStatus } from './lib/github-release.mjs';
+import { checkReceipt } from './lib/standalone-import.mjs';
 
 const COMMIT_SHA = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/i;
+const SHA256_DIGEST_RE = /^sha256:([0-9a-f]{64})$/i;
 
 // Total wait ~30 s across 5 retries to absorb GitHub eventual-consistency lag
 // right after create, upload or publish.
 export const DEFAULT_RETRY_DELAYS_MS = Object.freeze([1000, 2000, 4000, 8000, 15000]);
 export const DEFAULT_TRANSIENT_ATTEMPTS = 3;
+export const AUTO_DRAFT_MARKER = '<!-- neurodesk-release-upload:auto-draft -->';
 
 class VerificationTimeoutError extends Error {
   constructor(message) {
@@ -201,6 +204,27 @@ export function createGitHubRestClient({
       });
       return parseResponse(response, 'POST', url);
     },
+    async downloadAssetText(repo, asset) {
+      if (asset?.id == null) {
+        throw new Error(`Cannot download asset ${asset?.name ?? 'unknown'}: missing asset id`);
+      }
+      const url = `${baseUrl}/repos/${repo}/releases/assets/${encodeURIComponent(String(asset.id))}`;
+      const headers = {
+        ...baseHeaders(),
+        accept: 'application/octet-stream',
+      };
+      const response = await fetchImpl(url, { method: 'GET', headers });
+      const text = await response.text();
+      if (!response.ok) {
+        throw new GitHubApiError(`GET ${url}: HTTP ${response.status} ${text || response.statusText || 'request failed'}`, {
+          status: response.status,
+          data: text,
+          method: 'GET',
+          url,
+        });
+      }
+      return text;
+    },
   };
 }
 
@@ -324,6 +348,11 @@ function inspectUploadedAsset(tag, local, asset) {
 /**
  * Delete a `starter` asset by ID, re-reading its state directly before EVERY
  * DELETE attempt so a retry can never remove an asset that settled to `uploaded`.
+ * The small window between that read and the DELETE is acceptable because the
+ * uploading jobs of one app share one `native-release-...` concurrency group
+ * (so no other job can finish the upload in between), and a file belonging to
+ * a set without an uploaded receipt is not listed in the Standalone catalog;
+ * a manual upload at the same moment is not covered.
  * Returns `{ status: 'uploaded', asset }` if the asset is uploaded, or
  * `{ status: 'deleted' }` once confirmed absent/deleted.
  */
@@ -576,79 +605,539 @@ async function completePublishedRelease({
   return { status: uploaded.length ? 'added' : 'unchanged', tag, releaseId, kept, uploaded };
 }
 
-async function reportExistingDrafts({ client, repo, tag, notice, retryOptions }) {
-  const listed = await retryRest(
-    () => client.request('GET', `/repos/${repo}/releases?per_page=100&page=1`),
-    { ...retryOptions, label: `GET /repos/${repo}/releases` },
-  );
-  if (!Array.isArray(listed)) return;
-  const drafts = listed.filter((release) => release?.draft === true && release?.tag_name === tag);
-  for (const draft of drafts) {
-    notice(
-      `${tag}: leaving existing draft release #${draft.id} untouched (target=${draft.target_commitish ?? 'unknown'}); creating a new draft`,
-    );
-  }
-}
-
-export async function publishRelease({
-  tag,
-  targetSha,
-  title,
-  notesFile = null,
-  generateNotes = false,
-  latest = true,
-  files,
-  repo = process.env.GITHUB_REPOSITORY || 'neurodesk/webapps',
-  client = null,
-  log = console.log,
-  notice = (message) => {
+function defaultNotice(log) {
+  return (message) => {
     if (process.env.GITHUB_ACTIONS) console.log(`::notice::${message}`);
     log(message);
-  },
-  retryDelays = DEFAULT_RETRY_DELAYS_MS,
-  transientAttempts = DEFAULT_TRANSIENT_ATTEMPTS,
-  sleep = delay,
-}) {
+  };
+}
+
+function defaultWarn(message) {
+  if (process.env.GITHUB_ACTIONS) console.log(`::warning::${message}`);
+  else console.warn(message);
+}
+
+function requireTagAndTarget(tag, targetSha) {
   if (!tag) throw new Error('Release --tag is required');
   if (!isCommitSha(targetSha)) {
     throw new Error(`Release --target must be a full commit SHA, got ${JSON.stringify(targetSha ?? '')}`);
   }
-  if (notesFile && generateNotes) {
-    throw new Error('Cannot pass both --notes-file and --generate-notes');
+  return targetSha.toLowerCase();
+}
+
+function lastNonEmptyLine(text) {
+  if (typeof text !== 'string') return null;
+  const lines = text.replace(/\r\n/g, '\n').split('\n');
+  for (let index = lines.length - 1; index >= 0; index -= 1) {
+    if (lines[index].trim()) return lines[index];
   }
-  if (!Array.isArray(files) || !files.length) {
-    throw new Error('At least one release file is required');
+  return null;
+}
+
+export function isAutoDraft(release) {
+  return release?.draft === true && lastNonEmptyLine(release?.body) === AUTO_DRAFT_MARKER;
+}
+
+function appendAutoDraftMarker(body) {
+  const text = typeof body === 'string' ? body : '';
+  if (lastNonEmptyLine(text) === AUTO_DRAFT_MARKER) return text;
+  return text ? `${text.replace(/\s+$/, '')}\n\n${AUTO_DRAFT_MARKER}\n` : `${AUTO_DRAFT_MARKER}\n`;
+}
+
+export async function listAllReleases(client, repo, retryOptions = {}, { maxPages = 100 } = {}) {
+  const all = [];
+  for (let page = 1; page <= maxPages; page += 1) {
+    const batch = await retryRest(
+      () => client.request('GET', `/repos/${repo}/releases?per_page=100&page=${page}`),
+      { ...retryOptions, label: `GET /repos/${repo}/releases?page=${page}` },
+    );
+    if (!Array.isArray(batch)) {
+      throw new Error(`Unexpected response when listing releases for ${repo} (page ${page})`);
+    }
+    all.push(...batch);
+    if (batch.length < 100) return all;
   }
-  const rest = client ?? createGitHubRestClient();
-  const readRetry = { attempts: transientAttempts, retryDelays, sleep, log };
+  throw new Error(`Exceeded ${maxPages} pages (100 per page) when listing releases for ${repo}; refusing to assume no later drafts exist`);
+}
+
+async function reportExistingDrafts({ client, repo, tag, notice, retryOptions, respectDeliberateDrafts = false }) {
+  const listed = respectDeliberateDrafts
+    ? await listAllReleases(client, repo, retryOptions)
+    : await retryRest(() => client.request('GET', `/repos/${repo}/releases?per_page=100&page=1`), { ...retryOptions, label: `GET /repos/${repo}/releases` });
+  if (!Array.isArray(listed)) return;
+  const drafts = listed.filter((release) => release?.draft === true && release?.tag_name === tag);
+  if (respectDeliberateDrafts) {
+    const deliberate = drafts.filter((draft) => !isAutoDraft(draft));
+    if (deliberate.length) {
+      throw new Error(
+        `${tag}: deliberate draft release(s) #${deliberate.map((d) => d.id).join(', #')} already exist; `
+        + 'refusing to publish automatically (publish or delete the draft manually)',
+      );
+    }
+  }
+  const verb = respectDeliberateDrafts ? 'ignoring leftover auto-draft' : 'leaving existing draft';
+  const suffix = respectDeliberateDrafts ? '' : ' untouched';
+  for (const draft of drafts) {
+    notice(`${tag}: ${verb} release #${draft.id}${suffix} (target=${draft.target_commitish ?? 'unknown'}); creating a new draft`);
+  }
+}
+
+async function prepareLocalFiles(files) {
+  if (!Array.isArray(files) || !files.length) throw new Error('At least one release file is required');
   const localFiles = await Promise.all(files.map(hashFile));
   const seenNames = new Set();
   for (const local of localFiles) {
-    if (seenNames.has(local.name)) {
-      throw new Error(`Duplicate release file name: ${local.name}`);
-    }
+    if (seenNames.has(local.name)) throw new Error(`Duplicate release file name: ${local.name}`);
     seenNames.add(local.name);
   }
-  const notesBody = notesFile ? await readFile(notesFile, 'utf8') : null;
-  const normalizedTarget = targetSha.toLowerCase();
+  return localFiles;
+}
 
-  // 1. Check whether a published release already exists for this tag.
-  //    HTTP 404 = not published; transient 5xx/429/transport errors retry; client errors stop immediately.
+export function groupAssetSets(localFiles) {
+  const checksums = [];
+  const receipts = [];
+  const remaining = [];
+  for (const file of localFiles) {
+    if (file.name.endsWith('.sha256')) checksums.push(file);
+    else if (file.name.endsWith('.validation.txt')) receipts.push(file);
+    else remaining.push(file);
+  }
+  remaining.sort((a, b) => a.name.length - b.name.length || a.name.localeCompare(b.name));
+  const sets = [];
+  const findPrefixOwner = (name) => [...sets]
+    .sort((a, b) => b.archive.name.length - a.archive.name.length)
+    .find((set) => name.startsWith(`${set.archive.name}.`)) ?? null;
+
+  for (const file of remaining) {
+    const owner = findPrefixOwner(file.name);
+    if (owner) owner.others.push(file);
+    else sets.push({ archive: file, checksums: [], others: [], receipts: [] });
+  }
+  for (const file of checksums) {
+    const owner = findPrefixOwner(file.name);
+    if (!owner) throw new Error(`Checksum file does not belong to any archive set: ${file.name}`);
+    owner.checksums.push(file);
+  }
+  for (const file of receipts) {
+    let owner = findPrefixOwner(file.name);
+    if (!owner) {
+      const npmMatch = /^([a-z0-9][a-z0-9-]*)-npm-[A-Za-z0-9._-]+\.validation\.txt$/i.exec(file.name);
+      if (npmMatch) {
+        const stem = npmMatch[1].replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const matches = sets.filter((set) => new RegExp(`(?:^|-)${stem}-[0-9].*\\.tgz$`, 'i').test(set.archive.name));
+        if (matches.length === 1) owner = matches[0];
+      }
+    }
+    if (!owner) throw new Error(`Validation receipt does not belong to any archive set: ${file.name}`);
+    owner.receipts.push(file);
+  }
+  sets.sort((a, b) => a.archive.name.localeCompare(b.archive.name));
+  for (const set of sets) {
+    set.checksums.sort((a, b) => a.name.localeCompare(b.name));
+    set.others.sort((a, b) => a.name.localeCompare(b.name));
+    set.receipts.sort((a, b) => a.name.localeCompare(b.name));
+    // Always order non-receipts before receipts so validation receipts are uploaded last.
+    set.files = [set.archive, ...set.checksums, ...set.others, ...set.receipts];
+  }
+  return sets;
+}
+
+export function verifyChecksumText(archiveName, expectedDigest, rawText) {
+  const lines = String(rawText ?? '').replace(/\r\n/g, '\n').split('\n').map((line) => line.trim()).filter(Boolean);
+  if (!lines.length) throw new Error(`${archiveName}.sha256: checksum file is empty`);
+  const want = expectedDigest.toLowerCase();
+  for (const line of lines) {
+    const match = /^([a-f0-9]{64})\s+[ *]?(\S+)$/i.exec(line);
+    if (!match) throw new Error(`${archiveName}.sha256: unexpected checksum line ${JSON.stringify(line)}`);
+    if (match[2].split('/').at(-1) !== archiveName) throw new Error(`${archiveName}.sha256: checksum names ${match[2]}, expected ${archiveName}`);
+    if (match[1].toLowerCase() !== want) throw new Error(`${archiveName}.sha256: checksum records ${match[1].toLowerCase()}, expected ${want}`);
+  }
+}
+
+async function verifySetTextConsistency({ tag, set, archiveDigest, readText }) {
+  const archiveName = set.archive.name;
+  for (const checksum of set.checksums) {
+    const text = await readText(checksum);
+    try {
+      verifyChecksumText(archiveName, archiveDigest, text);
+    } catch (error) {
+      throw new Error(`${tag}: set ${archiveName} is inconsistent: ${checksum.name} disagrees with ${archiveName} (${error.message})`);
+    }
+  }
+  for (const receipt of set.receipts) {
+    const text = await readText(receipt);
+    try {
+      checkReceipt({ name: archiveName, digest: archiveDigest, platform: null, native: { portable: false }, text });
+    } catch (error) {
+      throw new Error(`${tag}: set ${archiveName} is inconsistent: ${receipt.name} disagrees with ${archiveName} (${error.message})`);
+    }
+  }
+}
+
+function classifyRemoteSet(set, release) {
+  const remoteByName = new Map((release?.assets ?? []).map((asset) => [asset.name, asset]));
+  const uploaded = [];
+  const starters = [];
+  const missing = [];
+  const unexpected = [];
+  for (const local of set.files) {
+    const remote = remoteByName.get(local.name);
+    if (!remote) missing.push(local);
+    else if (isUploadedAsset(remote)) uploaded.push({ local, asset: remote });
+    else if (remote.state === 'starter') starters.push({ local, asset: remote });
+    else unexpected.push({ local, asset: remote });
+  }
+  return {
+    uploaded,
+    starters,
+    missing,
+    unexpected,
+    complete: uploaded.length === set.files.length,
+    absent: uploaded.length === 0 && starters.length === 0 && unexpected.length === 0,
+    allUploadedMatchLocal: uploaded.every(({ local, asset }) => assetMatchesLocal(asset, local)),
+    needsDigestWait: uploaded.some(({ local, asset }) => asset.size === local.size && !asset.digest),
+  };
+}
+
+function formatIncompleteSetRefusal({ tag, releaseId, set, presentNames, missingNames }) {
+  return (
+    `${tag}: refusing incomplete set ${set.archive.name} on release #${releaseId} from another build `
+    + `(present: ${presentNames.join(', ') || 'none'}; missing: ${missingNames.join(', ') || 'none'}); `
+    + 'no uploaded files were deleted. Open the GitHub release page; '
+    + 'if this set has a validation receipt there or is listed in registry/standalone.json, '
+    + 'do not delete anything and release a new version; '
+    + 'only if neither is the case, remove the present files by hand and run the job again.'
+  );
+}
+
+function inspectSetOnRelease(tag, releaseId, set, byName) {
+  for (const file of set.files) {
+    const asset = byName.get(file.name);
+    if (!asset) return `${tag}: set ${set.archive.name}: asset ${file.name} is missing on release #${releaseId}`;
+    if (!isUploadedAsset(asset)) return `${tag}: set ${set.archive.name}: asset ${file.name} on release #${releaseId} is in state ${asset.state}`;
+    if (!SHA256_DIGEST_RE.test(asset.digest || '')) return `${tag}: set ${set.archive.name}: asset ${file.name} on release #${releaseId} has no SHA-256 digest yet`;
+  }
+  return null;
+}
+
+async function verifyPublishedSetsConsistency({ client, repo, tag, releaseId, sets, log, retryDelays, transientAttempts = DEFAULT_TRANSIENT_ATTEMPTS, sleep }) {
+  if (!sets.length) return [];
+  const readRetry = { attempts: transientAttempts, retryDelays, sleep, log };
+  let lastRelease = null;
+  let waitError = null;
+  try {
+    lastRelease = await waitForRelease({
+      read: () => readReleaseById(client, repo, releaseId, readRetry),
+      check: (release) => {
+        lastRelease = release;
+        if (!release) return { status: 'retry', message: `${tag}: release #${releaseId} is not visible for post-upload verification` };
+        if (release.draft) return { status: 'fail', message: `${tag}: release #${releaseId} is still a draft during post-upload verification` };
+        const byName = new Map((release.assets ?? []).map((asset) => [asset.name, asset]));
+        for (const set of sets) {
+          const problem = inspectSetOnRelease(tag, releaseId, set, byName);
+          if (problem) return { status: 'retry', message: problem };
+        }
+        return { status: 'ok', value: release };
+      },
+      retryDelays,
+      sleep,
+    });
+  } catch (error) {
+    waitError = error;
+  }
+
+  if (!lastRelease) {
+    return [waitError?.message ?? `${tag}: release #${releaseId} is not visible for post-upload verification`];
+  }
+  if (lastRelease.draft) {
+    return [waitError?.message ?? `${tag}: release #${releaseId} is still a draft during post-upload verification`];
+  }
+
+  const byName = new Map((lastRelease.assets ?? []).map((asset) => [asset.name, asset]));
+  const errors = [];
+  for (const set of sets) {
+    const problem = inspectSetOnRelease(tag, releaseId, set, byName);
+    if (problem) {
+      errors.push(problem);
+      continue;
+    }
+    const archiveDigest = SHA256_DIGEST_RE.exec(byName.get(set.archive.name).digest || '')[1].toLowerCase();
+    try {
+      await verifySetTextConsistency({
+        tag,
+        set,
+        archiveDigest,
+        readText: (file) => {
+          const asset = byName.get(file.name);
+          return retryRest(() => client.downloadAssetText(repo, asset), { ...readRetry, label: `GET asset ${asset.name} (#${asset.id})` });
+        },
+      });
+      log(`${tag}: verified release #${releaseId} consistency for ${set.archive.name} (sha256:${archiveDigest})`);
+    } catch (error) {
+      errors.push(error?.message ?? String(error));
+    }
+  }
+  if (waitError && !(waitError instanceof VerificationTimeoutError)) {
+    errors.push(waitError.message ?? String(waitError));
+  }
+  return errors;
+}
+
+async function reconcilePublishedSets({ client, repo, tag, releaseId, uploadBaseUrl, sets, log, retryDelays, transientAttempts = DEFAULT_TRANSIENT_ATTEMPTS, sleep }) {
+  const readRetry = { attempts: transientAttempts, retryDelays, sleep, log };
+  const kept = [];
+  const uploaded = [];
+  const keptSets = [];
+  const uploadedSets = [];
+  const repairedSets = [];
+  const readySets = [];
+  const errors = [];
+
+  let release = await readReleaseById(client, repo, releaseId, readRetry);
+  if (!release || release.draft) throw new Error(`${tag}: published release #${releaseId} is missing or is a draft`);
+
+  for (const set of sets) {
+    try {
+      let state = classifyRemoteSet(set, release);
+      if (state.unexpected.length) {
+        const bad = state.unexpected.map(({ local, asset }) => `${local.name} (state=${asset.state})`).join(', ');
+        errors.push(`${tag}: set ${set.archive.name} on release #${releaseId} has asset(s) in unexpected state: ${bad}`);
+        continue;
+      }
+      if (!state.complete && !state.absent && state.needsDigestWait) {
+        release = await waitForRelease({
+          read: () => readReleaseById(client, repo, releaseId, readRetry),
+          check: (current) => {
+            if (!current) return { status: 'retry', message: `${tag}: release #${releaseId} not visible` };
+            const next = classifyRemoteSet(set, current);
+            return !next.complete && next.needsDigestWait
+              ? { status: 'retry', message: `${tag}: waiting for GitHub asset digest on set ${set.archive.name}` }
+              : { status: 'ok', value: current };
+          },
+          retryDelays,
+          sleep,
+        });
+        state = classifyRemoteSet(set, release);
+      }
+
+      if (state.complete) {
+        const skippedNames = set.files.map((file) => file.name);
+        log(`${tag}: set ${set.archive.name} is already complete on release #${releaseId}; keeping existing files and leaving out local ${skippedNames.join(', ')}`);
+        kept.push(...skippedNames);
+        keptSets.push(set.archive.name);
+        readySets.push(set);
+        continue;
+      }
+
+      const alreadyMatching = new Set(state.uploaded.map(({ local }) => local.name));
+      let mismatched = !state.allUploadedMatchLocal;
+      const settledOther = [];
+      if (!mismatched) {
+        for (const { local, asset } of state.starters) {
+          if (asset.id == null) throw new Error(`${tag}: incomplete asset ${local.name} (state=${asset.state}) has no asset id`);
+          const cleanup = await deleteStarterAssetSafely({ client, repo, tag, local, assetId: asset.id, readRetry, log });
+          if (cleanup.status === 'uploaded') {
+            if (assetMatchesLocal(cleanup.asset, local)) {
+              log(`${tag}: starter asset #${asset.id} (${local.name}) settled to uploaded matching local bytes; keeping`);
+              alreadyMatching.add(local.name);
+            } else {
+              settledOther.push(local.name);
+              mismatched = true;
+              break;
+            }
+          } else {
+            log(`${tag}: deleted incomplete starter asset #${asset.id} (${local.name}) before adding missing files`);
+          }
+        }
+      }
+
+      if (mismatched) {
+        const presentNames = [...new Set([...state.uploaded.map(({ local }) => local.name), ...settledOther])];
+        const presentSet = new Set(presentNames);
+        const missingNames = set.files.map((file) => file.name).filter((name) => !presentSet.has(name));
+        errors.push(formatIncompleteSetRefusal({ tag, releaseId, set, presentNames, missingNames }));
+        continue;
+      }
+
+      const wasAbsent = state.absent;
+      for (const local of set.files) {
+        if (alreadyMatching.has(local.name)) {
+          log(`${tag}: keeping matching ${local.name} on published release #${releaseId}`);
+          kept.push(local.name);
+          continue;
+        }
+        await uploadAndVerifyById({ client, repo, tag, releaseId, uploadBaseUrl, local, log, retryDelays, transientAttempts, sleep });
+        log(`${tag}: ${wasAbsent ? 'uploaded' : 'added missing'} ${local.name} to published release #${releaseId} (${local.size} bytes, sha256:${local.sha256})`);
+        uploaded.push(local.name);
+      }
+      if (wasAbsent) uploadedSets.push(set.archive.name);
+      else repairedSets.push(set.archive.name);
+      readySets.push(set);
+      release = (await readReleaseById(client, repo, releaseId, readRetry)) ?? release;
+    } catch (error) {
+      errors.push(error?.message ?? String(error));
+    }
+  }
+
+  return { status: uploaded.length ? 'added' : 'unchanged', tag, releaseId, kept, uploaded, keptSets, uploadedSets, repairedSets, readySets, errors };
+}
+
+export async function checkReleaseTarget({
+  tag, targetSha, repo = process.env.GITHUB_REPOSITORY || 'neurodesk/webapps',
+  client = null, log = console.log, retryDelays = DEFAULT_RETRY_DELAYS_MS, transientAttempts = DEFAULT_TRANSIENT_ATTEMPTS, sleep = delay,
+}) {
+  const normalizedTarget = requireTagAndTarget(tag, targetSha);
+  const rest = client ?? createGitHubRestClient();
+  const readRetry = { attempts: transientAttempts, retryDelays, sleep, log };
+  const published = await readPublishedReleaseByTag(rest, repo, tag, readRetry);
+  if (!published || published.draft) throw new Error(`${tag}: published GitHub release does not exist; refusing to proceed`);
+  const tagCommit = await readTagCommit(rest, repo, tag, readRetry);
+  if (!tagCommit) throw new Error(`${tag}: git tag does not exist on GitHub; refusing to proceed`);
+  if (tagCommit !== normalizedTarget) throw new Error(`${tag}: git tag points to ${tagCommit}, expected commit ${targetSha}; refusing to proceed`);
+  log(`${tag}: verified published release #${published.id} at ${tagCommit}`);
+  return { release: published, releaseId: published.id, tagCommit };
+}
+
+export async function attachReleaseSets({
+  tag, targetSha, files, allowCreate = false, title = null, notesFile = null, generateNotes = false, latest = true,
+  repo = process.env.GITHUB_REPOSITORY || 'neurodesk/webapps', client = null, log = console.log,
+  notice = defaultNotice(log), retryDelays = DEFAULT_RETRY_DELAYS_MS, transientAttempts = DEFAULT_TRANSIENT_ATTEMPTS, sleep = delay,
+}) {
+  const normalizedTarget = requireTagAndTarget(tag, targetSha);
+  const localFiles = await prepareLocalFiles(files);
+  const sets = groupAssetSets(localFiles);
+  if (!sets.length) throw new Error('No archive sets found in the provided release files');
+  for (const set of sets) {
+    if (!set.checksums.length) throw new Error(`${set.archive.name}: archive set is missing its .sha256 checksum file`);
+    if (!set.receipts.length) throw new Error(`${set.archive.name}: archive set is missing its .validation.txt receipt`);
+    await verifySetTextConsistency({ tag, set, archiveDigest: set.archive.sha256, readText: (file) => readFile(file.path, 'utf8') });
+  }
+
+  const rest = client ?? createGitHubRestClient();
+  const readRetry = { attempts: transientAttempts, retryDelays, sleep, log };
+  const attachToPublished = async (published) => {
+    if (published.draft) throw new Error(`${tag}: release #${published.id} is still a draft; refusing to attach native assets`);
+    const tagCommit = await readTagCommit(rest, repo, tag, readRetry);
+    if (!tagCommit) throw new Error(`${tag}: git tag does not exist on GitHub for published release #${published.id}`);
+    if (tagCommit !== normalizedTarget) {
+      throw new Error(`${tag}: existing tag points to ${tagCommit}, expected commit ${targetSha}; refusing to attach files built from another commit`);
+    }
+    const uploadBaseUrl = stripUploadTemplate(published.upload_url, { apiBase: rest.apiBase || 'https://api.github.com', repo, releaseId: published.id });
+    return reconcilePublishedSets({ client: rest, repo, tag, releaseId: published.id, uploadBaseUrl, sets, log, retryDelays, transientAttempts, sleep });
+  };
+
   const existingPublished = await readPublishedReleaseByTag(rest, repo, tag, readRetry);
-  if (existingPublished) {
+  let result;
+  if (!existingPublished) {
+    if (!allowCreate) throw new Error(`${tag}: published GitHub release does not exist; refusing to attach native assets`);
+    result = await publishRelease({
+      tag, targetSha, title: title || tag, notesFile, generateNotes, latest,
+      files: sets.flatMap((set) => set.files.map((file) => file.path)),
+      repo, client: rest, log, notice, retryDelays, transientAttempts, sleep,
+      reconcilePublished: ({ published }) => attachToPublished(published),
+    });
+  } else {
+    result = await attachToPublished(existingPublished);
+  }
+
+  const consistencyErrors = await verifyPublishedSetsConsistency({
+    client: rest, repo, tag, releaseId: result.releaseId, sets: result.readySets ?? sets, log, retryDelays, transientAttempts, sleep,
+  });
+  const allErrors = [...(result.errors ?? []), ...consistencyErrors];
+  if (allErrors.length) throw new Error(allErrors.join('\n'));
+  return result;
+}
+
+export async function inspectComputeReleaseTarget({
+  tag, targetSha, eventName = 'push', repo = process.env.GITHUB_REPOSITORY || 'neurodesk/webapps',
+  client = null, log = console.log, warn = defaultWarn, notice = defaultNotice(log),
+  retryDelays = DEFAULT_RETRY_DELAYS_MS, transientAttempts = DEFAULT_TRANSIENT_ATTEMPTS, sleep = delay,
+}) {
+  const normalizedTarget = requireTagAndTarget(tag, targetSha);
+  const rest = client ?? createGitHubRestClient();
+  const readRetry = { attempts: transientAttempts, retryDelays, sleep, log };
+  const handlePublished = (release) => {
+    const message = `Release ${tag} is already published (#${release.id}); bump exes/compute-server/Cargo.toml to publish a new release.`;
+    if (eventName === 'workflow_dispatch') throw new Error(`Release ${tag} already exists (published, #${release.id}); bump exes/compute-server/Cargo.toml to publish a new release.`);
+    log(message);
+    return { publish: false, reason: 'already-published', releaseId: release.id };
+  };
+
+  const published = await readPublishedReleaseByTag(rest, repo, tag, readRetry);
+  if (published && !published.draft) return handlePublished(published);
+
+  const listed = await listAllReleases(rest, repo, readRetry);
+  const listedPublished = listed.find((release) => release?.draft === false && release?.tag_name === tag);
+  if (listedPublished) return handlePublished(listedPublished);
+
+  const drafts = listed.filter((release) => release?.draft === true && release?.tag_name === tag);
+  const deliberateDrafts = drafts.filter((draft) => !isAutoDraft(draft));
+  const autoDrafts = drafts.filter((draft) => isAutoDraft(draft));
+  if (deliberateDrafts.length) {
+    const ids = deliberateDrafts.map((draft) => `#${draft.id}`).join(', ');
+    if (eventName === 'workflow_dispatch') {
+      throw new Error(`Release ${tag} already exists as a deliberate draft (${ids}); publish/delete it or bump exes/compute-server/Cargo.toml.`);
+    }
+    warn(`Draft release ${tag} already exists (${ids}); publish or delete it manually (publishing triggers standalone-catalog).`);
+    return { publish: false, reason: 'deliberate-draft', draftIds: deliberateDrafts.map((draft) => draft.id) };
+  }
+  if (autoDrafts.length) {
+    const ids = autoDrafts.map((draft) => `#${draft.id}`).join(', ');
+    notice(`${tag}: ignoring leftover auto-draft release(s) ${ids} from an interrupted publishing run; a new draft will be created`);
+  }
+
+  const tagCommit = await readTagCommit(rest, repo, tag, readRetry);
+  if (tagCommit && tagCommit !== normalizedTarget) {
+    throw new Error(`Git tag ${tag} exists without a GitHub release and points to ${tagCommit}, expected commit ${targetSha}; refusing to publish under a tag pointing at another commit.`);
+  }
+  if (tagCommit) log(`${tag}: existing git tag points to commit ${targetSha} without a GitHub release; continuing publish recovery`);
+  return {
+    publish: true,
+    reason: tagCommit ? 'tag-without-release' : (autoDrafts.length ? 'leftover-auto-draft' : 'new'),
+    ignoredAutoDraftIds: autoDrafts.map((draft) => draft.id),
+  };
+}
+
+export async function publishRelease({
+  tag, targetSha, title, notesFile = null, generateNotes = false, latest = true,
+  markAutoDraft = false, respectDeliberateDrafts = false, noCompletePublished = false, reconcilePublished = null,
+  files, repo = process.env.GITHUB_REPOSITORY || 'neurodesk/webapps', client = null, log = console.log,
+  notice = defaultNotice(log), retryDelays = DEFAULT_RETRY_DELAYS_MS, transientAttempts = DEFAULT_TRANSIENT_ATTEMPTS, sleep = delay,
+}) {
+  const normalizedTarget = requireTagAndTarget(tag, targetSha);
+  if (notesFile && generateNotes) throw new Error('Cannot pass both --notes-file and --generate-notes');
+  const rest = client ?? createGitHubRestClient();
+  const readRetry = { attempts: transientAttempts, retryDelays, sleep, log };
+  const localFiles = await prepareLocalFiles(files);
+  const notesBody = notesFile ? await readFile(notesFile, 'utf8') : null;
+
+  const handleAlreadyPublished = async (published) => {
+    if (noCompletePublished) {
+      throw new Error(`${tag}: release #${published.id} is already published; refusing to modify a published release`);
+    }
+    if (reconcilePublished) {
+      return reconcilePublished({ published, localFiles });
+    }
     return completePublishedRelease({
       client: rest,
       repo,
       tag,
       targetSha,
       normalizedTarget,
-      published: existingPublished,
+      published,
       localFiles,
       log,
       retryDelays,
       transientAttempts,
       sleep,
     });
+  };
+
+  // 1. Check whether a published release already exists for this tag.
+  //    HTTP 404 = not published; transient 5xx/429/transport errors retry; client errors stop immediately.
+  const existingPublished = await readPublishedReleaseByTag(rest, repo, tag, readRetry);
+  if (existingPublished) {
+    return handleAlreadyPublished(existingPublished);
   }
 
   // 2. Not published: verify tag is absent or points to the pinned commit.
@@ -663,18 +1152,19 @@ export async function publishRelease({
     log(`${tag}: existing tag points to pinned commit ${targetSha}; creating a new draft release`);
   }
 
-  // 3. Report any pre-existing drafts for this tag without touching them.
-  await reportExistingDrafts({ client: rest, repo, tag, notice, retryOptions: readRetry });
+  // 3. Report any pre-existing drafts for this tag without touching them (and refuse if respectDeliberateDrafts sees an unmarked draft).
+  await reportExistingDrafts({ client: rest, repo, tag, notice, retryOptions: readRetry, respectDeliberateDrafts });
 
   // 4. Create a fresh draft release and keep its release ID.
   //    Note: target_commitish is the pinned commit (confirmed working on historical commits
   //    even when workflow files differ from main, without needing workflows permission).
+  const draftBody = markAutoDraft ? appendAutoDraftMarker(notesBody) : notesBody;
   const createPayload = {
     tag_name: tag,
     target_commitish: targetSha,
     name: title || tag,
     draft: true,
-    ...(notesBody !== null ? { body: notesBody } : {}),
+    ...(draftBody !== null ? { body: draftBody } : {}),
     ...(generateNotes ? { generate_release_notes: true } : {}),
     ...(latest === false ? { make_latest: 'false' } : {}),
   };
@@ -693,19 +1183,7 @@ export async function publishRelease({
           retryDelays,
           sleep,
         });
-        return completePublishedRelease({
-          client: rest,
-          repo,
-          tag,
-          targetSha,
-          normalizedTarget,
-          published: concurrent,
-          localFiles,
-          log,
-          retryDelays,
-          transientAttempts,
-          sleep,
-        });
+        return handleAlreadyPublished(concurrent);
       }
       if (isRetryableRestError(error) && attempt < transientAttempts) {
         const waitMs = retryDelays[Math.min(attempt - 1, retryDelays.length - 1)] ?? 1000;
@@ -713,19 +1191,7 @@ export async function publishRelease({
         await sleep(waitMs);
         const concurrent = await readPublishedReleaseByTag(rest, repo, tag, readRetry);
         if (concurrent) {
-          return completePublishedRelease({
-            client: rest,
-            repo,
-            tag,
-            targetSha,
-            normalizedTarget,
-            published: concurrent,
-            localFiles,
-            log,
-            retryDelays,
-            transientAttempts,
-            sleep,
-          });
+          return handleAlreadyPublished(concurrent);
         }
         continue;
       }
@@ -811,6 +1277,7 @@ export async function publishRelease({
   const publishPayload = {
     draft: false,
     target_commitish: targetSha,
+    ...(markAutoDraft && notesBody !== null ? { body: notesBody } : {}),
     ...(latest === false ? { make_latest: 'false' } : {}),
   };
   let publishError = null;
@@ -832,19 +1299,7 @@ export async function publishRelease({
           retryDelays,
           sleep,
         });
-        return completePublishedRelease({
-          client: rest,
-          repo,
-          tag,
-          targetSha,
-          normalizedTarget,
-          published: concurrent,
-          localFiles,
-          log,
-          retryDelays,
-          transientAttempts,
-          sleep,
-        });
+        return handleAlreadyPublished(concurrent);
       }
       publishError = error;
       if (isRetryableRestError(error) && attempt < transientAttempts) {
@@ -937,19 +1392,7 @@ export async function publishRelease({
     });
     if (confirmed.kind === 'concurrent') {
       log(`${tag}: release #${confirmed.release.id} was published in the meantime; reconciling missing assets`);
-      return completePublishedRelease({
-        client: rest,
-        repo,
-        tag,
-        targetSha,
-        normalizedTarget,
-        published: confirmed.release,
-        localFiles,
-        log,
-        retryDelays,
-        transientAttempts,
-        sleep,
-      });
+      return handleAlreadyPublished(confirmed.release);
     }
   } catch (verifyError) {
     if (publishError) {
@@ -977,19 +1420,40 @@ if (process.argv[1] && existsSync(process.argv[1]) && realpathSync(process.argv[
         'notes-file': { type: 'string' },
         'generate-notes': { type: 'boolean', default: false },
         'not-latest': { type: 'boolean', default: false },
+        'check-target': { type: 'boolean', default: false },
+        'attach-sets': { type: 'boolean', default: false },
+        'allow-create': { type: 'boolean', default: false },
+        'check-compute-target': { type: 'boolean', default: false },
+        event: { type: 'string' },
+        'github-output': { type: 'boolean', default: false },
+        'mark-auto-draft': { type: 'boolean', default: false },
+        'respect-deliberate-drafts': { type: 'boolean', default: false },
+        'no-complete-published': { type: 'boolean', default: false },
         repo: { type: 'string' },
       },
     });
-    await publishRelease({
-      tag: values.tag,
-      targetSha: values.target,
-      title: values.title,
-      notesFile: values['notes-file'] || null,
-      generateNotes: values['generate-notes'],
-      latest: !values['not-latest'],
-      files: positionals,
-      repo: values.repo || process.env.GITHUB_REPOSITORY || 'neurodesk/webapps',
-    });
+    const repo = values.repo || process.env.GITHUB_REPOSITORY || 'neurodesk/webapps';
+    if (values['check-target']) {
+      await checkReleaseTarget({ tag: values.tag, targetSha: values.target, repo });
+    } else if (values['check-compute-target']) {
+      const outcome = await inspectComputeReleaseTarget({
+        tag: values.tag, targetSha: values.target, eventName: values.event || process.env.GITHUB_EVENT_NAME || 'push', repo,
+      });
+      const line = `publish=${outcome.publish ? 'true' : 'false'}`;
+      if (values['github-output'] && process.env.GITHUB_OUTPUT) await appendFile(process.env.GITHUB_OUTPUT, `${line}\n`, 'utf8');
+      else console.log(line);
+    } else if (values['attach-sets']) {
+      await attachReleaseSets({
+        tag: values.tag, targetSha: values.target, allowCreate: values['allow-create'], title: values.title || null,
+        notesFile: values['notes-file'] || null, generateNotes: values['generate-notes'], latest: !values['not-latest'], files: positionals, repo,
+      });
+    } else {
+      await publishRelease({
+        tag: values.tag, targetSha: values.target, title: values.title, notesFile: values['notes-file'] || null,
+        generateNotes: values['generate-notes'], latest: !values['not-latest'], markAutoDraft: values['mark-auto-draft'],
+        respectDeliberateDrafts: values['respect-deliberate-drafts'], noCompletePublished: values['no-complete-published'], files: positionals, repo,
+      });
+    }
   } catch (error) {
     if (error?.stderr) process.stderr.write(String(error.stderr));
     console.error(error?.message ?? String(error));

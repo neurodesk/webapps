@@ -286,6 +286,10 @@ jobs:
         if: runner.os == 'Linux'
         shell: bash
         run: sudo unshare --net env PATH="$PATH" TMPDIR="$RUNNER_TEMP" "$(command -v python)" scripts/package-greedy.py verify "$RUNNER_TEMP/greedy-install/node_modules/@neurodesk/greedy/bin/greedy.js" --node-cli >> "$RUNNER_TEMP/greedy-npm-${{ runner.os }}.validation.txt"
+      - name: Record npm archive digest in validation receipt
+        shell: bash
+        run: |
+          printf 'sha256: %s\n' "$(cat release-bundle/*.tgz.sha256)" >> "$RUNNER_TEMP/greedy-npm-${{ runner.os }}.validation.txt"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
           name: greedy-npm-validation-${{ runner.os }}
@@ -321,8 +325,8 @@ jobs:
         run: |
           version=$(node -p "require('./apps/greedy/package.json').version")
           tag="greedy-v$version"
-          gh release view "$tag" >/dev/null
           test "$(git rev-parse "$tag^{commit}")" = "$GITHUB_SHA"
+          node scripts/release-upload.mjs --check-target --tag "$tag" --target "$GITHUB_SHA"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
       - name: Sign and notarize Apple ARM installer
         env:
@@ -350,6 +354,10 @@ jobs:
   release:
     if: github.event_name == 'workflow_dispatch' && inputs.sign_release
     needs: [macos-sign, npm-test]
+    concurrency:
+      group: native-release-greedy
+      queue: max
+      cancel-in-progress: false
     runs-on: ubuntu-22.04
     timeout-minutes: 60
     permissions:
@@ -369,8 +377,8 @@ jobs:
         run: |
           version=$(node -p "require('./apps/greedy/package.json').version")
           tag="greedy-v$version"
-          gh release view "$tag" >/dev/null
           test "$(git rev-parse "$tag^{commit}")" = "$GITHUB_SHA"
+          node scripts/release-upload.mjs --check-target --tag "$tag" --target "$GITHUB_SHA"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "release=greedy@$version" >> "$GITHUB_OUTPUT"
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
@@ -389,14 +397,16 @@ jobs:
           (cd release-bundle/greedy-npm-tarball && shasum -a 256 -c *.sha256)
           (cd release-bundle/greedy-signed-macos && shasum -a 256 -c *.sha256)
           node scripts/check-native-receipts.mjs release-bundle/greedy-linux-x64 release-bundle/greedy-windows-x64 release-bundle/greedy-signed-macos
-          gh release upload "$RELEASE_TAG" \
+          node scripts/release-upload.mjs --attach-sets \
+            --tag "$RELEASE_TAG" \
+            --target "$GITHUB_SHA" \
             release-bundle/greedy-linux-x64/* \
             release-bundle/greedy-windows-x64/* \
             release-bundle/greedy-npm-tarball/* \
             release-bundle/greedy-npm-validation-*/*.validation.txt \
             "release-bundle/greedy-signed-macos/greedy-$version-macos-arm64.pkg" \
             "release-bundle/greedy-signed-macos/greedy-$version-macos-arm64.pkg.sha256" \
-            "release-bundle/greedy-signed-macos/greedy-$version-macos-arm64.pkg.validation.txt" --clobber
+            "release-bundle/greedy-signed-macos/greedy-$version-macos-arm64.pkg.validation.txt"
       - name: Publish to the Standalone catalog
         env:
           GH_TOKEN: ${{ github.token }}

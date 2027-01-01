@@ -19,14 +19,22 @@ import { nativeReleases } from '../scripts/lib/native-releases.mjs';
 import { buildReleasePlan } from '../scripts/lib/unreleased-apps.mjs';
 import {
   assetMatchesLocal,
+  attachReleaseSets,
+  AUTO_DRAFT_MARKER,
+  checkReleaseTarget,
   createGitHubRestClient,
   DEFAULT_RETRY_DELAYS_MS,
   GitHubApiError,
+  groupAssetSets,
   hashFile,
+  inspectComputeReleaseTarget,
+  isAutoDraft,
   isUploadedAsset,
+  listAllReleases,
   publishRelease,
   readPublishedReleaseByTag,
   readTagCommit,
+  verifyChecksumText,
 } from '../scripts/release-upload.mjs';
 import { stubCommand } from '../test-utils/stub-command.mjs';
 
@@ -59,8 +67,18 @@ function createFakeGitHubRest({
   let nextReleaseId = 100;
   let nextAssetId = 500;
   const calls = [];
+  const assetContents = new Map();
+  const initialReleases = structuredClone(releases);
+  for (const rel of initialReleases) {
+    for (const asset of rel.assets ?? []) {
+      if (asset.content !== undefined) {
+        assetContents.set(String(asset.id), String(asset.content));
+        delete asset.content;
+      }
+    }
+  }
   const state = {
-    releases: structuredClone(releases),
+    releases: initialReleases,
     tags: structuredClone(tags),
     tagObjects: structuredClone(tagObjects),
     faults: structuredClone(faults),
@@ -110,9 +128,18 @@ function createFakeGitHubRest({
         return formatRelease(found);
       }
 
-      // GET /repos/{repo}/releases?per_page=100&page=1
+      // GET /repos/{repo}/releases?per_page=100&page=N
       if (method === 'GET' && path.startsWith(`/repos/${REPO}/releases?`)) {
-        return structuredClone(state.releases);
+        const query = new URLSearchParams(path.split('?')[1] || '');
+        const perPage = Number(query.get('per_page') || 100);
+        const page = Number(query.get('page') || 1);
+        if (state.faults.listReleasesError && (!state.faults.listReleasesErrorPage || state.faults.listReleasesErrorPage === page)) {
+          const err = state.faults.listReleasesError;
+          if (!state.faults.persistListReleasesError) delete state.faults.listReleasesError;
+          throw new GitHubApiError(`GET ${path}: HTTP ${err.status} ${err.message}`, { status: err.status, method, url: path });
+        }
+        const start = (page - 1) * perPage;
+        return structuredClone(state.releases.slice(start, start + perPage));
       }
 
       // GET /repos/{repo}/releases/assets/{assetId}
@@ -140,6 +167,7 @@ function createFakeGitHubRest({
           const idx = (release.assets ?? []).findIndex((item) => String(item.id) === assetId);
           if (idx >= 0) {
             release.assets.splice(idx, 1);
+            assetContents.delete(String(assetId));
             return null;
           }
         }
@@ -162,6 +190,10 @@ function createFakeGitHubRest({
         if (state.faults.staleDraftByIdReads > 0 && !formatted.draft) {
           state.faults.staleDraftByIdReads -= 1;
           formatted.draft = true;
+        }
+        if (state.faults.staleGetByIdHideReceiptReads > 0) {
+          state.faults.staleGetByIdHideReceiptReads -= 1;
+          formatted.assets = (formatted.assets ?? []).filter((asset) => !asset.name.endsWith('.validation.txt'));
         }
         return formatted;
       }
@@ -224,6 +256,8 @@ function createFakeGitHubRest({
           }
           release.draft = false;
           if (body.target_commitish) release.target_commitish = body.target_commitish;
+          if (body.body !== undefined) release.body = body.body;
+          if (body.make_latest !== undefined) release.make_latest = body.make_latest;
           if (!state.tags[release.tag_name]) {
             state.tags[release.tag_name] = {
               ref: `refs/tags/${release.tag_name}`,
@@ -241,6 +275,15 @@ function createFakeGitHubRest({
       // GET /repos/{repo}/git/matching-refs/tags/{tag}
       const refPrefix = `/repos/${REPO}/git/matching-refs/tags/`;
       if (method === 'GET' && path.startsWith(refPrefix)) {
+        if (state.faults.tagRef500Before) {
+          delete state.faults.tagRef500Before;
+          throw new GitHubApiError(`GET ${path}: HTTP 500 Internal Server Error`, { status: 500, method, url: path });
+        }
+        if (state.faults.tagRefError) {
+          const err = state.faults.tagRefError;
+          if (!state.faults.persistTagRefError) delete state.faults.tagRefError;
+          throw new GitHubApiError(`GET ${path}: HTTP ${err.status} ${err.message}`, { status: err.status, method, url: path });
+        }
         const tag = decodeURIComponent(path.slice(refPrefix.length));
         const match = state.tags[tag];
         return match ? [structuredClone(match)] : [];
@@ -291,6 +334,7 @@ function createFakeGitHubRest({
       delete state.faults.corruptUploadedDigest;
       delete state.faults.leaveStarterAsset;
       release.assets.push(asset);
+      assetContents.set(String(asset.id), bytes.toString('utf8'));
 
       if (state.faults.upload422After) {
         delete state.faults.upload422After;
@@ -307,9 +351,30 @@ function createFakeGitHubRest({
       }
       return structuredClone(asset);
     },
+
+    async downloadAssetText(repo, asset) {
+      calls.push({ method: 'DOWNLOAD', assetId: asset.id, name: asset.name });
+      if (state.faults.download500Before) {
+        delete state.faults.download500Before;
+        throw new GitHubApiError(`GET /repos/${repo}/releases/assets/${asset.id}: HTTP 500 Internal Server Error`, {
+          status: 500,
+          method: 'GET',
+          url: `/repos/${repo}/releases/assets/${asset.id}`,
+        });
+      }
+      const key = String(asset.id);
+      if (!assetContents.has(key)) {
+        throw new GitHubApiError(`GET /repos/${repo}/releases/assets/${asset.id}: HTTP 404 Not Found`, {
+          status: 404,
+          method: 'GET',
+          url: `/repos/${repo}/releases/assets/${asset.id}`,
+        });
+      }
+      return assetContents.get(key);
+    },
   };
 
-  return { client, calls, state, publishedForTag, releaseById };
+  return { client, calls, state, assetContents, publishedForTag, releaseById };
 }
 
 test('publishRelease leaves existing manual drafts untouched, publishes through its own fresh draft by ID, and honors --generate-notes', async (t) => {
@@ -1569,4 +1634,882 @@ if (args[0] === 'api' && args[1].includes('/actions/workflows/')) {
   assert.ok(recorded.some((line) => line.startsWith('api repos/owner/other/actions/workflows/greedy-native.yml/runs?')));
   assert.ok(recorded.some((line) => line === 'api repos/owner/other/releases/tags/greedy-v0.1.20261231'));
   assert.ok(recorded.some((line) => line === 'workflow run greedy-native.yml --repo owner/other --ref greedy-v0.1.20261231 -f sign_release=true'));
+});
+
+async function writeArchiveSet(dir, archiveName, archiveBody, { receiptNames = [`${archiveName}.validation.txt`], receiptBody = null, checksumBody = null } = {}) {
+  const archivePath = join(dir, archiveName);
+  await writeFile(archivePath, archiveBody);
+  const digest = sha256Hex(archiveBody);
+  const checksumPath = join(dir, `${archiveName}.sha256`);
+  await writeFile(checksumPath, checksumBody ?? `${digest}  ${archiveName}\n`);
+  const receiptPaths = [];
+  for (const name of receiptNames) {
+    const receiptPath = join(dir, name);
+    await writeFile(receiptPath, receiptBody ?? `PASS\nsha256: ${digest}  ${archiveName}\n`);
+    receiptPaths.push(receiptPath);
+  }
+  return {
+    archiveName,
+    digest,
+    size: Buffer.byteLength(archiveBody),
+    files: [archivePath, checksumPath, ...receiptPaths],
+  };
+}
+
+function makeRemoteSet(archiveName, archiveBody, startId = 600, { includeChecksum = true, includeReceipt = true, receiptOverride = null, checksumOverride = null } = {}) {
+  const digest = sha256Hex(archiveBody);
+  const assets = [
+    {
+      id: startId,
+      name: archiveName,
+      size: Buffer.byteLength(archiveBody),
+      digest: `sha256:${digest}`,
+      state: 'uploaded',
+      content: archiveBody,
+    },
+  ];
+  if (includeChecksum) {
+    const content = checksumOverride ?? `${digest}  ${archiveName}\n`;
+    assets.push({
+      id: startId + 1,
+      name: `${archiveName}.sha256`,
+      size: Buffer.byteLength(content),
+      digest: `sha256:${sha256Hex(content)}`,
+      state: 'uploaded',
+      content,
+    });
+  }
+  if (includeReceipt) {
+    const content = receiptOverride ?? `PASS\nsha256: ${digest}  ${archiveName}\n`;
+    assets.push({
+      id: startId + 2,
+      name: `${archiveName}.validation.txt`,
+      size: Buffer.byteLength(content),
+      digest: `sha256:${sha256Hex(content)}`,
+      state: 'uploaded',
+      content,
+    });
+  }
+  return { digest, assets };
+}
+
+test('attachReleaseSets uploads three platforms plus Greedy npm set with receipts last and rejects orphan files', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'attach-sets-normal-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const tag = 'greedy-v0.11.20261230';
+  const linux = await writeArchiveSet(dir, 'greedy-0.11.20261230-linux-x64.tar.gz', 'linux-bytes');
+  const win = await writeArchiveSet(dir, 'greedy-0.11.20261230-windows-x64.zip', 'win-bytes');
+  const mac = await writeArchiveSet(dir, 'greedy-0.11.20261230-macos-arm64.pkg', 'mac-bytes');
+  const npm = await writeArchiveSet(dir, 'neurodesk-greedy-0.11.20261230.tgz', 'npm-tarball-bytes', {
+    receiptNames: ['greedy-npm-Linux.validation.txt', 'greedy-npm-Windows.validation.txt', 'greedy-npm-macOS.validation.txt'],
+  });
+
+  const publishedRelease = {
+    id: 50,
+    tag_name: tag,
+    target_commitish: SHA_A,
+    draft: false,
+    upload_url: `https://uploads.github.test/repos/${REPO}/releases/50/assets{?name,label}`,
+    assets: [],
+  };
+  const fake = createFakeGitHubRest({
+    releases: [publishedRelease],
+    tags: { [tag]: { ref: `refs/tags/${tag}`, object: { type: 'commit', sha: SHA_A } } },
+  });
+
+  // Pass files in deliberately shuffled order (receipts first) to prove receipts always upload last per set.
+  const allFiles = [...linux.files.reverse(), ...win.files.reverse(), ...mac.files.reverse(), ...npm.files.reverse()];
+  const result = await attachReleaseSets({
+    tag,
+    targetSha: SHA_A,
+    files: allFiles,
+    repo: REPO,
+    client: fake.client,
+    log: () => {},
+    ...FAST,
+  });
+
+  assert.equal(result.status, 'added');
+  assert.equal(result.uploadedSets.length, 4);
+  const uploadOrder = fake.calls.filter((call) => call.method === 'UPLOAD').map((call) => call.name);
+  assert.equal(uploadOrder.length, 14);
+  for (const name of [linux.archiveName, win.archiveName, mac.archiveName]) {
+    const archiveIdx = uploadOrder.indexOf(name);
+    const shaIdx = uploadOrder.indexOf(`${name}.sha256`);
+    const receiptIdx = uploadOrder.indexOf(`${name}.validation.txt`);
+    assert.ok(archiveIdx >= 0 && shaIdx > archiveIdx && receiptIdx > shaIdx, `${name}: receipt must upload last`);
+  }
+  const npmArchiveIdx = uploadOrder.indexOf(npm.archiveName);
+  const npmShaIdx = uploadOrder.indexOf(`${npm.archiveName}.sha256`);
+  for (const osReceipt of ['greedy-npm-Linux.validation.txt', 'greedy-npm-Windows.validation.txt', 'greedy-npm-macOS.validation.txt']) {
+    const idx = uploadOrder.indexOf(osReceipt);
+    assert.ok(npmArchiveIdx >= 0 && npmShaIdx > npmArchiveIdx && idx > npmShaIdx, `${osReceipt} must upload after .tgz and .sha256`);
+  }
+
+  // Orphan receipt or checksum that fits no archive set is rejected clearly.
+  const orphan = await hashFile(join(dir, 'greedy-npm-Linux.validation.txt'));
+  assert.throws(() => groupAssetSets([orphan]), /does not belong to any archive set: greedy-npm-Linux\.validation\.txt/);
+});
+
+test('attachReleaseSets keeps complete sets byte for byte when rebuilding a missing platform, and supports allowCreate for qiba-msk', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'attach-sets-missing-platform-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const tag = 'syncro-v1.0.20261231';
+
+  // Local rebuild produces DIFFERENT bytes for all three platforms (non-reproducible builds).
+  const linuxLocal = await writeArchiveSet(dir, 'syncro-1.0.20261231-linux-x64.tar.gz', 'rebuilt-linux-v2');
+  const winLocal = await writeArchiveSet(dir, 'syncro-1.0.20261231-windows-x64.zip', 'fresh-windows-v2');
+  const macLocal = await writeArchiveSet(dir, 'syncro-1.0.20261231-macos-arm64.pkg', 'rebuilt-macos-v2');
+
+  // Release already has COMPLETE linux and macOS sets from build 1; windows is missing.
+  const linuxRemote = makeRemoteSet('syncro-1.0.20261231-linux-x64.tar.gz', 'original-published-linux-v1', 610);
+  const macRemote = makeRemoteSet('syncro-1.0.20261231-macos-arm64.pkg', 'original-published-macos-v1', 620);
+  const publishedRelease = {
+    id: 51,
+    tag_name: tag,
+    target_commitish: SHA_A,
+    draft: false,
+    upload_url: `https://uploads.github.test/repos/${REPO}/releases/51/assets{?name,label}`,
+    assets: [...linuxRemote.assets, ...macRemote.assets],
+  };
+  const fake = createFakeGitHubRest({
+    releases: [publishedRelease],
+    tags: { [tag]: { ref: `refs/tags/${tag}`, object: { type: 'commit', sha: SHA_A } } },
+  });
+  const logs = [];
+
+  const result = await attachReleaseSets({
+    tag,
+    targetSha: SHA_A,
+    files: [...linuxLocal.files, ...winLocal.files, ...macLocal.files],
+    repo: REPO,
+    client: fake.client,
+    log: (msg) => logs.push(msg),
+    ...FAST,
+  });
+
+  assert.equal(result.status, 'added');
+  assert.deepEqual(result.keptSets, [linuxLocal.archiveName, macLocal.archiveName]);
+  assert.deepEqual(result.uploadedSets, [winLocal.archiveName]);
+  assert.equal(fake.calls.some((call) => call.method === 'DELETE'), false, 'complete sets must never be deleted');
+  assert.deepEqual(
+    fake.calls.filter((call) => call.method === 'UPLOAD').map((call) => call.name),
+    [winLocal.archiveName, `${winLocal.archiveName}.sha256`, `${winLocal.archiveName}.validation.txt`],
+  );
+  // Original published bytes for linux and macOS survive byte for byte.
+  const finalAssets = fake.releaseById(51).assets;
+  assert.equal(finalAssets.find((a) => a.name === linuxLocal.archiveName).digest, `sha256:${linuxRemote.digest}`);
+  assert.equal(finalAssets.find((a) => a.name === macLocal.archiveName).digest, `sha256:${macRemote.digest}`);
+  assert.equal(finalAssets.find((a) => a.name === winLocal.archiveName).digest, `sha256:${winLocal.digest}`);
+  assert.ok(logs.some((msg) => msg.includes(linuxLocal.archiveName) && msg.includes('leaving out local')));
+
+  // qiba-msk allowCreate: creates a new published release through part A's draft route when absent.
+  const qibaTag = 'qiba-msk-v0.1.20261231';
+  const qibaLinux = await writeArchiveSet(dir, 'qiba-msk-0.1.20261231-linux-x64.tar.gz', 'qiba-linux');
+  const qibaWin = await writeArchiveSet(dir, 'qiba-msk-0.1.20261231-windows-x64.zip', 'qiba-win');
+  const qibaFake = createFakeGitHubRest({});
+  const qibaRes = await attachReleaseSets({
+    tag: qibaTag,
+    targetSha: SHA_A,
+    allowCreate: true,
+    title: 'qiba-msk v0.1.20261231',
+    generateNotes: true,
+    files: [...qibaLinux.files, ...qibaWin.files],
+    repo: REPO,
+    client: qibaFake.client,
+    log: () => {},
+    ...FAST,
+  });
+  assert.equal(qibaRes.status, 'created');
+  const qibaPublished = qibaFake.publishedForTag(qibaTag);
+  assert.equal(qibaPublished.draft, false);
+  assert.equal(qibaPublished.generate_release_notes, true);
+  assert.equal(qibaPublished.assets.length, 6);
+});
+
+test('attachReleaseSets repairs matching incomplete sets, never deletes uploaded files under any read sequence, and uploads healthy sibling sets despite a refused set', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'attach-sets-interrupted-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const tag = 'synthsr-v0.4.20261231';
+
+  // 1. Interrupted after archive, re-run with SAME bytes -> adds only .sha256 and .validation.txt, zero DELETEs.
+  const linuxSame = await writeArchiveSet(dir, 'synthsr-0.4.20261231-linux-x64.tar.gz', 'same-linux-bytes');
+  const partialSame = makeRemoteSet('synthsr-0.4.20261231-linux-x64.tar.gz', 'same-linux-bytes', 700, {
+    includeChecksum: false,
+    includeReceipt: false,
+  });
+  const sameFake = createFakeGitHubRest({
+    releases: [{
+      id: 52,
+      tag_name: tag,
+      target_commitish: SHA_A,
+      draft: false,
+      upload_url: `https://uploads.github.test/repos/${REPO}/releases/52/assets{?name,label}`,
+      assets: partialSame.assets,
+    }],
+    tags: { [tag]: { ref: `refs/tags/${tag}`, object: { type: 'commit', sha: SHA_A } } },
+  });
+  const sameRes = await attachReleaseSets({
+    tag,
+    targetSha: SHA_A,
+    files: linuxSame.files,
+    repo: REPO,
+    client: sameFake.client,
+    log: () => {},
+    ...FAST,
+  });
+  assert.equal(sameRes.status, 'added');
+  assert.deepEqual(sameRes.repairedSets, [linuxSame.archiveName]);
+  assert.equal(sameFake.calls.some((call) => call.method === 'DELETE'), false);
+  assert.deepEqual(
+    sameFake.calls.filter((call) => call.method === 'UPLOAD').map((call) => call.name),
+    [`${linuxSame.archiveName}.sha256`, `${linuxSame.archiveName}.validation.txt`],
+  );
+
+  // 2. Refused set (other build) next to a missing set and a complete set:
+  //    uploads the missing set, keeps the complete set, verifies both consistent, deletes NOTHING, and fails naming the refused set & manual command.
+  const linuxOther = await writeArchiveSet(dir, 'synthsr-0.4.20261231-linux-x64.tar.gz', 'new-build-linux-bytes');
+  const winMissing = await writeArchiveSet(dir, 'synthsr-0.4.20261231-windows-x64.zip', 'fresh-win-bytes');
+  const macOther = await writeArchiveSet(dir, 'synthsr-0.4.20261231-macos-arm64.pkg', 'rebuilt-mac-bytes');
+  const interruptedLinux = makeRemoteSet('synthsr-0.4.20261231-linux-x64.tar.gz', 'interrupted-old-linux-bytes', 710, {
+    includeChecksum: true,
+    includeReceipt: false,
+  });
+  const completeMac = makeRemoteSet('synthsr-0.4.20261231-macos-arm64.pkg', 'published-mac-bytes', 720);
+  const siblingFake = createFakeGitHubRest({
+    releases: [{
+      id: 53,
+      tag_name: tag,
+      target_commitish: SHA_A,
+      draft: false,
+      upload_url: `https://uploads.github.test/repos/${REPO}/releases/53/assets{?name,label}`,
+      assets: [...interruptedLinux.assets, ...completeMac.assets],
+    }],
+    tags: { [tag]: { ref: `refs/tags/${tag}`, object: { type: 'commit', sha: SHA_A } } },
+  });
+  await assert.rejects(
+    attachReleaseSets({
+      tag,
+      targetSha: SHA_A,
+      files: [...linuxOther.files, ...winMissing.files, ...macOther.files],
+      repo: REPO,
+      client: siblingFake.client,
+      log: () => {},
+      ...FAST,
+    }),
+    (error) => {
+      assert.match(error.message, /release #53/);
+      assert.match(error.message, /synthsr-0\.4\.20261231-linux-x64\.tar\.gz/);
+      assert.match(error.message, /present: synthsr-0\.4\.20261231-linux-x64\.tar\.gz, synthsr-0\.4\.20261231-linux-x64\.tar\.gz\.sha256/);
+      assert.match(error.message, /missing: synthsr-0\.4\.20261231-linux-x64\.tar\.gz\.validation\.txt/);
+      assert.match(error.message, /no uploaded files were deleted/);
+      assert.match(error.message, /registry\/standalone\.json/);
+      assert.match(error.message, /do not delete anything and release a new version/);
+      assert.doesNotMatch(error.message, /delete-asset/);
+      return true;
+    },
+  );
+  assert.equal(siblingFake.calls.some((call) => call.method === 'DELETE'), false, 'never deletes uploaded assets');
+  // Missing windows set WAS uploaded (receipt last) and complete macOS set survived byte for byte!
+  assert.deepEqual(
+    siblingFake.calls.filter((call) => call.method === 'UPLOAD').map((call) => call.name),
+    [winMissing.archiveName, `${winMissing.archiveName}.sha256`, `${winMissing.archiveName}.validation.txt`],
+  );
+  assert.equal(siblingFake.releaseById(53).assets.find((a) => a.name === macOther.archiveName).digest, `sha256:${completeMac.digest}`);
+  assert.equal(siblingFake.releaseById(53).assets.find((a) => a.name === linuxOther.archiveName).digest, `sha256:${interruptedLinux.digest}`);
+
+  // 3. Astra's review sequence 2: release read by tag shows a complete set, three later reads by ID hide the receipt ->
+  //    ZERO DELETEs, and refusal names present/missing files with NO delete-asset command!
+  const completeLinux = makeRemoteSet('synthsr-0.4.20261231-linux-x64.tar.gz', 'finished-linux-bytes', 730);
+  const hiddenReceiptFake = createFakeGitHubRest({
+    releases: [{
+      id: 54,
+      tag_name: tag,
+      target_commitish: SHA_A,
+      draft: false,
+      upload_url: `https://uploads.github.test/repos/${REPO}/releases/54/assets{?name,label}`,
+      assets: completeLinux.assets,
+    }],
+    tags: { [tag]: { ref: `refs/tags/${tag}`, object: { type: 'commit', sha: SHA_A } } },
+    faults: { staleGetByIdHideReceiptReads: 3 },
+  });
+  await assert.rejects(
+    attachReleaseSets({
+      tag,
+      targetSha: SHA_A,
+      files: linuxOther.files,
+      repo: REPO,
+      client: hiddenReceiptFake.client,
+      log: () => {},
+      ...FAST,
+    }),
+    (error) => {
+      assert.match(error.message, /present: synthsr-0\.4\.20261231-linux-x64\.tar\.gz, synthsr-0\.4\.20261231-linux-x64\.tar\.gz\.sha256/);
+      assert.match(error.message, /missing: synthsr-0\.4\.20261231-linux-x64\.tar\.gz\.validation\.txt/);
+      assert.match(error.message, /no uploaded files were deleted/);
+      assert.match(error.message, /registry\/standalone\.json/);
+      assert.doesNotMatch(error.message, /delete-asset/);
+      return true;
+    },
+  );
+  assert.equal(hiddenReceiptFake.calls.some((call) => call.method === 'DELETE'), false, 'stale reads hiding receipt must never cause any DELETE');
+  assert.equal(hiddenReceiptFake.releaseById(54).assets.length, 3, 'all 3 finished assets remain intact on release');
+  assert.equal(hiddenReceiptFake.releaseById(54).assets.find((a) => a.name === linuxOther.archiveName).digest, `sha256:${completeLinux.digest}`);
+
+  // 4. Starter asset that settles to uploaded with OTHER bytes during guarded cleanup -> refused without deleting any uploaded file!
+  const starterSettleFake = createFakeGitHubRest({
+    releases: [{
+      id: 55,
+      tag_name: tag,
+      target_commitish: SHA_A,
+      draft: false,
+      upload_url: `https://uploads.github.test/repos/${REPO}/releases/55/assets{?name,label}`,
+      assets: [
+        ...makeRemoteSet('synthsr-0.4.20261231-linux-x64.tar.gz', 'same-linux-bytes', 740, { includeChecksum: false, includeReceipt: false }).assets,
+        { id: 741, name: `${linuxSame.archiveName}.sha256`, size: 0, digest: null, state: 'starter' },
+      ],
+    }],
+    tags: { [tag]: { ref: `refs/tags/${tag}`, object: { type: 'commit', sha: SHA_A } } },
+    faults: { starterSettlesOnAssetRead: true },
+  });
+  await assert.rejects(
+    attachReleaseSets({
+      tag,
+      targetSha: SHA_A,
+      files: linuxSame.files,
+      repo: REPO,
+      client: starterSettleFake.client,
+      log: () => {},
+      ...FAST,
+    }),
+    /refusing incomplete set synthsr-0\.4\.20261231-linux-x64\.tar\.gz.*no uploaded files were deleted/,
+  );
+  assert.equal(starterSettleFake.calls.some((call) => call.method === 'DELETE'), false, 'starter that settled to uploaded with other bytes must never be deleted');
+
+  // 5. Refused set + complete set without a digest + missing healthy set:
+  //    healthy set is still uploaded AND verified consistent even after the digestless set times out, and BOTH problems are reported together!
+  const macNoDigest = makeRemoteSet('synthsr-0.4.20261231-macos-arm64.pkg', 'published-mac-bytes', 750);
+  macNoDigest.assets[0].digest = null;
+  const combinedFake = createFakeGitHubRest({
+    releases: [{
+      id: 56,
+      tag_name: tag,
+      target_commitish: SHA_A,
+      draft: false,
+      upload_url: `https://uploads.github.test/repos/${REPO}/releases/56/assets{?name,label}`,
+      assets: [...interruptedLinux.assets, ...macNoDigest.assets],
+    }],
+    tags: { [tag]: { ref: `refs/tags/${tag}`, object: { type: 'commit', sha: SHA_A } } },
+  });
+  const combinedLogs = [];
+  await assert.rejects(
+    attachReleaseSets({
+      tag,
+      targetSha: SHA_A,
+      files: [...linuxOther.files, ...macOther.files, ...winMissing.files],
+      repo: REPO,
+      client: combinedFake.client,
+      log: (msg) => combinedLogs.push(msg),
+      ...FAST,
+    }),
+    (error) => {
+      assert.match(error.message, /refusing incomplete set synthsr-0\.4\.20261231-linux-x64\.tar\.gz/);
+      assert.match(error.message, /synthsr-0\.4\.20261231-macos-arm64\.pkg.*has no SHA-256 digest yet/);
+      return true;
+    },
+  );
+  assert.equal(combinedFake.calls.some((call) => call.method === 'DELETE'), false);
+  assert.deepEqual(
+    combinedFake.calls.filter((call) => call.method === 'UPLOAD').map((call) => call.name),
+    [winMissing.archiveName, `${winMissing.archiveName}.sha256`, `${winMissing.archiveName}.validation.txt`],
+  );
+  assert.ok(
+    combinedLogs.some((msg) => msg.includes(`verified release #56 consistency for ${winMissing.archiveName}`)),
+    'healthy sibling set must still be verified consistent after another set times out waiting for its digest',
+  );
+
+  // 6. Final check requires ONE single read showing every ready set:
+  //    read 1 has Linux ready but no Windows digest; read 2+ have Windows digest but no Linux archive -> MUST fail naming Linux!
+  const completeWin = makeRemoteSet('synthsr-0.4.20261231-windows-x64.zip', 'published-win-bytes', 760);
+  const splitReadFake = createFakeGitHubRest({
+    releases: [{
+      id: 57,
+      tag_name: tag,
+      target_commitish: SHA_A,
+      draft: false,
+      upload_url: `https://uploads.github.test/repos/${REPO}/releases/57/assets{?name,label}`,
+      assets: [...completeLinux.assets, ...completeWin.assets],
+    }],
+    tags: { [tag]: { ref: `refs/tags/${tag}`, object: { type: 'commit', sha: SHA_A } } },
+  });
+  let splitByIdCalls = 0;
+  const splitReadClient = {
+    ...splitReadFake.client,
+    async request(method, path, opts) {
+      const res = await splitReadFake.client.request(method, path, opts);
+      if (method === 'GET' && path === `/repos/${REPO}/releases/57`) {
+        splitByIdCalls += 1;
+        // Call 1 is reconcilePublishedSets; call 2 is read 1 of verifyPublishedSetsConsistency; call 3+ are reads 2+.
+        if (splitByIdCalls === 2) {
+          const winAsset = res.assets.find((asset) => asset.name === winMissing.archiveName);
+          if (winAsset) winAsset.digest = null;
+        } else if (splitByIdCalls >= 3) {
+          res.assets = res.assets.filter((asset) => asset.name !== linuxOther.archiveName);
+        }
+      }
+      return res;
+    },
+  };
+  await assert.rejects(
+    attachReleaseSets({
+      tag,
+      targetSha: SHA_A,
+      files: [...linuxOther.files, ...winMissing.files],
+      repo: REPO,
+      client: splitReadClient,
+      log: () => {},
+      ...FAST,
+    }),
+    new RegExp(`${linuxOther.archiveName.replaceAll('.', '\\.')}.*is missing on release #57`),
+  );
+
+  // 7. Release turns into a draft during final check -> one error and NO "verified" log line!
+  const draftFlipFake = createFakeGitHubRest({
+    releases: [{
+      id: 58,
+      tag_name: tag,
+      target_commitish: SHA_A,
+      draft: false,
+      upload_url: `https://uploads.github.test/repos/${REPO}/releases/58/assets{?name,label}`,
+      assets: [...completeLinux.assets, ...completeWin.assets],
+    }],
+    tags: { [tag]: { ref: `refs/tags/${tag}`, object: { type: 'commit', sha: SHA_A } } },
+  });
+  let draftFlipCalls = 0;
+  const draftFlipClient = {
+    ...draftFlipFake.client,
+    async request(method, path, opts) {
+      const res = await draftFlipFake.client.request(method, path, opts);
+      if (method === 'GET' && path === `/repos/${REPO}/releases/58`) {
+        draftFlipCalls += 1;
+        if (draftFlipCalls >= 2) res.draft = true;
+      }
+      return res;
+    },
+  };
+  const draftFlipLogs = [];
+  await assert.rejects(
+    attachReleaseSets({
+      tag,
+      targetSha: SHA_A,
+      files: [...linuxOther.files, ...winMissing.files],
+      repo: REPO,
+      client: draftFlipClient,
+      log: (msg) => draftFlipLogs.push(msg),
+      ...FAST,
+    }),
+    (error) => {
+      assert.match(error.message, /release #58 is still a draft during post-upload verification/);
+      assert.equal(error.message.includes('\n'), false, 'must report one error');
+      return true;
+    },
+  );
+  assert.equal(draftFlipLogs.some((msg) => /verified/i.test(msg)), false, 'must emit no verified log line when release is a draft');
+});
+
+test('attachReleaseSets and checkReleaseTarget retry HTTP 500 before and after mutations', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'attach-sets-faults-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const tag = 'topofit-v0.5.20261231';
+  const linux = await writeArchiveSet(dir, 'topofit-0.5.20261231-linux-x64.tar.gz', 'rebuilt-linux-bytes');
+
+  // 1. checkReleaseTarget retries HTTP 500 on both release-by-tag and git tag ref lookups.
+  const targetFake = createFakeGitHubRest({
+    releases: [{
+      id: 60,
+      tag_name: tag,
+      target_commitish: SHA_A,
+      draft: false,
+      upload_url: `https://uploads.github.test/repos/${REPO}/releases/60/assets{?name,label}`,
+      assets: [],
+    }],
+    tags: { [tag]: { ref: `refs/tags/${tag}`, object: { type: 'commit', sha: SHA_A } } },
+    faults: {
+      getTagError: { status: 500, message: 'Internal Server Error' },
+      tagRef500Before: true,
+    },
+  });
+  const checked = await checkReleaseTarget({ tag, targetSha: SHA_A, repo: REPO, client: targetFake.client, log: () => {}, ...FAST });
+  assert.equal(checked.releaseId, 60);
+  assert.equal(checked.tagCommit, SHA_A);
+
+  // 2. HTTP 500 before & after UPLOAD and HTTP 500 on consistency download, plus starter cleanup on absent/matching set.
+  const faultFake = createFakeGitHubRest({
+    releases: [{
+      id: 62,
+      tag_name: tag,
+      target_commitish: SHA_A,
+      draft: false,
+      upload_url: `https://uploads.github.test/repos/${REPO}/releases/62/assets{?name,label}`,
+      assets: [{ id: 740, name: linux.archiveName, size: 0, digest: null, state: 'starter' }],
+    }],
+    tags: { [tag]: { ref: `refs/tags/${tag}`, object: { type: 'commit', sha: SHA_A } } },
+    faults: {
+      upload500Before: true,
+      upload500After: true,
+      download500Before: true,
+    },
+  });
+  const faultRes = await attachReleaseSets({
+    tag,
+    targetSha: SHA_A,
+    files: linux.files,
+    repo: REPO,
+    client: faultFake.client,
+    log: () => {},
+    ...FAST,
+  });
+  assert.equal(faultRes.status, 'added');
+  assert.equal(faultFake.releaseById(62).assets.find((a) => a.name === linux.archiveName).digest, `sha256:${linux.digest}`);
+});
+
+test('attachReleaseSets enforces consistency and target refusal cases naming tag, set, and disagreeing files', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'attach-sets-refusals-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const tag = 'synthseg-v0.6.20261231';
+  const mac = await writeArchiveSet(dir, 'synthseg-0.6.20261231-macos-arm64.pkg', 'new-mac-bytes');
+
+  // 1. Complete set on release whose existing receipt disagrees with the existing archive -> names tag, set, and both files!
+  const inconsistentRemote = makeRemoteSet('synthseg-0.6.20261231-macos-arm64.pkg', 'old-mac-bytes', 780, {
+    receiptOverride: `PASS\nsha256: ${'f'.repeat(64)}  synthseg-0.6.20261231-macos-arm64.pkg\n`,
+  });
+  const inconsistentFake = createFakeGitHubRest({
+    releases: [{
+      id: 73,
+      tag_name: tag,
+      target_commitish: SHA_A,
+      draft: false,
+      upload_url: `https://uploads.github.test/repos/${REPO}/releases/73/assets{?name,label}`,
+      assets: inconsistentRemote.assets,
+    }],
+    tags: { [tag]: { ref: `refs/tags/${tag}`, object: { type: 'commit', sha: SHA_A } } },
+  });
+  await assert.rejects(
+    attachReleaseSets({ tag, targetSha: SHA_A, files: mac.files, repo: REPO, client: inconsistentFake.client, log: () => {}, ...FAST }),
+    /synthseg-v0\.6\.20261231: set synthseg-0\.6\.20261231-macos-arm64\.pkg is inconsistent: synthseg-0\.6\.20261231-macos-arm64\.pkg\.validation\.txt disagrees with synthseg-0\.6\.20261231-macos-arm64\.pkg/,
+  );
+
+  // 2. Missing release (without allowCreate), draft-only release, and tag pointing to another commit -> all refuse!
+  const draftOnlyFake = createFakeGitHubRest({
+    releases: [{ id: 74, tag_name: tag, target_commitish: SHA_A, draft: true, assets: [] }],
+    tags: { [tag]: { ref: `refs/tags/${tag}`, object: { type: 'commit', sha: SHA_A } } },
+  });
+  await assert.rejects(
+    checkReleaseTarget({ tag, targetSha: SHA_A, repo: REPO, client: draftOnlyFake.client, log: () => {}, ...FAST }),
+    /published GitHub release does not exist/,
+  );
+  await assert.rejects(
+    attachReleaseSets({ tag, targetSha: SHA_A, files: mac.files, repo: REPO, client: draftOnlyFake.client, log: () => {}, ...FAST }),
+    /published GitHub release does not exist/,
+  );
+
+  const wrongTagFake = createFakeGitHubRest({
+    releases: [{ id: 75, tag_name: tag, target_commitish: SHA_B, draft: false, assets: [] }],
+    tags: { [tag]: { ref: `refs/tags/${tag}`, object: { type: 'commit', sha: SHA_B } } },
+  });
+  await assert.rejects(
+    checkReleaseTarget({ tag, targetSha: SHA_A, repo: REPO, client: wrongTagFake.client, log: () => {}, ...FAST }),
+    new RegExp(`${SHA_B}.*${SHA_A}`),
+  );
+  await assert.rejects(
+    attachReleaseSets({ tag, targetSha: SHA_A, files: mac.files, repo: REPO, client: wrongTagFake.client, log: () => {}, ...FAST }),
+    new RegExp(`${SHA_B}.*${SHA_A}`),
+  );
+
+  assert.throws(() => verifyChecksumText('a.tar.gz', 'a'.repeat(64), `${'b'.repeat(64)}  a.tar.gz\n`), /expected a{64}/);
+});
+
+test('compute-server target inspection and draft-route publish handle tag recovery, deliberate vs leftover drafts, marker placement, page limit, API errors, and already-published versions', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'compute-server-release-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const tag = 'neurodesk-compute-v0.9.20261231';
+  const archive = join(dir, 'neurodesk-compute-0.9.20261231-linux-x64.tar.gz');
+  const sha = join(dir, 'neurodesk-compute-0.9.20261231-linux-x64.tar.gz.sha256');
+  const meta = join(dir, 'neurodesk-compute-0.9.20261231-linux-x64.json');
+  const notes = join(dir, 'release-notes.md');
+  await writeFile(archive, 'compute-server-tarball');
+  await writeFile(sha, `${sha256Hex('compute-server-tarball')}  neurodesk-compute-0.9.20261231-linux-x64.tar.gz\n`);
+  await writeFile(meta, JSON.stringify({ version: '0.9.20261231', platform: 'linux-x64' }));
+  await writeFile(notes, 'Release notes for 0.9.20261231\n');
+  const files = [archive, sha, meta];
+
+  // 1. Tag without release pointing to SAME commit -> continues and publishes via marked draft, stripping marker on publish, make_latest='false'.
+  const sameTagFake = createFakeGitHubRest({
+    tags: { [tag]: { ref: `refs/tags/${tag}`, object: { type: 'commit', sha: SHA_A } } },
+  });
+  const sameTagCheck = await inspectComputeReleaseTarget({
+    tag,
+    targetSha: SHA_A,
+    eventName: 'push',
+    repo: REPO,
+    client: sameTagFake.client,
+    log: () => {},
+    ...FAST,
+  });
+  assert.deepEqual(sameTagCheck, { publish: true, reason: 'tag-without-release', ignoredAutoDraftIds: [] });
+
+  const publishedRes = await publishRelease({
+    tag,
+    targetSha: SHA_A,
+    title: 'Neurodesk Compute 0.9.20261231 (Linux)',
+    notesFile: notes,
+    latest: false,
+    markAutoDraft: true,
+    respectDeliberateDrafts: true,
+    noCompletePublished: true,
+    files,
+    repo: REPO,
+    client: sameTagFake.client,
+    log: () => {},
+    ...FAST,
+  });
+  assert.equal(publishedRes.status, 'created');
+  const createCall = sameTagFake.calls.find((call) => call.method === 'POST' && call.path === `/repos/${REPO}/releases`);
+  assert.equal(createCall.body.draft, true);
+  assert.equal(createCall.body.make_latest, 'false');
+  assert.equal(isAutoDraft({ draft: true, body: createCall.body.body }), true, 'staging draft must end with auto-draft marker');
+  const live = sameTagFake.publishedForTag(tag);
+  assert.equal(live.draft, false);
+  assert.equal(live.make_latest, 'false');
+  assert.equal(live.body, 'Release notes for 0.9.20261231\n', 'published release notes strip the auto-draft marker');
+  assert.equal(live.assets.length, 3);
+
+  // 2. Tag without release pointing to OTHER commit -> stops and names BOTH commits.
+  const otherTagFake = createFakeGitHubRest({
+    tags: { [tag]: { ref: `refs/tags/${tag}`, object: { type: 'commit', sha: SHA_B } } },
+  });
+  await assert.rejects(
+    inspectComputeReleaseTarget({ tag, targetSha: SHA_A, eventName: 'push', repo: REPO, client: otherTagFake.client, log: () => {}, ...FAST }),
+    new RegExp(`${SHA_B}.*${SHA_A}`),
+  );
+
+  // 3. Deliberate (unmarked) draft -> push warns & returns publish=false (never published or deleted); workflow_dispatch throws; publishRelease refuses.
+  const deliberateDraft = {
+    id: 81,
+    tag_name: tag,
+    target_commitish: SHA_A,
+    draft: true,
+    body: 'Hand-crafted or draft_release notes without marker',
+    assets: [],
+  };
+  assert.equal(isAutoDraft(deliberateDraft), false);
+  const deliberateFake = createFakeGitHubRest({ releases: [deliberateDraft] });
+  const warnings = [];
+  const pushDeliberate = await inspectComputeReleaseTarget({
+    tag,
+    targetSha: SHA_A,
+    eventName: 'push',
+    repo: REPO,
+    client: deliberateFake.client,
+    log: () => {},
+    warn: (msg) => warnings.push(msg),
+    ...FAST,
+  });
+  assert.equal(pushDeliberate.publish, false);
+  assert.equal(pushDeliberate.reason, 'deliberate-draft');
+  assert.ok(warnings.some((msg) => msg.includes('#81')));
+  assert.deepEqual(deliberateFake.releaseById(81), deliberateDraft, 'deliberate draft must stay untouched');
+  await assert.rejects(
+    inspectComputeReleaseTarget({ tag, targetSha: SHA_A, eventName: 'workflow_dispatch', repo: REPO, client: deliberateFake.client, log: () => {}, ...FAST }),
+    /deliberate draft/,
+  );
+  await assert.rejects(
+    publishRelease({
+      tag,
+      targetSha: SHA_A,
+      notesFile: notes,
+      latest: false,
+      markAutoDraft: true,
+      respectDeliberateDrafts: true,
+      noCompletePublished: true,
+      files,
+      repo: REPO,
+      client: deliberateFake.client,
+      log: () => {},
+      ...FAST,
+    }),
+    /deliberate draft release\(s\) #81/,
+  );
+  assert.equal(deliberateFake.calls.some((call) => call.method === 'DELETE' || call.method === 'PATCH'), false);
+
+  // 3b. Marker in the middle of release notes OR indented with leading/trailing spaces counts as deliberate!
+  for (const [id, body, label] of [
+    [84, `Notes mentioning ${AUTO_DRAFT_MARKER}\n${AUTO_DRAFT_MARKER}\nManually edited follow-up line\n`, 'marker in middle'],
+    [85, `Release notes\n\n  ${AUTO_DRAFT_MARKER}\n`, 'marker indented with spaces'],
+    [86, `Release notes\n\n\t${AUTO_DRAFT_MARKER}\r\n`, 'marker indented with tab'],
+    [87, `Release notes\n\n${AUTO_DRAFT_MARKER}  \n`, 'marker with trailing spaces'],
+  ]) {
+    const deliberateMarkerDraft = { id, tag_name: tag, target_commitish: SHA_A, draft: true, body, assets: [] };
+    assert.equal(isAutoDraft(deliberateMarkerDraft), false, `${label} must count as deliberate`);
+    const markerFake = createFakeGitHubRest({ releases: [deliberateMarkerDraft] });
+    const markerCheck = await inspectComputeReleaseTarget({
+      tag,
+      targetSha: SHA_A,
+      eventName: 'push',
+      repo: REPO,
+      client: markerFake.client,
+      log: () => {},
+      warn: () => {},
+      ...FAST,
+    });
+    assert.equal(markerCheck.publish, false, label);
+    assert.equal(markerCheck.reason, 'deliberate-draft', label);
+  }
+
+  // 4. Leftover auto-draft (marker as last non-empty line) -> ignored (never published or deleted), new draft created and published!
+  const leftoverDraft = {
+    id: 82,
+    tag_name: tag,
+    target_commitish: SHA_A,
+    draft: true,
+    body: `Release notes\n\n${AUTO_DRAFT_MARKER}\n\n`,
+    assets: [],
+  };
+  assert.equal(isAutoDraft(leftoverDraft), true);
+  const leftoverFake = createFakeGitHubRest({ releases: [leftoverDraft] });
+  const leftoverCheck = await inspectComputeReleaseTarget({
+    tag,
+    targetSha: SHA_A,
+    eventName: 'push',
+    repo: REPO,
+    client: leftoverFake.client,
+    log: () => {},
+    notice: () => {},
+    ...FAST,
+  });
+  assert.deepEqual(leftoverCheck, { publish: true, reason: 'leftover-auto-draft', ignoredAutoDraftIds: [82] });
+  const recoveredRes = await publishRelease({
+    tag,
+    targetSha: SHA_A,
+    title: 'Neurodesk Compute 0.9.20261231 (Linux)',
+    notesFile: notes,
+    latest: false,
+    markAutoDraft: true,
+    respectDeliberateDrafts: true,
+    noCompletePublished: true,
+    files,
+    repo: REPO,
+    client: leftoverFake.client,
+    log: () => {},
+    notice: () => {},
+    ...FAST,
+  });
+  assert.equal(recoveredRes.status, 'created');
+  assert.notEqual(recoveredRes.releaseId, 82);
+  assert.deepEqual(leftoverFake.releaseById(82), leftoverDraft, 'leftover auto-draft must never be published or deleted');
+  assert.equal(leftoverFake.calls.some((call) => call.method === 'DELETE'), false);
+
+  // 5. Both leftover auto-draft AND deliberate draft -> deliberate draft still blocks publishing.
+  const mixedFake = createFakeGitHubRest({ releases: [leftoverDraft, deliberateDraft] });
+  const mixedCheck = await inspectComputeReleaseTarget({
+    tag,
+    targetSha: SHA_A,
+    eventName: 'push',
+    repo: REPO,
+    client: mixedFake.client,
+    log: () => {},
+    warn: () => {},
+    ...FAST,
+  });
+  assert.equal(mixedCheck.publish, false);
+  assert.equal(mixedCheck.reason, 'deliberate-draft');
+
+  // 6. API error while looking is an error, NEVER "does not exist"!
+  for (const faults of [
+    { getTagError: { status: 403, message: 'Forbidden' }, persistGetTagError: true },
+    { listReleasesError: { status: 500, message: 'Internal Server Error' }, persistListReleasesError: true },
+    { tagRefError: { status: 403, message: 'Forbidden' }, persistTagRefError: true },
+  ]) {
+    const apiErrFake = createFakeGitHubRest({ faults });
+    await assert.rejects(
+      inspectComputeReleaseTarget({ tag, targetSha: SHA_A, eventName: 'push', repo: REPO, client: apiErrFake.client, log: () => {}, ...FAST }),
+      /HTTP (403|500)/,
+    );
+  }
+
+  // 7. Version already released -> push/schedule returns publish=false; workflow_dispatch throws; noCompletePublished refuses modification.
+  const alreadyPublished = { id: 83, tag_name: tag, target_commitish: SHA_A, draft: false, assets: [] };
+  const pubFake = createFakeGitHubRest({ releases: [alreadyPublished] });
+  const pushPub = await inspectComputeReleaseTarget({ tag, targetSha: SHA_A, eventName: 'push', repo: REPO, client: pubFake.client, log: () => {}, ...FAST });
+  assert.deepEqual(pushPub, { publish: false, reason: 'already-published', releaseId: 83 });
+  await assert.rejects(
+    inspectComputeReleaseTarget({ tag, targetSha: SHA_A, eventName: 'workflow_dispatch', repo: REPO, client: pubFake.client, log: () => {}, ...FAST }),
+    /already exists \(published, #83\)/,
+  );
+  await assert.rejects(
+    publishRelease({ tag, targetSha: SHA_A, notesFile: notes, latest: false, noCompletePublished: true, files, repo: REPO, client: pubFake.client, log: () => {}, ...FAST }),
+    /already published; refusing to modify/,
+  );
+
+  // Stale 404 on /releases/tags/{tag} still catches published release via paginated listAllReleases.
+  const stale404PubFake = createFakeGitHubRest({ releases: [alreadyPublished], faults: { staleGetTag404: 1 } });
+  const stalePushPub = await inspectComputeReleaseTarget({ tag, targetSha: SHA_A, eventName: 'push', repo: REPO, client: stale404PubFake.client, log: () => {}, ...FAST });
+  assert.deepEqual(stalePushPub, { publish: false, reason: 'already-published', releaseId: 83 });
+
+  // 8. HTTP 500 after PATCH publish on compute server recovers cleanly without error.
+  const patch500Fake = createFakeGitHubRest({ faults: { publish500After: true } });
+  const patch500Res = await publishRelease({
+    tag,
+    targetSha: SHA_A,
+    title: 'Neurodesk Compute 0.9.20261231 (Linux)',
+    notesFile: notes,
+    latest: false,
+    markAutoDraft: true,
+    respectDeliberateDrafts: true,
+    noCompletePublished: true,
+    files,
+    repo: REPO,
+    client: patch500Fake.client,
+    log: () => {},
+    ...FAST,
+  });
+  assert.equal(patch500Res.status, 'created');
+  assert.equal(patch500Fake.publishedForTag(tag).draft, false);
+
+  // 9. listAllReleases fails when page 100 is full instead of stopping silently; ordinary app releases read only page 1.
+  const full100Pages = {
+    async request(method, path) {
+      if (method === 'GET' && path.startsWith(`/repos/${REPO}/releases?`)) {
+        return Array.from({ length: 100 }, (_, i) => ({ id: i + 1, tag_name: `other-v${i}`, draft: false }));
+      }
+      throw new Error(`unexpected ${method} ${path}`);
+    },
+  };
+  await assert.rejects(
+    listAllReleases(full100Pages, REPO, { attempts: 1, retryDelays: [1], sleep: async () => {}, log: () => {} }),
+    /Exceeded 100 pages/,
+  );
+
+  const manyOtherReleases = Array.from({ length: 105 }, (_, i) => ({ id: 1000 + i, tag_name: `other-v0.1.${20260101 + i}`, draft: false, assets: [] }));
+  const page1OnlyFake = createFakeGitHubRest({
+    releases: manyOtherReleases,
+    faults: { listReleasesError: { status: 500, message: 'Page 2 should not be fetched' }, listReleasesErrorPage: 2, persistListReleasesError: true },
+  });
+  const appArchive = join(dir, 'demo-0.1.20261231-web.zip');
+  await writeFile(appArchive, 'ordinary-app-bundle');
+  const appRes = await publishRelease({
+    tag: 'demo-v0.1.20261231',
+    targetSha: SHA_A,
+    files: [appArchive],
+    repo: REPO,
+    client: page1OnlyFake.client,
+    log: () => {},
+    ...FAST,
+  });
+  assert.equal(appRes.status, 'created');
+  assert.equal(
+    page1OnlyFake.calls.filter((call) => call.path?.startsWith(`/repos/${REPO}/releases?`)).length,
+    1,
+    'ordinary app releases must read only page 1 for draft reporting',
+  );
 });
