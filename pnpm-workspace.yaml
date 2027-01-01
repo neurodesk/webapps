@@ -34,6 +34,7 @@ overrides:
   '@electron/osx-sign>isbinaryfile': 5.0.7
   '@itk-wasm/dam>decompress': npm:@xhmikosr/decompress@11.1.4
   '@itk-wasm/dam>tar': 7.5.22
+  'cross-spawn@>=7.0.0 <7.1.2': 7.1.2
   'e2e>@modelcontextprotocol/server': '2.3.1'
   'freebrowse>@niivue/niivue': '1.0.0-rc.300'
   'js-yaml@>=3.0.0 <3.15.3': 3.15.3
@@ -41,6 +42,7 @@ overrides:
   'plist@<5.2.2': 5.2.2
   'vite@>=6.0.0 <6.4.6': 6.4.6
   'vite@>=7.0.0 <7.3.8': 7.3.8
+  'vitest@3>tinypool@<2.1.2': 2.1.2
   'ws@>=8.0.0 <8.23.4': 8.23.4
 
 patchedDependencies:
