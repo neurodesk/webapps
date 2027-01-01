@@ -24,6 +24,6 @@
   "devDependencies": {
     "@niivue/dcm2niix": "1.4.20261029",
     "@playwright/test": "^1.44.0",
-    "vite": "^5.0.0"
+    "vite": "^6.4.6"
   }
 }

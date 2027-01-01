@@ -405,21 +405,21 @@
       "version": "0.38.0",
       "target": "ngff-codecs/0.38.0",
       "deduplicate": true,
-      "consumers": ["elastix", "lightsheet-atlas", "omezarr-convert", "simcortex", "stitching", "surfannotate"],
+      "consumers": ["dicompare", "elastix", "lightsheet-atlas", "omezarr-convert", "simcortex", "stitching", "surfannotate", "zarro"],
       "match_by": "sha256",
-      "reason": "Identical Blosc and Zstd codec chunks shared by microscopy apps; embedded WASM stays with its loader.",
+      "reason": "Identical Blosc and Zstd codec chunks shared by apps using numcodecs; embedded WASM stays with its loader.",
       "files": [
         {
-          "name": "blosc-j6ygecpn.js",
+          "name": "blosc-CrUiACa7.js",
           "source_app": "stitching",
-          "source": "assets/blosc-j6ygecpn.js",
-          "sha256": "740fb07ecf1f4771840e671a425161590ae3f6ba7b1127d7b0c1a52f2c08bb2e"
+          "source": "assets/blosc-CrUiACa7.js",
+          "sha256": "730fc714548db72a500eee5f53f5324c4c3b5721413caba7093f598a072e0a41"
         },
         {
-          "name": "zstd-Cp7BEDDH.js",
+          "name": "zstd-u5eweWyS.js",
           "source_app": "stitching",
-          "source": "assets/zstd-Cp7BEDDH.js",
-          "sha256": "48fe19532c4474f278c9d791a606966364e3426895dbb0e7b3532f8c24afc26a"
+          "source": "assets/zstd-u5eweWyS.js",
+          "sha256": "0009668ce88adbbbcfc2ca1f029b90d7aff6a7ba71aeb41c5f5890b5a0afb282"
         }
       ]
     },
