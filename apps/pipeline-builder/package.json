@@ -18,6 +18,6 @@
   "devDependencies": {
     "@neurodesk/desktop": "workspace:*",
     "@playwright/test": "^1.44.0",
-    "vite": "^5.0.0"
+    "vite": "^6.4.6"
   }
 }
