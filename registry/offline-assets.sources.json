@@ -15393,6 +15393,20 @@
         "bytes": 25783474,
         "kind": "example"
       }
+    ],
+    "pypet2bids": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/aaf25e8b8eb2bc72b17506fd8925a76272a0c949/pypet2bids/examples/GeneralElectricSignaPETMR-Aarhus.zip",
+        "sha256": "7e4aadb6ff180ef6a873c30e1fe7b9e3c2ab0fe624985ba59a817fb448f98ebf",
+        "bytes": 2228959,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/aaf25e8b8eb2bc72b17506fd8925a76272a0c949/pypet2bids/examples/ECAT7_multiframe.v.gz",
+        "sha256": "1328bfe38140e9abbc017fe5fd45c154a9865b1da7a061be608e481b8090c8ae",
+        "bytes": 18041637,
+        "kind": "example"
+      }
     ]
   },
   "exclusions": [],

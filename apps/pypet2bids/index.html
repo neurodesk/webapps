@@ -1,0 +1,259 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>PyPET2BIDS — Neurodesk</title>
+  </head>
+  <body>
+    <header id="controls">
+      <details class="nd-sidebar-section" id="inputSection" open>
+        <summary class="nd-section-title">PET input</summary>
+        <div class="nd-section-content">
+          <div id="exampleControl"></div>
+          <label class="nd-file" id="dropZone">
+            <input id="imageInput" type="file" data-neurodesk-input="image" multiple aria-label="Choose PET DICOM files, ZIP archive, or ECAT 7 scan" />
+            <span>PET DICOM files, ZIP, or ECAT 7 (.v / .v.gz)</span>
+          </label>
+          <p class="nd-hint">Supports PET DICOM series, ZIP bundles, and ECAT 7.0–7.3 volumes.
+            <span class="nd-info-icon" tabindex="0" aria-label="About supported PET inputs">i<span class="nd-info-tooltip">Drop a PET DICOM folder, ZIP archive, or Siemens ECAT 7 (.v or .v.gz) file. PET DICOMs convert locally via dcm2niix WASM and enrich the PET-BIDS sidecar from DICOM headers. ECAT 7 scans decode directly in TypeScript to NIfTI-1 and PET-BIDS JSON.</span></span>
+          </p>
+          <p id="fileInfo" class="nd-file-info" hidden></p>
+          <button id="clearButton" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" disabled>Clear inputs</button>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="taskSection" open>
+        <summary class="nd-section-title">PET-BIDS conversion</summary>
+        <div class="nd-section-content">
+          <div class="nd-field" id="seriesSelectField" hidden>
+            <label for="seriesSelect">PET series</label>
+            <select id="seriesSelect"></select>
+          </div>
+          <div class="nd-row">
+            <div class="nd-field">
+              <label for="subject">Subject</label>
+              <input id="subject" type="text" value="01" pattern="[A-Za-z0-9]+" autocomplete="off" required />
+            </div>
+            <div class="nd-field">
+              <label for="session">Session</label>
+              <input id="session" type="text" placeholder="optional" pattern="[A-Za-z0-9]*" autocomplete="off" />
+            </div>
+          </div>
+          <div class="nd-row">
+            <div class="nd-field">
+              <label for="tracerEntity">Tracer label</label>
+              <input id="tracerEntity" type="text" placeholder="auto" pattern="[A-Za-z0-9]*" autocomplete="off" />
+            </div>
+            <div class="nd-field">
+              <label for="runEntity">Run</label>
+              <input id="runEntity" type="text" placeholder="optional" pattern="[A-Za-z0-9]*" autocomplete="off" />
+            </div>
+          </div>
+          <div class="nd-field">
+            <label for="datasetName">Dataset name</label>
+            <input id="datasetName" type="text" value="PET BIDS dataset" />
+          </div>
+
+          <details class="nd-sidebar-section" id="metadataOverrides">
+            <summary class="nd-section-title">Radiotracer &amp; metadata overrides</summary>
+            <div class="nd-section-content">
+              <div class="nd-field">
+                <label for="metaTracerName">TracerName</label>
+                <input id="metaTracerName" type="text" placeholder="e.g. FDG, Raclopride" />
+              </div>
+              <div class="nd-field">
+                <label for="metaRadionuclide">TracerRadionuclide</label>
+                <input id="metaRadionuclide" type="text" placeholder="e.g. F18, C11" />
+              </div>
+              <div class="nd-row">
+                <div class="nd-field">
+                  <label for="metaInjectedRadioactivity">InjectedRadioactivity</label>
+                  <input id="metaInjectedRadioactivity" type="number" step="any" min="0" placeholder="auto" />
+                </div>
+                <div class="nd-field">
+                  <label for="metaInjectedRadioactivityUnits">Units</label>
+                  <select id="metaInjectedRadioactivityUnits">
+                    <option value="">Default (MBq)</option>
+                    <option value="MBq">MBq</option>
+                    <option value="kBq">kBq</option>
+                    <option value="Bq">Bq</option>
+                    <option value="mCi">mCi</option>
+                  </select>
+                </div>
+              </div>
+              <div class="nd-row">
+                <div class="nd-field">
+                  <label for="metaInjectedMass">InjectedMass</label>
+                  <input id="metaInjectedMass" type="number" step="any" min="0" placeholder="optional" />
+                </div>
+                <div class="nd-field">
+                  <label for="metaInjectedMassUnits">Units</label>
+                  <select id="metaInjectedMassUnits">
+                    <option value="">Default (ug)</option>
+                    <option value="ug">ug</option>
+                    <option value="mg">mg</option>
+                    <option value="nmol">nmol</option>
+                    <option value="umol">umol</option>
+                  </select>
+                </div>
+              </div>
+              <div class="nd-row">
+                <div class="nd-field">
+                  <label for="metaSpecificRadioactivity">SpecificRadioactivity</label>
+                  <input id="metaSpecificRadioactivity" type="number" step="any" min="0" placeholder="inferred" />
+                </div>
+                <div class="nd-field">
+                  <label for="metaModeOfAdministration">Administration</label>
+                  <select id="metaModeOfAdministration">
+                    <option value="">From scan / none</option>
+                    <option value="bolus">bolus</option>
+                    <option value="infusion">infusion</option>
+                    <option value="bolus-infusion">bolus-infusion</option>
+                  </select>
+                </div>
+              </div>
+              <div class="nd-row">
+                <div class="nd-field">
+                  <label for="metaUnits">Image Units</label>
+                  <select id="metaUnits">
+                    <option value="">From scan</option>
+                    <option value="Bq/mL">Bq/mL</option>
+                    <option value="kBq/mL">kBq/mL</option>
+                    <option value="SUV">SUV</option>
+                  </select>
+                </div>
+                <div class="nd-field">
+                  <label for="metaAcquisitionMode">AcquisitionMode</label>
+                  <select id="metaAcquisitionMode">
+                    <option value="">From scan / none</option>
+                    <option value="list mode">list mode</option>
+                    <option value="dynamic">dynamic</option>
+                    <option value="static">static</option>
+                  </select>
+                </div>
+              </div>
+              <div class="nd-row">
+                <div class="nd-field">
+                  <label for="metaTimeZero">TimeZero</label>
+                  <input id="metaTimeZero" type="text" placeholder="HH:MM:SS" />
+                </div>
+                <div class="nd-field">
+                  <label for="metaImageDecayCorrected">Decay corrected</label>
+                  <select id="metaImageDecayCorrected">
+                    <option value="">From scan</option>
+                    <option value="true">true</option>
+                    <option value="false">false</option>
+                  </select>
+                </div>
+              </div>
+              <div class="nd-row">
+                <div class="nd-field">
+                  <label for="metaDecayCorrTime">DecayCorrTime (s)</label>
+                  <input id="metaDecayCorrTime" type="number" step="any" placeholder="auto" />
+                </div>
+                <div class="nd-field">
+                  <label for="metaReconFilterType">ReconFilterType</label>
+                  <input id="metaReconFilterType" type="text" placeholder="e.g. Gaussian" />
+                </div>
+              </div>
+              <div class="nd-field">
+                <label for="metaAttenuation">AttenuationCorrection</label>
+                <input id="metaAttenuation" type="text" placeholder="e.g. CTAC-SG, measured" />
+              </div>
+              <div class="nd-field">
+                <label for="metadataInput">Metadata JSON override</label>
+                <label class="nd-file" id="metadataDropZone">
+                  <input id="metadataInput" type="file" data-neurodesk-input="metadata" accept=".json" aria-label="Choose optional PET metadata JSON override" />
+                  <span>Optional metadata .json file</span>
+                </label>
+                <p id="metadataFileInfo" class="nd-file-info" hidden></p>
+              </div>
+              <label class="nd-check">
+                <input id="omitIdentifiers" type="checkbox" />
+                Omit identifiers, dates, and NIfTI text
+              </label>
+            </div>
+          </details>
+
+          <details class="nd-sidebar-section" id="bloodSection">
+            <summary class="nd-section-title">Blood radioactivity (optional)</summary>
+            <div class="nd-section-content">
+              <label class="nd-file" id="bloodDropZone">
+                <input id="bloodInput" type="file" data-neurodesk-input="dataset" multiple accept=".bld,.tsv,.csv,.txt,.json" aria-label="Choose PMOD .bld or BIDS blood TSV/JSON files" />
+                <span>PMOD .bld or BIDS _blood.tsv / .json</span>
+              </label>
+              <p id="bloodFileInfo" class="nd-file-info" hidden></p>
+              <div class="nd-row">
+                <div class="nd-field">
+                  <label for="bloodRecording">Sampling</label>
+                  <select id="bloodRecording">
+                    <option value="manual">manual</option>
+                    <option value="automatic">automatic</option>
+                  </select>
+                </div>
+                <div class="nd-field">
+                  <label for="bloodMetaboliteMethod">MetaboliteMethod</label>
+                  <input id="bloodMetaboliteMethod" type="text" placeholder="e.g. HPLC" />
+                </div>
+              </div>
+              <label class="nd-check">
+                <input id="bloodDispersionCorrected" type="checkbox" />
+                Dispersion corrected
+              </label>
+              <label class="nd-check">
+                <input id="bloodMetaboliteRecovery" type="checkbox" />
+                Metabolite recovery corrected
+              </label>
+              <button id="clearBloodButton" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" hidden>Clear blood files</button>
+            </div>
+          </details>
+
+          <button id="runButton" class="nd-btn nd-btn-primary" type="button" disabled>Convert to PET-BIDS</button>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="outputSection">
+        <summary class="nd-section-title">Output</summary>
+        <div class="nd-section-content">
+          <div id="resultList"></div>
+        </div>
+      </details>
+
+      <button id="aboutBtn" type="button" hidden>About</button>
+      <button id="privacyBtn" type="button" hidden>Privacy</button>
+    </header>
+
+    <main id="viewer">
+      <div class="nd-viewer-canvas-wrapper">
+        <canvas id="gl1" aria-label="PET volume viewer"></canvas>
+        <p id="emptyState" class="nd-viewer-empty">Drop PET DICOM files, a ZIP, or an ECAT 7 (.v) scan anywhere, or choose an example.</p>
+        <section id="reportView" class="nd-viewer-report" aria-label="PET-BIDS conversion report" hidden></section>
+      </div>
+      <div class="nd-viewer-info">
+        <input id="frameSlider" type="range" min="0" max="0" value="0" step="1" aria-label="PET frame" hidden />
+        <span id="location" class="nd-viewer-info-primary"></span>
+      </div>
+    </main>
+
+    <footer id="status">
+      <span class="nd-status-label">Status</span>
+      <span id="statusText" class="nd-status-text" role="status" aria-live="polite">Drag and drop files</span>
+      <span id="elapsed" class="nd-status-elapsed"></span>
+      <progress id="progress" max="1" value="0" aria-label="Conversion progress"></progress>
+      <button id="cancelButton" class="nd-btn-cancel" type="button" title="Cancel conversion" aria-label="Cancel conversion" hidden>×</button>
+    </footer>
+
+    <template id="aboutContent">
+      <p>PyPET2BIDS converts raw PET scanner exports (DICOM series or Siemens ECAT 7.0–7.3 <code>.v</code> volumes) and optional blood radioactivity tables (PMOD <code>.bld</code> or BIDS <code>_blood.tsv</code>) into BIDS-compliant NIfTI-1 volumes, JSON sidecars, and downloadable BIDS ZIP archives directly in your browser.</p>
+      <p>PET DICOM files convert with the shared <code>dcm2niix</code> WebAssembly runtime and are enriched from DICOM headers following OpenNeuroPET's <code>pypet2bids</code> 1.6.0 pipeline: radiotracer and radionuclide lookup, reconstruction method and convolution kernel parsing, per-frame decay and scatter factor recovery, radiotracer unit inference, and user metadata overrides. ECAT 7 files are decoded natively in a background Web Worker in TypeScript with exact 3-axis orientation, 16-bit rescaling, UTC timing, and calibration parity against <code>ecatpet2bids</code>.</p>
+    </template>
+
+    <template id="privacyContent">
+      <p>All PET DICOM, ECAT 7, metadata, and blood files are processed locally in browser memory. No scan bytes, headers, or labels are uploaded or stored remotely. Closing or clearing the workspace releases loaded data.</p>
+      <p>Enabling "Omit identifiers, dates, and NIfTI text" strips institution, station, serial, free-text description, UID, filename, and date fields from both DICOM and ECAT exported JSON sidecars, replaces ECAT gantry serial numbers with "Siemens ECAT", and clears NIfTI header text and extensions. Images are not defaced; inspect downloads before sharing.</p>
+    </template>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

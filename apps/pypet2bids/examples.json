@@ -1,0 +1,32 @@
+[
+  {
+    "id": "ge-signa-petmr-aarhus",
+    "label": "GE SIGNA PET/MR FDG Phantom (DICOM)",
+    "description": "Measured [18F]FDG calibration phantom PET DICOM series acquired on a GE SIGNA PET/MR (Aarhus University Hospital, OpenNeuroPET Phantoms, CC-BY 4.0).",
+    "expectedResult": "Produces a 128x128x89 PET-BIDS NIfTI volume, enriched JSON sidecar (FDG / 18Fluorine, 20.925 MBq, ScatterFraction, DecayCorrectionFactor), 3D/4D viewer preview, and downloadable BIDS ZIP bundle.",
+    "files": [
+      {
+        "role": "image",
+        "name": "GeneralElectricSignaPETMR-Aarhus.zip",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/aaf25e8b8eb2bc72b17506fd8925a76272a0c949/pypet2bids/examples/GeneralElectricSignaPETMR-Aarhus.zip",
+        "sha256": "7e4aadb6ff180ef6a873c30e1fe7b9e3c2ab0fe624985ba59a817fb448f98ebf",
+        "bytes": 2228959
+      }
+    ]
+  },
+  {
+    "id": "siemens-hrrt-ecat7",
+    "label": "Siemens HRRT Multiframe (ECAT 7.2)",
+    "description": "Real 3-frame dynamic [11C] Siemens HRRT ECAT 7.2 PET volume (256x256x207x3) from the OpenNeuroPET PET2BIDS validation dataset.",
+    "expectedResult": "Decodes the ECAT 7.2 binary directly in TypeScript to a calibrated 4D NIfTI-1 volume, BIDS JSON sidecar (3x300 s frames, DecayCorrectionFactor, ScaleFactor, 3D OP-OSEM 16s6i), time-activity curve, and BIDS ZIP bundle.",
+    "files": [
+      {
+        "role": "image",
+        "name": "ECAT7_multiframe.v.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/aaf25e8b8eb2bc72b17506fd8925a76272a0c949/pypet2bids/examples/ECAT7_multiframe.v.gz",
+        "sha256": "1328bfe38140e9abbc017fe5fd45c154a9865b1da7a061be608e481b8090c8ae",
+        "bytes": 18041637
+      }
+    ]
+  }
+]

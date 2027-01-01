@@ -7465,3 +7465,29 @@ apps:
       shared_runtime: false
       browser_test: true
       release: false
+  - id: pypet2bids
+    path: pypet2bids
+    catalog: neuro
+    title: PyPET2BIDS
+    description: Convert PET DICOM and ECAT 7 scans to PET-BIDS.
+    categories: [conversion]
+    keywords: [PET, BIDS, DICOM, ECAT, ECAT7, NIfTI, conversion, blood, radiotracer, OpenNeuroPET]
+    anatomy: [any]
+    modalities: [pet]
+    inputs: [dicom, zip, tsv]
+    hardware: cpu
+    handoff: dicom
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT AND BSD-2-Clause
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
