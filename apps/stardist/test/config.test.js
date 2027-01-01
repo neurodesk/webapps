@@ -2,22 +2,17 @@
 // Playwright tests in e2e/.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { APP, DEFAULT_MODEL_ID, MODEL, MODEL_IDS, MODELS, resolveModel } from "../src/config.js";
+import automation from "../automation.json" with { type: "json" };
+import { DEFAULT_MODEL_ID, MODEL, MODEL_IDS, resolveModel } from "../src/config.js";
 import { labelColormap, outputName, segmentationSettings } from "../src/settings.js";
 
-test("app id is lowercase kebab-case and the config is frozen", () => {
-  assert.match(APP.id, /^[a-z][a-z0-9-]*$/);
-  assert.ok(Object.isFrozen(APP));
-  assert.ok(Object.isFrozen(MODEL));
-  assert.ok(Object.isFrozen(MODELS));
-  assert.equal(DEFAULT_MODEL_ID, "2D_versatile_fluo");
-  assert.deepEqual(MODEL_IDS, ["2D_versatile_fluo", "2D_versatile_he", "2D_paper_dsb2018", "3D_demo"]);
-});
-
-test("every model is pinned to an immutable Hugging Face revision with its checksum", () => {
+test("the default and every automated model resolve to pinned StarDist weights", () => {
+  const { model: choice } = automation.operations.segment.parameters;
+  assert.equal(DEFAULT_MODEL_ID, choice.default);
+  assert.deepEqual(new Set(MODEL_IDS), new Set(choice.enum));
   for (const id of MODEL_IDS) {
     const model = resolveModel(id);
-    assert.ok(Object.isFrozen(model), id);
+    assert.equal(model.name, id);
     assert.match(model.url, /^https:\/\/huggingface\.co\/datasets\/neurodeskorg\/webapps\/resolve\/[0-9a-f]{40}\/stardist\/models\/stardist-[a-z0-9-]+\.onnx$/, id);
     assert.match(model.sha256, /^[0-9a-f]{64}$/, id);
     assert.ok(model.bytes > 1_000_000, id);

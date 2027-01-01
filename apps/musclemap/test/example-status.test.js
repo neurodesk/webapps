@@ -161,32 +161,6 @@ test('cancelActiveOperation routes #cancelButton to the active owner without lea
   assert.deepEqual(events, ['cancel-example', 'cancel-inference']);
 });
 
-test('MuscleMap enforces mutual exclusion between example loading and inference controls', () => {
-  const html = readFileSync(new URL('../web/index.html', import.meta.url), 'utf8');
-  assert.match(html, /id="statusText"[^>]*>Drag and drop files</);
-
-  const css = readFileSync(new URL('../web/css/styles.css', import.meta.url), 'utf8');
-  assert.match(css, /nd-example-selector\[data-neurodesk-examples\]\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+auto;/);
-  assert.match(css, /nd-example-selector\[data-neurodesk-examples\]\s*>\s*label\s*\{[^}]*display:\s*contents;/);
-
-  const appSrc = readFileSync(new URL('../web/js/musclemap-app.js', import.meta.url), 'utf8');
-  assert.match(appSrc, /this\.exampleSelector\?\.setDisabled\(this\._workerBusy\)/);
-  assert.match(appSrc, /isInferenceActive:\s*this\.isWorkerBusy\(\)/);
-  assert.match(appSrc, /cancelActiveOperation\(\{/);
-  assert.match(appSrc, /if\s*\(this\.isWorkerBusy\(\)\)\s*\{\s*throw new Error/);
-  assert.match(appSrc, /if\s*\(this\.isActionLocked\(\)\)\s*\{/);
-});
-
-function deferred() {
-  let resolve;
-  let reject;
-  const promise = new Promise((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
-}
-
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 
 function createInferenceLifecycleHarness() {
@@ -256,7 +230,11 @@ function createInferenceLifecycleHarness() {
     _inferenceOpCounter: 0,
     _activeInferenceOpId: null,
     _exampleLoading: false,
-    exampleSelector: { setDisabled() {}, cancel() {} },
+    exampleSelector: {
+      dataset: { exampleState: 'idle' },
+      setDisabled(disabled) { this.disabled = disabled; },
+      cancel() {},
+    },
     maskEditor: { cancel: async () => {} },
     muscleLegend: { hide() {} },
     metricsSummary: { hide() {} },
@@ -323,11 +301,74 @@ function createInferenceLifecycleHarness() {
   };
 }
 
+test('an example download blocks both the run button and automated segmentation until it finishes', async (t) => {
+  const { document, app, runCalls, setEntries, cleanup } = createInferenceLifecycleHarness();
+  t.after(cleanup);
+  setEntries([{
+    id: 'scan',
+    role: 'anatomical',
+    runSegmentation: true,
+    file: new File([Uint8Array.of(1, 2, 3)], 'scan.nii.gz'),
+  }]);
+  const run = document.getElementById('runSegmentation');
+  app.syncRunButtonState();
+  assert.equal(run.disabled, false);
+
+  app.exampleSelector.dataset.exampleState = 'loading';
+  app.syncRunButtonState();
+  assert.equal(run.disabled, true);
+  await assert.rejects(app.runSegmentation({ throwOnError: true }), /example download/);
+  assert.equal(runCalls.length, 0);
+
+  app.exampleSelector.dataset.exampleState = 'ready';
+  app.syncRunButtonState();
+  assert.equal(run.disabled, false);
+  await app.runSegmentation({ throwOnError: true });
+  assert.equal(runCalls.length, 1);
+});
+
+test('inference protects the current scans from new and already downloading examples', async (t) => {
+  const dom = new JSDOM('<main class="app-container"><div class="section-content"><input id="fileInput"></div></main>', {
+    url: 'https://example.test/musclemap/',
+  });
+  const { window, document } = globalThis;
+  t.after(() => {
+    globalThis.window = window;
+    globalThis.document = document;
+    dom.window.close();
+  });
+  globalThis.window = dom.window;
+  globalThis.document = dom.window.document;
+  dom.window.app = {}; // Prevent automatic startup of the WebGL viewer.
+  const example = { id: 'scan', label: 'Scan', files: [{ name: 'example.nii' }] };
+  t.mock.method(globalThis, 'fetch', async () => Response.json([example]));
+  const { MuscleMapApp } = await import('../web/js/musclemap-app.js');
+  const app = Object.create(MuscleMapApp.prototype);
+  app.resetForInputReplacement = t.mock.fn();
+  app.fileIOController = { addFiles: t.mock.fn() };
+  await app.setupExamples();
+
+  const download = Promise.withResolvers();
+  const fetchFiles = t.mock.fn(() => download.promise);
+  const load = () => app.exampleSelector.onLoad(example, { fetchFiles, assertCurrent() {} });
+  const pending = load();
+  app.beginInferenceOperation('segmentation');
+  const retry = load();
+  download.resolve([new File(['example'], 'example.nii')]);
+  await Promise.all([
+    assert.rejects(pending, /Processing became active/),
+    assert.rejects(retry, /Wait for processing/),
+  ]);
+  assert.equal(fetchFiles.mock.calls.length, 1);
+  assert.equal(app.resetForInputReplacement.mock.calls.length, 0);
+  assert.equal(app.fileIOController.addFiles.mock.calls.length, 0);
+});
+
 test('cancelling during deferred file read prevents stale runSegmentation from launching worker or clearing a newer run lock', async () => {
   const { document, progress, app, runCalls, setEntries, cleanup } = createInferenceLifecycleHarness();
   try {
-    const read1 = deferred();
-    const read2 = deferred();
+    const read1 = Promise.withResolvers();
+    const read2 = Promise.withResolvers();
     const buf1 = new Uint8Array([11, 22, 33]).buffer;
     const buf2 = new Uint8Array([44, 55, 66]).buffer;
 
@@ -349,12 +390,14 @@ test('cancelling during deferred file read prevents stale runSegmentation from l
     const op1Promise = app.runSegmentation();
     await tick();
     assert.equal(app.isWorkerBusy(), true);
+    assert.equal(app.exampleSelector.disabled, true);
     assert.equal(runCalls.length, 0);
     assert.equal(document.getElementById('cancelButton').hidden, false);
 
     // Cancel while file reading is still pending
     app.cancelSegmentation();
     assert.equal(app.isWorkerBusy(), false);
+    assert.equal(app.exampleSelector.disabled, false);
     assert.equal(document.getElementById('statusText').textContent, 'Cancelled');
     assert.equal(document.getElementById('cancelButton').hidden, true);
 
@@ -372,12 +415,14 @@ test('cancelling during deferred file read prevents stale runSegmentation from l
     await tick();
     assert.equal(runCalls.length, 0, 'cancelled op 1 must not launch inference after read resolves');
     assert.equal(app.isWorkerBusy(), true, 'cancelled op 1 finally must not clear op 2 lock');
+    assert.equal(app.exampleSelector.disabled, true);
     assert.equal(progress.isRunActive(), true, 'cancelled op 1 must not mutate op 2 progress');
     assert.equal(app.segmentationResults.length, 0);
 
     // Complete operation 2 and verify only scan2 ran and published results
     read2.resolve(buf2);
     const results = await op2Promise;
+    assert.equal(app.exampleSelector.disabled, false);
     assert.equal(runCalls.length, 1);
     assert.equal(runCalls[0].inputData, buf2);
     assert.equal(results.length, 1);
@@ -393,8 +438,8 @@ test('cancelling during deferred file read prevents stale runSegmentation from l
 test('cancelling during deferred input reading prevents stale calculateMetrics and consolidateSegmentations from invoking worker', async () => {
   const { app, model, metricsCalls, consolidateCalls, cleanup } = createInferenceLifecycleHarness();
   try {
-    const metricsRead = deferred();
-    const consRead = deferred();
+    const metricsRead = Promise.withResolvers();
+    const consRead = Promise.withResolvers();
     app.segmentationResults = [
       {
         id: 'seg-1',

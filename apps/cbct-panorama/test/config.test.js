@@ -2,21 +2,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  APP,
-  PHANTOM_FILENAME,
-  PHANTOM_SHA256,
   SettingsError,
   parseArchPointsJson,
   readSettings,
 } from "../src/config.js";
-
-test("app id is lowercase kebab-case and config is frozen", () => {
-  assert.match(APP.id, /^[a-z][a-z0-9-]*$/);
-  assert.equal(APP.id, "cbct-panorama");
-  assert.ok(Object.isFrozen(APP));
-  assert.equal(PHANTOM_FILENAME, "synthetic-cbct-mandible.nii.gz");
-  assert.match(PHANTOM_SHA256, /^[a-f0-9]{64}$/);
-});
 
 test("readSettings applies defaults and validates bounds", () => {
   const defaults = readSettings({});
@@ -42,7 +31,7 @@ test("readSettings applies defaults and validates bounds", () => {
   assert.equal(custom.slabThicknessMm, 12);
   assert.equal(custom.slabMode, "mip");
   assert.equal(custom.crossSectionSpacingMm, 2.5);
-  assert.equal(custom.archPointsMm.length, 3);
+  assert.deepEqual(custom.archPointsMm, [[20, 0, 5], [0, 20, 5], [-20, 0, 5]]);
 });
 
 test("readSettings rejects out-of-range and malformed inputs with SettingsError", () => {

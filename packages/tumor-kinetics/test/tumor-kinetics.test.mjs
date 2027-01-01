@@ -725,17 +725,31 @@ test('hollow ring cross-section measures outer envelope and reports hollowCenter
   assert.ok(morph.ranoW >= 23.5 && morph.ranoW <= 24.5);
 });
 
-test('committed container oracle fixture encodes verified PROTEAS P17a and P08 benchmarks', () => {
-  assert.equal(FIXTURE.hfDatasetCommit, '722f00b9f4ae6d369cf4597147be3176e5170ea8');
-  assert.equal(FIXTURE.cases.p17a.baselineTargetCount, 1);
-  assert.equal(FIXTURE.cases.p17a.baselineNonTargetCount, 2);
-  assert.equal(FIXTURE.cases.p17a.summary.recist1d.finalResponse, 'PD');
-  assert.equal(FIXTURE.cases.p17a.summary.rano2d.finalResponse, 'PD');
-  assert.equal(FIXTURE.cases.p17a.kinetics.modelSelection.selectedModel, 'logistic');
-  assert.equal(FIXTURE.cases.p08.baselineTargetCount, 3);
-  assert.equal(FIXTURE.cases.p08.summary.recist1d.finalResponse, 'PR');
-  assert.equal(FIXTURE.cases.p08.summary.rano2d.finalResponse, 'PR');
-  assert.equal(FIXTURE.cases.p08.summary.volumetricTarget.finalResponse, 'PR');
-  assert.equal(FIXTURE.gate3.reindexing48.maxLDiff48 <= 1e-9, true);
-  assert.equal(Math.abs(FIXTURE.gate3.anisoSheared.sliceSeparationMm - 1.0) < 1e-12, true);
+test('growth rates reconstruct the PROTEAS P17a and P08 visit volumes', () => {
+  const { p17a, p08 } = FIXTURE.cases;
+  for (const [subject, model] of [[p17a, 'logistic'], [p08, 'exponential']]) {
+    const { visits } = subject;
+    const days = visits.map((v) => v.day);
+    const volumes = visits.map((v) => v.totalMaskVolumeMl);
+    const result = analyzeGrowthKinetics(days, volumes);
+    assert.equal(result.modelSelection.selectedModel, model);
+    assert.equal(result.nonMonotonic, true);
+
+    // P17a grows overall and P08 shrinks, so the doubling time must keep its sign.
+    const doublings = Math.log2(volumes.at(-1) / volumes[0]);
+    const elapsed = days.at(-1) - days[0];
+    assert.ok(Math.abs(result.endpoint.vdtDays - elapsed / doublings) < 1e-9);
+    assert.equal(result.intervals.length, visits.length - 1);
+    for (const [i, interval] of result.intervals.entries()) {
+      const predicted = volumes[i] * Math.exp(interval.sgrPerDay * (days[i + 1] - days[i]));
+      assert.ok(Math.abs(predicted - volumes[i + 1]) < 1e-10, `visit ${i + 1} (${model})`);
+    }
+    if (model === 'logistic') {
+      // The reference validator checks these fitted parameters against SciPy.
+      const fit = result.models.logistic.params;
+      const reference = subject.kinetics.models.logistic.params;
+      assert.ok(Math.abs(fit.carryingCapacityMl - reference.carryingCapacityMl) < 0.01);
+      assert.ok(Math.abs(fit.ratePerDay - reference.ratePerDay) < 1e-5);
+    }
+  }
 });

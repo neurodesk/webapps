@@ -3,7 +3,6 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  APP,
   MODEL,
   OCCLUSION_GRID,
   SALIENCY_EXPORT_MAX_SIDE,
@@ -16,18 +15,7 @@ import {
 const examples = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"));
 const automation = JSON.parse(readFileSync(new URL("../automation.json", import.meta.url), "utf8"));
 
-test("app config is frozen and matches automation contract", () => {
-  assert.ok(Object.isFrozen(APP));
-  assert.equal(APP.id, "dermvit");
-  assert.equal(APP.title, "DermViT");
-  assert.equal(automation.app, APP.id);
-  assert.equal(automation.title, APP.title);
-  assert.equal(automation.defaultOperation, "classify");
-  assert.match(APP.version, /^\d+\.\d+\.\d{8}$/);
-});
-
 test("model config pins exact Hugging Face commit, size, sha256, and 7 HAM10000 classes", () => {
-  assert.ok(Object.isFrozen(MODEL));
   assert.equal(
     MODEL.url,
     "https://huggingface.co/sazio/skin-mole-vit-onnx/resolve/25be9e61a71125de9502648c1f6adceb7a882637/onnx/model_quantized.onnx",
@@ -62,12 +50,13 @@ test("examples are pinned with immutable URLs, sha256, and byte lengths", () => 
   }
 });
 
-test("readSettings validates backend and normalizes boolean flags", () => {
-  assert.deepEqual(readSettings(), {
-    backend: "auto",
-    colorConstancy: false,
-    computeSaliency: false,
-  });
+test("interactive and automated classification share defaults and supported backends", () => {
+  const { parameters } = automation.operations.classify;
+  const defaults = Object.fromEntries(Object.entries(parameters).map(([id, spec]) => [id, spec.default]));
+  assert.deepEqual(readSettings(), defaults);
+  for (const backend of parameters.backend.enum) {
+    assert.equal(readSettings({ backend }).backend, backend);
+  }
   assert.deepEqual(
     readSettings({ backend: "wasm", colorConstancy: true, computeSaliency: true }),
     { backend: "wasm", colorConstancy: true, computeSaliency: true },
@@ -115,6 +104,7 @@ test("buildProvenance records research-only disclaimer, model hash, and runtime 
 
   assert.equal(record.app, "dermvit");
   assert.equal(record.researchOnly, true);
+  assert.equal(record.app, automation.app);
   assert.match(record.disclaimer, /uncalibrated softmax scores/i);
   assert.equal(record.model.sha256, MODEL.sha256);
   assert.equal(record.runtime.backend, "wasm");

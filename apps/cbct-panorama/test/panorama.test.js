@@ -1,6 +1,8 @@
 // DOM-independent scientific unit tests for CBCT Panorama core engine.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import fixtures from "../../../test/example-fixtures/cbct-panorama.json" with { type: "json" };
+import { assertDentalPhantom } from "../../../test-utils/dental-phantom.mjs";
 import { decode as decodePng } from "fast-png";
 import { gunzipSync } from "node:zlib";
 import {
@@ -51,13 +53,8 @@ test("reference mandible arch matches buildMandibleCbctPhantomData ground truth"
   assert.equal(REFERENCE_MANDIBLE_ARCH_MM.length, 7);
 });
 
-test("isReferenceMandiblePhantom requires both exact filename and SHA-256", () => {
-  assert.equal(isReferenceMandiblePhantom(PHANTOM_FILENAME, PHANTOM_SHA256), true);
-  assert.equal(isReferenceMandiblePhantom("renamed-cbct.nii.gz", PHANTOM_SHA256), false);
-  assert.equal(
-    isReferenceMandiblePhantom(PHANTOM_FILENAME, "0".repeat(64)),
-    false,
-  );
+test("only the matching cbct-panorama fixture activates phantom defaults", () => {
+  assertDentalPhantom(fixtures[0], isReferenceMandiblePhantom);
 });
 
 test("generateMandibleCbctPhantom reconstructs curved MPR and orthogonal cross-sections", async () => {

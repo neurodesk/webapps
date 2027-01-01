@@ -6,18 +6,11 @@ const page = (attributes) => ({
   documentElement: { getAttribute: (name) => attributes[name] ?? null },
 })
 
-test('reads the catalogue that hosts the page, if any', () => {
-  assert.equal(hostingCatalog(page({ 'data-neurodesk-catalog': 'microscopy' })), 'microscopy')
-  assert.equal(hostingCatalog(page({})), null)
-})
-
-test('opens on NextBrain human hemispheres on the microscopy catalogue', () => {
-  assert.equal(initialSource(null, 'microscopy'), 'nextbrain')
-})
-
-test('opens on DANDI everywhere else', () => {
-  for (const catalogId of [null, 'neuro', 'preclinical', 'msk', 'unknown', 'toString']) {
-    assert.equal(initialSource(null, catalogId), 'dandi', String(catalogId))
+test('the hosting page selects NextBrain for microscopy and DANDI elsewhere', () => {
+  for (const catalog of [null, 'microscopy', 'neuro', 'preclinical', 'msk', 'unknown', 'toString']) {
+    const doc = page(catalog ? { 'data-neurodesk-catalog': catalog } : {})
+    const source = initialSource(null, hostingCatalog(doc))
+    assert.equal(source, catalog === 'microscopy' ? 'nextbrain' : 'dandi', String(catalog))
   }
 })
 

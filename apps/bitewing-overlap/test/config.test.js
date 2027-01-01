@@ -2,9 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  APP,
   DEFAULTS,
-  DISCLAIMER,
   SettingsError,
   buildDefaultContacts,
   buildPhantomPreset,
@@ -12,16 +10,6 @@ import {
   parseContactsJson,
   readSettings,
 } from "../src/config.js";
-
-test("app config is valid kebab-case and frozen", () => {
-  assert.match(APP.id, /^[a-z][a-z0-9-]*$/);
-  assert.equal(APP.id, "bitewing-overlap");
-  assert.ok(Object.isFrozen(APP));
-  assert.equal(
-    DISCLAIMER,
-    "Research and educational tool only; not a medical device or clinical diagnosis.",
-  );
-});
 
 test("readSettings returns defaults and accepts valid overrides", () => {
   const defaults = readSettings({});

@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { hemisphereOf, main, parseCommandLine } from '../src/cli.js';
+import { main, parseCommandLine } from '../src/cli.js';
 import { createHash } from 'node:crypto';
 import { analysisSpec, createJob, exportGiis, hrf, readAnalysisInputs, readGifti, readLossless, readOldSchoolHrf, runJob, writeLossless } from '../src/node.js';
 import { MODELS } from '../validation/example-inputs.mjs';
@@ -68,14 +68,6 @@ test('parseCommandLine reads an analysis, with the run files that follow --runs'
   assert.equal(parseCommandLine(['rc', 'm.json', 'out', '--runs', 'run1.gii', '--apertures', 'aps.mat', '--hrf', 'data/hrf_sub01.mat']).subjectHrf, 'data/hrf_sub01.mat');
   assert.equal(parseCommandLine(['rc', 'm.json', 'out', '--runs', 'run1.gii', '--apertures', 'aps.mat']).hemisphere, 'srf');
   assert.equal(parseCommandLine(['rc', 'm.json', 'out', '--runs', 'lh_run.gii', '--apertures', 'aps.mat', '--hemisphere', 'srf']).hemisphere, 'srf');
-});
-
-test('hemisphereOf reads lh, rh or bi from the start of the file name', () => {
-  assert.equal(hemisphereOf('/data/lh_uBars1.gii'), 'lh');
-  assert.equal(hemisphereOf('RH.run.gii'), 'rh');
-  assert.equal(hemisphereOf('bi_run.gii'), 'bi');
-  assert.equal(hemisphereOf('lhrun.gii'), 'srf');
-  assert.equal(hemisphereOf('sub-01_lh.gii'), 'lh');
 });
 
 test('parseCommandLine refuses incomplete or contradictory arguments', () => {

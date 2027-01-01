@@ -15,8 +15,6 @@ import {
 } from '../src/config.js';
 
 test('app config matches automation contract and shared parameter schema', async () => {
-  assert.equal(APP.id, 'vesselcharter');
-  assert.equal(APP.title, 'VesselCharter');
   const automation = JSON.parse(await readFile(new URL('../automation.json', import.meta.url), 'utf8'));
   assert.equal(automation.app, APP.id);
   assert.equal(automation.defaultOperation, 'characterize');

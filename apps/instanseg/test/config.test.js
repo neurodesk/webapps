@@ -1,9 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { APP, MAX_DISPLAY_LABELS, displayLabels, labelColormap, normalizeSettings, outputName } from "../src/config.js";
+import { MAX_DISPLAY_LABELS, displayLabels, labelColormap, normalizeSettings, outputName } from "../src/config.js";
 
-test("APP and normalizeSettings validate InstanSeg defaults and bounds", () => {
-  assert.equal(APP.id, "instanseg");
+test("normalizeSettings uses image calibration and enforces InstanSeg bounds", () => {
   const defaults = normalizeSettings({}, 0.5);
   assert.equal(defaults.pixelSize, 0.5);
   assert.equal(defaults.seedThreshold, 0.7);

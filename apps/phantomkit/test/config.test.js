@@ -1,26 +1,24 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { APP } from '../src/config.js';
+import automation from '../automation.json' with { type: 'json' };
 import { getPhantomSpec, listPhantomIds } from '@neurodesk/phantomkit';
 
-test('config exposes valid app metadata and pinned upstream commit', async () => {
-  const pkg = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
-  assert.equal(APP.id, 'phantomkit');
-  assert.equal(APP.title, 'PhantomKit');
-  assert.equal(APP.version, pkg.version);
-  assert.match(APP.upstreamCommit, /^[0-9a-f]{40}$/);
-  assert.deepEqual(listPhantomIds(), ['120E', 'SPIRIT', 'PET']);
-  for (const id of listPhantomIds()) {
-    assert.ok(getPhantomSpec(id).vials.length >= 5);
+test('each automated QA protocol resolves the right phantom and vial count', () => {
+  const { phantom } = automation.operations['run-qa'].parameters;
+  assert.deepEqual(new Set(phantom.enum), new Set(listPhantomIds()));
+  const expectedVials = { '120E': 25, SPIRIT: 21, PET: 5 };
+  for (const id of phantom.enum) {
+    const spec = getPhantomSpec(id);
+    assert.equal(spec.id, id);
+    assert.equal(spec.vials.length, expectedVials[id], id);
   }
 });
 
 test('examples.json entries align with automation.json contract', async () => {
   const examples = JSON.parse(await readFile(new URL('../examples.json', import.meta.url), 'utf8'));
-  const automation = JSON.parse(await readFile(new URL('../automation.json', import.meta.url), 'utf8'));
-  assert.ok(examples.length >= 3);
   const op = automation.operations['run-qa'];
+  assert.deepEqual(new Set(examples.map((ex) => ex.parameters.phantom)), new Set(op.parameters.phantom.enum));
   for (const ex of examples) {
     assert.ok(ex.files.length >= 1);
     for (const file of ex.files) {

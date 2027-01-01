@@ -1,48 +1,19 @@
 // DOM-independent unit tests for Dental Age configuration, validation, and strict phantom guard.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import fixtures from "../../../test/example-fixtures/dental-age.json" with { type: "json" };
+import { assertDentalPhantom } from "../../../test-utils/dental-phantom.mjs";
 import {
-  APP,
-  PHANTOM_SPEC,
   SettingsError,
-  TOOTH_FDIS,
   defaultTeethForSize,
   isVerifiedPediatricPhantom,
   mergeTeethOverrides,
   readSettings,
 } from "../src/config.js";
 
-test("app id is lowercase kebab-case and config is frozen", () => {
-  assert.equal(APP.id, "dental-age");
-  assert.match(APP.id, /^[a-z][a-z0-9-]*$/);
-  assert.ok(Object.isFrozen(APP));
-  assert.deepEqual(TOOTH_FDIS, ["31", "32", "33", "34", "35", "36", "37"]);
-});
-
-test("strict phantom guard requires BOTH exact filename AND exact SHA-256", () => {
-  assert.equal(
-    isVerifiedPediatricPhantom(PHANTOM_SPEC.filename, PHANTOM_SPEC.sha256),
-    true,
-  );
-  // Case-insensitive filename & path stripping allowed only when hash also matches
-  assert.equal(
-    isVerifiedPediatricPhantom("Synthetic-Pediatric-OPG.PNG", PHANTOM_SPEC.sha256.toUpperCase()),
-    true,
-  );
-  // Wrong filename with exact SHA-256 -> MUST NOT auto-apply
-  assert.equal(
-    isVerifiedPediatricPhantom("renamed-opg.png", PHANTOM_SPEC.sha256),
-    false,
-  );
-  // Exact filename with wrong SHA-256 -> MUST NOT auto-apply
-  assert.equal(
-    isVerifiedPediatricPhantom(PHANTOM_SPEC.filename, "0".repeat(64)),
-    false,
-  );
-  // Empty / non-string inputs -> false
-  assert.equal(isVerifiedPediatricPhantom("", PHANTOM_SPEC.sha256), false);
-  assert.equal(isVerifiedPediatricPhantom(PHANTOM_SPEC.filename, ""), false);
-  assert.equal(isVerifiedPediatricPhantom(null, undefined), false);
+test("only the matching dental-age fixture activates phantom defaults", () => {
+  const { name, sha256 } = assertDentalPhantom(fixtures[0], isVerifiedPediatricPhantom);
+  assert.equal(isVerifiedPediatricPhantom("scans/" + name.toUpperCase(), sha256.toUpperCase()), true);
 });
 
 test("readSettings validates sex, chronological age, and third molar parameters", () => {
@@ -79,6 +50,7 @@ test("readSettings validates sex, chronological age, and third molar parameters"
 
 test("mergeTeethOverrides updates stages and caliper lengths cleanly", () => {
   const base = defaultTeethForSize(840, 420);
+  assert.deepEqual(Object.keys(base), ["31", "32", "33", "34", "35", "36", "37"]);
   const merged = mergeTeethOverrides(
     base,
     JSON.stringify({

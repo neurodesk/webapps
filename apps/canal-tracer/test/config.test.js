@@ -1,10 +1,10 @@
 // DOM-independent unit tests for Mandibular Canal Tracer config & validation.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import fixtures from "../../../test/example-fixtures/canal-tracer.json" with { type: "json" };
+import { assertDentalPhantom } from "../../../test-utils/dental-phantom.mjs";
 import {
-  APP,
   SettingsError,
-  VERIFIED_PHANTOM,
   isVerifiedMandiblePhantom,
   parsePoint3Mm,
   readSettings,
@@ -12,33 +12,9 @@ import {
   resolveSeedsForSide,
 } from "../src/config.js";
 
-test("app config is frozen with kebab-case id and disclaimer", () => {
-  assert.match(APP.id, /^[a-z][a-z0-9-]*$/);
-  assert.ok(Object.isFrozen(APP));
-  assert.equal(
-    APP.disclaimer,
-    "Research and educational tool only; not a medical device or clinical diagnosis.",
-  );
-});
-
-test("verified phantom check requires BOTH exact filename and exact SHA-256", () => {
-  assert.equal(
-    isVerifiedMandiblePhantom(VERIFIED_PHANTOM.filename, VERIFIED_PHANTOM.sha256),
-    true,
-  );
-  assert.equal(
-    isVerifiedMandiblePhantom(VERIFIED_PHANTOM.filename, VERIFIED_PHANTOM.sha256.toUpperCase()),
-    true,
-  );
-  assert.equal(
-    isVerifiedMandiblePhantom("patient-cbct.nii.gz", VERIFIED_PHANTOM.sha256),
-    false,
-  );
-  assert.equal(
-    isVerifiedMandiblePhantom(VERIFIED_PHANTOM.filename, "0".repeat(64)),
-    false,
-  );
-  assert.equal(isVerifiedMandiblePhantom("", ""), false);
+test("only the matching canal-tracer fixture activates phantom defaults", () => {
+  const { name, sha256 } = assertDentalPhantom(fixtures[0], isVerifiedMandiblePhantom);
+  assert.equal(isVerifiedMandiblePhantom(name, sha256.toUpperCase()), true);
 });
 
 test("referenceSeedsForSide returns fresh coordinate copies for right and left", () => {

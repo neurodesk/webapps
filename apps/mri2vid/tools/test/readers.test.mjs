@@ -52,45 +52,38 @@ function assertAffine(actual, golden, label, tol = 1e-4) {
 }
 
 const readersPath = path.join(GOLDEN, 'readers.json');
-const haveGolden = fs.existsSync(readersPath);
+// Run tools/generate_test_fixtures.sh before testing this file directly.
+const golden = JSON.parse(fs.readFileSync(readersPath, 'utf8'));
 
-test('reader goldens present', () => {
-  assert.ok(haveGolden, 'Run tools/gen_phantom.py first');
+test('nifti grayscale (.nii)', async () => {
+  const vol = await readNifti(readAB(path.join(PHANTOM, 'nifti_gray.nii')), 'nifti_gray.nii');
+  assertArrayEqual(vol.data, loadGoldenArray(golden.nifti_gray.array), 'nifti_gray');
+  assertAffine(vol.affine, golden.nifti_gray.affine, 'nifti_gray');
 });
 
-if (haveGolden) {
-  const golden = JSON.parse(fs.readFileSync(readersPath, 'utf8'));
+test('nifti grayscale (.nii.gz)', async () => {
+  const vol = await readNifti(readAB(path.join(PHANTOM, 'nifti_gray.nii.gz')), 'nifti_gray.nii.gz');
+  assertArrayEqual(vol.data, loadGoldenArray(golden.nifti_gray.array), 'nifti_gray_gz');
+});
 
-  test('nifti grayscale (.nii)', async () => {
-    const vol = await readNifti(readAB(path.join(PHANTOM, 'nifti_gray.nii')), 'nifti_gray.nii');
-    assertArrayEqual(vol.data, loadGoldenArray(golden.nifti_gray.array), 'nifti_gray');
-    assertAffine(vol.affine, golden.nifti_gray.affine, 'nifti_gray');
-  });
+test('nifti RGB (.nii)', async () => {
+  const vol = await readNifti(readAB(path.join(PHANTOM, 'nifti_rgb.nii')), 'nifti_rgb.nii');
+  assert.equal(vol.channels, 3);
+  assertArrayEqual(vol.data, loadGoldenArray(golden.nifti_rgb.array), 'nifti_rgb');
+  assertAffine(vol.affine, golden.nifti_rgb.affine, 'nifti_rgb');
+});
 
-  test('nifti grayscale (.nii.gz)', async () => {
-    const vol = await readNifti(readAB(path.join(PHANTOM, 'nifti_gray.nii.gz')), 'nifti_gray.nii.gz');
-    assertArrayEqual(vol.data, loadGoldenArray(golden.nifti_gray.array), 'nifti_gray_gz');
-  });
+test('mgz grayscale', async () => {
+  const vol = await readMgz(readAB(path.join(PHANTOM, 'vol.mgz')), 'vol.mgz');
+  assertArrayEqual(vol.data, loadGoldenArray(golden.mgz.array), 'mgz', 1e-4);
+  assertAffine(vol.affine, golden.mgz.affine, 'mgz', 1e-3);
+});
 
-  test('nifti RGB (.nii)', async () => {
-    const vol = await readNifti(readAB(path.join(PHANTOM, 'nifti_rgb.nii')), 'nifti_rgb.nii');
-    assert.equal(vol.channels, 3);
-    assertArrayEqual(vol.data, loadGoldenArray(golden.nifti_rgb.array), 'nifti_rgb');
-    assertAffine(vol.affine, golden.nifti_rgb.affine, 'nifti_rgb');
-  });
-
-  test('mgz grayscale', async () => {
-    const vol = await readMgz(readAB(path.join(PHANTOM, 'vol.mgz')), 'vol.mgz');
-    assertArrayEqual(vol.data, loadGoldenArray(golden.mgz.array), 'mgz', 1e-4);
-    assertAffine(vol.affine, golden.mgz.affine, 'mgz', 1e-3);
-  });
-
-  test('dicom RGB series', async () => {
-    const files = fs.readdirSync(path.join(PHANTOM, 'dicom_rgb'))
-      .filter((n) => n.toLowerCase().endsWith('.dcm'))
-      .map((n) => ({ name: n, buffer: readAB(path.join(PHANTOM, 'dicom_rgb', n)) }));
-    const vol = await readDicomSeries(files, { convertDicom });
-    assert.equal(vol.channels, 3);
-    assertArrayEqual(vol.data, loadGoldenArray(golden.dicom_rgb.array), 'dicom_rgb');
-  });
-}
+test('dicom RGB series', async () => {
+  const files = fs.readdirSync(path.join(PHANTOM, 'dicom_rgb'))
+    .filter((n) => n.toLowerCase().endsWith('.dcm'))
+    .map((n) => ({ name: n, buffer: readAB(path.join(PHANTOM, 'dicom_rgb', n)) }));
+  const vol = await readDicomSeries(files, { convertDicom });
+  assert.equal(vol.channels, 3);
+  assertArrayEqual(vol.data, loadGoldenArray(golden.dicom_rgb.array), 'dicom_rgb');
+});

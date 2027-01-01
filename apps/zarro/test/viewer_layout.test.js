@@ -11,10 +11,6 @@ import {
   viewerLayoutConfig,
 } from '../src/viewer_layout.ts'
 
-test('NVSlide axial focus is the startup layout', () => {
-  assert.equal(DEFAULT_LAYOUT_ID, LAYOUT_PRESET.NVSLIDE_AXIAL_FOCUS)
-})
-
 test('equal slices uses three horizontal thirds without a render tile', () => {
   const layout = viewerLayoutConfig(LAYOUT_PRESET.EQUAL_SLICES)
 
@@ -41,8 +37,8 @@ test('vertical equal slices use the stock equal-size column layout', () => {
   })
 })
 
-test('NVSlide axial focus is a renderer layout with a valid NiiVue standby', () => {
-  const layout = viewerLayoutConfig(LAYOUT_PRESET.NVSLIDE_AXIAL_FOCUS)
+test('the startup layout renders axial focus with an axial NiiVue standby', () => {
+  const layout = viewerLayoutConfig(DEFAULT_LAYOUT_ID)
 
   assert.equal(layout.kind, 'nvslide')
   assert.equal(layout.arrangement, 'axial-focus')

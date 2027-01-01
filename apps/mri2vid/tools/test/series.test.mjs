@@ -26,59 +26,52 @@ function headersFrom(dir) {
     .map((n) => readDicomHeader(readAB(path.join(dir, n)), n));
 }
 
-const haveData = fs.existsSync(path.join(PHANTOM, 'dicom_single'));
+// Run tools/generate_test_fixtures.sh before testing this file directly.
+test('groups two series and picks the T1', () => {
+  const headers = [
+    ...headersFrom(path.join(PHANTOM, 'dicom_single')),
+    ...headersFrom(path.join(PHANTOM, 'dicom_rgb')),
+  ];
+  const { series, defaultIndex } = groupSeries(headers);
+  assert.equal(series.length, 2, 'should group into 2 series');
 
-test('phantom present', () => {
-  assert.ok(haveData, 'Run tools/gen_phantom.py first');
+  const t1 = series.find((s) => s.classification.label === 't1');
+  const color = series.find((s) => s.classification.label === 'color');
+  assert.ok(t1, 'T1 series should be labeled t1');
+  assert.ok(color, 'RGB series should be labeled color');
+
+  assert.equal(series[defaultIndex].classification.label, 't1',
+    'default pick should be the T1 series');
+  assert.equal(t1.files.length, 5);
+  assert.equal(color.isColor, true);
 });
 
-if (haveData) {
-  test('groups two series and picks the T1', () => {
-    const headers = [
-      ...headersFrom(path.join(PHANTOM, 'dicom_single')),
-      ...headersFrom(path.join(PHANTOM, 'dicom_rgb')),
-    ];
-    const { series, defaultIndex } = groupSeries(headers);
-    assert.equal(series.length, 2, 'should group into 2 series');
-
-    const t1 = series.find((s) => s.classification.label === 't1');
-    const color = series.find((s) => s.classification.label === 'color');
-    assert.ok(t1, 'T1 series should be labeled t1');
-    assert.ok(color, 'RGB series should be labeled color');
-
-    assert.equal(series[defaultIndex].classification.label, 't1',
-      'default pick should be the T1 series');
-    assert.equal(t1.files.length, 5);
-    assert.equal(color.isColor, true);
+test('groups a compressed series like its uncompressed original', async () => {
+  const dir = path.join(PHANTOM, 'dicom_rle');
+  const records = fs.readdirSync(dir).map((name) => ({ name, path: path.join(dir, name) }));
+  const { sources, unreadable } = await discoverSources(records, {
+    readPrefix: async (record, bytes) => readAB(record.path).slice(0, bytes),
   });
+  assert.equal(unreadable, 0);
+  assert.equal(sources.length, 1);
+  assert.equal(sources[0].kind, 'dicom-series');
+  assert.equal(sources[0].sliceCount, 5);
+  assert.equal(sources[0].classification.label, 't1');
+});
 
-  test('groups a compressed series like its uncompressed original', async () => {
-    const dir = path.join(PHANTOM, 'dicom_rle');
-    const records = fs.readdirSync(dir).map((name) => ({ name, path: path.join(dir, name) }));
-    const { sources, unreadable } = await discoverSources(records, {
-      readPrefix: async (record, bytes) => readAB(record.path).slice(0, bytes),
-    });
-    assert.equal(unreadable, 0);
-    assert.equal(sources.length, 1);
-    assert.equal(sources[0].kind, 'dicom-series');
-    assert.equal(sources[0].sliceCount, 5);
-    assert.equal(sources[0].classification.label, 't1');
-  });
+test('classifier basics', () => {
+  assert.equal(classifySeries({
+    seriesDescription: 'T2 FLAIR', isColor: false, sliceCount: 40,
+    physics: { inversionTime: 2500, echoTime: 90, repetitionTime: 9000 },
+  }).label, 'flair');
 
-  test('classifier basics', () => {
-    assert.equal(classifySeries({
-      seriesDescription: 'T2 FLAIR', isColor: false, sliceCount: 40,
-      physics: { inversionTime: 2500, echoTime: 90, repetitionTime: 9000 },
-    }).label, 'flair');
+  assert.equal(classifySeries({
+    seriesDescription: 'AAHead_Scout', isColor: false, sliceCount: 3,
+    physics: {},
+  }).label, 'localizer');
 
-    assert.equal(classifySeries({
-      seriesDescription: 'AAHead_Scout', isColor: false, sliceCount: 3,
-      physics: {},
-    }).label, 'localizer');
-
-    assert.equal(classifySeries({
-      seriesDescription: 'ep2d_diff_tra', isColor: false, sliceCount: 60,
-      physics: { echoTime: 90, repetitionTime: 5000 },
-    }).label, 'dwi');
-  });
-}
+  assert.equal(classifySeries({
+    seriesDescription: 'ep2d_diff_tra', isColor: false, sliceCount: 60,
+    physics: { echoTime: 90, repetitionTime: 5000 },
+  }).label, 'dwi');
+});

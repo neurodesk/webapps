@@ -1,17 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import fs from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
 import {
   analyzeCardiacCine,
   parseGeometry,
   resolveLabels,
   computeApexToBaseNormal,
 } from "../src/index.js";
-
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const FIXTURE_PATH = path.join(__dirname, "fixtures", "cardiac-cine-oracle-reference.json");
 
 function buildAnnulusMask({
   nx = 64,
@@ -322,18 +316,21 @@ test("PER/PFR enforces periodic vs non-periodic boundary handling and prevents p
     });
   };
 
+  // Frames 4 and 6 contain 893 and 707 voxels of 0.1 mL each. The rising
+  // slope is symmetric, ending with 93 voxels in one step for the partial scan.
+  const peakRate = (893 - 707) * 0.1 / (2 * 0.05);
   const full = makeCurve(20, 20, 0.05, 60);
   const partial = makeCurve(20, 16, 0.05, 60);
   const noDt = makeCurve(20, 20, null, 60);
 
   assert.equal(full.dynamics.available, true);
   assert.equal(full.dynamics.periodicWrapped, true);
-  assert.ok(Math.abs(full.dynamics.perMlS - 186) < 2);
-  assert.ok(Math.abs(full.dynamics.pfrMlS - 186) < 2);
+  assert.ok(Math.abs(full.dynamics.perMlS - peakRate) < 1e-9);
+  assert.ok(Math.abs(full.dynamics.pfrMlS - peakRate) < 1e-9);
 
   assert.equal(partial.dynamics.available, true);
   assert.equal(partial.dynamics.periodicWrapped, false);
-  assert.ok(partial.dynamics.pfrMlS < 195);
+  assert.ok(Math.abs(partial.dynamics.pfrMlS - peakRate) < 1e-9);
   assert.ok(partial.warnings.some((w) => w.includes("non-periodic")));
 
   // Never derives dt from heartRateBpm alone, and ignores implausible pixdim[4] > 5.0 s
@@ -400,22 +397,6 @@ test("input validation rejects malformed masks, static volumes, and invalid para
     () => analyzeCardiacCine({ maskData: staticMask, dims: [4, 4, 1, 2], affine: eye, myocardialDensity: 2.5 }),
     /Myocardial density/
   );
-});
-
-test("frozen container oracle reference fixture records all 4 passing gates", () => {
-  const fixture = JSON.parse(fs.readFileSync(FIXTURE_PATH, "utf8"));
-  assert.equal(fixture.app, "cardiac-cine");
-  assert.equal(fixture.gates.gate1_mouse.passed, true);
-  assert.ok(fixture.gates.gate1_mouse.maxScalarDiff < 1e-11);
-  assert.equal(fixture.gates.gate1_mouse.edvUl, 74.67);
-  assert.equal(fixture.gates.gate1_mouse.holesFilledEd, 40);
-  assert.equal(fixture.gates.gate2_sunnybrook.passed, true);
-  assert.ok(fixture.gates.gate2_sunnybrook.maxScalarDiff < 1e-11);
-  assert.equal(fixture.gates.gate2_sunnybrook.pairedEndoSlices, 8);
-  assert.equal(fixture.gates.gate3_phantoms.passed, true);
-  assert.equal(fixture.gates.gate3_phantoms.ahaInvarianceCombinationsPassed, 24);
-  assert.equal(fixture.gates.gate3_phantoms.incompletePeriodicWrapped, false);
-  assert.equal(fixture.gates.gate4_contracts.passed, true);
 });
 
 test("automatic ED/ES skips partially contoured mid-slice and stray-blob frames instead of yielding bogus ~95% EF", () => {

@@ -244,6 +244,7 @@ test('report escapes CSV cells and structures provenance', () => {
   assert.match(mCsv, /SNA,SNA,,82\.123,deg,,82,2,0\.06,within-1sd,/);
   const prov = buildProvenanceReport({ app: 'ceph-tracer', version: '0.1.20261211', imageWidth: 512, imageHeight: 512 });
   assert.equal(prov.schema, 'neurodesk-dental-report-v1');
+  assert.equal(prov.disclaimer, 'Research and educational tool only; not a medical device or clinical diagnosis.');
   assert.ok(!('inputs' in prov));
   const inputs = {
     upper: { name: 'upper-1992.stl', sha256: 'eaab95af5ee3cd70c9a88ef964b5db242f82778d820724a18f52e15ad35c4adf' },

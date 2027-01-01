@@ -405,12 +405,11 @@ test('cohort builder ignores manual sidebar minAge/maxAge for verbatim Circe JSO
   assert.match(resBounded.sql, /BETWEEN 20 AND 65/);
 });
 
-test('privacy formatters, SCCS and meta-calibration preserve 4-decimal p-values and raw year/ID columns', async () => {
+test('privacy formatters, SCCS and meta-calibration preserve 4-decimal p-values and raw year columns', async () => {
   assert.equal(formatOmopTableCell(1908, 'min_yob'), '1908');
   assert.equal(formatOmopTableCell(2024, 'max_yob'), '2024');
   assert.equal(formatOmopTableCell(1975, 'index_year'), '1975');
   assert.equal(formatOmopTableCell(40498.7, 'person_years'), '40,498.70');
-  assert.equal(formatOmopTableCell(1234.5, 'person_id'), '1234.50');
   assert.equal(formatOmopTableCell(12, 'rate', { fixedDecimals: true }), '12.00');
   assert.equal(formatNumber(1234.5, 2, { fixed: true, group: true }), '1,234.50');
   assert.equal(formatPValue(0.00001), '<0.0001');

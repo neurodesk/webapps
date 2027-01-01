@@ -1,21 +1,25 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import fixtures from "../../../test/example-fixtures/arch-analysis.json" with { type: "json" };
 import {
   DEFAULT_TOOTH_WIDTHS_MM,
   isVerifiedArchPhantom,
-  PHANTOM_GUARDS,
   validateToothWidths,
 } from "../src/config.js";
 
-test("phantom guard requires exact name and SHA-256 and tooth widths reject out-of-range values", () => {
-  assert.equal(
-    isVerifiedArchPhantom("upper", PHANTOM_GUARDS.upper.name, PHANTOM_GUARDS.upper.sha256),
-    true,
-  );
-  assert.equal(
-    isVerifiedArchPhantom("upper", "renamed.stl", PHANTOM_GUARDS.upper.sha256),
-    false,
-  );
+test("each fixture is recognized only for the correct arch and matching content", () => {
+  const [pair] = fixtures;
+  const upper = pair.files.find((file) => file.role === "upper");
+  const lower = pair.files.find((file) => file.role === "lower");
+  for (const [file, other] of [[upper, lower], [lower, upper]]) {
+    assert.equal(isVerifiedArchPhantom(file.role, file.name, file.sha256), true);
+    assert.equal(isVerifiedArchPhantom(other.role, file.name, file.sha256), false);
+    assert.equal(isVerifiedArchPhantom(file.role, other.name, file.sha256), false);
+    assert.equal(isVerifiedArchPhantom(file.role, file.name, other.sha256), false);
+  }
+});
+
+test("tooth widths accept the reference values and reject zero", () => {
   const valid = validateToothWidths(DEFAULT_TOOTH_WIDTHS_MM);
   assert.equal(valid["11"], 8.6);
   assert.throws(() => validateToothWidths({ ...DEFAULT_TOOTH_WIDTHS_MM, 11: 0 }), /between 2 and 20/);

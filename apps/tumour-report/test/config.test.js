@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import automation from "../automation.json" with { type: "json" };
 import {
-  APP,
   TUMOUR_TYPE_LABELS,
   brainColormap,
   formatRegionName,
@@ -16,9 +16,9 @@ import {
   tumourColormap,
 } from "../src/config.js";
 
-test("APP identity and tumour types are defined", () => {
-  assert.equal(APP.id, "tumour-report");
-  assert.equal(APP.title, "Brain Tumour Report");
+test("every tumour type offered by automation has the corresponding T1c label", () => {
+  const types = automation.operations.analyze.parameters.tumourType.enum;
+  assert.deepEqual(new Set(Object.keys(TUMOUR_TYPE_LABELS)), new Set(types));
   assert.equal(TUMOUR_TYPE_LABELS.glioblastoma, "Glioblastoma (T1c)");
   assert.equal(TUMOUR_TYPE_LABELS.meningioma, "Meningioma (T1c)");
   assert.equal(TUMOUR_TYPE_LABELS.metastasis, "Brain metastasis (T1c)");

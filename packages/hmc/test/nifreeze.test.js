@@ -90,8 +90,10 @@ test("the GP module uses the float64 b0 median and its reduced registration mask
 });
 
 test("visit order and registration argv are reproducible and record an explicit ANTs seed", async () => {
-  assert.deepEqual(nifreezeOrder(8, 1234), nifreezeOrder(8, 1234));
-  assert.deepEqual([...nifreezeOrder(8, 1234)].sort((a, b) => a - b), [0, 1, 2, 3, 4, 5, 6, 7]);
+  const order = nifreezeOrder(8, 1234);
+  assert.notDeepEqual(nifreezeOrder(8, 4321), order);
+  assert.deepEqual(nifreezeOrder(8, 1234), order);
+  assert.deepEqual([...order].sort((a, b) => a - b), [0, 1, 2, 3, 4, 5, 6, 7]);
   const hmc = await loadHmcNode();
   const args = hmc.nifreezeArguments(1234);
   assert.deepEqual(args.slice(-2), ["--random-seed", "1234"]);

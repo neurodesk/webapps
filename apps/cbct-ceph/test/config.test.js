@@ -1,35 +1,16 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import fixtures from "../../../test/example-fixtures/cbct-ceph.json" with { type: "json" };
+import { assertDentalPhantom } from "../../../test-utils/dental-phantom.mjs";
 import {
-  APP,
-  PHANTOM_FILENAME,
-  PHANTOM_SHA256,
   SettingsError,
   isVerifiedSkullPhantom,
   readSettings,
 } from "../src/config.js";
 
-test("APP metadata matches cbct-ceph package and automation contract", () => {
-  assert.equal(APP.id, "cbct-ceph");
-  assert.equal(APP.title, "CBCT-to-Ceph");
-  assert.match(APP.version, /^\d+\.\d+\.\d{8}$/);
-  assert.match(APP.disclaimer, /not a medical device/i);
-});
-
-test("strict phantom guard requires BOTH exact filename and SHA-256 digest", () => {
-  assert.equal(isVerifiedSkullPhantom(PHANTOM_FILENAME, PHANTOM_SHA256), true);
-  assert.equal(isVerifiedSkullPhantom("SYNTHETIC-CBCT-SKULL.NII.GZ", PHANTOM_SHA256.toUpperCase()), true);
-  // Wrong filename with right sha256 -> false
-  assert.equal(isVerifiedSkullPhantom("patient-skull.nii.gz", PHANTOM_SHA256), false);
-  // Right filename with wrong sha256 -> false
-  assert.equal(
-    isVerifiedSkullPhantom(
-      PHANTOM_FILENAME,
-      "0000000000000000000000000000000000000000000000000000000000000000",
-    ),
-    false,
-  );
-  assert.equal(isVerifiedSkullPhantom("", ""), false);
+test("only the matching cbct-ceph fixture activates phantom defaults", () => {
+  const { name, sha256 } = assertDentalPhantom(fixtures[0], isVerifiedSkullPhantom);
+  assert.equal(isVerifiedSkullPhantom(name.toUpperCase(), sha256.toUpperCase()), true);
 });
 
 test("readSettings returns scientific defaults and validates bounds", () => {

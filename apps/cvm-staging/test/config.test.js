@@ -1,11 +1,10 @@
 // DOM-independent configuration and strict phantom guard unit tests.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import fixtures from "../../../test/example-fixtures/cvm-staging.json" with { type: "json" };
+import { assertDentalPhantom } from "../../../test-utils/dental-phantom.mjs";
 import { readFileSync } from "node:fs";
-import { regressionFixtures } from "../../../test-utils/example-fixtures.mjs";
 import {
-  APP,
-  LANDMARK_IDS,
   PINNED_EXAMPLE,
   SettingsError,
   defaultLandmarksForSize,
@@ -21,11 +20,9 @@ const examples = JSON.parse(
   readFileSync(new URL("../examples.json", import.meta.url), "utf8"),
 );
 
-test("app config is frozen and defines 13 C2–C4 landmarks", () => {
-  assert.ok(Object.isFrozen(APP));
-  assert.equal(APP.id, "cvm-staging");
-  assert.equal(LANDMARK_IDS.length, 13);
-  assert.deepEqual(LANDMARK_IDS, [
+test("the C2–C4 template places all landmarks inside the image and round-trips as overrides", () => {
+  const lm = defaultLandmarksForSize(640, 480);
+  assert.deepEqual(Object.keys(lm), [
     "C2p",
     "C2m",
     "C2a",
@@ -40,29 +37,17 @@ test("app config is frozen and defines 13 C2–C4 landmarks", () => {
     "C4m",
     "C4la",
   ]);
+  assert.deepEqual(readSettings({ landmarksJson: JSON.stringify(lm) }).landmarkOverrides, lm);
+  for (const pt of Object.values(lm)) {
+    assert.ok(pt.x >= 0 && pt.x < 640);
+    assert.ok(pt.y >= 0 && pt.y < 480);
+  }
 });
 
-test("strict phantom guard requires BOTH exact filename and exact SHA-256", () => {
-  assert.equal(
-    matchesPinnedExample(PINNED_EXAMPLE.filename, PINNED_EXAMPLE.sha256),
-    true,
-  );
-  assert.equal(
-    matchesPinnedExample("SYNTHETIC-CVM-CEPH.PNG", PINNED_EXAMPLE.sha256.toUpperCase()),
-    true,
-  );
-  // Same SHA-256 but different filename -> must NOT auto-apply
-  assert.equal(
-    matchesPinnedExample("patient-ceph.png", PINNED_EXAMPLE.sha256),
-    false,
-  );
-  // Same filename but different SHA-256 -> must NOT auto-apply
-  assert.equal(
-    matchesPinnedExample(PINNED_EXAMPLE.filename, "0".repeat(64)),
-    false,
-  );
-  assert.equal(matchesPinnedExample("", PINNED_EXAMPLE.sha256), false);
-  assert.equal(matchesPinnedExample(PINNED_EXAMPLE.filename, ""), false);
+test("only the matching cvm-staging fixture activates phantom defaults", () => {
+  const { name, sha256, bytes } = assertDentalPhantom(fixtures[0], matchesPinnedExample);
+  assert.equal(matchesPinnedExample(" " + name.toUpperCase() + " ", sha256.toUpperCase()), true);
+  assert.equal(bytes, PINNED_EXAMPLE.bytes);
 });
 
 test("the public menu opens with Aariz and excludes the CVM regression phantom", () => {
@@ -73,14 +58,6 @@ test("the public menu opens with Aariz and excludes the CVM regression phantom",
   }
 });
 
-test("the test-only CVM fixture matches the pinned phantom metadata", () => {
-  const [phantom] = regressionFixtures(APP.id);
-  const [file] = phantom.files;
-  assert.equal(file.name, PINNED_EXAMPLE.filename);
-  assert.equal(file.sha256, PINNED_EXAMPLE.sha256);
-  assert.equal(file.bytes, PINNED_EXAMPLE.bytes);
-});
-
 test("automation omits defaults on optional calibration overrides", () => {
   const params = automation.operations.analyze.parameters;
   assert.equal("default" in params.pixelsPerMm, false);
@@ -88,15 +65,6 @@ test("automation omits defaults on optional calibration overrides", () => {
   assert.equal("default" in params.rulerP1, false);
   assert.equal("default" in params.rulerP2, false);
   assert.equal("default" in params.landmarksJson, false);
-});
-
-test("defaultLandmarksForSize stays strictly within image bounds", () => {
-  const lm = defaultLandmarksForSize(640, 480);
-  assert.equal(Object.keys(lm).length, 13);
-  for (const pt of Object.values(lm)) {
-    assert.ok(pt.x >= 0 && pt.x < 640);
-    assert.ok(pt.y >= 0 && pt.y < 480);
-  }
 });
 
 test("readSettings validates sex, clinicianStage, thresholds, ruler, and landmark overrides", () => {

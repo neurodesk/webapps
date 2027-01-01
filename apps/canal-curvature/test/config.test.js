@@ -2,9 +2,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  APP,
-  DEFAULTS,
-  LANDMARK_DEFS,
   SCHNEIDER_BANDS,
   SCHNEIDER_BAND_EXTENSION_NOTE,
   SettingsError,
@@ -12,20 +9,9 @@ import {
   readSettings,
 } from "../src/config.js";
 
-test("app config is frozen with lowercase kebab-case id and disclaimer", () => {
-  assert.match(APP.id, /^[a-z][a-z0-9-]*$/);
-  assert.ok(Object.isFrozen(APP));
-  assert.equal(
-    APP.disclaimer,
-    "Research and educational tool only; not a medical device or clinical diagnosis.",
-  );
-  assert.equal(LANDMARK_DEFS.length, 6);
-});
-
-test("readSettings returns frozen defaults and parses valid tooth notations", () => {
+test("readSettings returns defaults and parses valid tooth notations", () => {
   const defaults = readSettings({});
-  assert.ok(Object.isFrozen(defaults));
-  assert.equal(defaults.knownFileLengthMm, DEFAULTS.knownFileLengthMm);
+  assert.equal(defaults.knownFileLengthMm, 21);
   assert.equal(defaults.pixelsPerMm, 0);
   assert.equal(defaults.notation, "fdi");
   assert.equal(defaults.toothFdi, null);

@@ -2,21 +2,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  APP,
-  DEFAULTS,
-  LANDMARK_SPECS,
   SettingsError,
   buildDefaultLandmarks,
   readSettings,
 } from "../src/config.js";
-
-test("app id is lowercase kebab-case and config is frozen", () => {
-  assert.match(APP.id, /^[a-z][a-z0-9-]*$/);
-  assert.equal(APP.id, "bone-level");
-  assert.ok(Object.isFrozen(APP));
-  assert.ok(Object.isFrozen(DEFAULTS));
-  assert.equal(LANDMARK_SPECS.length, 8);
-});
 
 test("readSettings returns defaults and accepts valid dental notations and FDI teeth", () => {
   const def = readSettings({});
@@ -88,9 +77,14 @@ test("readSettings parses valid landmarksJson override", () => {
 });
 
 test("buildDefaultLandmarks places 6 core markers inside image dimensions", () => {
-  const pts = buildDefaultLandmarks(512, 512);
+  const pts = buildDefaultLandmarks(800, 400);
+  assert.deepEqual(readSettings({ landmarksJson: JSON.stringify(pts) }).landmarksOverride, pts);
   for (const key of ["M_CEJ", "M_CREST", "M_APEX", "D_CEJ", "D_CREST", "D_APEX"]) {
-    assert.ok(pts[key].x > 0 && pts[key].x < 512);
-    assert.ok(pts[key].y > 0 && pts[key].y < 512);
+    assert.ok(pts[key].x > 0 && pts[key].x < 800);
+    assert.ok(pts[key].y > 0 && pts[key].y < 400);
+  }
+  for (const side of ["M", "D"]) {
+    assert.ok(pts[side + "_CEJ"].y < pts[side + "_CREST"].y);
+    assert.ok(pts[side + "_CREST"].y < pts[side + "_APEX"].y);
   }
 });

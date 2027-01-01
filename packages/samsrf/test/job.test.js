@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as samsrf from '../src/node.js';
-import { MODELS, TOTAL_VERTICES, jobSpec, loadExample, runWhole } from '../validation/example-inputs.mjs';
+import { MODELS, jobSpec, loadExample, runWhole } from '../validation/example-inputs.mjs';
 import { giftiRun } from './fixtures.js';
 
-// The web app's example files (apps/samsrf/examples.json, downloaded flat into one folder).
+// The web app's bars-fsaverage5 example contains two runs on the complete
+// fsaverage5 hemisphere. The native-resolution parity data uses six runs.
+const TOTAL_VERTICES = 10242;
 const dir = process.env.SAMSRF_WEBAPP_EXAMPLE_DIR;
 const exampleTest = dir ? test : test.skip;
 
@@ -55,7 +57,7 @@ test('single precision averages the global signal in single and refuses CF Gauss
 
 let example;
 function loaded() {
-  example ??= loadExample(dir);
+  example ??= loadExample(dir, { runs: 2 });
   return example;
 }
 
@@ -76,7 +78,9 @@ exampleTest('the reverse-correlation job runs in shards and merges into every ve
     const r2 = maps.data.subarray(0, TOTAL_VERTICES);
     const fitted = Array.from(roi).filter((vertex) => r2[vertex] > 0);
     assert.ok(fitted.length > 32, `${fitted.length} vertices with R^2 > 0`);
-    assert.equal(r2[TOTAL_VERTICES - 1], 0, 'vertices outside the ROI stay zero');
+    const selected = new Set(roi);
+    assert.equal(r2.findIndex((value, vertex) => !selected.has(vertex) && value !== 0), -1,
+      'vertices outside the ROI stay zero');
     const files = samsrf.exportGiis(maps, `lh_${job.modelName}${job.outSuffix}`);
     assert.deepEqual(files.map((file) => file.name).slice(0, 3), ['lh_pRF_Rcp_pol.gii', 'lh_pRF_Rcp_ecc.gii', 'lh_pRF_Rcp_r^2.gii']);
     assert.throws(() => job.merge([job.run(0, 10)]), /cover 10 of 64/);
