@@ -52,10 +52,10 @@ The demo FLAIR comes from the pinned upstream commit; override its URL using
 
 ## Reproduce the model conversion
 
-Use Python 3.10 and an isolated environment:
+Use an isolated Python 3.11 environment for the converter.
 
 ```sh
-python3 -m venv .venv
+python3.11 -m venv .venv
 .venv/bin/pip install -r apps/synthsr/scripts/requirements-convert.txt
 curl -L https://raw.githubusercontent.com/neurolabusc/py_synthsr/04ab5548f4609c2b44ca51b3f4bc319b585dafa7/py_synthsr/cli.py -o /tmp/synthsr-reference.py
 curl -L https://osf.io/download/jqdcm/ -o /tmp/synthsr-models.zip
