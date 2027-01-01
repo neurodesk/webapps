@@ -88,6 +88,17 @@ test('a CSV handoff lists only compatible apps served on the Data Science site',
   await assert.rejects(access(join(destination, 'table-cleaner/coi-serviceworker.js')), { code: 'ENOENT' });
   const payload = JSON.parse(html.match(/data-neurodesk-app-information>([\s\S]*?)<\/script>/)[1]);
   assert.deepEqual(payload.resultTargets.map(target => target.path).sort(), ['cohort-explorer', 'data-wrangler', 'table-profile']);
+
+  const neuroDir = join(root, 'dist-sites/neuro');
+  await projectCatalogSite({
+    repoRoot, siteDist, destination: neuroDir, registry: { ...full, apps },
+    catalog: findCatalog(full, 'neuro'), information, standalone, notFoundTemplate,
+  });
+  const neuroProfile = await readFile(join(neuroDir, 'table-profile/index.html'), 'utf8');
+  assert.match(neuroProfile, /<script src="\.\/coi-serviceworker\.js"><\/script>/);
+  assert.doesNotMatch(neuroProfile, /neurodesk-runtime-manifest/);
+  assert.ok(neuroProfile.indexOf('data-neurodesk-theme-controller') < neuroProfile.indexOf('coi-serviceworker.js'));
+  await access(join(neuroDir, 'table-profile/coi-serviceworker.js'));
 });
 
 test('a catalogue site holds its own apps and only the runtime families they reach', async (t) => {

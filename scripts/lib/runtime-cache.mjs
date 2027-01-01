@@ -221,7 +221,7 @@ export async function writeRuntimeCacheManifest({ distDir, files, sharedAssets =
   return manifest;
 }
 
-export async function writeCompositeRuntimeCacheManifests({ siteDist, registry }) {
+export async function writeCompositeRuntimeCacheManifests({ siteDist, registry, isolation = false }) {
   const dependencies = new Map();
   for (const app of registry.apps) {
     const distDir = join(siteDist, app.path);
@@ -232,6 +232,11 @@ export async function writeCompositeRuntimeCacheManifests({ siteDist, registry }
       family.entries ??= await directoryAssets(directory, family.members);
       sharedAssets.push({ directory, entries: family.entries });
     }
-    await writeRuntimeCacheManifest({ distDir, files, sharedAssets, isolation: Boolean(app.app_scoped_runtime_families?.length) });
+    await writeRuntimeCacheManifest({
+      distDir,
+      files,
+      sharedAssets,
+      isolation: isolation || Boolean(app.app_scoped_runtime_families?.length),
+    });
   }
 }
