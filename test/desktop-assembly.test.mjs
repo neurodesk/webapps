@@ -531,7 +531,7 @@ function runPublishScript(artifacts, catalogId, { apiUrl, revision, extra = [] }
         GH_TOKEN: 'test-token',
         GITHUB_SHA: revision,
         WINDOWS_SIGNING_ENABLED: 'false',
-        DESKTOP_PUBLISH_RETRY_DELAYS_MS: '5,10,20,40,60',
+        DESKTOP_PUBLISH_RETRY_DELAYS_MS: '5,10,20,40,80',
       },
       encoding: 'utf8',
     },
@@ -680,7 +680,7 @@ test('publish.mjs keeps a published suite even when a leftover draft exists for 
   assert.equal(mock.state.releases.find(rel => rel.id === 77)?.draft, true);
 });
 
-test('publish.mjs retries a transient HTTP 500 upload without deleting any uploaded asset', async t => {
+test('publish.mjs retries transient HTTP 500 uploads up to five attempts without deleting any uploaded asset', async t => {
   const root = await mkdtemp(join(tmpdir(), 'desktop-publish-retry-500-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const catalog = findCatalog(registry, 'omop');
@@ -693,23 +693,24 @@ test('publish.mjs retries a transient HTTP 500 upload without deleting any uploa
   const mock = await createMockGitHubServer(t, {
     onUpload: ({ release, name, nextAssetId }) => {
       uploadsSeen += 1;
-      // Fail the second file's first upload with HTTP 500 after leaving an incomplete starter asset.
-      if (uploadsSeen === 2) {
-        targetFile = name;
+      // Fail the second file's first four uploads with HTTP 500 after leaving an incomplete starter asset.
+      if (uploadsSeen === 2) targetFile = name;
+      if (name === targetFile) {
         attemptsForTarget += 1;
-        release.assets.push({ id: nextAssetId(), name, size: 0, digest: null, state: 'starter' });
-        return { status: 500, body: { message: 'Internal Server Error' } };
+        if (attemptsForTarget <= 4) {
+          release.assets.push({ id: nextAssetId(), name, size: 0, digest: null, state: 'starter' });
+          return { status: 500, body: { message: 'Internal Server Error' } };
+        }
       }
-      if (name === targetFile) attemptsForTarget += 1;
       return null;
     },
   });
 
   const { stdout } = await runPublishScript(artifacts, catalog.id, { apiUrl: mock.apiUrl, revision });
   assert.match(stdout, new RegExp(`Published ${tag}`));
-  assert.equal(attemptsForTarget, 2, `${targetFile} was retried once after HTTP 500`);
+  assert.equal(attemptsForTarget, 5, `${targetFile} succeeded on the fifth attempt after four HTTP 500s`);
   assert.ok(mock.deletedAssets.every(asset => asset.state === 'starter'), `never deletes an uploaded asset: ${JSON.stringify(mock.deletedAssets)}`);
-  assert.equal(mock.deletedAssets.length, 1, 'only the incomplete starter asset from the failed 500 attempt was removed');
+  assert.equal(mock.deletedAssets.length, 4, 'only the four incomplete starter assets from the failed 500 attempts were removed');
 
   const published = mock.state.releases.find(rel => !rel.draft && rel.tag_name === tag);
   assert.ok(published);

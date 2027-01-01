@@ -195,8 +195,6 @@ if (options['prepare-only']) {
       : '';
     throw new Error(`Refusing to replace an already published release${detail}`);
   }
-  const uploadFiles = [...uploads].filter(path => path !== metadataPath);
-  uploadFiles.push(metadataPath);
   await publishRelease({
     tag,
     targetSha: revision,
@@ -204,7 +202,7 @@ if (options['prepare-only']) {
     notesFile: notesPath,
     latest: false,
     noCompletePublished: true,
-    files: uploadFiles,
+    files: [...uploads],
     repo,
     client,
     retryDelays,
