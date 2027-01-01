@@ -12,12 +12,12 @@ runs:
       with:
         name: composite-site-${{ github.sha }}
         path: ${{ runner.temp }}/composite-site
-    # Both builders use the same three-day artifact retention.
+    # Both builders use the same one-day artifact retention.
     - name: Explain a missing build
       if: steps.download.outcome == 'failure'
       shell: bash
       run: |
-        echo "::error::The checked build (composite-site-$GITHUB_SHA) is unavailable. GitHub keeps it 3 days. Use \"Re-run all jobs\" to build it again."
+        echo "::error::The checked build (composite-site-$GITHUB_SHA) is unavailable. GitHub keeps it 1 day. Use \"Re-run all jobs\" to build it again."
         exit 1
     - name: Verify and unpack the built site
       shell: bash

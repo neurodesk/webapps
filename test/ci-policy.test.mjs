@@ -191,8 +191,8 @@ test('the site is built once and every site check runs in one job that tests tha
   const upload = stepsOf(site).find((step) => String(step.uses).startsWith('actions/upload-artifact@'));
   assert.equal(upload.with.name, 'composite-site-${{ github.sha }}');
   assert.equal(upload.with['if-no-files-found'], 'error');
-  // 283 MB per run: three days covers a late re-run of one failed check, not GitHub's 30-day re-run window.
-  assert.equal(upload.with['retention-days'], 3);
+  // ~337 MB per run: one day covers re-runs of failed checks without accumulating multi-day storage.
+  assert.equal(upload.with['retention-days'], 1);
   for (const id of SITE_CHECKS) {
     const job = ci.jobs[id];
     assert.equal(job.needs, 'composite-site', id);
@@ -237,10 +237,10 @@ test('a site check re-run after the build expired says to re-run all jobs', asyn
   assert.equal(steps[download]['continue-on-error'], true);
   const explain = steps[download + 1];
   assert.equal(explain.if, `steps.${steps[download].id}.outcome == 'failure'`);
-  assert.match(explain.run, /::error::.*keeps it 3 days\. Use \\"Re-run all jobs\\" to build it again/);
+  assert.match(explain.run, /::error::.*keeps it 1 day\. Use \\"Re-run all jobs\\" to build it again/);
   assert.match(explain.run, /\nexit 1\n?$/);
   const upload = stepsOf(ci.jobs['composite-site']).find((step) => String(step.uses).startsWith('actions/upload-artifact@'));
-  assert.match(explain.run, new RegExp(`keeps it ${upload.with['retention-days']} days`), 'the message names the retention ci.yml sets');
+  assert.match(explain.run, new RegExp(`keeps it ${upload.with['retention-days']} days?`), 'the message names the retention ci.yml sets');
 });
 
 test('correctness lint runs on every CI event with no duplicate routine gate', async () => {
