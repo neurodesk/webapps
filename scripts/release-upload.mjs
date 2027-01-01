@@ -46,7 +46,7 @@ function isRetryableRestError(error) {
   return error instanceof TypeError || isRetryableGhError(error);
 }
 
-async function retryRest(operation, {
+export async function retryRest(operation, {
   attempts = DEFAULT_TRANSIENT_ATTEMPTS,
   retryDelays = DEFAULT_RETRY_DELAYS_MS,
   sleep = delay,
@@ -441,6 +441,9 @@ async function uploadAndVerifyById({
     try {
       await client.uploadAsset(uploadBaseUrl, local);
     } catch (error) {
+      if (error?.cause?.code === 'UND_ERR_REQ_CONTENT_LENGTH_MISMATCH') {
+        throw new Error(`${tag}: local file ${local.name} changed size while uploading (${firstErrorLine(error)})`, { cause: error });
+      }
       uploadError = error;
     }
     const canRetryUpload = Boolean(uploadError && isRetryableRestError(uploadError) && attempt < transientAttempts);

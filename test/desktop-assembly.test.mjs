@@ -21,7 +21,6 @@ import { execFile, execFileSync } from 'node:child_process';
 import { promisify } from 'node:util';
 import { fileHash, verifyBundle } from '../packages/desktop/src/bundle.js';
 import { startOfflineServer } from '../packages/desktop/src/server.js';
-import { stubCommand } from '../test-utils/stub-command.mjs';
 
 const registry = await loadAppsRegistry();
 const standalone = await loadStandalone(registry);
@@ -311,11 +310,17 @@ async function releaseFixture(root, catalog, modelSources) {
       await put(parent, 'desktop-workflow-reports/startup.json', JSON.stringify(rows));
     }
   }
-  const prepare = () => execFileSync(process.execPath, ['scripts/desktop/publish.mjs', artifacts, '--catalog', catalog.id, '--prepare-only'], {
-    cwd: repoRoot,
-    env: { ...process.env, GITHUB_SHA: '0'.repeat(40), WINDOWS_SIGNING_ENABLED: 'false' },
-    stdio: 'pipe',
-  });
+  const prepare = () => {
+    const env = { ...process.env, GITHUB_SHA: '0'.repeat(40), WINDOWS_SIGNING_ENABLED: 'false' };
+    delete env.GH_TOKEN;
+    delete env.GITHUB_TOKEN;
+    delete env.GITHUB_API_URL;
+    return execFileSync(process.execPath, ['scripts/desktop/publish.mjs', artifacts, '--catalog', catalog.id, '--prepare-only'], {
+      cwd: repoRoot,
+      env,
+      stdio: 'pipe',
+    });
+  };
   return { artifacts, prepare, desktopVersion };
 }
 
@@ -340,61 +345,380 @@ test('publication requires every desktop and offline model shard with complete a
   assert.throws(prepare, /Missing or duplicate desktop-workflow-reports/);
 });
 
-test('publish.mjs keeps an already published same-day suite only when --keep-existing is passed', async t => {
-  const root = await mkdtemp(join(tmpdir(), 'desktop-publish-existing-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
-  const catalog = findCatalog(registry, 'omop');
-  const { artifacts, desktopVersion } = await releaseFixture(root, catalog, null);
-  const existingRevision = 'a'.repeat(40);
-  const currentRevision = 'b'.repeat(40);
-  const server = createServer((req, res) => {
-    res.writeHead(200, { 'content-type': 'application/json' });
-    res.end(JSON.stringify({ suites: { omop: { version: desktopVersion, revision: existingRevision } } }));
+async function createMockGitHubServer(t, { releases = [], tags = {}, onUpload = null } = {}) {
+  const repo = 'neurodesk/webapps';
+  let nextReleaseId = 100;
+  let nextAssetId = 500;
+  const requests = [];
+  const uploadOrder = [];
+  const deletedAssets = [];
+  const assetBytes = new Map();
+  const state = {
+    releases: structuredClone(releases),
+    tags: structuredClone(tags),
+  };
+  for (const rel of state.releases) {
+    for (const asset of rel.assets ?? []) {
+      if (asset.content !== undefined) {
+        assetBytes.set(String(asset.id), Buffer.from(asset.content));
+        delete asset.content;
+      }
+    }
+  }
+  const server = createServer(async (req, res) => {
+    const url = new URL(req.url, 'http://127.0.0.1');
+    requests.push({ method: req.method, path: url.pathname });
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const rawBody = Buffer.concat(chunks);
+    const json = (status, body) => {
+      res.writeHead(status, { 'content-type': 'application/json' });
+      res.end(body === null ? '' : JSON.stringify(body));
+    };
+    const apiBase = `http://127.0.0.1:${server.address().port}`;
+    const formatRelease = rel => ({
+      ...structuredClone(rel),
+      upload_url: `${apiBase}/uploads/repos/${repo}/releases/${rel.id}/assets{?name,label}`,
+      assets: (rel.assets ?? []).map(asset => ({
+        ...structuredClone(asset),
+        url: asset.url || `${apiBase}/repos/${repo}/releases/assets/${asset.id}`,
+        browser_download_url: asset.browser_download_url || `${apiBase}/download/${rel.tag_name}/${asset.name}`,
+      })),
+    });
+
+    const uploadMatch = new RegExp(`^/uploads/repos/${repo}/releases/(\\d+)/assets$`).exec(url.pathname);
+    if (req.method === 'POST' && uploadMatch) {
+      const releaseId = Number(uploadMatch[1]);
+      const name = url.searchParams.get('name');
+      const release = state.releases.find(item => item.id === releaseId);
+      if (!release) return json(404, { message: 'Not Found' });
+      if (onUpload) {
+        const override = onUpload({ release, name, rawBody, nextAssetId: () => nextAssetId++ });
+        if (override) return json(override.status, override.body);
+      }
+      if ((release.assets ?? []).some(item => item.name === name)) {
+        return json(422, { message: 'Validation Failed', errors: [{ resource: 'ReleaseAsset', code: 'already_exists', field: 'name' }] });
+      }
+      const id = nextAssetId++;
+      const asset = {
+        id,
+        name,
+        size: rawBody.length,
+        digest: `sha256:${createHash('sha256').update(rawBody).digest('hex')}`,
+        state: 'uploaded',
+      };
+      release.assets.push(asset);
+      assetBytes.set(String(id), rawBody);
+      uploadOrder.push({ releaseId, name });
+      return json(201, {
+        ...asset,
+        url: `${apiBase}/repos/${repo}/releases/assets/${id}`,
+        browser_download_url: `${apiBase}/download/${release.tag_name}/${name}`,
+      });
+    }
+
+    const tagPrefix = `/repos/${repo}/releases/tags/`;
+    if (req.method === 'GET' && url.pathname.startsWith(tagPrefix)) {
+      const tag = decodeURIComponent(url.pathname.slice(tagPrefix.length));
+      const found = state.releases.find(item => !item.draft && item.tag_name === tag);
+      return found ? json(200, formatRelease(found)) : json(404, { message: 'Not Found' });
+    }
+
+    if (req.method === 'GET' && url.pathname === `/repos/${repo}/releases`) {
+      return json(200, state.releases.map(formatRelease));
+    }
+
+    if (req.method === 'POST' && url.pathname === `/repos/${repo}/releases`) {
+      const body = JSON.parse(rawBody.toString('utf8'));
+      const id = nextReleaseId++;
+      const created = {
+        id,
+        tag_name: body.tag_name,
+        target_commitish: body.target_commitish,
+        name: body.name,
+        body: body.body ?? '',
+        draft: Boolean(body.draft),
+        make_latest: body.make_latest ?? 'true',
+        assets: [],
+      };
+      state.releases.push(created);
+      return json(201, formatRelease(created));
+    }
+
+    const assetPrefix = `/repos/${repo}/releases/assets/`;
+    if (url.pathname.startsWith(assetPrefix)) {
+      const assetId = decodeURIComponent(url.pathname.slice(assetPrefix.length));
+      for (const release of state.releases) {
+        const index = (release.assets ?? []).findIndex(item => String(item.id) === assetId);
+        if (index < 0) continue;
+        const asset = release.assets[index];
+        if (req.method === 'GET') {
+          if (String(req.headers.accept || '').includes('application/octet-stream')) {
+            res.writeHead(200, { 'content-type': 'application/octet-stream' });
+            res.end(assetBytes.get(assetId) ?? '');
+            return;
+          }
+          return json(200, { ...asset, url: `${apiBase}/repos/${repo}/releases/assets/${asset.id}` });
+        }
+        if (req.method === 'DELETE') {
+          deletedAssets.push({ releaseId: release.id, ...structuredClone(asset) });
+          release.assets.splice(index, 1);
+          assetBytes.delete(assetId);
+          res.writeHead(204);
+          res.end();
+          return;
+        }
+      }
+      return json(404, { message: 'Not Found' });
+    }
+
+    const relPrefix = `/repos/${repo}/releases/`;
+    if (url.pathname.startsWith(relPrefix)) {
+      const id = Number(decodeURIComponent(url.pathname.slice(relPrefix.length)));
+      const release = state.releases.find(item => item.id === id);
+      if (!release) return json(404, { message: 'Not Found' });
+      if (req.method === 'GET') return json(200, formatRelease(release));
+      if (req.method === 'PATCH') {
+        const body = JSON.parse(rawBody.toString('utf8'));
+        if (body.draft === false) {
+          const other = state.releases.find(item => !item.draft && item.tag_name === release.tag_name && item.id !== release.id);
+          if (other) {
+            return json(422, { message: 'Validation Failed', errors: [{ resource: 'Release', code: 'already_exists', field: 'tag_name' }] });
+          }
+          release.draft = false;
+          if (!state.tags[release.tag_name]) {
+            state.tags[release.tag_name] = {
+              ref: `refs/tags/${release.tag_name}`,
+              object: { type: 'commit', sha: body.target_commitish || release.target_commitish },
+            };
+          }
+        }
+        if (body.target_commitish) release.target_commitish = body.target_commitish;
+        if (body.make_latest !== undefined) release.make_latest = body.make_latest;
+        if (body.body !== undefined) release.body = body.body;
+        return json(200, formatRelease(release));
+      }
+    }
+
+    const refPrefix = `/repos/${repo}/git/matching-refs/tags/`;
+    if (req.method === 'GET' && url.pathname.startsWith(refPrefix)) {
+      const tag = decodeURIComponent(url.pathname.slice(refPrefix.length));
+      const match = state.tags[tag];
+      return json(200, match ? [structuredClone(match)] : []);
+    }
+
+    return json(500, { message: `Unexpected request: ${req.method} ${url.pathname}` });
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(() => new Promise(resolve => {
     server.closeAllConnections?.();
     server.close(resolve);
   }));
-  const { port } = server.address();
+  return { apiUrl: `http://127.0.0.1:${server.address().port}`, state, requests, uploadOrder, deletedAssets };
+}
 
-  const bin = join(root, 'bin');
-  const callsLog = join(root, 'gh-calls.log');
-  await mkdir(bin, { recursive: true });
-  const existingRelease = JSON.stringify({
-    isDraft: false,
-    targetCommitish: existingRevision,
-    assets: [{ name: 'standalone-catalog.json', url: `http://127.0.0.1:${port}/standalone-catalog.json` }],
-  });
-  const stub = stubCommand(bin, 'gh', [
-    'const fs = require("node:fs");',
-    'const args = process.argv.slice(2);',
-    `fs.appendFileSync(${JSON.stringify(callsLog)}, args.join(" ") + "\\n");`,
-    'if (args[0] === "release" && args[1] === "view") {',
-    `  process.stdout.write(${JSON.stringify(existingRelease)});`,
-    '  process.exit(0);',
-    '}',
-    'process.stderr.write("unexpected gh call: " + args.join(" "));',
-    'process.exit(1);',
-  ].join('\n'));
-
+function runPublishScript(artifacts, catalogId, { apiUrl, revision, extra = [] }) {
   const execFileAsync = promisify(execFile);
-  const runPublish = extra => execFileAsync(
+  return execFileAsync(
     process.execPath,
-    ['scripts/desktop/publish.mjs', artifacts, '--catalog', catalog.id, ...extra],
+    ['scripts/desktop/publish.mjs', artifacts, '--catalog', catalogId, ...extra],
     {
       cwd: repoRoot,
-      env: { ...process.env, ...stub, GITHUB_SHA: currentRevision, WINDOWS_SIGNING_ENABLED: 'false' },
+      env: {
+        ...process.env,
+        GITHUB_API_URL: apiUrl,
+        GITHUB_REPOSITORY: 'neurodesk/webapps',
+        GH_TOKEN: 'test-token',
+        GITHUB_SHA: revision,
+        WINDOWS_SIGNING_ENABLED: 'false',
+        DESKTOP_PUBLISH_RETRY_DELAYS_MS: '5,10,20,40,80',
+      },
       encoding: 'utf8',
     },
   );
+}
+
+test('publish.mjs keeps an already published same-day suite only when --keep-existing is passed', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'desktop-publish-existing-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const catalog = findCatalog(registry, 'omop');
+  const { artifacts, desktopVersion } = await releaseFixture(root, catalog, null);
+  const tag = `${catalog.desktop.release}-v${desktopVersion}`;
+  const existingRevision = 'a'.repeat(40);
+  const currentRevision = 'b'.repeat(40);
+  const catalogContent = JSON.stringify({ suites: { omop: { version: desktopVersion, revision: existingRevision } } });
+  const mock = await createMockGitHubServer(t, {
+    releases: [{
+      id: 50,
+      tag_name: tag,
+      target_commitish: existingRevision,
+      draft: false,
+      assets: [{
+        id: 501,
+        name: 'standalone-catalog.json',
+        size: Buffer.byteLength(catalogContent),
+        digest: `sha256:${createHash('sha256').update(catalogContent).digest('hex')}`,
+        state: 'uploaded',
+        content: catalogContent,
+      }],
+    }],
+  });
 
   await assert.rejects(
-    runPublish([]),
+    runPublishScript(artifacts, catalog.id, { apiUrl: mock.apiUrl, revision: currentRevision }),
     error => /Refusing to replace an already published release/.test(String(error.stderr)) && String(error.stderr).includes(existingRevision),
   );
-  const { stdout } = await runPublish(['--keep-existing']);
+  const { stdout } = await runPublishScript(artifacts, catalog.id, { apiUrl: mock.apiUrl, revision: currentRevision, extra: ['--keep-existing'] });
   assert.match(stdout, new RegExp(`keeping existing same-day release instead of replacing with ${currentRevision}`));
-  const calls = (await readFile(callsLog, 'utf8')).trim().split('\n');
-  assert.ok(calls.every(line => line.startsWith('release view ')), `never mutates an already published release: ${calls.join('; ')}`);
+  const sameRev = await runPublishScript(artifacts, catalog.id, { apiUrl: mock.apiUrl, revision: existingRevision });
+  assert.match(sameRev.stdout, new RegExp(`Already published ${tag} at ${existingRevision}; keeping existing release`));
+  assert.ok(mock.requests.every(req => req.method === 'GET'), `never mutates an already published release: ${JSON.stringify(mock.requests)}`);
+});
+
+test('publish.mjs ignores a leftover draft with same-size different-bytes assets and publishes a fresh verified draft', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'desktop-publish-leftover-draft-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const catalog = findCatalog(registry, 'omop');
+  const { artifacts, desktopVersion } = await releaseFixture(root, catalog, null);
+  const tag = `${catalog.desktop.release}-v${desktopVersion}`;
+  const revision = 'c'.repeat(40);
+  const linuxArchiveName = `${catalog.desktop.release}-${desktopVersion}-linux-x64.tar.gz`;
+  const localLinuxPath = join(artifacts, `desktop-${catalog.id}-linux-x64`, linuxArchiveName);
+  const localLinuxBytes = await readFile(localLinuxPath);
+  const wrongSameSizeBytes = Buffer.alloc(localLinuxBytes.length, 0x58); // same byte length, different content
+  const wrongDigest = `sha256:${createHash('sha256').update(wrongSameSizeBytes).digest('hex')}`;
+  const staleDraft = {
+    id: 77,
+    tag_name: tag,
+    target_commitish: '1'.repeat(40),
+    name: 'Stale draft',
+    draft: true,
+    assets: [{
+      id: 771,
+      name: linuxArchiveName,
+      size: wrongSameSizeBytes.length,
+      digest: wrongDigest,
+      state: 'uploaded',
+      content: wrongSameSizeBytes,
+    }],
+  };
+  const mock = await createMockGitHubServer(t, { releases: [staleDraft] });
+
+  const { stdout } = await runPublishScript(artifacts, catalog.id, { apiUrl: mock.apiUrl, revision });
+  assert.match(stdout, new RegExp(`leaving existing draft release #77 untouched`));
+  assert.match(stdout, new RegExp(`Published ${tag}`));
+
+  const published = mock.state.releases.filter(rel => !rel.draft && rel.tag_name === tag);
+  assert.equal(published.length, 1);
+  assert.notEqual(published[0].id, 77);
+  assert.equal(published[0].make_latest, 'false');
+  assert.equal(published[0].target_commitish, revision);
+
+  // Every published asset matches the local file's SHA-256, and standalone-catalog.json was uploaded last.
+  const expectedLocalFiles = new Map();
+  for (const platform of suitePlatforms(registry, catalog)) {
+    const dir = join(artifacts, `desktop-${catalog.id}-${platform}`);
+    const archive = `${catalog.desktop.release}-${desktopVersion}-${platform}.tar.gz`;
+    expectedLocalFiles.set(archive, await fileHash(join(dir, archive)));
+    expectedLocalFiles.set(`${platform}.json`, await fileHash(join(dir, `${platform}.json`)));
+  }
+  expectedLocalFiles.set('standalone-catalog.json', await fileHash(join(artifacts, 'standalone-catalog.json')));
+  assert.equal(published[0].assets.length, expectedLocalFiles.size);
+  for (const [name, sha256] of expectedLocalFiles) {
+    const asset = published[0].assets.find(item => item.name === name);
+    assert.ok(asset, `published release includes ${name}`);
+    assert.equal(asset.digest, `sha256:${sha256}`, `${name} published digest matches local file`);
+  }
+  assert.equal(mock.uploadOrder.at(-1)?.name, 'standalone-catalog.json', 'standalone-catalog.json is uploaded last');
+
+  // Old draft #77 was never touched, modified, uploaded to, or deleted.
+  const preservedDraft = mock.state.releases.find(rel => rel.id === 77);
+  assert.equal(preservedDraft.draft, true);
+  assert.equal(preservedDraft.assets.length, 1);
+  assert.equal(preservedDraft.assets[0].digest, wrongDigest);
+  assert.equal(mock.deletedAssets.length, 0);
+  assert.ok(!mock.requests.some(req => req.path.includes('/releases/77') || req.path.includes('/assets/771')));
+});
+
+test('publish.mjs keeps a published suite even when a leftover draft exists for the same tag, with no mutating request', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'desktop-publish-published-and-draft-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const catalog = findCatalog(registry, 'omop');
+  const { artifacts, desktopVersion } = await releaseFixture(root, catalog, null);
+  const tag = `${catalog.desktop.release}-v${desktopVersion}`;
+  const publishedRevision = 'd'.repeat(40);
+  const catalogContent = JSON.stringify({ suites: { omop: { version: desktopVersion, revision: publishedRevision } } });
+  const mock = await createMockGitHubServer(t, {
+    releases: [
+      {
+        id: 77,
+        tag_name: tag,
+        target_commitish: '2'.repeat(40),
+        draft: true,
+        assets: [],
+      },
+      {
+        id: 50,
+        tag_name: tag,
+        target_commitish: publishedRevision,
+        draft: false,
+        assets: [{
+          id: 501,
+          name: 'standalone-catalog.json',
+          size: Buffer.byteLength(catalogContent),
+          digest: `sha256:${createHash('sha256').update(catalogContent).digest('hex')}`,
+          state: 'uploaded',
+          content: catalogContent,
+        }],
+      },
+    ],
+  });
+
+  const { stdout } = await runPublishScript(artifacts, catalog.id, { apiUrl: mock.apiUrl, revision: publishedRevision });
+  assert.match(stdout, new RegExp(`Already published ${tag} at ${publishedRevision}; keeping existing release`));
+  assert.ok(mock.requests.every(req => req.method === 'GET'), `no mutating request allowed: ${JSON.stringify(mock.requests)}`);
+  assert.equal(mock.state.releases.find(rel => rel.id === 77)?.draft, true);
+});
+
+test('publish.mjs retries transient HTTP 500 uploads up to five attempts without deleting any uploaded asset', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'desktop-publish-retry-500-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const catalog = findCatalog(registry, 'omop');
+  const { artifacts, desktopVersion } = await releaseFixture(root, catalog, null);
+  const tag = `${catalog.desktop.release}-v${desktopVersion}`;
+  const revision = 'e'.repeat(40);
+  let targetFile = null;
+  let attemptsForTarget = 0;
+  let uploadsSeen = 0;
+  const mock = await createMockGitHubServer(t, {
+    onUpload: ({ release, name, nextAssetId }) => {
+      uploadsSeen += 1;
+      // Fail the second file's first four uploads with HTTP 500 after leaving an incomplete starter asset.
+      if (uploadsSeen === 2) targetFile = name;
+      if (name === targetFile) {
+        attemptsForTarget += 1;
+        if (attemptsForTarget <= 4) {
+          release.assets.push({ id: nextAssetId(), name, size: 0, digest: null, state: 'starter' });
+          return { status: 500, body: { message: 'Internal Server Error' } };
+        }
+      }
+      return null;
+    },
+  });
+
+  const { stdout } = await runPublishScript(artifacts, catalog.id, { apiUrl: mock.apiUrl, revision });
+  assert.match(stdout, new RegExp(`Published ${tag}`));
+  assert.equal(attemptsForTarget, 5, `${targetFile} succeeded on the fifth attempt after four HTTP 500s`);
+  assert.ok(mock.deletedAssets.every(asset => asset.state === 'starter'), `never deletes an uploaded asset: ${JSON.stringify(mock.deletedAssets)}`);
+  assert.equal(mock.deletedAssets.length, 4, 'only the four incomplete starter assets from the failed 500 attempts were removed');
+
+  const published = mock.state.releases.find(rel => !rel.draft && rel.tag_name === tag);
+  assert.ok(published);
+  assert.equal(published.make_latest, 'false');
+  assert.equal(mock.uploadOrder.at(-1)?.name, 'standalone-catalog.json');
+  for (const platform of suitePlatforms(registry, catalog)) {
+    const dir = join(artifacts, `desktop-${catalog.id}-${platform}`);
+    const archive = `${catalog.desktop.release}-${desktopVersion}-${platform}.tar.gz`;
+    assert.equal(published.assets.find(a => a.name === archive)?.digest, `sha256:${await fileHash(join(dir, archive))}`);
+  }
 });

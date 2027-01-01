@@ -147,7 +147,10 @@ backfills extract the uploader from the workflow commit).
 route (not marked latest), never replacing published versions, ignoring
 leftover auto-drafts from interrupted publishing runs while keeping deliberate
 drafts untouched, and recovering when an existing tag without a release points
-to the commit being built. Each release includes that app's
+to the commit being built. Daily desktop suite releases
+(`scripts/desktop/publish.mjs`) use the same fresh-draft route, checking every
+uploaded file by SHA-256 and leaving existing drafts and published releases
+untouched. Each release includes that app's
 static browser bundle; large model weights remain on Hugging Face and are
 fetched at runtime. Greedy's generated browser runtime is included in its
 standalone web archive; dispatch `release-apps` with `apps=greedy` for a

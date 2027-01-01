@@ -1,7 +1,7 @@
-import { readExistingRelease, resolveExistingReleaseAction } from '../lib/github-release.mjs';
+import { resolveExistingReleaseAction } from '../lib/github-release.mjs';
+import { createGitHubRestClient, publishRelease, readPublishedReleaseByTag, retryRest } from '../release-upload.mjs';
 import { execFileSync } from 'node:child_process';
-import { mkdtemp, rm, readFile, readdir, stat, writeFile } from 'node:fs/promises';
-import { setTimeout } from 'node:timers/promises';
+import { mkdtemp, rm, readFile, readdir, writeFile } from 'node:fs/promises';
 import { basename, join, resolve, sep } from 'node:path';
 import { createHash } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
@@ -28,8 +28,11 @@ const hasModels = suiteHasModels(registry, catalog, sources);
 const standalone = await loadStandalone(registry);
 const version = JSON.parse(await readFile('packages/desktop/package.json')).version;
 const tag = suiteTag(catalog, version);
-const gh = args => execFileSync('gh', args, { encoding: 'utf8' }).trim();
-const revision = process.env.GITHUB_SHA || gh(['api', 'repos/neurodesk/webapps/commits/HEAD', '--jq', '.sha']);
+const revision = process.env.GITHUB_SHA || execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+// Large suites (up to ~1.9 GB per file) see transient GitHub 500s under load;
+// 5 attempts over a 370 s per-file budget match the old patience inside the 30-minute job limit.
+const SUITE_TRANSIENT_ATTEMPTS = 5;
+const SUITE_RETRY_DELAYS_MS = Object.freeze([5_000, 20_000, 60_000, 120_000, 165_000]);
 const files = [];
 async function visit(path) {
   for (const entry of await readdir(path, { withFileTypes: true })) {
@@ -157,12 +160,26 @@ await writeFile(notesPath, `# ${desktop.product_name} ${version}\n\nAll ${apps.l
 if (options['prepare-only']) {
   console.log(metadataPath);
 } else {
-  const existing = readExistingRelease(gh, tag);
+  const repo = process.env.GITHUB_REPOSITORY || 'neurodesk/webapps';
+  const client = createGitHubRestClient();
+  // Only tests set DESKTOP_PUBLISH_RETRY_DELAYS_MS.
+  const retryDelays = process.env.DESKTOP_PUBLISH_RETRY_DELAYS_MS?.split(',').map(Number) ?? SUITE_RETRY_DELAYS_MS;
+  const readRetry = { attempts: SUITE_TRANSIENT_ATTEMPTS, retryDelays };
+  const publishedRelease = await readPublishedReleaseByTag(client, repo, tag, readRetry);
+  const existing = publishedRelease && { isDraft: false, assets: publishedRelease.assets ?? [] };
+  const fetchJson = async (url) => {
+    const asset = existing.assets.find(item => item.url === url);
+    return JSON.parse(await retryRest(
+      () => client.downloadAssetText(repo, asset),
+      { ...readRetry, label: `GET asset ${asset?.name ?? url}` },
+    ));
+  };
   const decision = await resolveExistingReleaseAction(existing, {
     catalogId: catalog.id,
     version,
     revision,
     keepExisting: Boolean(options['keep-existing']),
+    fetchJson,
   });
   if (decision.action === 'keep') {
     if (decision.reason === 'same-revision') {
@@ -178,29 +195,18 @@ if (options['prepare-only']) {
       : '';
     throw new Error(`Refusing to replace an already published release${detail}`);
   }
-  if (!existing) gh(['release', 'create', tag, '--draft', '--target', revision, '--title', `${desktop.product_name} ${version}`, '--notes-file', notesPath]);
-  // The release-asset API returns transient 500s under load, and each suite
-  // carries gigabytes per platform. Resume completed uploads and retry the rest.
-  const uploaded = new Map(JSON.parse(gh(['release', 'view', tag, '--json', 'assets'])).assets.map(asset => [asset.name, asset.size]));
-  for (const path of uploads) {
-    const name = basename(path);
-    const { size } = await stat(path);
-    if (uploaded.get(name) === size) {
-      console.log(`Keeping ${name}`);
-      continue;
-    }
-    for (let attempt = 1; ; attempt += 1) {
-      console.log(`Uploading ${name}`);
-      try {
-        gh(['release', 'upload', tag, path, '--clobber']);
-        break;
-      } catch (error) {
-        if (attempt === 5) throw error;
-        console.log(`Upload failed (${error.message.trim().split('\n')[0]}); retrying in ${attempt * 30} s`);
-        await setTimeout(attempt * 30000);
-      }
-    }
-  }
-  gh(['release', 'edit', tag, '--draft=false', '--latest=false']);
+  await publishRelease({
+    tag,
+    targetSha: revision,
+    title: `${desktop.product_name} ${version}`,
+    notesFile: notesPath,
+    latest: false,
+    noCompletePublished: true,
+    files: [...uploads],
+    repo,
+    client,
+    retryDelays,
+    transientAttempts: SUITE_TRANSIENT_ATTEMPTS,
+  });
   console.log(`Published ${tag}`);
 }
