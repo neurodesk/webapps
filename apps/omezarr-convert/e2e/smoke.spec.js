@@ -160,6 +160,42 @@ test("folder output writes the store file by file into a new subfolder", async (
   await expect(page.locator("#statusText")).toHaveText("chosen already holds retina-crop.ome.zarr; choose another folder or remove it.");
 });
 
+test("Target folder Choose folder… opens the directory picker immediately and reuses the handle on Convert", async ({ page }) => {
+  test.setTimeout(180000);
+  await page.addInitScript(() => {
+    window.__pickerCalls = 0;
+    const queue = ["prechosen", "abort"];
+    window.showDirectoryPicker = async () => {
+      window.__pickerCalls += 1;
+      const next = queue.shift();
+      if (next === "abort") throw Object.assign(new Error("cancelled"), { name: "AbortError" });
+      const root = await navigator.storage.getDirectory();
+      return root.getDirectoryHandle(next || "prechosen", { create: true });
+    };
+  });
+  await loadExample(page);
+  await page.locator("#advancedSettings > summary").click();
+  await page.locator("#destination").selectOption("folder");
+  await expect(page.locator("#mountedFolderSelect")).toHaveValue("");
+
+  // Selecting Choose folder… opens the picker right away and displays the chosen folder name.
+  await page.locator("#mountedFolderSelect").selectOption("__pick__");
+  await expect(page.locator("#mountedFolderSelect")).toHaveValue("__picked__");
+  await expect(page.locator("#mountedFolderSelect option:checked")).toHaveText("prechosen");
+  expect(await page.evaluate(() => window.__pickerCalls)).toBe(1);
+
+  // Cancelling a second Choose folder… selection reverts cleanly to the previously chosen folder.
+  await page.locator("#mountedFolderSelect").selectOption("__pick__");
+  await expect(page.locator("#mountedFolderSelect")).toHaveValue("__picked__");
+  await expect(page.locator("#mountedFolderSelect option:checked")).toHaveText("prechosen");
+  expect(await page.evaluate(() => window.__pickerCalls)).toBe(2);
+
+  // Clicking Convert writes directly to the pre-selected folder without re-opening the picker.
+  await page.locator("#runButton").click();
+  await expect(page.locator("#statusText")).toHaveText("Saved to prechosen/retina-crop.ome.zarr", { timeout: 120000 });
+  expect(await page.evaluate(() => window.__pickerCalls)).toBe(2);
+});
+
 // A noise NIfTI (uint16, 128 × 1024 × 1024, 256 MB) whose planes are read synchronously, so
 // only the writer's pacing lets the page take a click while it converts.
 let noisePath = null;
