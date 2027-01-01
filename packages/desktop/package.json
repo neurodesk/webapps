@@ -1,6 +1,6 @@
 {
   "name": "@neurodesk/desktop",
-  "version": "0.50.20261230",
+  "version": "0.50.20270101",
   "private": true,
   "type": "module",
   "main": "src/main.js",
