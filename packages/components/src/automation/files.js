@@ -1,4 +1,3 @@
-import { decodeNiftiBuffer, parseNiftiHeader, isValidNifti1 } from '../file-io/NiftiUtils.js';
 import { sha256, sha256File } from '../file-io/hash.js';
 export { sha256, sha256File } from '../file-io/hash.js';
 
@@ -42,6 +41,7 @@ function parseNifti2Dims(bytes) {
 }
 
 async function candidate(file, sidecars, signal) {
+  const { decodeNiftiBuffer, parseNiftiHeader, isValidNifti1 } = await import('../file-io/NiftiUtils.js');
   const bytes = await decodeNiftiBuffer(await file.arrayBuffer());
   signal?.throwIfAborted();
   let dimensions;

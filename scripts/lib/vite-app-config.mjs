@@ -21,6 +21,9 @@ export const isolationHeaders = Object.freeze({
 
 // Cloudflare Workers / Pages `_headers` file with the same policy plus HSTS
 // (HSTS is omitted from `isolationHeaders` so Vite dev/preview on localhost is not pinned to HTTPS).
+// Only SHA-256 content-addressed shared styles and chunks receive `immutable`; Vite-emitted
+// `assets/*` files may have relative `_runtime/` paths rewritten after hashing, so they use
+// bounded caching with stale-while-revalidate instead.
 export const headersFile = `/*\n${Object.entries({
   ...isolationHeaders,
   'Strict-Transport-Security': 'max-age=31536000; includeSubDomains',
@@ -32,10 +35,19 @@ export const headersFile = `/*\n${Object.entries({
   Access-Control-Allow-Origin: *
 
 /_runtime/styles/*
-  Cache-Control: public, max-age=300
+  Cache-Control: public, max-age=31536000, immutable
 
-/fonts/*
-  Cache-Control: public, max-age=300
+/_runtime/chunks/*
+  Cache-Control: public, max-age=31536000, immutable
+
+/fonts/:file
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+
+/assets/*
+  Cache-Control: public, max-age=3600, stale-while-revalidate=86400
+
+/:app/assets/*
+  Cache-Control: public, max-age=3600, stale-while-revalidate=86400
 `;
 
 // Vite can append a CSS-only dependency after the entry's local CSS.

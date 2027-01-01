@@ -17,7 +17,6 @@ import { downloadFile } from "@neurodesk/webapp-components/file-io/download";
 import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
 import {
   decodeRadiographBytes,
-  encodeRgbaToPng,
   readImageFileChecked,
   sha256Hex,
 } from "@neurodesk/dental-core/raster";
@@ -590,7 +589,49 @@ function runInWorker(payload, { signal, onProgress } = {}) {
   });
 }
 
-function captureAnnotatedPngBytes(snapshotLandmarks, snapshotOverlays) {
+function encodePngInWorker(rgba, width, height, { signal } = {}) {
+  signal?.throwIfAborted();
+  return new Promise((resolve, reject) => {
+    const worker = new Worker(workerUrl, { type: "module" });
+    const id = ++workerMessageId;
+    const stop = () => {
+      signal?.removeEventListener("abort", onAbort);
+      worker.terminate();
+    };
+    const onAbort = () => {
+      stop();
+      reject(signal.reason ?? new DOMException("Cancelled", "AbortError"));
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
+    worker.onerror = (event) => {
+      stop();
+      reject(new Error(event.message || "The PNG encoder worker failed."));
+    };
+    worker.onmessage = ({ data }) => {
+      if (data.id !== id) return;
+      stop();
+      if (data.type === "error") reject(new Error(data.message));
+      else resolve(new Uint8Array(data.pngBuffer));
+    };
+    const owned = rgba.byteOffset === 0 && rgba.byteLength === rgba.buffer.byteLength
+      ? rgba
+      : rgba.slice();
+    worker.postMessage(
+      {
+        id,
+        action: "encodePng",
+        rgbaBuffer: owned.buffer,
+        byteOffset: 0,
+        byteLength: owned.byteLength,
+        width,
+        height,
+      },
+      [owned.buffer],
+    );
+  });
+}
+
+async function captureAnnotatedPngBytes(snapshotLandmarks, snapshotOverlays, { signal } = {}) {
   const annotatedCanvas = viewer.exportAnnotatedCanvas({
     landmarks: snapshotLandmarks,
     overlays: snapshotOverlays,
@@ -598,7 +639,7 @@ function captureAnnotatedPngBytes(snapshotLandmarks, snapshotOverlays) {
   if (!annotatedCanvas) return new Uint8Array();
   const ctx = annotatedCanvas.getContext("2d");
   const imgData = ctx.getImageData(0, 0, annotatedCanvas.width, annotatedCanvas.height);
-  return encodeRgbaToPng(imgData.data, annotatedCanvas.width, annotatedCanvas.height);
+  return encodePngInWorker(imgData.data, annotatedCanvas.width, annotatedCanvas.height, { signal });
 }
 
 async function computeAnalysis(signal, rawSettings = formValues()) {
@@ -662,7 +703,8 @@ async function computeAnalysis(signal, rawSettings = formValues()) {
       analysis.warnings.unshift(landmarkReview.warning);
     }
 
-    const annotatedPngBytes = captureAnnotatedPngBytes(snapshotLandmarks, snapshotOverlays);
+    const annotatedPngBytes = await captureAnnotatedPngBytes(snapshotLandmarks, snapshotOverlays, { signal: current });
+    current.throwIfAborted();
     const { record, files, csvText, landmarksPayload } = buildOutputFiles(analysis, {
       inputName: input.file.name,
       width: input.width,

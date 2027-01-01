@@ -80,13 +80,31 @@ function builderIssues(doc, tools) {
   }
 }
 
-/** The registry index under `base`, then every tool it lists. */
+/** The aggregated registry index and every tool it lists, loaded in one request. */
 export async function loadCatalog(base, fetcher = fetch) {
-  const get = async path => {
-    const response = await fetcher(new URL(path, base));
-    if (!response.ok) throw new Error(`${path}: HTTP ${response.status}`);
-    return response.json();
-  };
-  const index = await get("neuroflow-registry.json");
-  return { index, tools: await Promise.all(index.tools.map(get)) };
+  const response = await fetcher(new URL("neuroflow-catalog.json", base));
+  if (!response.ok) throw new Error(`neuroflow-catalog.json: HTTP ${response.status}`);
+  const payload = await response.json();
+  if (
+    !payload || typeof payload !== "object"
+    || !payload.index || typeof payload.index !== "object"
+    || !Array.isArray(payload.index.tools)
+    || !Array.isArray(payload.tools)
+  ) {
+    throw new Error("neuroflow-catalog.json: malformed catalog payload");
+  }
+  if (payload.tools.length !== payload.index.tools.length) {
+    throw new Error(`neuroflow-catalog.json: expected ${payload.index.tools.length} tools, got ${payload.tools.length}`);
+  }
+  const seen = new Set();
+  for (const tool of payload.tools) {
+    if (!tool || typeof tool !== "object" || typeof tool.id !== "string" || !tool.id) {
+      throw new Error("neuroflow-catalog.json: malformed tool entry");
+    }
+    if (seen.has(tool.id)) {
+      throw new Error(`neuroflow-catalog.json: duplicate tool ${tool.id}`);
+    }
+    seen.add(tool.id);
+  }
+  return { index: payload.index, tools: payload.tools };
 }

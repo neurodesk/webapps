@@ -7,6 +7,7 @@ if (typeof window === 'undefined') {
     const runtimeCacheName = "neurodesk-runtime-assets-v1";
     const clientCacheName = "neurodesk-runtime-clients-v1";
     const clientReferences = new Map();
+    const clientPersistChains = new Map();
     const manifestLoads = new Map();
     const runtimeDownloads = new Map();
     self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim()));
@@ -99,26 +100,45 @@ if (typeof window === 'undefined') {
         return new URL(`/.neurodesk-runtime-clients/${encodeURIComponent(clientId)}`, self.location.origin).href;
     }
 
+    function setClientReferenceMemory(clientId, reference) {
+        if (!clientId) return;
+        clientReferences.set(clientId, reference || null);
+    }
+
+    function persistClientReference(clientId) {
+        if (!clientId) return Promise.resolve();
+        const previous = clientPersistChains.get(clientId) || Promise.resolve();
+        const next = previous.then(async () => {
+            const current = clientReferences.get(clientId);
+            try {
+                const cache = await caches.open(clientCacheName);
+                if (current) await cache.put(clientIdentityKey(clientId), new Response(current));
+                else await cache.delete(clientIdentityKey(clientId));
+            } catch (error) {
+                console.warn("Runtime client identity cache write failed:", error);
+            }
+        });
+        const tracked = next.finally(() => {
+            if (clientPersistChains.get(clientId) === tracked) clientPersistChains.delete(clientId);
+        });
+        clientPersistChains.set(clientId, tracked);
+        return tracked;
+    }
+
     async function bindClientReference(clientId, reference) {
         if (!clientId) return;
-        if (reference) clientReferences.set(clientId, reference);
-        else clientReferences.delete(clientId);
-        try {
-            const cache = await caches.open(clientCacheName);
-            if (reference) await cache.put(clientIdentityKey(clientId), new Response(reference));
-            else await cache.delete(clientIdentityKey(clientId));
-        } catch (error) {
-            console.warn("Runtime client identity cache write failed:", error);
-        }
+        setClientReferenceMemory(clientId, reference);
+        await persistClientReference(clientId);
     }
 
     async function referenceForClient(clientId) {
         if (!clientId) return;
-        if (clientReferences.has(clientId)) return clientReferences.get(clientId);
+        if (clientReferences.has(clientId)) return clientReferences.get(clientId) || undefined;
         try {
             const cache = await caches.open(clientCacheName);
             const saved = await cache.match(clientIdentityKey(clientId));
             const reference = saved && manifestReference(await saved.text());
+            if (clientReferences.has(clientId)) return clientReferences.get(clientId) || undefined;
             if (reference) {
                 clientReferences.set(clientId, reference);
                 return reference;
@@ -126,6 +146,7 @@ if (typeof window === 'undefined') {
         } catch (error) {
             console.warn("Runtime client identity cache read failed:", error);
         }
+        if (clientReferences.has(clientId)) return clientReferences.get(clientId) || undefined;
         const client = await self.clients.get(clientId);
         if (client?.type !== "window") return;
         const reference = await new Promise(resolve => {
@@ -138,8 +159,9 @@ if (typeof window === 'undefined') {
             };
             client.postMessage({ type: "runtimeManifestRequest" }, [channel.port2]);
         });
+        if (clientReferences.has(clientId)) return clientReferences.get(clientId) || undefined;
         if (reference) await bindClientReference(clientId, reference);
-        return reference;
+        return clientReferences.has(clientId) ? (clientReferences.get(clientId) || undefined) : reference;
     }
 
     async function runtimeCache(name = runtimeCacheName) {
@@ -196,15 +218,16 @@ if (typeof window === 'undefined') {
         return verified;
     }
 
-    async function respondToRequest(request, event) {
+    async function respondToRequest(request, event, backgroundTasks) {
         if (request.mode === "navigate") {
             const response = await fetch(request);
             if (runtimeCacheEnabled && response.status === 200) {
                 const html = await response.clone().text();
                 const marker = html.match(/<meta\s+name="neurodesk-runtime-manifest"\s+content="([^"]+)"\s*>/i)?.[1];
                 const reference = manifestReference(marker, response.url || request.url);
-                await bindClientReference(event.resultingClientId, reference);
-                if (reference) await loadRuntimeManifest(reference);
+                setClientReferenceMemory(event.resultingClientId, reference);
+                backgroundTasks?.add(persistClientReference(event.resultingClientId));
+                if (reference) backgroundTasks?.add(loadRuntimeManifest(reference));
             }
             return response;
         }
@@ -276,8 +299,23 @@ if (typeof window === 'undefined') {
         const isolatedRequest = (coepCredentialless && request.mode === "no-cors")
             ? new Request(request, { credentials: "omit" })
             : request;
+        let backgroundTasks = null;
+        if (runtimeCacheEnabled && isolatedRequest.mode === "navigate") {
+            let finishBackground;
+            const done = new Promise((resolve) => { finishBackground = resolve; });
+            event.waitUntil?.(done);
+            backgroundTasks = {
+                pending: [],
+                add(promise) {
+                    this.pending.push(Promise.resolve(promise).catch(() => {}));
+                },
+                flush() {
+                    Promise.all(this.pending).then(finishBackground, finishBackground);
+                },
+            };
+        }
         event.respondWith(
-            respondToRequest(isolatedRequest, event)
+            respondToRequest(isolatedRequest, event, backgroundTasks)
                 .then((response) => {
                     if (response.status === 0) return response;
                     return withIsolationHeaders(response);
@@ -285,6 +323,9 @@ if (typeof window === 'undefined') {
                 .catch((error) => {
                     console.warn("COOP/COEP Service Worker fetch failed:", error);
                     return Response.error();
+                })
+                .finally(() => {
+                    backgroundTasks?.flush();
                 })
         );
     });
