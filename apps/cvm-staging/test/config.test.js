@@ -1,10 +1,10 @@
 // DOM-independent configuration and strict phantom guard unit tests.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import fixtures from "../../../test/example-fixtures/cvm-staging.json" with { type: "json" };
 import { assertDentalPhantom } from "../../../test-utils/dental-phantom.mjs";
 import { readFileSync } from "node:fs";
 import {
-  APP,
   PINNED_EXAMPLE,
   SettingsError,
   defaultLandmarksForSize,
@@ -45,7 +45,7 @@ test("the C2–C4 template places all landmarks inside the image and round-trips
 });
 
 test("only the matching cvm-staging fixture activates phantom defaults", () => {
-  const { name, sha256, bytes } = assertDentalPhantom(APP.id, matchesPinnedExample);
+  const { name, sha256, bytes } = assertDentalPhantom(fixtures[0], matchesPinnedExample);
   assert.equal(matchesPinnedExample(" " + name.toUpperCase() + " ", sha256.toUpperCase()), true);
   assert.equal(bytes, PINNED_EXAMPLE.bytes);
 });

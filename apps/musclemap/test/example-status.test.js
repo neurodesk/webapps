@@ -327,6 +327,43 @@ test('an example download blocks both the run button and automated segmentation 
   assert.equal(runCalls.length, 1);
 });
 
+test('inference protects the current scans from new and already downloading examples', async (t) => {
+  const dom = new JSDOM('<main class="app-container"><div class="section-content"><input id="fileInput"></div></main>', {
+    url: 'https://example.test/musclemap/',
+  });
+  const { window, document } = globalThis;
+  t.after(() => {
+    globalThis.window = window;
+    globalThis.document = document;
+    dom.window.close();
+  });
+  globalThis.window = dom.window;
+  globalThis.document = dom.window.document;
+  dom.window.app = {}; // Prevent automatic startup of the WebGL viewer.
+  const example = { id: 'scan', label: 'Scan', files: [{ name: 'example.nii' }] };
+  t.mock.method(globalThis, 'fetch', async () => Response.json([example]));
+  const { MuscleMapApp } = await import('../web/js/musclemap-app.js');
+  const app = Object.create(MuscleMapApp.prototype);
+  app.resetForInputReplacement = t.mock.fn();
+  app.fileIOController = { addFiles: t.mock.fn() };
+  await app.setupExamples();
+
+  const download = Promise.withResolvers();
+  const fetchFiles = t.mock.fn(() => download.promise);
+  const load = () => app.exampleSelector.onLoad(example, { fetchFiles, assertCurrent() {} });
+  const pending = load();
+  app.beginInferenceOperation('segmentation');
+  const retry = load();
+  download.resolve([new File(['example'], 'example.nii')]);
+  await Promise.all([
+    assert.rejects(pending, /Processing became active/),
+    assert.rejects(retry, /Wait for processing/),
+  ]);
+  assert.equal(fetchFiles.mock.calls.length, 1);
+  assert.equal(app.resetForInputReplacement.mock.calls.length, 0);
+  assert.equal(app.fileIOController.addFiles.mock.calls.length, 0);
+});
+
 test('cancelling during deferred file read prevents stale runSegmentation from launching worker or clearing a newer run lock', async () => {
   const { document, progress, app, runCalls, setEntries, cleanup } = createInferenceLifecycleHarness();
   try {

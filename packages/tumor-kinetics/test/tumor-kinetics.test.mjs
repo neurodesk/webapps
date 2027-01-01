@@ -725,18 +725,31 @@ test('hollow ring cross-section measures outer envelope and reports hollowCenter
   assert.ok(morph.ranoW >= 23.5 && morph.ranoW <= 24.5);
 });
 
-test('growth kinetics reproduce the PROTEAS P17a and P08 trajectories from their visit volumes', () => {
-  for (const { visits, kinetics } of [FIXTURE.cases.p17a, FIXTURE.cases.p08]) {
-    const result = analyzeGrowthKinetics(
-      visits.map((v) => v.day),
-      visits.map((v) => v.totalMaskVolumeMl),
-    );
-    assert.equal(result.modelSelection.selectedModel, kinetics.modelSelection.selectedModel);
-    assert.equal(result.nonMonotonic, kinetics.nonMonotonic);
-    assert.ok(Math.abs(result.endpoint.vdtDays - kinetics.endpoint.vdtDays) < 1e-9);
+test('growth rates reconstruct the PROTEAS P17a and P08 visit volumes', () => {
+  const { p17a, p08 } = FIXTURE.cases;
+  for (const [subject, model] of [[p17a, 'logistic'], [p08, 'exponential']]) {
+    const { visits } = subject;
+    const days = visits.map((v) => v.day);
+    const volumes = visits.map((v) => v.totalMaskVolumeMl);
+    const result = analyzeGrowthKinetics(days, volumes);
+    assert.equal(result.modelSelection.selectedModel, model);
+    assert.equal(result.nonMonotonic, true);
+
+    // P17a grows overall and P08 shrinks, so the doubling time must keep its sign.
+    const doublings = Math.log2(volumes.at(-1) / volumes[0]);
+    const elapsed = days.at(-1) - days[0];
+    assert.ok(Math.abs(result.endpoint.vdtDays - elapsed / doublings) < 1e-9);
     assert.equal(result.intervals.length, visits.length - 1);
     for (const [i, interval] of result.intervals.entries()) {
-      assert.ok(Math.abs(interval.sgrPerDay - kinetics.intervals[i].sgrPerDay) < 1e-12);
+      const predicted = volumes[i] * Math.exp(interval.sgrPerDay * (days[i + 1] - days[i]));
+      assert.ok(Math.abs(predicted - volumes[i + 1]) < 1e-10, `visit ${i + 1} (${model})`);
+    }
+    if (model === 'logistic') {
+      // The reference validator checks these fitted parameters against SciPy.
+      const fit = result.models.logistic.params;
+      const reference = subject.kinetics.models.logistic.params;
+      assert.ok(Math.abs(fit.carryingCapacityMl - reference.carryingCapacityMl) < 0.01);
+      assert.ok(Math.abs(fit.ratePerDay - reference.ratePerDay) < 1e-5);
     }
   }
 });

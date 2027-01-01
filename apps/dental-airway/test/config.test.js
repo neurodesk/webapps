@@ -1,9 +1,9 @@
 // DOM-independent unit tests for config, pinned example verification, and parameter validation.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import fixtures from "../../../test/example-fixtures/dental-airway.json" with { type: "json" };
 import { assertDentalPhantom } from "../../../test-utils/dental-phantom.mjs";
 import {
-  APP,
   SettingsError,
   isVerifiedPinnedExample,
   parseSeedMmJson,
@@ -11,7 +11,7 @@ import {
 } from "../src/config.js";
 
 test("only the matching dental-airway fixture activates phantom defaults", () => {
-  const { name, sha256 } = assertDentalPhantom(APP.id, isVerifiedPinnedExample);
+  const { name, sha256 } = assertDentalPhantom(fixtures[0], isVerifiedPinnedExample);
   assert.equal(isVerifiedPinnedExample(name, sha256.toUpperCase()), true);
 });
 

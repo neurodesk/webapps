@@ -5,6 +5,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import reference from "./fixtures/pc-flow-oracle-reference.json" with { type: "json" };
 import {
   analyzePcFlow,
   computeVesselMetrics,
@@ -168,7 +169,7 @@ describe("@neurodesk/pc-flow", () => {
     assert.ok(res.warnings.some((w) => /downgraded/i.test(w)));
   });
 
-  it("unwraps aliased parabolic vessels up to 2.4x VENC and flags rapid-step loop failures", () => {
+  it("recovers parabolic flow when diastolic velocity falls below VENC or stays above it", () => {
     const nx = 32;
     const ny = 32;
     const nt = 28;
@@ -179,28 +180,36 @@ describe("@neurodesk/pc-flow", () => {
     const trueV = new Float64Array(nPix * nt);
     const wrapped = new Float64Array(nPix * nt);
 
-    // High-diastole parabolic vessel: diastole=120 (> VENC!), peak=240 cm/s
-    for (let y = 0; y < ny; y++) {
-      for (let x = 0; x < nx; x++) {
-        const r = Math.hypot(x - 16, y - 16);
-        const prof = Math.max(0, 1 - (r / 6) ** 2);
-        const i = y * nx + x;
-        for (let t = 0; t < nt; t++) {
-          const v = prof * (180 + 60 * Math.cos((2 * Math.PI * t) / nt));
-          trueV[t * nPix + i] = v;
-          wrapped[t * nPix + i] = (((v + venc) % twoV) + twoV) % twoV - venc;
+    // Regenerate the two validation waveforms. Both peak at 240 cm/s.
+    for (const [name, mean, amplitude] of [
+      ["parabolic_130_110cos_peak240", 130, 110],
+      ["parabolic_180_60cos_diastole120", 180, 60],
+    ]) {
+      const expected = reference.gate3.syntheticParabolic.find((item) => item.name === name);
+      for (let t = 0; t < nt; t++) {
+        const center = mean + amplitude * Math.cos((2 * Math.PI * t) / nt);
+        for (let y = 0; y < ny; y++) {
+          for (let x = 0; x < nx; x++) {
+            const i = t * nPix + y * nx + x;
+            const r = Math.hypot(x - 16, y - 16);
+            trueV[i] = center * Math.max(0, 1 - (r / 6) ** 2);
+            wrapped[i] = (trueV[i] + venc) % twoV - venc;
+          }
         }
       }
-    }
 
-    const unw = unwrapVelocity2D({ velocity: wrapped, magnitude: mod, nx, ny, nt, vencCmS: venc });
-    assert.equal(unw.loopFailedPixelCount, 0);
-    let maxErr = 0;
-    for (let i = 0; i < trueV.length; i++) {
-      maxErr = Math.max(maxErr, Math.abs(unw.velocity[i] - trueV[i]));
+      const unw = unwrapVelocity2D({ velocity: wrapped, magnitude: mod, nx, ny, nt, vencCmS: venc });
+      assert.equal(unw.anchorFrame, expected.anchorFrame, name);
+      assert.equal(unw.loopFailedPixelCount, 0, name);
+      let maxErr = 0;
+      for (let i = 0; i < trueV.length; i++) {
+        maxErr = Math.max(maxErr, Math.abs(unw.velocity[i] - trueV[i]));
+      }
+      assert.ok(maxErr < 1e-12, `${name} velocity error: ${maxErr} cm/s`);
     }
-    assert.ok(maxErr < 1e-12, `Expected exact recovery, got maxErr=${maxErr}`);
+  });
 
+  it("flags a failed periodic closure without overwriting the measured velocity", () => {
     // Rapid-step sequence with |Δv| > VENC must fail periodic closure and stay unmodified
     const bad = new Float64Array(4 * 4 * 4);
     const badMod = new Float64Array(4 * 4 * 4).fill(100);

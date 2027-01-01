@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { regressionFixtures } from "../../../test-utils/example-fixtures.mjs";
+import fixtures from "../../../test/example-fixtures/arch-analysis.json" with { type: "json" };
 import {
   DEFAULT_TOOTH_WIDTHS_MM,
   isVerifiedArchPhantom,
@@ -8,7 +8,7 @@ import {
 } from "../src/config.js";
 
 test("each fixture is recognized only for the correct arch and matching content", () => {
-  const [pair] = regressionFixtures("arch-analysis");
+  const [pair] = fixtures;
   const upper = pair.files.find((file) => file.role === "upper");
   const lower = pair.files.find((file) => file.role === "lower");
   for (const [file, other] of [[upper, lower], [lower, upper]]) {

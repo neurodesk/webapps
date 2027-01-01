@@ -1,10 +1,10 @@
 // DOM-independent configuration & strict phantom guard unit tests for PA Ceph.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import fixtures from "../../../test/example-fixtures/pa-ceph.json" with { type: "json" };
 import { assertDentalPhantom } from "../../../test-utils/dental-phantom.mjs";
 import { readFileSync } from "node:fs";
 import {
-  APP,
   SettingsError,
   defaultLandmarksForSize,
   isVerifiedSyntheticPaPhantom,
@@ -47,7 +47,7 @@ test("mirroring the 19 PA landmarks preserves height and reverses horizontal pos
 });
 
 test("only the matching pa-ceph fixture activates phantom defaults", () => {
-  const { name, sha256 } = assertDentalPhantom(APP.id, isVerifiedSyntheticPaPhantom);
+  const { name, sha256 } = assertDentalPhantom(fixtures[0], isVerifiedSyntheticPaPhantom);
   assert.equal(isVerifiedSyntheticPaPhantom("scans/" + name.toUpperCase(), sha256.toUpperCase()), true);
 });
 

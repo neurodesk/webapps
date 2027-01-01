@@ -1,15 +1,15 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import fixtures from "../../../test/example-fixtures/cbct-ceph.json" with { type: "json" };
 import { assertDentalPhantom } from "../../../test-utils/dental-phantom.mjs";
 import {
-  APP,
   SettingsError,
   isVerifiedSkullPhantom,
   readSettings,
 } from "../src/config.js";
 
 test("only the matching cbct-ceph fixture activates phantom defaults", () => {
-  const { name, sha256 } = assertDentalPhantom(APP.id, isVerifiedSkullPhantom);
+  const { name, sha256 } = assertDentalPhantom(fixtures[0], isVerifiedSkullPhantom);
   assert.equal(isVerifiedSkullPhantom(name.toUpperCase(), sha256.toUpperCase()), true);
 });
 

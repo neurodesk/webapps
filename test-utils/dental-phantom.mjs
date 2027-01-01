@@ -1,10 +1,8 @@
 import assert from "node:assert/strict";
-import { regressionFixtures } from "./example-fixtures.mjs";
 
 // Use the file the browser actually loads. Deriving both arguments from the
 // app's own constants would accept a mistyped name or digest in those constants.
-export function assertDentalPhantom(appId, matches) {
-  const [example] = regressionFixtures(appId);
+export function assertDentalPhantom(example, matches) {
   const [file] = example.files;
   const { name, sha256 } = file;
   assert.equal(matches(name, sha256), true);

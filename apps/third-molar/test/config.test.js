@@ -1,16 +1,16 @@
 // DOM-independent unit tests for Third Molar Risk config & parameter parsing.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import fixtures from "../../../test/example-fixtures/third-molar.json" with { type: "json" };
 import { assertDentalPhantom } from "../../../test-utils/dental-phantom.mjs";
 import {
-  APP,
   SettingsError,
   isPinnedSyntheticExample,
   readSettings,
 } from "../src/config.js";
 
 test("only the matching third-molar fixture activates phantom defaults", () => {
-  assertDentalPhantom(APP.id, isPinnedSyntheticExample);
+  assertDentalPhantom(fixtures[0], isPinnedSyntheticExample);
 });
 
 test("readSettings validates toothFdi, canalRadiusMm, roodSignsJson, and landmarksJson", () => {

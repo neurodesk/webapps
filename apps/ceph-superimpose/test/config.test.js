@@ -1,10 +1,9 @@
 // DOM-independent unit tests for Ceph Superimpose config & settings validation.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { regressionFixtures } from "../../../test-utils/example-fixtures.mjs";
+import fixtures from "../../../test/example-fixtures/ceph-superimpose.json" with { type: "json" };
 import automation from "../automation.json" with { type: "json" };
 import {
-  APP,
   defaultLandmarksForSize,
   LANDMARK_IDS,
   PHANTOM_GUARDS,
@@ -13,7 +12,7 @@ import {
 } from "../src/config.js";
 
 test("the calibration presets match the baseline and follow-up scans in the regression pair", () => {
-  const [pair] = regressionFixtures(APP.id);
+  const [pair] = fixtures;
   for (const [role, guard] of [["baseline", PHANTOM_GUARDS.t1], ["followup", PHANTOM_GUARDS.t2]]) {
     const file = pair.files.find((item) => item.role === role);
     assert.equal(guard.name, file.name);

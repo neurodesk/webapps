@@ -1,6 +1,7 @@
 // DOM-independent scientific unit tests for CBCT Panorama core engine.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import fixtures from "../../../test/example-fixtures/cbct-panorama.json" with { type: "json" };
 import { assertDentalPhantom } from "../../../test-utils/dental-phantom.mjs";
 import { decode as decodePng } from "fast-png";
 import { gunzipSync } from "node:zlib";
@@ -21,7 +22,6 @@ import {
   generateMandibleCbctPhantom,
 } from "@neurodesk/dental-core/phantoms3d";
 import {
-  APP,
   PHANTOM_FILENAME,
   PHANTOM_SHA256,
   REFERENCE_MANDIBLE_ARCH_MM,
@@ -54,7 +54,7 @@ test("reference mandible arch matches buildMandibleCbctPhantomData ground truth"
 });
 
 test("only the matching cbct-panorama fixture activates phantom defaults", () => {
-  assertDentalPhantom(APP.id, isReferenceMandiblePhantom);
+  assertDentalPhantom(fixtures[0], isReferenceMandiblePhantom);
 });
 
 test("generateMandibleCbctPhantom reconstructs curved MPR and orthogonal cross-sections", async () => {

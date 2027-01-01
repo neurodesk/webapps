@@ -1,9 +1,9 @@
 // DOM-independent unit tests for Dental Age configuration, validation, and strict phantom guard.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import fixtures from "../../../test/example-fixtures/dental-age.json" with { type: "json" };
 import { assertDentalPhantom } from "../../../test-utils/dental-phantom.mjs";
 import {
-  APP,
   SettingsError,
   defaultTeethForSize,
   isVerifiedPediatricPhantom,
@@ -12,7 +12,7 @@ import {
 } from "../src/config.js";
 
 test("only the matching dental-age fixture activates phantom defaults", () => {
-  const { name, sha256 } = assertDentalPhantom(APP.id, isVerifiedPediatricPhantom);
+  const { name, sha256 } = assertDentalPhantom(fixtures[0], isVerifiedPediatricPhantom);
   assert.equal(isVerifiedPediatricPhantom("scans/" + name.toUpperCase(), sha256.toUpperCase()), true);
 });
 

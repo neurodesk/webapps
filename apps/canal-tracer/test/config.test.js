@@ -1,9 +1,9 @@
 // DOM-independent unit tests for Mandibular Canal Tracer config & validation.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import fixtures from "../../../test/example-fixtures/canal-tracer.json" with { type: "json" };
 import { assertDentalPhantom } from "../../../test-utils/dental-phantom.mjs";
 import {
-  APP,
   SettingsError,
   isVerifiedMandiblePhantom,
   parsePoint3Mm,
@@ -13,7 +13,7 @@ import {
 } from "../src/config.js";
 
 test("only the matching canal-tracer fixture activates phantom defaults", () => {
-  const { name, sha256 } = assertDentalPhantom(APP.id, isVerifiedMandiblePhantom);
+  const { name, sha256 } = assertDentalPhantom(fixtures[0], isVerifiedMandiblePhantom);
   assert.equal(isVerifiedMandiblePhantom(name, sha256.toUpperCase()), true);
 });
 

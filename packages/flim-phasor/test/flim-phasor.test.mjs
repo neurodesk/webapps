@@ -284,9 +284,14 @@ test("Regression guards: blank/NaN/hex CSV counts, prompt tau=0 IRF, invalid cur
   await assert.rejects(() => parseSimfcsR64(new Uint8Array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9])), /valid zlib-compressed SimFCS \.r64/i);
 });
 
-test("the measured fluorescein phasor calibrates to the 4 ns standard at 80 MHz", () => {
+test("a decay with the measured fluorescein phasor calibrates to 4 ns at 80 MHz", () => {
   const ref = fixture.example1.calibration;
-  const { g, s } = applyCalibration([ref.refG], [ref.refS], ref);
+  // At quarter-period spacing the real and imaginary components are opposing bin differences.
+  const decay = Float64Array.of(
+    0.25 + ref.refG / 2, 0.25 + ref.refS / 2, 0.25 - ref.refG / 2, 0.25 - ref.refS / 2,
+  );
+  const factor = computeCalibrationFactor(decay, { frequencyMhz: 80, referenceLifetimeNs: 4 });
+  const { g, s } = applyCalibration([ref.refG], [ref.refS], factor);
   assert.ok(Math.abs(g[0] - ref.theoryG) < 1e-13);
   assert.ok(Math.abs(s[0] - ref.theoryS) < 1e-13);
   assert.ok(Math.abs(phasorToNormalLifetime(g[0], s[0], 80, ref.harmonic) - 4) < 1e-12);

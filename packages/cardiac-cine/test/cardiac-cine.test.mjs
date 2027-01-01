@@ -1,17 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import fs from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
 import {
   analyzeCardiacCine,
   parseGeometry,
   resolveLabels,
   computeApexToBaseNormal,
 } from "../src/index.js";
-
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const FIXTURE_PATH = path.join(__dirname, "fixtures", "cardiac-cine-oracle-reference.json");
 
 function buildAnnulusMask({
   nx = 64,
@@ -322,19 +316,21 @@ test("PER/PFR enforces periodic vs non-periodic boundary handling and prevents p
     });
   };
 
-  const { gate3_phantoms: reference } = JSON.parse(fs.readFileSync(FIXTURE_PATH, "utf8")).gates;
+  // Frames 4 and 6 contain 893 and 707 voxels of 0.1 mL each. The rising
+  // slope is symmetric, ending with 93 voxels in one step for the partial scan.
+  const peakRate = (893 - 707) * 0.1 / (2 * 0.05);
   const full = makeCurve(20, 20, 0.05, 60);
   const partial = makeCurve(20, 16, 0.05, 60);
   const noDt = makeCurve(20, 20, null, 60);
 
   assert.equal(full.dynamics.available, true);
   assert.equal(full.dynamics.periodicWrapped, true);
-  assert.ok(Math.abs(full.dynamics.perMlS - reference.fullCyclePerMlS) < 1e-9);
-  assert.ok(Math.abs(full.dynamics.pfrMlS - reference.fullCyclePfrMlS) < 1e-9);
+  assert.ok(Math.abs(full.dynamics.perMlS - peakRate) < 1e-9);
+  assert.ok(Math.abs(full.dynamics.pfrMlS - peakRate) < 1e-9);
 
   assert.equal(partial.dynamics.available, true);
   assert.equal(partial.dynamics.periodicWrapped, false);
-  assert.ok(Math.abs(partial.dynamics.pfrMlS - reference.incompleteCyclePfrMlS) < 1e-9);
+  assert.ok(Math.abs(partial.dynamics.pfrMlS - peakRate) < 1e-9);
   assert.ok(partial.warnings.some((w) => w.includes("non-periodic")));
 
   // Never derives dt from heartRateBpm alone, and ignores implausible pixdim[4] > 5.0 s
