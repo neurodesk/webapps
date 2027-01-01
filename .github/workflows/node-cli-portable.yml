@@ -196,6 +196,10 @@ jobs:
   release:
     if: inputs.publish_release
     needs: [runners, portable]
+    concurrency:
+      group: native-release-${{ inputs.package }}
+      queue: max
+      cancel-in-progress: false
     runs-on: ${{ inputs.sign_release && 'macos-15' || 'ubuntu-latest' }}
     timeout-minutes: 90
     permissions:

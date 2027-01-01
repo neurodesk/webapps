@@ -1902,8 +1902,10 @@ test('attachReleaseSets repairs matching incomplete sets, never deletes uploaded
       assert.match(error.message, /synthsr-0\.4\.20261231-linux-x64\.tar\.gz/);
       assert.match(error.message, /present: synthsr-0\.4\.20261231-linux-x64\.tar\.gz, synthsr-0\.4\.20261231-linux-x64\.tar\.gz\.sha256/);
       assert.match(error.message, /missing: synthsr-0\.4\.20261231-linux-x64\.tar\.gz\.validation\.txt/);
+      assert.match(error.message, /no uploaded files were deleted/);
       assert.match(error.message, /registry\/standalone\.json/);
-      assert.match(error.message, /gh release delete-asset synthsr-v0\.4\.20261231 synthsr-0\.4\.20261231-linux-x64\.tar\.gz/);
+      assert.match(error.message, /do not delete anything and release a new version/);
+      assert.doesNotMatch(error.message, /delete-asset/);
       return true;
     },
   );
@@ -1916,8 +1918,8 @@ test('attachReleaseSets repairs matching incomplete sets, never deletes uploaded
   assert.equal(siblingFake.releaseById(53).assets.find((a) => a.name === macOther.archiveName).digest, `sha256:${completeMac.digest}`);
   assert.equal(siblingFake.releaseById(53).assets.find((a) => a.name === linuxOther.archiveName).digest, `sha256:${interruptedLinux.digest}`);
 
-  // 3. Astra's review sequence 2: release read by tag shows a complete set (including uploaded receipt), three later reads by ID hide the receipt ->
-  //    ZERO DELETEs, and refusal says the set was validated and prints NO delete command!
+  // 3. Astra's review sequence 2: release read by tag shows a complete set, three later reads by ID hide the receipt ->
+  //    ZERO DELETEs, and refusal names present/missing files with NO delete-asset command!
   const completeLinux = makeRemoteSet('synthsr-0.4.20261231-linux-x64.tar.gz', 'finished-linux-bytes', 730);
   const hiddenReceiptFake = createFakeGitHubRest({
     releases: [{
@@ -1942,10 +1944,11 @@ test('attachReleaseSets repairs matching incomplete sets, never deletes uploaded
       ...FAST,
     }),
     (error) => {
+      assert.match(error.message, /present: synthsr-0\.4\.20261231-linux-x64\.tar\.gz, synthsr-0\.4\.20261231-linux-x64\.tar\.gz\.sha256/);
+      assert.match(error.message, /missing: synthsr-0\.4\.20261231-linux-x64\.tar\.gz\.validation\.txt/);
       assert.match(error.message, /no uploaded files were deleted/);
-      assert.match(error.message, /set was validated/);
-      assert.match(error.message, /nothing may be deleted without inspecting both the GitHub release and registry\/standalone\.json/);
-      assert.doesNotMatch(error.message, /gh release delete-asset/);
+      assert.match(error.message, /registry\/standalone\.json/);
+      assert.doesNotMatch(error.message, /delete-asset/);
       return true;
     },
   );
@@ -2024,6 +2027,94 @@ test('attachReleaseSets repairs matching incomplete sets, never deletes uploaded
     combinedLogs.some((msg) => msg.includes(`verified release #56 consistency for ${winMissing.archiveName}`)),
     'healthy sibling set must still be verified consistent after another set times out waiting for its digest',
   );
+
+  // 6. Final check requires ONE single read showing every ready set:
+  //    read 1 has Linux ready but no Windows digest; read 2+ have Windows digest but no Linux archive -> MUST fail naming Linux!
+  const completeWin = makeRemoteSet('synthsr-0.4.20261231-windows-x64.zip', 'published-win-bytes', 760);
+  const splitReadFake = createFakeGitHubRest({
+    releases: [{
+      id: 57,
+      tag_name: tag,
+      target_commitish: SHA_A,
+      draft: false,
+      upload_url: `https://uploads.github.test/repos/${REPO}/releases/57/assets{?name,label}`,
+      assets: [...completeLinux.assets, ...completeWin.assets],
+    }],
+    tags: { [tag]: { ref: `refs/tags/${tag}`, object: { type: 'commit', sha: SHA_A } } },
+  });
+  let splitByIdCalls = 0;
+  const splitReadClient = {
+    ...splitReadFake.client,
+    async request(method, path, opts) {
+      const res = await splitReadFake.client.request(method, path, opts);
+      if (method === 'GET' && path === `/repos/${REPO}/releases/57`) {
+        splitByIdCalls += 1;
+        // Call 1 is reconcilePublishedSets; call 2 is read 1 of verifyPublishedSetsConsistency; call 3+ are reads 2+.
+        if (splitByIdCalls === 2) {
+          const winAsset = res.assets.find((asset) => asset.name === winMissing.archiveName);
+          if (winAsset) winAsset.digest = null;
+        } else if (splitByIdCalls >= 3) {
+          res.assets = res.assets.filter((asset) => asset.name !== linuxOther.archiveName);
+        }
+      }
+      return res;
+    },
+  };
+  await assert.rejects(
+    attachReleaseSets({
+      tag,
+      targetSha: SHA_A,
+      files: [...linuxOther.files, ...winMissing.files],
+      repo: REPO,
+      client: splitReadClient,
+      log: () => {},
+      ...FAST,
+    }),
+    new RegExp(`${linuxOther.archiveName.replaceAll('.', '\\.')}.*is missing on release #57`),
+  );
+
+  // 7. Release turns into a draft during final check -> one error and NO "verified" log line!
+  const draftFlipFake = createFakeGitHubRest({
+    releases: [{
+      id: 58,
+      tag_name: tag,
+      target_commitish: SHA_A,
+      draft: false,
+      upload_url: `https://uploads.github.test/repos/${REPO}/releases/58/assets{?name,label}`,
+      assets: [...completeLinux.assets, ...completeWin.assets],
+    }],
+    tags: { [tag]: { ref: `refs/tags/${tag}`, object: { type: 'commit', sha: SHA_A } } },
+  });
+  let draftFlipCalls = 0;
+  const draftFlipClient = {
+    ...draftFlipFake.client,
+    async request(method, path, opts) {
+      const res = await draftFlipFake.client.request(method, path, opts);
+      if (method === 'GET' && path === `/repos/${REPO}/releases/58`) {
+        draftFlipCalls += 1;
+        if (draftFlipCalls >= 2) res.draft = true;
+      }
+      return res;
+    },
+  };
+  const draftFlipLogs = [];
+  await assert.rejects(
+    attachReleaseSets({
+      tag,
+      targetSha: SHA_A,
+      files: [...linuxOther.files, ...winMissing.files],
+      repo: REPO,
+      client: draftFlipClient,
+      log: (msg) => draftFlipLogs.push(msg),
+      ...FAST,
+    }),
+    (error) => {
+      assert.match(error.message, /release #58 is still a draft during post-upload verification/);
+      assert.equal(error.message.includes('\n'), false, 'must report one error');
+      return true;
+    },
+  );
+  assert.equal(draftFlipLogs.some((msg) => /verified/i.test(msg)), false, 'must emit no verified log line when release is a draft');
 });
 
 test('attachReleaseSets and checkReleaseTarget retry HTTP 500 before and after mutations', async (t) => {

@@ -188,6 +188,10 @@ jobs:
   release:
     if: github.event_name == 'workflow_dispatch' && inputs.sign_release
     needs: native
+    concurrency:
+      group: native-release-syncro
+      queue: max
+      cancel-in-progress: false
     runs-on: ubuntu-22.04
     timeout-minutes: 30
     permissions:

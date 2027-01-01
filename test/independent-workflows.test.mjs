@@ -1237,3 +1237,33 @@ test('portable native workflows keep generated app paths, app_only gates and run
   const dicompareRaw = await readFile(new URL('../.github/workflows/dicompare-native.yml', import.meta.url), 'utf8');
   assert.equal(syncNativeAppPathsInSource('dicompare-native.yml', dicompareRaw, { app: 'dicompare', computed: true, paths: [] }), dicompareRaw);
 });
+
+test('every workflow job running release-upload.mjs --attach-sets uses a ref-independent native-release- concurrency group', async () => {
+  const files = (await readdir(new URL('../.github/workflows/', import.meta.url))).filter((name) => /\.ya?ml$/.test(name)).sort();
+  const attachJobs = [];
+  for (const file of files) {
+    const flow = YAML.parse(await readFile(new URL(`../.github/workflows/${file}`, import.meta.url), 'utf8'));
+    for (const [jobId, job] of Object.entries(flow?.jobs ?? {})) {
+      const runsAttach = (job?.steps ?? []).some((step) => /release-upload\.mjs["']?\s+--attach-sets\b/.test(step?.run ?? ''));
+      if (!runsAttach) continue;
+      attachJobs.push({ file, jobId, job });
+      assert.ok(job.concurrency && typeof job.concurrency === 'object', `${file} job ${jobId} must declare job concurrency`);
+      assert.ok(
+        typeof job.concurrency.group === 'string' && job.concurrency.group.startsWith('native-release-'),
+        `${file} job ${jobId}: concurrency.group must start with native-release-, got ${JSON.stringify(job.concurrency.group)}`,
+      );
+      assert.equal(job.concurrency.queue, 'max', `${file} job ${jobId}: concurrency.queue must be max`);
+      assert.equal(job.concurrency['cancel-in-progress'], false, `${file} job ${jobId}: cancel-in-progress must be false`);
+      assert.equal(job.concurrency.group.includes('github.ref'), false, `${file} job ${jobId}: group must not depend on github.ref`);
+    }
+  }
+  assert.ok(attachJobs.length >= 6, `expected at least 6 attach-sets jobs, found ${attachJobs.length}`);
+  const synthsegJob = attachJobs.find(({ file }) => file === 'synthseg-native.yml');
+  const portableJob = attachJobs.find(({ file }) => file === 'node-cli-portable.yml');
+  assert.ok(synthsegJob && portableJob);
+  assert.equal(
+    synthsegJob.job.concurrency.group,
+    portableJob.job.concurrency.group.replace('${{ inputs.package }}', 'packages/synthseg'),
+    'synthseg-native and synthseg-portable must share one native-release concurrency group',
+  );
+});

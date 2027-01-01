@@ -165,6 +165,10 @@ jobs:
   release:
     if: github.event_name == 'workflow_dispatch' && inputs.sign_release
     needs: [portable, macos]
+    concurrency:
+      group: native-release-synthsr
+      queue: max
+      cancel-in-progress: false
     runs-on: macos-latest
     timeout-minutes: 90
     permissions:

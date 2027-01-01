@@ -124,6 +124,10 @@ jobs:
   release:
     if: github.event_name == 'workflow_dispatch' && inputs.publish
     needs: [portable]
+    concurrency:
+      group: native-release-qiba-msk
+      queue: max
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:

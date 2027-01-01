@@ -354,6 +354,10 @@ jobs:
   release:
     if: github.event_name == 'workflow_dispatch' && inputs.sign_release
     needs: [macos-sign, npm-test]
+    concurrency:
+      group: native-release-greedy
+      queue: max
+      cancel-in-progress: false
     runs-on: ubuntu-22.04
     timeout-minutes: 60
     permissions:
