@@ -43,9 +43,6 @@ function isRetryableRestError(error) {
   if (error && typeof error.status === 'number') {
     return isRetryableHttpStatus(error.status);
   }
-  if (error?.cause?.code === 'UND_ERR_REQ_CONTENT_LENGTH_MISMATCH') {
-    return false;
-  }
   return error instanceof TypeError || isRetryableGhError(error);
 }
 

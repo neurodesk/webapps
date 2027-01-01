@@ -29,23 +29,10 @@ const standalone = await loadStandalone(registry);
 const version = JSON.parse(await readFile('packages/desktop/package.json')).version;
 const tag = suiteTag(catalog, version);
 const revision = process.env.GITHUB_SHA || execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
-// Large desktop suites (up to ~1.9 GB per file, ~8 GB total) regularly see
-// transient GitHub 500s under load. Five attempts with a 370 s per-file sleep
-// budget give 30 s, 45 s, 85 s and 145 s between upload attempts (at least the
-// previous 30/60/90/120 s = 300 s patience) while leaving 65 s for final
-// digest verification on attempt 5 and staying inside the 30-minute job limit.
+// Large suites (up to ~1.9 GB per file) see transient GitHub 500s under load;
+// 5 attempts over a 370 s per-file budget match the old patience inside the 30-minute job limit.
 const SUITE_TRANSIENT_ATTEMPTS = 5;
 const SUITE_RETRY_DELAYS_MS = Object.freeze([5_000, 20_000, 60_000, 120_000, 165_000]);
-
-function suiteRetryDelays() {
-  const raw = process.env.DESKTOP_PUBLISH_RETRY_DELAYS_MS;
-  if (!raw) return SUITE_RETRY_DELAYS_MS;
-  const parsed = raw.split(',').map(part => Number(part.trim()));
-  if (!parsed.length || parsed.some(ms => !Number.isFinite(ms) || ms < 0)) {
-    throw new Error(`Invalid DESKTOP_PUBLISH_RETRY_DELAYS_MS: ${JSON.stringify(raw)}`);
-  }
-  return parsed;
-}
 const files = [];
 async function visit(path) {
   for (const entry of await readdir(path, { withFileTypes: true })) {
@@ -175,44 +162,17 @@ if (options['prepare-only']) {
 } else {
   const repo = process.env.GITHUB_REPOSITORY || 'neurodesk/webapps';
   const client = createGitHubRestClient();
-  const retryDelays = suiteRetryDelays();
+  // Only tests set DESKTOP_PUBLISH_RETRY_DELAYS_MS.
+  const retryDelays = process.env.DESKTOP_PUBLISH_RETRY_DELAYS_MS?.split(',').map(Number) ?? SUITE_RETRY_DELAYS_MS;
   const readRetry = { attempts: SUITE_TRANSIENT_ATTEMPTS, retryDelays };
   const publishedRelease = await readPublishedReleaseByTag(client, repo, tag, readRetry);
-  const existing = publishedRelease
-    ? {
-      isDraft: Boolean(publishedRelease.draft),
-      targetCommitish: publishedRelease.target_commitish,
-      assets: (publishedRelease.assets ?? []).map(asset => ({
-        ...asset,
-        url: asset.url || (asset.id != null
-          ? `${client.apiBase}/repos/${repo}/releases/assets/${encodeURIComponent(String(asset.id))}`
-          : asset.browser_download_url),
-      })),
-    }
-    : null;
+  const existing = publishedRelease && { isDraft: false, assets: publishedRelease.assets ?? [] };
   const fetchJson = async (url) => {
-    const asset = existing?.assets.find(item => item.url === url);
-    const apiAssetUrl = asset?.id != null
-      ? `${client.apiBase}/repos/${repo}/releases/assets/${encodeURIComponent(String(asset.id))}`
-      : null;
-    if (apiAssetUrl && url === apiAssetUrl) {
-      return JSON.parse(await retryRest(
-        () => client.downloadAssetText(repo, asset),
-        { ...readRetry, label: `GET asset ${asset.name} (#${asset.id})` },
-      ));
-    }
-    return retryRest(async () => {
-      const headers = { accept: 'application/octet-stream' };
-      const token = process.env.GH_TOKEN || process.env.GITHUB_TOKEN;
-      if (token) headers.authorization = `Bearer ${token}`;
-      const response = await fetch(url, { headers });
-      if (!response.ok) {
-        const error = new Error(`${url}: HTTP ${response.status}`);
-        error.status = response.status;
-        throw error;
-      }
-      return response.json();
-    }, { ...readRetry, label: `GET ${url}` });
+    const asset = existing.assets.find(item => item.url === url);
+    return JSON.parse(await retryRest(
+      () => client.downloadAssetText(repo, asset),
+      { ...readRetry, label: `GET asset ${asset?.name ?? url}` },
+    ));
   };
   const decision = await resolveExistingReleaseAction(existing, {
     catalogId: catalog.id,
