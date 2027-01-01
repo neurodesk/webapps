@@ -6,7 +6,7 @@ import { build } from "esbuild";
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const SHAPE = [160, 160, 224];
 const ROOMY = { maxBufferSize: 4 * 2 ** 30, maxStorageBufferBindingSize: 4 * 2 ** 30 };
@@ -33,7 +33,7 @@ async function bundleWorker() {
   await mkdir(join(dir, "niimath"));
   await writeFile(join(dir, "niimath", "niimath.js"), "export default {};");
   const result = await build({
-    entryPoints: [new URL("../src/pipeline-worker.js", import.meta.url).pathname],
+    entryPoints: [fileURLToPath(new URL("../src/pipeline-worker.js", import.meta.url))],
     bundle: true,
     write: false,
     format: "esm",
@@ -46,14 +46,14 @@ async function bundleWorker() {
           (args) => ({ path: args.path, namespace: "stub" }));
         builder.onLoad({ filter: /.*/, namespace: "stub" }, (args) => ({
           contents: args.path.endsWith("?url") ? "export default 'stub';" : stubs[args.path],
-          resolveDir: new URL("../src/", import.meta.url).pathname,
+          resolveDir: fileURLToPath(new URL("../src/", import.meta.url)),
         }));
       },
     }],
   });
   const file = join(dir, "pipeline-worker.mjs");
   await writeFile(file, result.outputFiles[0].text);
-  return { file, base: `${pathToFileURL(dir).href}/` };
+  return { file: pathToFileURL(file).href, base: `${pathToFileURL(dir).href}/` };
 }
 
 const worker = bundleWorker();
