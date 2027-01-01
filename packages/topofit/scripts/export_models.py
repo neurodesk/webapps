@@ -393,14 +393,18 @@ def export(model, inputs, path, input_names, output_names):
 
 
 def validate(model, inputs, path, names, tolerances):
+    # Each graph runs only once. Release large intermediates as the decoder
+    # advances instead of holding them in the CPU arena for a future run.
+    options = ort.SessionOptions()
+    options.enable_cpu_mem_arena = False
+    session = ort.InferenceSession(str(path), options, providers=["CPUExecutionProvider"])
+    feeds = {name: value.detach().cpu().numpy() for name, value in zip(names, inputs)}
+    actual = session.run(None, feeds)
+    del session
     with torch.no_grad():
         expected = model(*inputs)
     if isinstance(expected, torch.Tensor):
         expected = (expected,)
-    session = ort.InferenceSession(str(path), providers=["CPUExecutionProvider"])
-    feeds = {name: value.detach().cpu().numpy() for name, value in zip(names, inputs)}
-    actual = session.run(None, feeds)
-    del session
     cases = []
     for source, converted in zip(expected, actual):
         source = source.detach().cpu().numpy()
