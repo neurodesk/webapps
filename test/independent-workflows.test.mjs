@@ -995,12 +995,19 @@ test('SynthSeg verifies native parity before its isolated signing job', async ()
   // Normal tag dispatch and backfill dispatch for the same release share one concurrency group.
   const evalGroup = (eventName, releaseTag, ref) => flow.concurrency.group.replace(/\$\{\{(.*?)\}\}/g, (_, expr) => runInNewContext(expr, {
     github: { event_name: eventName, ref },
-    inputs: { release_tag: releaseTag },
-    format: (tpl, arg) => tpl.replace('{0}', arg),
+    inputs: releaseTag === undefined ? {} : { release_tag: releaseTag },
   }));
   assert.equal(
     evalGroup('workflow_dispatch', 'synthseg-v0.5.20261231', 'refs/heads/main'),
+    'synthseg-native-workflow_dispatch-refs/tags/synthseg-v0.5.20261231',
+  );
+  assert.equal(
     evalGroup('workflow_dispatch', '', 'refs/tags/synthseg-v0.5.20261231'),
+    'synthseg-native-workflow_dispatch-refs/tags/synthseg-v0.5.20261231',
+  );
+  assert.equal(
+    evalGroup('pull_request', undefined, 'refs/pull/1/merge'),
+    'synthseg-native-pull_request-refs/pull/1/merge',
   );
   // A backfill builds a published tag's own source with main's workflow, never another ref's.
   assert.equal(flow.on.workflow_dispatch.inputs.release_tag.type, 'string');
