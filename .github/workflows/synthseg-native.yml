@@ -103,13 +103,7 @@ jobs:
           node-version: 22
       - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
       - name: Extract release uploader from workflow commit
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
-          if ! git cat-file -e "${GITHUB_SHA}^{commit}" 2>/dev/null; then
-            AUTH_HEADER="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
-            git -c "http.${GITHUB_SERVER_URL%/}/.extraheader=${AUTH_HEADER}" fetch --no-tags --depth=1 origin "$GITHUB_SHA"
-          fi
           rm -rf "$RUNNER_TEMP/release-tools"
           mkdir -p "$RUNNER_TEMP/release-tools"
           git archive "$GITHUB_SHA" scripts | tar -x -C "$RUNNER_TEMP/release-tools"

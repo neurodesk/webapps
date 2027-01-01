@@ -348,6 +348,10 @@ function inspectUploadedAsset(tag, local, asset) {
 /**
  * Delete a `starter` asset by ID, re-reading its state directly before EVERY
  * DELETE attempt so a retry can never remove an asset that settled to `uploaded`.
+ * The small window between that read and the DELETE is acceptable because all
+ * runs that write to the same release share one concurrency group (so no other
+ * writer can finish the upload in between), and a file belonging to a set
+ * without an uploaded receipt is not listed in the Standalone catalog.
  * Returns `{ status: 'uploaded', asset }` if the asset is uploaded, or
  * `{ status: 'deleted' }` once confirmed absent/deleted.
  */
@@ -624,8 +628,7 @@ function lastNonEmptyLine(text) {
   if (typeof text !== 'string') return null;
   const lines = text.replace(/\r\n/g, '\n').split('\n');
   for (let index = lines.length - 1; index >= 0; index -= 1) {
-    const trimmed = lines[index].trim();
-    if (trimmed) return trimmed;
+    if (lines[index].trim()) return lines[index];
   }
   return null;
 }
@@ -795,12 +798,29 @@ function classifyRemoteSet(set, release) {
   };
 }
 
-function formatIncompleteSetRefusal({ tag, releaseId, set, presentNames, missingNames }) {
-  const commands = presentNames.map((name) => `gh release delete-asset ${tag} ${name}`).join(' && ');
-  return (
+function hasUploadedReceipt(set, release) {
+  if (!release?.assets?.length) return false;
+  const receiptNames = new Set(set.receipts.map((file) => file.name));
+  return release.assets.some((asset) => receiptNames.has(asset.name) && isUploadedAsset(asset));
+}
+
+function formatIncompleteSetRefusal({ tag, releaseId, set, presentNames, missingNames, receiptSeen = false }) {
+  const prefix = (
     `${tag}: refusing incomplete set ${set.archive.name} on release #${releaseId} from another build `
     + `(present: ${presentNames.join(', ') || 'none'}; missing: ${missingNames.join(', ') || 'none'}); `
-    + 'no uploaded files were deleted. Check whether this set is listed in registry/standalone.json; '
+    + 'no uploaded files were deleted. '
+  );
+  if (receiptSeen) {
+    return (
+      prefix
+      + 'A validation receipt for this set was seen as uploaded, which means the set was validated; '
+      + 'nothing may be deleted without inspecting both the GitHub release and registry/standalone.json first.'
+    );
+  }
+  const commands = presentNames.map((name) => `gh release delete-asset ${tag} ${name}`).join(' && ');
+  return (
+    prefix
+    + 'Check whether this set is listed in registry/standalone.json; '
     + `if it is not and its receipt is missing, delete these files with \`${commands}\` and run the job again.`
   );
 }
@@ -808,30 +828,36 @@ function formatIncompleteSetRefusal({ tag, releaseId, set, presentNames, missing
 async function verifyPublishedSetsConsistency({ client, repo, tag, releaseId, sets, log, retryDelays, transientAttempts = DEFAULT_TRANSIENT_ATTEMPTS, sleep }) {
   if (!sets.length) return [];
   const readRetry = { attempts: transientAttempts, retryDelays, sleep, log };
-  const expectedNames = sets.flatMap((set) => set.files.map((file) => file.name));
-  const finalRelease = await waitForRelease({
-    read: () => readReleaseById(client, repo, releaseId, readRetry),
-    check: (release) => {
-      if (!release) return { status: 'retry', message: `${tag}: release #${releaseId} is not visible for post-upload verification` };
-      if (release.draft) return { status: 'fail', message: `${tag}: release #${releaseId} is still a draft during post-upload verification` };
-      const byName = new Map((release.assets ?? []).map((asset) => [asset.name, asset]));
-      for (const name of expectedNames) {
-        const asset = byName.get(name);
-        if (!asset) return { status: 'retry', message: `${tag}: asset ${name} is missing on release #${releaseId}` };
-        if (!isUploadedAsset(asset)) return { status: 'retry', message: `${tag}: asset ${name} on release #${releaseId} is in state ${asset.state}` };
-        if (!SHA256_DIGEST_RE.test(asset.digest || '')) return { status: 'retry', message: `${tag}: asset ${name} on release #${releaseId} has no SHA-256 digest yet` };
-      }
-      return { status: 'ok', value: release };
-    },
-    retryDelays,
-    sleep,
-  });
-
-  const byName = new Map((finalRelease.assets ?? []).map((asset) => [asset.name, asset]));
   const errors = [];
+  let latestRelease = null;
+
+  const inspectSetReady = (release, set) => {
+    if (!release) return { status: 'retry', message: `${tag}: release #${releaseId} is not visible for post-upload verification` };
+    if (release.draft) return { status: 'fail', message: `${tag}: release #${releaseId} is still a draft during post-upload verification` };
+    const byName = new Map((release.assets ?? []).map((asset) => [asset.name, asset]));
+    for (const file of set.files) {
+      const asset = byName.get(file.name);
+      if (!asset) return { status: 'retry', message: `${tag}: set ${set.archive.name}: asset ${file.name} is missing on release #${releaseId}` };
+      if (!isUploadedAsset(asset)) return { status: 'retry', message: `${tag}: set ${set.archive.name}: asset ${file.name} on release #${releaseId} is in state ${asset.state}` };
+      if (!SHA256_DIGEST_RE.test(asset.digest || '')) return { status: 'retry', message: `${tag}: set ${set.archive.name}: asset ${file.name} on release #${releaseId} has no SHA-256 digest yet` };
+    }
+    return { status: 'ok', value: release };
+  };
+
   for (const set of sets) {
-    const archiveDigest = SHA256_DIGEST_RE.exec(byName.get(set.archive.name).digest || '')[1].toLowerCase();
     try {
+      const cached = latestRelease && inspectSetReady(latestRelease, set);
+      const releaseForSet = cached?.status === 'ok'
+        ? latestRelease
+        : await waitForRelease({
+          read: () => readReleaseById(client, repo, releaseId, readRetry),
+          check: (release) => inspectSetReady(release, set),
+          retryDelays,
+          sleep,
+        });
+      latestRelease = releaseForSet;
+      const byName = new Map((releaseForSet.assets ?? []).map((asset) => [asset.name, asset]));
+      const archiveDigest = SHA256_DIGEST_RE.exec(byName.get(set.archive.name).digest || '')[1].toLowerCase();
       await verifySetTextConsistency({
         tag,
         set,
@@ -843,13 +869,13 @@ async function verifyPublishedSetsConsistency({ client, repo, tag, releaseId, se
       });
       log(`${tag}: verified release #${releaseId} consistency for ${set.archive.name} (sha256:${archiveDigest})`);
     } catch (error) {
-      errors.push(error.message);
+      errors.push(error?.message ?? String(error));
     }
   }
   return errors;
 }
 
-async function reconcilePublishedSets({ client, repo, tag, releaseId, uploadBaseUrl, sets, log, retryDelays, transientAttempts = DEFAULT_TRANSIENT_ATTEMPTS, sleep }) {
+async function reconcilePublishedSets({ client, repo, tag, releaseId, uploadBaseUrl, sets, initialRelease = null, log, retryDelays, transientAttempts = DEFAULT_TRANSIENT_ATTEMPTS, sleep }) {
   const readRetry = { attempts: transientAttempts, retryDelays, sleep, log };
   const kept = [];
   const uploaded = [];
@@ -858,9 +884,18 @@ async function reconcilePublishedSets({ client, repo, tag, releaseId, uploadBase
   const repairedSets = [];
   const readySets = [];
   const errors = [];
+  const setsWithSeenReceipt = new Set();
+  const recordSeenReceipts = (snapshot) => {
+    if (!snapshot) return;
+    for (const candidate of sets) {
+      if (hasUploadedReceipt(candidate, snapshot)) setsWithSeenReceipt.add(candidate.archive.name);
+    }
+  };
+  recordSeenReceipts(initialRelease);
 
   let release = await readReleaseById(client, repo, releaseId, readRetry);
   if (!release || release.draft) throw new Error(`${tag}: published release #${releaseId} is missing or is a draft`);
+  recordSeenReceipts(release);
 
   for (const set of sets) {
     try {
@@ -875,6 +910,7 @@ async function reconcilePublishedSets({ client, repo, tag, releaseId, uploadBase
           read: () => readReleaseById(client, repo, releaseId, readRetry),
           check: (current) => {
             if (!current) return { status: 'retry', message: `${tag}: release #${releaseId} not visible` };
+            recordSeenReceipts(current);
             const next = classifyRemoteSet(set, current);
             return !next.complete && next.needsDigestWait
               ? { status: 'retry', message: `${tag}: waiting for GitHub asset digest on set ${set.archive.name}` }
@@ -903,6 +939,9 @@ async function reconcilePublishedSets({ client, repo, tag, releaseId, uploadBase
           if (asset.id == null) throw new Error(`${tag}: incomplete asset ${local.name} (state=${asset.state}) has no asset id`);
           const cleanup = await deleteStarterAssetSafely({ client, repo, tag, local, assetId: asset.id, readRetry, log });
           if (cleanup.status === 'uploaded') {
+            if (set.receipts.some((receipt) => receipt.name === local.name)) {
+              setsWithSeenReceipt.add(set.archive.name);
+            }
             if (assetMatchesLocal(cleanup.asset, local)) {
               log(`${tag}: starter asset #${asset.id} (${local.name}) settled to uploaded matching local bytes; keeping`);
               alreadyMatching.add(local.name);
@@ -921,7 +960,8 @@ async function reconcilePublishedSets({ client, repo, tag, releaseId, uploadBase
         const presentNames = [...new Set([...state.uploaded.map(({ local }) => local.name), ...settledOther])];
         const presentSet = new Set(presentNames);
         const missingNames = set.files.map((file) => file.name).filter((name) => !presentSet.has(name));
-        errors.push(formatIncompleteSetRefusal({ tag, releaseId, set, presentNames, missingNames }));
+        const receiptSeen = setsWithSeenReceipt.has(set.archive.name);
+        errors.push(formatIncompleteSetRefusal({ tag, releaseId, set, presentNames, missingNames, receiptSeen }));
         continue;
       }
 
@@ -939,7 +979,11 @@ async function reconcilePublishedSets({ client, repo, tag, releaseId, uploadBase
       if (wasAbsent) uploadedSets.push(set.archive.name);
       else repairedSets.push(set.archive.name);
       readySets.push(set);
-      release = (await readReleaseById(client, repo, releaseId, readRetry)) ?? release;
+      const refreshed = await readReleaseById(client, repo, releaseId, readRetry);
+      if (refreshed) {
+        release = refreshed;
+        recordSeenReceipts(refreshed);
+      }
     } catch (error) {
       errors.push(error?.message ?? String(error));
     }
@@ -989,7 +1033,7 @@ export async function attachReleaseSets({
       throw new Error(`${tag}: existing tag points to ${tagCommit}, expected commit ${targetSha}; refusing to attach files built from another commit`);
     }
     const uploadBaseUrl = stripUploadTemplate(published.upload_url, { apiBase: rest.apiBase || 'https://api.github.com', repo, releaseId: published.id });
-    return reconcilePublishedSets({ client: rest, repo, tag, releaseId: published.id, uploadBaseUrl, sets, log, retryDelays, transientAttempts, sleep });
+    return reconcilePublishedSets({ client: rest, repo, tag, releaseId: published.id, uploadBaseUrl, sets, initialRelease: published, log, retryDelays, transientAttempts, sleep });
   };
 
   const existingPublished = await readPublishedReleaseByTag(rest, repo, tag, readRetry);

@@ -1916,7 +1916,8 @@ test('attachReleaseSets repairs matching incomplete sets, never deletes uploaded
   assert.equal(siblingFake.releaseById(53).assets.find((a) => a.name === macOther.archiveName).digest, `sha256:${completeMac.digest}`);
   assert.equal(siblingFake.releaseById(53).assets.find((a) => a.name === linuxOther.archiveName).digest, `sha256:${interruptedLinux.digest}`);
 
-  // 3. Astra's review sequence 2: release read by tag shows a complete set, three later reads by ID hide the receipt -> ZERO DELETEs!
+  // 3. Astra's review sequence 2: release read by tag shows a complete set (including uploaded receipt), three later reads by ID hide the receipt ->
+  //    ZERO DELETEs, and refusal says the set was validated and prints NO delete command!
   const completeLinux = makeRemoteSet('synthsr-0.4.20261231-linux-x64.tar.gz', 'finished-linux-bytes', 730);
   const hiddenReceiptFake = createFakeGitHubRest({
     releases: [{
@@ -1940,7 +1941,13 @@ test('attachReleaseSets repairs matching incomplete sets, never deletes uploaded
       log: () => {},
       ...FAST,
     }),
-    /no uploaded files were deleted/,
+    (error) => {
+      assert.match(error.message, /no uploaded files were deleted/);
+      assert.match(error.message, /set was validated/);
+      assert.match(error.message, /nothing may be deleted without inspecting both the GitHub release and registry\/standalone\.json/);
+      assert.doesNotMatch(error.message, /gh release delete-asset/);
+      return true;
+    },
   );
   assert.equal(hiddenReceiptFake.calls.some((call) => call.method === 'DELETE'), false, 'stale reads hiding receipt must never cause any DELETE');
   assert.equal(hiddenReceiptFake.releaseById(54).assets.length, 3, 'all 3 finished assets remain intact on release');
@@ -1975,6 +1982,48 @@ test('attachReleaseSets repairs matching incomplete sets, never deletes uploaded
     /refusing incomplete set synthsr-0\.4\.20261231-linux-x64\.tar\.gz.*no uploaded files were deleted/,
   );
   assert.equal(starterSettleFake.calls.some((call) => call.method === 'DELETE'), false, 'starter that settled to uploaded with other bytes must never be deleted');
+
+  // 5. Refused set + complete set without a digest + missing healthy set:
+  //    healthy set is still uploaded AND verified consistent even after the digestless set times out, and BOTH problems are reported together!
+  const macNoDigest = makeRemoteSet('synthsr-0.4.20261231-macos-arm64.pkg', 'published-mac-bytes', 750);
+  macNoDigest.assets[0].digest = null;
+  const combinedFake = createFakeGitHubRest({
+    releases: [{
+      id: 56,
+      tag_name: tag,
+      target_commitish: SHA_A,
+      draft: false,
+      upload_url: `https://uploads.github.test/repos/${REPO}/releases/56/assets{?name,label}`,
+      assets: [...interruptedLinux.assets, ...macNoDigest.assets],
+    }],
+    tags: { [tag]: { ref: `refs/tags/${tag}`, object: { type: 'commit', sha: SHA_A } } },
+  });
+  const combinedLogs = [];
+  await assert.rejects(
+    attachReleaseSets({
+      tag,
+      targetSha: SHA_A,
+      files: [...linuxOther.files, ...macOther.files, ...winMissing.files],
+      repo: REPO,
+      client: combinedFake.client,
+      log: (msg) => combinedLogs.push(msg),
+      ...FAST,
+    }),
+    (error) => {
+      assert.match(error.message, /refusing incomplete set synthsr-0\.4\.20261231-linux-x64\.tar\.gz/);
+      assert.match(error.message, /synthsr-0\.4\.20261231-macos-arm64\.pkg.*has no SHA-256 digest yet/);
+      return true;
+    },
+  );
+  assert.equal(combinedFake.calls.some((call) => call.method === 'DELETE'), false);
+  assert.deepEqual(
+    combinedFake.calls.filter((call) => call.method === 'UPLOAD').map((call) => call.name),
+    [winMissing.archiveName, `${winMissing.archiveName}.sha256`, `${winMissing.archiveName}.validation.txt`],
+  );
+  assert.ok(
+    combinedLogs.some((msg) => msg.includes(`verified release #56 consistency for ${winMissing.archiveName}`)),
+    'healthy sibling set must still be verified consistent after another set times out waiting for its digest',
+  );
 });
 
 test('attachReleaseSets and checkReleaseTarget retry HTTP 500 before and after mutations', async (t) => {
@@ -2202,29 +2251,29 @@ test('compute-server target inspection and draft-route publish handle tag recove
   );
   assert.equal(deliberateFake.calls.some((call) => call.method === 'DELETE' || call.method === 'PATCH'), false);
 
-  // 3b. Marker in the middle of release notes (followed by more text) counts as deliberate!
-  const middleMarkerDraft = {
-    id: 84,
-    tag_name: tag,
-    target_commitish: SHA_A,
-    draft: true,
-    body: `Notes mentioning ${AUTO_DRAFT_MARKER}\n${AUTO_DRAFT_MARKER}\nManually edited follow-up line\n`,
-    assets: [],
-  };
-  assert.equal(isAutoDraft(middleMarkerDraft), false, 'marker in the middle of notes must count as deliberate');
-  const middleFake = createFakeGitHubRest({ releases: [middleMarkerDraft] });
-  const middleCheck = await inspectComputeReleaseTarget({
-    tag,
-    targetSha: SHA_A,
-    eventName: 'push',
-    repo: REPO,
-    client: middleFake.client,
-    log: () => {},
-    warn: () => {},
-    ...FAST,
-  });
-  assert.equal(middleCheck.publish, false);
-  assert.equal(middleCheck.reason, 'deliberate-draft');
+  // 3b. Marker in the middle of release notes OR indented with leading/trailing spaces counts as deliberate!
+  for (const [id, body, label] of [
+    [84, `Notes mentioning ${AUTO_DRAFT_MARKER}\n${AUTO_DRAFT_MARKER}\nManually edited follow-up line\n`, 'marker in middle'],
+    [85, `Release notes\n\n  ${AUTO_DRAFT_MARKER}\n`, 'marker indented with spaces'],
+    [86, `Release notes\n\n\t${AUTO_DRAFT_MARKER}\r\n`, 'marker indented with tab'],
+    [87, `Release notes\n\n${AUTO_DRAFT_MARKER}  \n`, 'marker with trailing spaces'],
+  ]) {
+    const deliberateMarkerDraft = { id, tag_name: tag, target_commitish: SHA_A, draft: true, body, assets: [] };
+    assert.equal(isAutoDraft(deliberateMarkerDraft), false, `${label} must count as deliberate`);
+    const markerFake = createFakeGitHubRest({ releases: [deliberateMarkerDraft] });
+    const markerCheck = await inspectComputeReleaseTarget({
+      tag,
+      targetSha: SHA_A,
+      eventName: 'push',
+      repo: REPO,
+      client: markerFake.client,
+      log: () => {},
+      warn: () => {},
+      ...FAST,
+    });
+    assert.equal(markerCheck.publish, false, label);
+    assert.equal(markerCheck.reason, 'deliberate-draft', label);
+  }
 
   // 4. Leftover auto-draft (marker as last non-empty line) -> ignored (never published or deleted), new draft created and published!
   const leftoverDraft = {

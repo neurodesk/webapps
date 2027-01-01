@@ -987,6 +987,8 @@ test('SynthSeg verifies native parity before its isolated signing job', async ()
   const publish = steps.findIndex(step => step.name === 'Attach verified release assets');
   assert.ok(extract >= 0 && extract < target && target < sign && sign < publish);
   assert.match(steps[extract].run, /git archive "\$GITHUB_SHA" scripts \| tar -x -C "\$RUNNER_TEMP\/release-tools"/);
+  assert.equal(steps[extract].env?.GH_TOKEN, undefined);
+  assert.doesNotMatch(steps[extract].run, /git\b.*\bfetch\b|AUTHORIZATION/);
   assert.match(steps[target].run, /node "\$RUNNER_TEMP\/release-tools\/scripts\/release-upload\.mjs" --check-target/);
   assert.doesNotMatch(steps[target].run, /gh release view|isDraft|isPrerelease/);
   assert.match(steps[target].run, /GITHUB_SHA/);
