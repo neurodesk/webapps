@@ -440,10 +440,12 @@ test('native packages share one gated publisher while signing stays isolated', a
   const sign = steps.findIndex(step => step.name === 'Sign and notarize installer');
   const publish = steps.findIndex(step => step.name === 'Attach verified release assets');
   assert.ok(target >= 0 && target < sign && sign < publish);
-  assert.match(steps[target].run, /gh release view "\$tag" >\/dev\/null/);
-  assert.doesNotMatch(steps[target].run, /isDraft|isPrerelease/);
+  assert.match(steps[target].run, /node scripts\/release-upload\.mjs --check-target/);
+  assert.doesNotMatch(steps[target].run, /gh release view|isDraft|isPrerelease/);
   assert.match(steps[target].run, /git rev-parse/);
   assert.match(steps[target].run, /GITHUB_SHA/);
+  assert.match(steps[publish].run, /node scripts\/release-upload\.mjs --attach-sets/);
+  assert.doesNotMatch(steps[publish].run, /--clobber/);
   assert.ok(steps.some(step => step.uses?.startsWith('actions/download-artifact@')));
 });
 
@@ -983,9 +985,11 @@ test('SynthSeg verifies native parity before its isolated signing job', async ()
   const sign = steps.findIndex(step => step.name === 'Sign and notarize installer');
   const publish = steps.findIndex(step => step.name === 'Attach verified release assets');
   assert.ok(target >= 0 && target < sign && sign < publish);
-  assert.match(steps[target].run, /gh release view "\$tag" >\/dev\/null/);
-  assert.doesNotMatch(steps[target].run, /isDraft|isPrerelease/);
+  assert.match(steps[target].run, /node scripts\/release-upload\.mjs --check-target/);
+  assert.doesNotMatch(steps[target].run, /gh release view|isDraft|isPrerelease/);
   assert.match(steps[target].run, /GITHUB_SHA/);
+  assert.match(steps[publish].run, /node scripts\/release-upload\.mjs --attach-sets/);
+  assert.doesNotMatch(steps[publish].run, /--clobber/);
   // A backfill builds a published tag's own source with main's workflow, never another ref's.
   assert.equal(flow.on.workflow_dispatch.inputs.release_tag.type, 'string');
   for (const job of [flow.jobs.verify, flow.jobs.release]) {

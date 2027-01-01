@@ -35,13 +35,19 @@ test('Greedy releases require native and installed npm checks on every target', 
   assert.equal(signedNpm.if, "needs.macos-sign.result == 'success'");
   assert.match(steps[publish].run, /greedy-npm-validation-/);
   assert.match(steps[publish].run, /greedy-npm-tarball && shasum/);
+  assert.match(steps[publish].run, /node scripts\/release-upload\.mjs --attach-sets/);
+  assert.doesNotMatch(steps[publish].run, /--clobber/);
+  const npmDigestStep = flow.jobs['npm-test'].steps.find((step) => step.name === 'Record npm archive digest in validation receipt');
+  assert.ok(npmDigestStep, 'npm-test binds its validation receipt to the tarball digest');
+  assert.match(npmDigestStep.run, /sha256: .*\.tgz\.sha256/);
   const signature = flow.jobs['npm-test'].steps.find((step) => step.name === 'Verify installed Apple release signature');
   assert.match(signature.if, /inputs.sign_release/);
   assert.match(signature.run, /codesign --verify --strict/);
   assert.match(signature.run, /Authority=Developer ID Application/);
   assert.match(steps[target].run, /git rev-parse/);
-  assert.match(steps[target].run, /gh release view "\$tag" >\/dev\/null/);
-  assert.doesNotMatch(steps[target].run, /isDraft|isPrerelease/);
+  assert.match(steps[target].run, /node scripts\/release-upload\.mjs --check-target/);
+  assert.match(signSteps[signTarget].run, /node scripts\/release-upload\.mjs --check-target/);
+  assert.doesNotMatch(steps[target].run, /gh release view|isDraft|isPrerelease/);
 });
 
 test('Greedy npm CLI bundles binaries and has no runtime installation downloads', () => {

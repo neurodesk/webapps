@@ -189,23 +189,11 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "release=neurodesk-compute@$version" >> "$GITHUB_OUTPUT"
-          if is_draft=$(gh release view "$tag" --json isDraft --jq .isDraft 2>/dev/null); then
-            if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
-              echo "::error::Release $tag already exists (draft=$is_draft); publish/delete it or bump exes/compute-server/Cargo.toml."
-              exit 1
-            fi
-            if [ "$is_draft" = "true" ]; then
-              echo "::warning::Draft release $tag already exists; publish or delete it manually (publishing triggers standalone-catalog)."
-            else
-              echo "Release $tag is already published; bump exes/compute-server/Cargo.toml to publish a new release."
-            fi
-            echo "publish=false" >> "$GITHUB_OUTPUT"
-          elif gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" >/dev/null 2>&1; then
-            echo "::error::Git tag $tag exists without a GitHub release; refusing to publish under a tag pointing at another commit."
-            exit 1
-          else
-            echo "publish=true" >> "$GITHUB_OUTPUT"
-          fi
+          node scripts/release-upload.mjs --check-compute-target \
+            --tag "$tag" \
+            --target "$GITHUB_SHA" \
+            --event "$EVENT_NAME" \
+            --github-output
       - name: Verify and publish release
         if: steps.target.outputs.publish == 'true'
         env:
@@ -215,7 +203,16 @@ jobs:
         run: |
           node scripts/verify-compute-release.mjs release-assets "$VERSION"
           node scripts/compute-release-notes.mjs "$VERSION" --out release-notes.md
-          gh release create "$RELEASE_TAG" release-assets/* --target "$GITHUB_SHA" --latest=false --title "Neurodesk Compute $VERSION (Linux)" --notes-file release-notes.md
+          node scripts/release-upload.mjs \
+            --tag "$RELEASE_TAG" \
+            --target "$GITHUB_SHA" \
+            --title "Neurodesk Compute $VERSION (Linux)" \
+            --notes-file release-notes.md \
+            --not-latest \
+            --mark-auto-draft \
+            --respect-deliberate-drafts \
+            --no-complete-published \
+            release-assets/*
       - name: Publish to the Standalone catalog
         if: steps.target.outputs.publish == 'true'
         env:

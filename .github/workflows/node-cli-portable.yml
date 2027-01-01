@@ -218,8 +218,8 @@ jobs:
           version=$(node -p "require('./$PACKAGE_DIR/package.json').version")
           prefix=$(node -p "require('./$PACKAGE_DIR/release.json').tagPrefix")
           tag="$prefix$version"
-          gh release view "$tag" >/dev/null
           test "$(git rev-parse "$tag^{commit}")" = "$GITHUB_SHA"
+          node scripts/release-upload.mjs --check-target --tag "$tag" --target "$GITHUB_SHA"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "release=$(node -p "require('./$PACKAGE_DIR/release.json').app")@$version" >> "$GITHUB_OUTPUT"
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
@@ -281,7 +281,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ steps.target.outputs.tag }}
-        run: gh release upload "$RELEASE_TAG" exes/node-cli/dist/portable/* --clobber
+        run: node scripts/release-upload.mjs --attach-sets --tag "$RELEASE_TAG" --target "$GITHUB_SHA" exes/node-cli/dist/portable/*
       - name: Publish to the Standalone catalog
         env:
           GH_TOKEN: ${{ github.token }}

@@ -207,8 +207,8 @@ jobs:
         run: |
           version=$(node -p "require('./apps/syncro/package.json').version")
           tag="syncro-v$version"
-          gh release view "$tag" >/dev/null
           test "$(git rev-parse "$tag^{commit}")" = "$GITHUB_SHA"
+          node scripts/release-upload.mjs --check-target --tag "$tag" --target "$GITHUB_SHA"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "release=syncro@$version" >> "$GITHUB_OUTPUT"
           echo "version=$version" >> "$GITHUB_OUTPUT"
@@ -227,7 +227,7 @@ jobs:
             (cd "release-bundle/syncro-$target" && shasum -a 256 -c *.sha256)
           done
           node scripts/check-native-receipts.mjs release-bundle/syncro-linux-x64 release-bundle/syncro-windows-x64 release-bundle/syncro-macos-arm64
-          gh release upload "$RELEASE_TAG" release-bundle/syncro-*/* --clobber
+          node scripts/release-upload.mjs --attach-sets --tag "$RELEASE_TAG" --target "$GITHUB_SHA" release-bundle/syncro-*/*
       - name: Publish to the Standalone catalog
         env:
           GH_TOKEN: ${{ github.token }}
