@@ -1,5 +1,11 @@
 # @neurodesk/desktop
 
+## 0.50.20270101
+
+### Patch Changes
+
+- 13d26da: Update the desktop suites and DICOMpare to Electron 45.8.3. Update the router and stylesheet tooling in DICOMpare and the dependency versions used for validation, downloads and archive handling.
+
 ## 0.50.20261230
 
 ### Minor Changes

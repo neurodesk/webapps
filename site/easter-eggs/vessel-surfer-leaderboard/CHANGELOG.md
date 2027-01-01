@@ -1,5 +1,11 @@
 # @neurodesk/vessel-surfer-leaderboard
 
+## 0.1.20270101
+
+### Patch Changes
+
+- 13d26da: Update the Wrangler deployment tool to 4.177.0 to use patched versions of its local Workers runtime and image processing dependencies.
+
 ## 0.1.20260922
 
 ### Patch Changes

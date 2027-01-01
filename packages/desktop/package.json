@@ -1,6 +1,6 @@
 {
   "name": "@neurodesk/desktop",
-  "version": "0.50.20261230",
+  "version": "0.50.20270101",
   "private": true,
   "type": "module",
   "main": "src/main.js",
@@ -16,7 +16,7 @@
   "devDependencies": {
     "ajv": "8.20.0",
     "ajv-formats": "3.0.1",
-    "electron": "40.10.6",
+    "electron": "45.8.3",
     "electron-builder": "26.15.3"
   },
   "build": {
@@ -68,6 +68,6 @@
     "@modelcontextprotocol/server": "2.3.1",
     "@neurodesk/webapp-components": "workspace:*",
     "@niivue/nv-mcp": "1.0.0-rc.301",
-    "zod": "^4.6.5"
+    "zod": "^4.6.6"
   }
 }

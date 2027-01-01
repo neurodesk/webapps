@@ -1,5 +1,12 @@
 # dicompare
 
+## 0.15.20270101
+
+### Patch Changes
+
+- 7a521d6: Build the Electron renderer with the shared offline analytics filter so clean pages build successfully and a restored analytics beacon is removed even without surrounding comments.
+- 13d26da: Update the desktop suites and DICOMpare to Electron 45.8.3. Update the router and stylesheet tooling in DICOMpare and the dependency versions used for validation, downloads and archive handling.
+
 ## 0.15.20261230
 
 ### Patch Changes
