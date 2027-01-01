@@ -142,6 +142,8 @@ test('example selector loads StrokeFAIR MNI case, runs reporting + TreeSHAP + St
 
 test('page drop via the shared shell loads and classifies a dropped NIfTI file', async ({ page }) => {
   await page.goto('./');
+  // The shell imports the drop handler asynchronously after navigation.
+  await expect(page.locator('html')).toHaveAttribute('data-nd-page-drop');
   await page.evaluate(() => {
     const buf = new ArrayBuffer(352 + 8 * 4);
     const view = new DataView(buf);
