@@ -82,7 +82,7 @@ const QUALITY_JOBS = Object.freeze({
 });
 export const WORKFLOWS = Object.freeze({
   ci: CI_JOBS,
-  'main-ci': { build: 'site', checks: 'plan', publish: 'deliver' },
+  'main-ci': { build: 'site', 'main-broken': 'report', checks: 'plan', publish: 'deliver' },
   'ants-denoise-native': TEST,
   'ants-native': TEST,
   'aria-report-native': TEST,
