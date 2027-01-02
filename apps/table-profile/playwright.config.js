@@ -1,3 +1,3 @@
-import { tableBrowserConfig } from '../../test-utils/table-workflow.mjs';
+import { appPreviewPlaywrightConfig } from '../../test-utils/playwright-vite-preview.mjs';
 
-export default tableBrowserConfig('table-profile', 4630);
+export default appPreviewPlaywrightConfig('table-profile', 4630);

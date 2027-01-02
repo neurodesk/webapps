@@ -2,7 +2,8 @@
 import { readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { chromium, expect } from '@playwright/test';
+import { expect } from '@playwright/test';
+import { isEntrypoint, launchChromium } from '../test-utils/browser-launch.mjs';
 import { loadAppsRegistry, repoRoot } from '../scripts/lib/apps-registry.mjs';
 import { requireChecked, smokeApps } from '../scripts/lib/smoke-apps.mjs';
 import { exampleCachePath } from '../scripts/lib/example-asset-cache.mjs';
@@ -28,33 +29,23 @@ import { encodeTiff } from '../packages/components/test/fixtures/tiff-writer.mjs
 import { selectExample } from '../test-utils/load-example.mjs';
 
 function nifti(name, value = 20) {
-  const buffer = Buffer.alloc(352 + 4096, 0);
-  buffer.writeInt32LE(348, 0);
-  [3,16,16,16,1,1,1,1].forEach((n,i) => buffer.writeInt16LE(n,40+i*2));
-  buffer.writeInt16LE(2,70); buffer.writeInt16LE(8,72);
-  for (let i=0;i<8;i++) buffer.writeFloatLE(1,76+i*4);
-  buffer.writeFloatLE(352,108); buffer.writeFloatLE(1,112); buffer.write('n+1\0',344);
-  buffer.fill(value,352);
-  return { name, mimeType:'application/octet-stream', buffer };
+  return {
+    name,
+    mimeType: 'application/octet-stream',
+    buffer: syntheticNifti({ dims: [16, 16, 16], spacing: [1, 1, 1], datatype: 'uint8', value: () => value, gzip: false }),
+  };
 }
 // A 16^3 float32 DWI of 13 volumes with its bval and bvec: one b0, then the same six unit
 // directions at b = 1000 and 2000, the smallest table noddi fits both a tensor and NODDI to.
 function dwiSeries(stem = 'interface-dwi') {
-  const voxels = 16 * 16 * 16;
   const directions = [[1, 0, 0], [0, 1, 0], [0, 0, 1], [Math.SQRT1_2, Math.SQRT1_2, 0], [Math.SQRT1_2, 0, Math.SQRT1_2], [0, Math.SQRT1_2, Math.SQRT1_2]];
   const bvals = [0, ...directions.map(() => 1000), ...directions.map(() => 2000)];
   const bvecs = [[0, 0, 0], ...directions, ...directions];
-  const buffer = Buffer.alloc(352 + voxels * bvals.length * 4, 0);
-  buffer.writeInt32LE(348, 0);
-  [4, 16, 16, 16, bvals.length, 1, 1, 1].forEach((n, i) => buffer.writeInt16LE(n, 40 + i * 2));
-  buffer.writeInt16LE(16, 70);
-  buffer.writeInt16LE(32, 72);
-  for (let i = 0; i < 8; i++) buffer.writeFloatLE(1, 76 + i * 4);
-  buffer.writeFloatLE(352, 108);
-  buffer.writeFloatLE(1, 112);
-  buffer.write('n+1\0', 344);
-  bvals.forEach((b, volume) => {
-    for (let v = 0; v < voxels; v++) buffer.writeFloatLE(b ? 400 : 1000, 352 + (volume * voxels + v) * 4);
+  const buffer = syntheticNifti({
+    dims: [16, 16, 16, bvals.length],
+    spacing: [1, 1, 1],
+    value: (_i, _x, _y, _z, volume) => (bvals[volume] ? 400 : 1000),
+    gzip: false,
   });
   return [
     { name: `${stem}.nii`, mimeType: 'application/octet-stream', buffer },
@@ -112,44 +103,47 @@ function fieldImage(name) {
   }
   return { name, mimeType: 'image/tiff', buffer: Buffer.from(writeTiffStack({ width, height, data })) };
 }
-const apps = (await loadAppsRegistry()).apps;
-const selection = smokeApps(apps);
-const site = await serveSite(join(repoRoot, 'dist'));
-const browser = await chromium.launch({ args:['--enable-webgl','--use-gl=angle','--use-angle=swiftshader'] });
-const failures = [];
-let checked = 0;
 async function openInformation(page, name) {
   const bar = page.locator('.nd-app-bar:visible');
   await bar.getByRole('button', { name: 'Menu', exact: true }).tap();
   await bar.getByRole('button', { name, exact: true }).tap();
 }
 
-async function check(id, workflow) {
-  const app = apps.find(app => app.id === id);
-  if (!app) throw new Error(`Unknown app ${id}`);
-  if (!selection.apps.includes(app)) return;
-  checked += 1;
-  const page = await browser.newPage({
-    viewport: { width: 390, height: 844 },
-    isMobile: true,
-    hasTouch: true,
-    // SimCortex's cancellation test intercepts the example download.
-    // Prevent service workers from bypassing Playwright request routing.
-    ...(id === 'simcortex' ? { serviceWorkers: 'block' } : {}),
-  });
-  page.setDefaultTimeout(20000);
+export async function runInterfaceWorkflows({ origin, browser, smokeAppsEnv = process.env.SMOKE_APPS } = {}) {
+  const apps = (await loadAppsRegistry()).apps;
+  const selection = smokeApps(apps, smokeAppsEnv);
+  const ownedSite = origin ? null : await serveSite(join(repoRoot, 'dist'));
+  const siteOrigin = origin ?? ownedSite.origin;
+  const ownedBrowser = browser ? null : await launchChromium({ webgl: true });
+  const activeBrowser = browser ?? ownedBrowser;
+  const failures = [];
+  let checked = 0;
+
+  async function check(id, workflow) {
+    const app = apps.find(app => app.id === id);
+    if (!app) throw new Error(`Unknown app ${id}`);
+    if (!selection.apps.includes(app)) return;
+    checked += 1;
+    const page = await activeBrowser.newPage({
+      viewport: { width: 390, height: 844 },
+      isMobile: true,
+      hasTouch: true,
+      // SimCortex's cancellation test intercepts the example download.
+      // Prevent service workers from bypassing Playwright request routing.
+      ...(id === 'simcortex' ? { serviceWorkers: 'block' } : {}),
+    });
+    page.setDefaultTimeout(20000);
+    try {
+      await page.goto(`${siteOrigin}/${app.path}/`, { waitUntil: 'domcontentloaded' });
+      const workspace = page.getByRole('link', { name: 'Open Workspace', exact: true });
+      if (await workspace.isVisible()) await workspace.tap();
+      await workflow(page);
+      console.log(`PASS ${id}: workflow disclosures and retained state`);
+    } catch (error) { failures.push(`${id}: ${error.message}`); }
+    finally { await page.close(); }
+  }
+  const site = { origin: siteOrigin };
   try {
-    await page.goto(`${site.origin}/${app.path}/`, { waitUntil:'domcontentloaded' });
-    const enter = page.locator('#enterAppButton:visible, #landingLaunch:visible');
-    if (await enter.count()) await enter.first().tap();
-    const workspace = page.getByRole('link',{name:'Open Workspace',exact:true});
-    if (await workspace.isVisible()) await workspace.tap();
-    await workflow(page);
-    console.log(`PASS ${id}: workflow disclosures and retained state`);
-  } catch(error) { failures.push(`${id}: ${error.message}`); }
-  finally { await page.close(); }
-}
-try {
   for (const id of analysisApps) {
     await check(id, async page => {
       const contract = JSON.parse(await readFile(join(repoRoot, 'apps', id, 'automation.json'), 'utf8'));
@@ -1616,30 +1610,19 @@ try {
     await expect(page.locator('#outputSection')).not.toHaveAttribute('open', '');
   });
   await check('laynii', async page => {
-    const rimBuf = (() => {
-      const dims = [16, 16, 16];
-      const nvox = dims[0] * dims[1] * dims[2];
-      const buf = Buffer.alloc(352 + nvox * 2);
-      buf.writeInt32LE(348, 0);
-      buf.writeInt16LE(3, 40);
-      buf.writeInt16LE(dims[0], 42);
-      buf.writeInt16LE(dims[1], 44);
-      buf.writeInt16LE(dims[2], 46);
-      buf.writeInt16LE(1, 48);
-      buf.writeInt16LE(4, 70);
-      buf.writeInt16LE(16, 72);
-      buf.writeFloatLE(0.5, 80);
-      buf.writeFloatLE(0.5, 84);
-      buf.writeFloatLE(0.5, 88);
-      buf.writeFloatLE(352, 108);
-      buf.writeFloatLE(1, 112);
-      buf.write('n+1\0', 344, 'ascii');
-      for (let z = 2; z < 14; z++) for (let y = 2; y < 14; y++) for (let x = 3; x <= 12; x++) {
-        const v = x === 3 ? 2 : x === 12 ? 1 : 3;
-        buf.writeInt16LE(v, 352 + (x + y * 16 + z * 256) * 2);
-      }
-      return buf;
-    })();
+    const rimBuf = syntheticNifti({
+      dims: [16, 16, 16],
+      spacing: [0.5, 0.5, 0.5],
+      datatype: 'int16',
+      qformCode: 0,
+      sformCode: 0,
+      value: (_i, x, y, z) => (
+        z >= 2 && z < 14 && y >= 2 && y < 14 && x >= 3 && x <= 12
+          ? (x === 3 ? 2 : x === 12 ? 1 : 3)
+          : 0
+      ),
+      gzip: false,
+    });
     await expect(page.locator('#statusText')).toHaveText('Drag and drop files', { timeout: 60000 });
     await expect(page.locator('#technicalLog')).toHaveClass(/collapsed/);
     await page.locator('#imageInput').setInputFiles({ name: 'interface_rim.nii', mimeType: 'application/octet-stream', buffer: rimBuf });
@@ -1736,38 +1719,18 @@ try {
     await expect(page.locator('#outputSection')).not.toHaveAttribute('open', '');
   });
   await check('petpvc', async page => {
-    const dims = [12, 12, 12];
-    const nvox = dims[0] * dims[1] * dims[2];
-    const makeVol = (isMask) => {
-      const bpp = isMask ? 2 : 4;
-      const buf = Buffer.alloc(352 + nvox * bpp);
-      buf.writeInt32LE(348, 0);
-      buf.writeInt16LE(3, 40);
-      buf.writeInt16LE(dims[0], 42);
-      buf.writeInt16LE(dims[1], 44);
-      buf.writeInt16LE(dims[2], 46);
-      buf.writeInt16LE(1, 48);
-      buf.writeInt16LE(isMask ? 4 : 16, 70);
-      buf.writeInt16LE(bpp * 8, 72);
-      buf.writeFloatLE(2, 80);
-      buf.writeFloatLE(2, 84);
-      buf.writeFloatLE(2, 88);
-      buf.writeFloatLE(352, 108);
-      buf.writeFloatLE(1, 112);
-      buf.writeUInt8(2, 123);
-      buf.writeInt16LE(1, 254);
-      buf.writeFloatLE(2, 280);
-      buf.writeFloatLE(2, 300);
-      buf.writeFloatLE(2, 320);
-      buf.write('n+1\0', 344, 'ascii');
-      for (let z = 0; z < 12; z++) for (let y = 0; y < 12; y++) for (let x = 0; x < 12; x++) {
-        const i = x + 12 * (y + 12 * z);
+    const makeVol = (isMask) => syntheticNifti({
+      dims: [12, 12, 12],
+      spacing: [2, 2, 2],
+      datatype: isMask ? 'int16' : 'float32',
+      xyztUnits: 2,
+      qformCode: 0,
+      value: (_i, x, y, z) => {
         const inside = x >= 4 && x < 8 && y >= 4 && y < 8 && z >= 4 && z < 8;
-        if (isMask) buf.writeInt16LE(inside ? 1 : 0, 352 + i * 2);
-        else buf.writeFloatLE(inside ? 15 : 2, 352 + i * 4);
-      }
-      return buf;
-    };
+        return isMask ? (inside ? 1 : 0) : (inside ? 15 : 2);
+      },
+      gzip: false,
+    });
     await expect(page.locator('#statusText')).toHaveText('Drag and drop files', { timeout: 60000 });
     await expect(page.locator('#technicalLog')).toHaveClass(/collapsed/);
     await expect(page.locator('#runButton')).toBeDisabled();
@@ -2152,6 +2115,14 @@ try {
     await expect(page.locator('#resultList')).toContainText('Lag time (maxtime, s)');
     await expect(page.locator('#resultList')).toContainText('Max correlation (maxcorr, r)');
   });
-} finally { await browser.close(); await site.close(); }
-if (failures.length) throw new Error(failures.join('\n'));
-requireChecked(checked, selection, 'Interface workflows');
+  } finally {
+    await ownedBrowser?.close();
+    await ownedSite?.close();
+  }
+  if (failures.length) throw new Error(failures.join('\n'));
+  requireChecked(checked, selection, 'Interface workflows');
+}
+
+if (isEntrypoint(import.meta.url)) {
+  await runInterfaceWorkflows();
+}

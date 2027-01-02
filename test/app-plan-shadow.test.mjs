@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
 import { stringify } from 'yaml';
@@ -17,6 +16,7 @@ import {
   uncheckedRules,
   workspaceClosures,
 } from '../scripts/lib/app-plan-shadow.mjs';
+import { testTempDir } from '../test-utils/temp-dir.mjs';
 
 const app = (id, ci = {}) => ({ id, ci: { browser_test: true, hardware_gpu: false, ...ci } });
 const apps = [app('alpha'), app('beta', { hardware_gpu: true, e2e_shards: 2 }), app('gamma', { browser_test: false })];
@@ -174,8 +174,7 @@ test('misses are oracle apps the planner left out; job counts follow shards and 
 });
 
 test('the shadow CLI combines old pushes, nightlies and nested checks on main', async (t) => {
-  const dir = await mkdtemp(join(tmpdir(), 'shadow-history-'));
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  const dir = await testTempDir(t, 'shadow-history-');
   const input = join(dir, 'rows.json');
   const output = join(dir, 'history.json');
   await writeFile(input, JSON.stringify({ rows: [{ pr: 11, mergedAt: '2026-12-10T00:00:00Z', skipped: 'fixture' }] }));

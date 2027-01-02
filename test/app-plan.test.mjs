@@ -1,9 +1,8 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { copyFile, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
-import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve as resolvePath, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import test from 'node:test';
@@ -20,6 +19,7 @@ import { APP_JOBS, BATCH_JOBS, carriedApps, NIGHTLY_JOBS, RERUN_JOBS, SITE_JOBS,
 import { lockfileImpact } from '../scripts/lib/lockfile-impact.mjs';
 import { loadAppsRegistry, parseAppsRegistry, repoRoot } from '../scripts/lib/apps-registry.mjs';
 import { CATALOG, CATALOG_JOBS, loadConservativeWorkspaceGraph, reachableFrom, SITE, siteJobNames, WorkspaceGraphConfigurationError } from '../scripts/lib/workspace-graph.mjs';
+import { testTempDir } from '../test-utils/temp-dir.mjs';
 
 const graph = loadConservativeWorkspaceGraph(repoRoot);
 const relativePath = (from, to) => relative(from, to).split(sep).join('/');
@@ -182,8 +182,7 @@ test('an app model manifest selects only that app', async () => {
 });
 
 test('changedManifests loads added, modified, deleted, and unreadable model manifests from git', async (t) => {
-  const root = await mkdtemp(join(tmpdir(), 'neurodesk-model-manifests-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  const root = await testTempDir(t, 'neurodesk-model-manifests-');
   const git = (...args) => execFileSync('git', ['-c', 'user.name=planner', '-c', 'user.email=planner@example.org', ...args], { cwd: root, encoding: 'utf8' }).trim();
   git('init', '--quiet');
   await mkdir(join(root, 'models'), { recursive: true });
@@ -346,12 +345,12 @@ test('documentation in a package or exes/ directory selects the apps that read i
 
 test('root package.json script edits count only where ci.yml runs them', async () => {
   const registry = await loadAppsRegistry();
-  const scripts = { build: 'a', 'new-app': 'b', 'test:mobile': 'c' };
+  const scripts = { build: 'a', 'new-app': 'b', 'test:site-mobile': 'c' };
   const resolved = await graph;
   const plan = (after) => createAppPlan(registry, ['package.json'], resolved, new Map([['package.json', manifest({ scripts }, after)], ['pnpm-lock.yaml', manifest(baseLock, baseLock)]]));
   assert.deepEqual(plan({ scripts: { ...scripts, 'new-app': 'B' } }).selected, []);
   assert.equal(plan({ scripts: { ...scripts, 'new-app': 'B' } }).site, false);
-  const site = plan({ scripts: { ...scripts, 'test:mobile': 'C' } });
+  const site = plan({ scripts: { ...scripts, 'test:site-mobile': 'C' } });
   assert.deepEqual(site.selected, []);
   assert.equal(site.site, true);
   assert.equal(plan({ scripts, devDependencies: { a: '1' } }).allApps, true);
@@ -1713,8 +1712,7 @@ test('the app-plan CLI runs the easter egg on every push, nightly and dispatch, 
 });
 
 test('deleting an imported root helper still selects the app that imports it', async (t) => {
-  const root = await mkdtemp(join(tmpdir(), 'app-plan-deleted-import-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  const root = await testTempDir(t, 'app-plan-deleted-import-');
   for (const directory of ['apps/lcmodel', 'scripts/lib', '.github/workflows']) {
     await mkdir(join(root, directory), { recursive: true });
   }
@@ -1740,8 +1738,7 @@ test('deleting an imported root helper still selects the app that imports it', a
 });
 
 test('a path named in a line comment is not an input, but code, JSDoc types and triple-slash directives are', async (t) => {
-  const root = await mkdtemp(join(tmpdir(), 'app-plan-comment-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  const root = await testTempDir(t, 'app-plan-comment-');
   for (const directory of ['apps/lcmodel', 'scripts/lib', 'exes/prose', 'exes/code', 'packages/typed', 'packages/directive', '.github/workflows']) {
     await mkdir(join(root, directory), { recursive: true });
   }
@@ -1771,8 +1768,7 @@ test('executable comment-like lines retain their app consumer', async (t) => {
   const registry = await loadAppsRegistry();
   for (const name of ['block-close', 'template-continuation', 'multiline-template', 'continued-string']) {
     await t.test(name, async (t) => {
-      const root = await mkdtemp(join(tmpdir(), 'app-plan-executable-comment-'));
-      t.after(() => rm(root, { recursive: true, force: true }));
+      const root = await testTempDir(t, 'app-plan-executable-comment-');
       for (const directory of ['apps/lcmodel', 'scripts/lib', 'packages/runtime', '.github/workflows']) {
         await mkdir(join(root, directory), { recursive: true });
       }
@@ -1798,8 +1794,7 @@ test('executable comment-like lines retain their app consumer', async (t) => {
 });
 
 test('unparsed root source retains uncertain comment references', async (t) => {
-  const root = await mkdtemp(join(tmpdir(), 'app-plan-unparsed-comment-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  const root = await testTempDir(t, 'app-plan-unparsed-comment-');
   for (const directory of ['apps/lcmodel', 'scripts', 'packages/runtime', '.github/workflows']) {
     await mkdir(join(root, directory), { recursive: true });
   }
@@ -1831,8 +1826,7 @@ test('changing or removing the catalog interaction root script still selects onl
 });
 
 test('removing a root script still selects the CI job that calls it', async (t) => {
-  const root = await mkdtemp(join(tmpdir(), 'app-plan-deleted-script-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  const root = await testTempDir(t, 'app-plan-deleted-script-');
   await mkdir(join(root, '.github/workflows'), { recursive: true });
   await writeFile(join(root, 'package.json'), JSON.stringify({ scripts: {} }));
   await writeFile(join(root, '.github/workflows/ci.yml'), JSON.stringify({ jobs: {
@@ -1851,8 +1845,7 @@ test('removing a root script still selects the CI job that calls it', async (t) 
 });
 
 async function plannerFixture(t, event = '', env = {}) {
-  const root = await mkdtemp(join(tmpdir(), 'app-plan-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  const root = await testTempDir(t, 'app-plan-');
   for (const path of ['scripts/lib', 'registry', '.github/workflows']) {
     await mkdir(join(root, path), { recursive: true });
   }
@@ -2629,8 +2622,7 @@ test('a push still runs the GPU and heavy tests its pull request left out', asyn
 
 // A repository with one commit of `files`, and a function that commits more changes.
 async function diffRepository(t, files) {
-  const root = await mkdtemp(join(tmpdir(), 'app-plan-diff-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  const root = await testTempDir(t, 'app-plan-diff-');
   const git = (...args) => execFileSync('git', ['-c', 'user.name=planner', '-c', 'user.email=planner@example.org', ...args], { cwd: root, encoding: 'utf8' });
   const write = async (files) => {
     for (const [path, text] of Object.entries(files)) {
@@ -2737,8 +2729,7 @@ test('a site key no app page carries is data for the per-app site checks, and an
 });
 
 test('a rename lists both its paths, so what reads the old path is selected', async (t) => {
-  const root = await mkdtemp(join(tmpdir(), 'app-plan-rename-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  const root = await testTempDir(t, 'app-plan-rename-');
   const git = (...args) => execFileSync('git', ['-c', 'user.name=planner', '-c', 'user.email=planner@example.org', ...args], { cwd: root, encoding: 'utf8' }).trim();
   git('init', '--quiet');
   // Deface's and Brain Extraction's package tests read CALMaR's fixture.
@@ -3609,8 +3600,7 @@ test('per-app CI scripts resolve exact .json data paths without dragging in whol
   // Real workspace graph fixture verifying exact .json data paths stay isolated while
   // package directory references (require, destructured module.require, subprocess exec)
   // still traverse into the package and its root helpers.
-  const root = await mkdtemp(join(tmpdir(), 'neurodesk-catalog-imports-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  const root = await testTempDir(t, 'neurodesk-catalog-imports-');
   const files = {
     'package.json': JSON.stringify({ name: 'root', scripts: {} }),
     '.github/workflows/ci.yml': stringify({
@@ -3652,8 +3642,7 @@ test('per-app CI scripts resolve exact .json data paths without dragging in whol
 
   // Prefix collisions (.json.gz, spaces in quoted names), symlinks, and directories named *.json
   // must retain the whole workspace-directory edge rather than narrowing to a misleading prefix or link.
-  const prefixRoot = await mkdtemp(join(tmpdir(), 'neurodesk-json-prefix-'));
-  t.after(() => rm(prefixRoot, { recursive: true, force: true }));
+  const prefixRoot = await testTempDir(t, 'neurodesk-json-prefix-');
   const prefixFiles = {
     'package.json': JSON.stringify({ name: 'root', scripts: {} }),
     '.github/workflows/ci.yml': stringify({
@@ -3713,8 +3702,7 @@ test('lint runner and scripts/quality files select nothing when unreached, and h
   assert.equal(createAppPlan(registry, ['scripts/quality/lint-inventory.mjs']).allApps, true);
 
   // If a CI job or an app directly reaches scripts/quality/*, the plan honors that edge.
-  const root = await mkdtemp(join(tmpdir(), 'neurodesk-quality-reach-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  const root = await testTempDir(t, 'neurodesk-quality-reach-');
   const files = {
     'package.json': JSON.stringify({ name: 'root', scripts: {} }),
     '.github/workflows/ci.yml': stringify({
@@ -3749,8 +3737,7 @@ test('lint runner and scripts/quality files select nothing when unreached, and h
 });
 
 test('changedManifests loads pnpm-workspace.yaml, pnpm-lock.yaml, and scripts/lib/e2e-test-data.mjs from git', async (t) => {
-  const root = await mkdtemp(join(tmpdir(), 'neurodesk-manifests-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  const root = await testTempDir(t, 'neurodesk-manifests-');
   const git = (...args) => execFileSync('git', ['-c', 'user.name=planner', '-c', 'user.email=planner@example.org', ...args], { cwd: root, encoding: 'utf8' }).trim();
   git('init', '--quiet');
   await mkdir(join(root, 'scripts/lib'), { recursive: true });

@@ -3,7 +3,8 @@ import { mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chromium, expect } from '@playwright/test';
+import { expect } from '@playwright/test';
+import { isEntrypoint, launchChromium } from '../../../test-utils/browser-launch.mjs';
 import { serveSite } from '../../../test-utils/serve-site.mjs';
 
 const fixture = `<!doctype html>
@@ -115,17 +116,21 @@ const fixture = `<!doctype html>
 </body>
 </html>`;
 
-const artifacts = process.env.ELEMENT_ARTIFACTS || join(tmpdir(), 'webapp-elements');
-await mkdir(artifacts, { recursive: true });
-const site = await serveSite(fileURLToPath(new URL('..', import.meta.url)));
-let browser;
-try {
-  browser = await chromium.launch();
-  for (const [name, viewport, mobile] of [
-    ['desktop', { width: 1280, height: 900 }, false],
-    ['phone', { width: 390, height: 844 }, true],
-  ]) {
-    const context = await browser.newContext({ viewport, isMobile: mobile, hasTouch: mobile });
+export async function runElementsBrowser({
+  browser,
+  artifacts = process.env.ELEMENT_ARTIFACTS || join(tmpdir(), 'webapp-elements'),
+} = {}) {
+  await mkdir(artifacts, { recursive: true });
+  const site = await serveSite(fileURLToPath(new URL('..', import.meta.url)));
+  let ownedBrowser;
+  try {
+    ownedBrowser = browser ? null : await launchChromium();
+    const activeBrowser = browser ?? ownedBrowser;
+    for (const [name, viewport, mobile] of [
+      ['desktop', { width: 1280, height: 900 }, false],
+      ['phone', { width: 390, height: 844 }, true],
+    ]) {
+      const context = await activeBrowser.newContext({ viewport, isMobile: mobile, hasTouch: mobile });
     await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: site.origin });
     const page = await context.newPage();
     page.setDefaultTimeout(10000);
@@ -463,7 +468,12 @@ try {
     }
   }
   console.log(`Element browser screenshots: ${artifacts}`);
-} finally {
-  await browser?.close();
-  await site.close();
+  } finally {
+    await ownedBrowser?.close();
+    await site.close();
+  }
+}
+
+if (isEntrypoint(import.meta.url)) {
+  await runElementsBrowser();
 }

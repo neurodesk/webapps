@@ -2,10 +2,11 @@
 // transform grid that matches the registration MRI, written as a real .npz (a stored ZIP of .npy
 // members with CRC-32), and the placeholder prepared MRI of `--preprocess-mri` / `preprocess-mri`. Specified in docs/architecture/remote-compute-protocol.md, "The simulated
 // histo2mri tool"; exes/compute-server/src/tools/histo2mri/grid.rs writes the same grid.
-import { crc32, gzipSync } from 'node:zlib';
+import { gzipSync } from 'node:zlib';
 import { HISTO2MRI_VERSION } from '../apps/histo2mri/src/remote-spec.js';
 import { mriViewGeometry } from '../apps/histo2mri/src/section-geometry.js';
 import { NIFTI_HEADER_BYTES, decompressIfNeeded, isGzip, readVolume } from './nifti-fixture.mjs';
+import { makeStoreZip } from './zip-fixture.mjs';
 
 export const CANVAS_WIDTH = 48;
 
@@ -117,38 +118,7 @@ function npy(kind, data, shape = [data.length]) {
 
 /** A ZIP of stored members with CRC-32, as the Rust server writes it. */
 function zip(members) {
-  const locals = [];
-  const centrals = [];
-  let offset = 0;
-  for (const [name, content] of members) {
-    const nameBytes = Buffer.from(name);
-    const fields = Buffer.alloc(26);
-    fields.writeUInt16LE(20, 0);
-    fields.writeUInt16LE(0x21, 8);
-    fields.writeUInt32LE(crc32(content), 10);
-    fields.writeUInt32LE(content.length, 14);
-    fields.writeUInt32LE(content.length, 18);
-    fields.writeUInt16LE(nameBytes.length, 22);
-    const local = Buffer.alloc(4);
-    local.writeUInt32LE(0x04034b50, 0);
-    const central = Buffer.alloc(6);
-    central.writeUInt32LE(0x02014b50, 0);
-    central.writeUInt16LE(20, 4);
-    // Comment length, disk, internal and external attributes, then the local header offset.
-    const tail = Buffer.alloc(14);
-    tail.writeUInt32LE(offset, 10);
-    locals.push(local, fields, nameBytes, content);
-    centrals.push(central, fields, tail, nameBytes);
-    offset += 30 + nameBytes.length + content.length;
-  }
-  const directory = Buffer.concat(centrals);
-  const end = Buffer.alloc(22);
-  end.writeUInt32LE(0x06054b50, 0);
-  end.writeUInt16LE(members.length, 8);
-  end.writeUInt16LE(members.length, 10);
-  end.writeUInt32LE(directory.length, 12);
-  end.writeUInt32LE(offset, 16);
-  return Buffer.concat([...locals, directory, end]);
+  return makeStoreZip(members, { dosDate: 0x21 });
 }
 
 /**

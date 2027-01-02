@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { glob, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { glob, readFile, writeFile } from 'node:fs/promises';
 import { join, matchesGlob } from 'node:path';
 import test from 'node:test';
 import { parse, parseDocument } from 'yaml';
 import { createAppPlan } from '../scripts/lib/app-plan.mjs';
 import { loadAppsRegistry, repoRoot } from '../scripts/lib/apps-registry.mjs';
 import { loadConservativeWorkspaceGraph } from '../scripts/lib/workspace-graph.mjs';
+import { testTempDir } from '../test-utils/temp-dir.mjs';
 
 const configPath = '.github/renovate.json';
 const workflowPath = '.github/workflows/renovate.yml';
@@ -274,8 +274,7 @@ test('only the live job on main mints an App token, after validation on the home
 });
 
 test('token selection handles manual live runs, dry runs and partially configured credentials', async (t) => {
-  const dir = await mkdtemp(join(tmpdir(), 'renovate-setup-'));
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  const dir = await testTempDir(t, 'renovate-setup-');
   const envFile = join(dir, 'env');
   const output = join(dir, 'output');
   const script = workflow.jobs.renovate.steps.find((step) => step.id === 'setup').run;

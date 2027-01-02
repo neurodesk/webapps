@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 import { runInNewContext } from 'node:vm';
@@ -15,6 +14,7 @@ import { mergeToLive } from '../scripts/lib/ci-measures.mjs';
 import { OFFLINE_LOCK, OFFLINE_SOURCES, offlineImpact } from '../scripts/lib/offline-impact.mjs';
 import { decideWorkflow, mainWorkflow } from '../scripts/lib/workflow-gate.mjs';
 import { stubCommand } from '../test-utils/stub-command.mjs';
+import { testTempDirSync } from '../test-utils/temp-dir.mjs';
 
 const read = (path) => readFileSync(join(repoRoot, path), 'utf8');
 const flow = (name) => parse(read(`.github/workflows/${name}.yml`));
@@ -406,8 +406,7 @@ test('publication rechecks main after waiting and fails closed on an unreadable 
   assert.equal(evalStrict('push', false), false);
   assert.equal(evalStrict('schedule', false), false);
 
-  const dir = mkdtempSync(join(tmpdir(), 'publish-sites-'));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const dir = testTempDirSync(t, 'publish-sites-');
   const sha = 'a'.repeat(40); // candidate M
   const newer = 'b'.repeat(40); // newer N
   const older = 'c'.repeat(40); // older P

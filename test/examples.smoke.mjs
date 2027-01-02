@@ -1,11 +1,13 @@
-import { mkdtemp, mkdir, symlink, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, symlink, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { execFileSync } from 'node:child_process';
-import { chromium, expect } from '@playwright/test';
+import { expect } from '@playwright/test';
+import { launchChromium } from '../test-utils/browser-launch.mjs';
 import { loadAppsRegistry, repoRoot } from '../scripts/lib/apps-registry.mjs';
 import { verifyUploadPicker } from '../test-utils/upload-only.mjs';
 import { loadAppExamples } from '../scripts/lib/app-examples.mjs';
+import { readVolume } from '../test-utils/nifti-fixture.mjs';
 import { selectExample } from '../test-utils/load-example.mjs';
 import { serveSite } from '../test-utils/serve-site.mjs';
 
@@ -20,16 +22,12 @@ const scratch = await mkdtemp(join(tmpdir(), 'example-browser-'));
 await mkdir(join(scratch, 'site'));
 await symlink(join(repoRoot, 'apps', app.id, 'dist'), join(scratch, 'site', app.path));
 const server = await serveSite(join(scratch, 'site'));
-const browser = await chromium.launch({ args: ['--enable-webgl', '--use-gl=angle', '--use-angle=swiftshader'] });
+const browser = await launchChromium({ webgl: true });
 try {
   const page = await browser.newPage();
   await page.goto(`${server.origin}/${app.path}/`, { waitUntil: 'domcontentloaded' });
-  const enter = page.locator('#enterAppButton:visible, #landingLaunch:visible').first();
-  if (await enter.count()) await enter.click();
   const workspace = page.getByRole('link', { name: 'Open Workspace', exact: true });
   if (await workspace.isVisible()) await workspace.click();
-  const welcome = page.locator('#welcomeLater');
-  if (await welcome.isVisible()) await welcome.click();
   const selector = page.getByRole('combobox', { name: 'Input', exact: true });
   if (examples.length === 0) {
     await verifyUploadPicker(page);
@@ -48,8 +46,6 @@ try {
     }
   }
   if (app.id === 'qsmbly') {
-    const { readFile } = await import('node:fs/promises');
-    const { readVolume } = await import('../packages/synthsr/src/volume.js');
     await expect(page.locator('#magField')).toHaveValue('3');
     expect(await page.evaluate(() => window.app.getEchoTimesFromInputs())).toEqual([20]);
     await page.locator('#prepareMaskInput').click();
@@ -79,8 +75,6 @@ try {
     console.log('PASS qsmbly: real brain example produced a finite, nonempty susceptibility map and download');
   }
   if (app.id === 'niimath') {
-    const { readFile } = await import('node:fs/promises');
-    const { readVolume } = await import('../packages/synthsr/src/volume.js');
     const sourceResponse = await page.request.get(examples.at(-1).files[0].url);
     expect(sourceResponse.ok()).toBe(true);
     const bytesOf = bytes => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);

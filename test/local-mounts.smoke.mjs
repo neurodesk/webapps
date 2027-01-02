@@ -8,7 +8,9 @@
 
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { chromium, expect as baseExpect } from '@playwright/test';
+import { expect as baseExpect } from '@playwright/test';
+import { isEntrypoint, launchChromium } from '../test-utils/browser-launch.mjs';
+import { syntheticNifti } from '../test-utils/nifti-fixture.mjs';
 import { repoRoot } from '../scripts/lib/apps-registry.mjs';
 import { serveSite } from '../test-utils/serve-site.mjs';
 
@@ -17,52 +19,26 @@ const expect = baseExpect.configure({ timeout: 30000 });
 
 // Minimal valid 3D NIfTI-1 (.nii) buffer (352-byte header + 8 float32 voxels).
 function minimalNiftiBytes() {
-  const buf = new ArrayBuffer(352 + 32);
-  const view = new DataView(buf);
-  view.setInt32(0, 348, true); // sizeof_hdr
-  view.setInt16(40, 3, true); // dim[0] = 3
-  view.setInt16(42, 2, true); // dim[1] = 2
-  view.setInt16(44, 2, true); // dim[2] = 2
-  view.setInt16(46, 2, true); // dim[3] = 2
-  view.setInt16(70, 16, true); // datatype = FLOAT32
-  view.setInt16(72, 32, true); // bitpix = 32
-  view.setFloat32(76, 1, true); // pixdim[0]
-  view.setFloat32(80, 1, true); // pixdim[1]
-  view.setFloat32(84, 1, true); // pixdim[2]
-  view.setFloat32(88, 1, true); // pixdim[3]
-  view.setFloat32(108, 352, true); // vox_offset
-  view.setFloat32(112, 1, true); // scl_slope
-  view.setInt16(252, 1, true); // qform_code
-  view.setInt16(254, 1, true); // sform_code
-  view.setFloat32(280, 1, true); // srow_x[0]
-  view.setFloat32(300, 1, true); // srow_y[1]
-  view.setFloat32(320, 1, true); // srow_z[2]
-  // magic "n+1\0"
-  view.setUint8(344, 0x6e);
-  view.setUint8(345, 0x2b);
-  view.setUint8(346, 0x31);
-  view.setUint8(347, 0x00);
-  for (let i = 0; i < 8; i++) view.setFloat32(352 + i * 4, (i + 1) * 10, true);
-  return [...new Uint8Array(buf)];
+  return [...syntheticNifti({ dims: [2, 2, 2], spacing: [1, 1, 1], value: (i) => (i + 1) * 10, gzip: false })];
 }
 
-const site = await serveSite(siteDir);
-const browser = await chromium.launch({
-  headless: true,
-  args: ['--enable-webgl', '--use-gl=angle', '--use-angle=swiftshader'],
-});
+export async function runLocalMounts({ origin, browser } = {}) {
+  const ownedSite = origin ? null : await serveSite(siteDir);
+  const resolvedOrigin = origin ?? ownedSite.origin;
+  const ownedBrowser = browser ? null : await launchChromium({ webgl: true });
+  const activeBrowser = browser ?? ownedBrowser;
+  let context;
+  try {
+    context = await activeBrowser.newContext({ viewport: { width: 1280, height: 800 } });
+    const page = await context.newPage();
+    const pageErrors = [];
+    page.on('pageerror', (error) => pageErrors.push(error.message));
 
-try {
-  const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
-  const page = await context.newPage();
-  const pageErrors = [];
-  page.on('pageerror', (error) => pageErrors.push(error.message));
+    await context.route(/googletagmanager\.com|google-analytics\.com|analytics\.google\.com/,
+      (route) => route.fulfill({ status: 200, body: '' }));
 
-  await context.route(/googletagmanager\.com|google-analytics\.com|analytics\.google\.com/,
-    (route) => route.fulfill({ status: 200, body: '' }));
-
-  // 1. Open niimath, seed a real cloneable OPFS directory, mount with Remember, browse, and open file.
-  await page.goto(`${site.origin}/niimath/`, { waitUntil: 'domcontentloaded' });
+    // 1. Open niimath, seed a real cloneable OPFS directory, mount with Remember, browse, and open file.
+    await page.goto(`${resolvedOrigin}/niimath/`, { waitUntil: 'domcontentloaded' });
   await expect(page.locator('.nd-app-bar:visible')).toHaveCount(1);
   await expect(page.locator('.nd-app-bar').getByRole('button', { name: 'Folders', exact: true })).toBeVisible();
 
@@ -118,7 +94,7 @@ try {
   // 2. Two-tab BroadcastChannel sync + Phase 2 Save-to-local-folder on /n4/.
   const tabB = await context.newPage();
   tabB.on('pageerror', (error) => pageErrors.push(error.message));
-  await tabB.goto(`${site.origin}/n4/`, { waitUntil: 'domcontentloaded' });
+  await tabB.goto(`${resolvedOrigin}/n4/`, { waitUntil: 'domcontentloaded' });
   await tabB.locator('.nd-app-bar').getByRole('button', { name: 'Folders', exact: true }).click();
   const n4Dialog = tabB.locator('dialog#ndLocalFoldersDialog[open]');
   await expect(n4Dialog).toBeVisible();
@@ -189,7 +165,7 @@ try {
   console.log('PASS unmount persistence, reconnect, forget & two-tab BroadcastChannel sync');
 
   // 3. Study De-identify strict exclusion: no Folders bar button, no Local folders… selector option, no Local folders privacy block.
-  await page.goto(`${site.origin}/study-deidentify/`, { waitUntil: 'domcontentloaded' });
+  await page.goto(`${resolvedOrigin}/study-deidentify/`, { waitUntil: 'domcontentloaded' });
   await expect(page.locator('.nd-app-bar:visible')).toHaveCount(1);
   await expect(page.locator('.nd-app-bar').getByRole('button', { name: 'Folders', exact: true })).toHaveCount(0);
   await expect(page.locator('select[data-neurodesk-example] option[data-action="local-folders"]')).toHaveCount(0);
@@ -200,7 +176,7 @@ try {
   console.log('PASS study-deidentify mount policy exclusion');
 
   // 4. ZARRo local OME-Zarr discovery, real volume load, URL isolation, and unmount invalidation.
-  await page.goto(`${site.origin}/zarro/`, { waitUntil: 'domcontentloaded' });
+  await page.goto(`${resolvedOrigin}/zarro/`, { waitUntil: 'domcontentloaded' });
   await page.evaluate(async () => {
     const opfs = await navigator.storage.getDirectory();
     const root = await opfs.getDirectoryHandle('zarr_root', { create: true });
@@ -267,7 +243,7 @@ try {
   console.log('PASS zarro local OME-Zarr discovery, real volume load, URL isolation & unmount cleanup');
 
   // 5. OME-Zarr Converter mounted-folder select & DICOM View local export wiring.
-  await page.goto(`${site.origin}/omezarr-convert/`, { waitUntil: 'domcontentloaded' });
+  await page.goto(`${resolvedOrigin}/omezarr-convert/`, { waitUntil: 'domcontentloaded' });
   await page.evaluate(async () => {
     const opfs = await navigator.storage.getDirectory();
     const out = await opfs.getDirectoryHandle('zarr_exports', { create: true });
@@ -287,14 +263,20 @@ try {
   assert.equal(await page.evaluate(() => window.__omezarrPickerCalls), 1);
   console.log('PASS omezarr-convert mounted-folder selector');
 
-  await page.goto(`${site.origin}/dicomview/`, { waitUntil: 'domcontentloaded' });
+  await page.goto(`${resolvedOrigin}/dicomview/`, { waitUntil: 'domcontentloaded' });
   await expect(page.locator('#saveFolderButton')).toHaveCount(1);
   await expect(page.locator('#seriesList .nd-result-local-save')).toHaveCount(0);
   console.log('PASS dicomview local export button & seriesList opt-out');
 
   assert.deepEqual(pageErrors, [], `unexpected page errors: ${pageErrors.join('; ')}`);
   console.log('ALL local-mounts smoke checks passed.');
-} finally {
-  await browser.close();
-  await site.close();
+  } finally {
+    await context?.close();
+    await ownedBrowser?.close();
+    await ownedSite?.close();
+  }
+}
+
+if (isEntrypoint(import.meta.url)) {
+  await runLocalMounts();
 }

@@ -1,3 +1,3 @@
-import { tableBrowserConfig } from '../../test-utils/table-workflow.mjs';
+import { appPreviewPlaywrightConfig } from '../../test-utils/playwright-vite-preview.mjs';
 
-export default tableBrowserConfig('hierarchical-clustering', 4847);
+export default appPreviewPlaywrightConfig('hierarchical-clustering', 4847);

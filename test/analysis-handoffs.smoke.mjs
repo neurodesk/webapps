@@ -2,7 +2,8 @@
 import { readFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
-import { chromium, expect as baseExpect } from "@playwright/test";
+import { expect as baseExpect } from "@playwright/test";
+import { launchChromium } from "../test-utils/browser-launch.mjs";
 import { repoRoot } from "../scripts/lib/apps-registry.mjs";
 import { SITES_DIR } from "../scripts/lib/catalog-sites.mjs";
 import { exampleCachePath } from "../scripts/lib/example-asset-cache.mjs";
@@ -23,9 +24,7 @@ const site = process.env.BASE_URL ? null : await serveSite(process.env.HANDOFF_S
 const tableSite = site && !catalog && !process.env.HANDOFF_SITE_DIR && sources.some(app => app.id === "table-cleaner")
   ? await serveSite(join(repoRoot, SITES_DIR, "datascience"))
   : null;
-const browser = await chromium.launch({
-  args: ["--enable-webgl", "--use-gl=angle", "--use-angle=swiftshader"],
-});
+const browser = await launchChromium({ webgl: true });
 const cache = process.env.EXAMPLE_ASSET_CACHE;
 const failures = [];
 async function firstExample(id) {

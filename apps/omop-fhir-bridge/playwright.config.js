@@ -1,3 +1,3 @@
-import { omopBrowserConfig } from '../../test-utils/omop-workflow.mjs';
+import { appPreviewPlaywrightConfig } from '../../test-utils/playwright-vite-preview.mjs';
 
-export default omopBrowserConfig('omop-fhir-bridge', 4883);
+export default appPreviewPlaywrightConfig('omop-fhir-bridge', 4883);

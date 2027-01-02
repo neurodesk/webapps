@@ -1,3 +1,3 @@
-import { omopBrowserConfig } from '../../test-utils/omop-workflow.mjs';
+import { appPreviewPlaywrightConfig } from '../../test-utils/playwright-vite-preview.mjs';
 
-export default omopBrowserConfig('omop-synthetic-gen', 4895);
+export default appPreviewPlaywrightConfig('omop-synthetic-gen', 4895);

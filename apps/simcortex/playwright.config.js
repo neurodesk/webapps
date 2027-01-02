@@ -1,17 +1,11 @@
-import { e2eTier } from "../../test-utils/e2e-tier.mjs";
-import { withBrowserBuild } from "../../test-utils/playwright-build.mjs";
-import { defineConfig } from "@playwright/test";
+import { vitePreviewPlaywrightConfig } from '../../test-utils/playwright-vite-preview.mjs';
 
-const port = process.env.SIMCORTEX_TEST_PORT || "45961";
-const origin = `http://127.0.0.1:${port}`;
-export default defineConfig({
-  ...e2eTier,
-  testDir: "./e2e",
+const port = Number(process.env.SIMCORTEX_TEST_PORT || 45961);
+
+export default vitePreviewPlaywrightConfig({
+  port: port,
+  host: '127.0.0.1',
+  basePath: '/simcortex/',
   workers: 2,
-  webServer: {
-    command: withBrowserBuild(`pnpm preview --host 127.0.0.1 --port ${port} --strictPort`),
-    url: `${origin}/simcortex/`,
-    reuseExistingServer: false,
-  },
-  use: { baseURL: `${origin}/simcortex/`, serviceWorkers: "block" },
+  use: { serviceWorkers: 'block' },
 });

@@ -1,11 +1,7 @@
-import { defineConfig } from '@playwright/test';
+import { staticAppPlaywrightConfig } from '../../test-utils/playwright-static-app.mjs';
 
-export default defineConfig({
-  testDir: './e2e',
-  webServer: {
-    command: 'pnpm vendor && node ../../scripts/dev-server.mjs --dir . --port 4328',
-    url: 'http://localhost:4328/',
-    reuseExistingServer: !process.env.CI,
-  },
-  use: { baseURL: 'http://localhost:4328/' },
+export default staticAppPlaywrightConfig({
+  port: 4328,
+  basePath: '/',
+  command: 'pnpm vendor && node ../../scripts/dev-server.mjs --dir . --port 4328',
 });

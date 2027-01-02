@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { readVolume } from "@neurodesk/synthsr";
 import { dice, maskVoxels } from "../../../test-utils/dice.mjs";
 import { compareWithBrowser, measure } from "../validation/browser-reference.mjs";
-import { selectExample } from "../../../test-utils/load-example.mjs";
+import { exampleFailureAndCancelTests, selectExample } from "../../../test-utils/load-example.mjs";
 
 const examples = JSON.parse(await readFile(new URL("../examples.json", import.meta.url), "utf8"));
 const manifest = JSON.parse(await readFile(new URL("../../../models/white-matter-lesions.manifest.json", import.meta.url), "utf8"));
@@ -218,25 +218,7 @@ test("advanced settings start collapsed and keep their values when the section c
   await expect(page.locator("#backend")).toHaveValue("wasm");
 });
 
-for (const failure of ["download", "empty image"]) {
-  test(`a failed example ${failure} can be retried`, async ({ page }) => {
-    const example = examples[0];
-    let attempts = 0;
-    await page.context().route(example.files[0].url, (route) => {
-      attempts++;
-      if (attempts === 1) return route.fulfill({ status: failure === "download" ? 503 : 200, body: "" });
-      return route.continue();
-    });
-    await page.goto("./");
-    const picker = page.getByLabel("Input", { exact: true });
-    await picker.selectOption(example.id);
-    await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "error");
-    await expect(page.locator("#runButton")).toBeDisabled();
-    await selectExample(page, example.id);
-    await expect(page.locator("#runButton")).toBeEnabled();
-    expect(attempts).toBeGreaterThanOrEqual(2);
-  });
-}
+exampleFailureAndCancelTests(examples[0], { path: './', includeCancelRead: false });
 
 test("the shared app bar owns About, Cite and the theme", async ({ page }, testInfo) => {
   await page.goto("./");

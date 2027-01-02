@@ -11,37 +11,43 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { chromium } from '@playwright/test';
 import { repoRoot } from '../scripts/lib/apps-registry.mjs';
 import { exampleCachePath } from '../scripts/lib/example-asset-cache.mjs';
+import { isEntrypoint, launchChromium } from '../test-utils/browser-launch.mjs';
 import { dicomSeries } from '../test-utils/dicom-fixture.mjs';
 import { selectExample } from '../test-utils/load-example.mjs';
 import { syntheticNifti } from '../test-utils/nifti-fixture.mjs';
 import { serveSite } from '../test-utils/serve-site.mjs';
 
-const GPU_ARGS = process.platform === 'linux' ? ['--enable-unsafe-webgpu', '--use-angle=swiftshader', '--use-vulkan=swiftshader', '--disable-vulkan-surface'] : [];
-const FEATURES = `--enable-features=${[...(process.platform === 'linux' ? ['Vulkan'] : []), 'WebMCPTesting'].join(',')}`;
 const cache = process.env.EXAMPLE_ASSET_CACHE;
 const scan = (name, size = 16) => ({ name, mimeType: 'application/gzip', buffer: syntheticNifti({ dims: [size, size, size], value: index => index % 7 }) });
 
 const CHECK_SECONDS = Number(process.env.WEBMCP_CHECK_SECONDS ?? 300);
 const ONLY = process.env.WEBMCP_CHECKS ? new RegExp(process.env.WEBMCP_CHECKS) : null;
-const scratch = await mkdtemp(join(tmpdir(), 'webmcp-examination-'));
 
-// The person's own pick, as Chrome reports a file chooser: a trusted change event. Playwright's
-// setInputFiles dispatches an untrusted one, which the tools attribute to a run while one is going.
-async function personPicks(context, page, selector, name) {
-  const path = join(scratch, name);
-  await writeFile(path, scan(name).buffer);
-  const cdp = await context.newCDPSession(page);
-  const { root } = await cdp.send('DOM.getDocument');
-  const { nodeId } = await cdp.send('DOM.querySelector', { nodeId: root.nodeId, selector });
-  await cdp.send('DOM.setFileInputFiles', { nodeId, files: [path] });
-}
+export async function runWebmcpExamination({
+  origin: sharedOrigin,
+  browser: sharedBrowser,
+  plainBrowser: sharedPlainBrowser,
+} = {}) {
+  const scratch = await mkdtemp(join(tmpdir(), 'webmcp-examination-'));
 
-const { origin, close } = await serveSite(join(repoRoot, 'dist'));
-const browser = await chromium.launch({ args: [...GPU_ARGS, FEATURES] });
-const results = [];
+  // The person's own pick, as Chrome reports a file chooser: a trusted change event. Playwright's
+  // setInputFiles dispatches an untrusted one, which the tools attribute to a run while one is going.
+  async function personPicks(context, page, selector, name) {
+    const path = join(scratch, name);
+    await writeFile(path, scan(name).buffer);
+    const cdp = await context.newCDPSession(page);
+    const { root } = await cdp.send('DOM.getDocument');
+    const { nodeId } = await cdp.send('DOM.querySelector', { nodeId: root.nodeId, selector });
+    await cdp.send('DOM.setFileInputFiles', { nodeId, files: [path] });
+  }
+
+  const ownedSite = sharedOrigin ? null : await serveSite(join(repoRoot, 'dist'));
+  const origin = sharedOrigin ?? ownedSite.origin;
+  const ownedBrowser = sharedBrowser ? null : await launchChromium({ webgpu: true, features: ['WebMCPTesting'] });
+  const browser = sharedBrowser ?? ownedBrowser;
+  const results = [];
 
 async function check(label, body) {
   if (ONLY && !ONLY.test(label)) return;
@@ -946,9 +952,11 @@ try {
   });
 
   await check('a browser without a model context loads no WebMCP code and gets no recorder', async () => {
-    const plainBrowser = await chromium.launch();
+    const ownedPlain = sharedPlainBrowser ? null : await launchChromium();
+    const plainBrowser = sharedPlainBrowser ?? ownedPlain;
+    let plain;
     try {
-      const plain = await plainBrowser.newContext({ serviceWorkers: 'block' });
+      plain = await plainBrowser.newContext({ serviceWorkers: 'block' });
       await plain.addInitScript(() => {
         globalThis.themeListeners = [];
         const add = EventTarget.prototype.addEventListener;
@@ -969,7 +977,8 @@ try {
       assert.deepEqual(imported, [], 'no WebMCP module is fetched');
       assert.deepEqual(state.listeners, ['storage'], 'the theme script listens only for the stored theme');
     } finally {
-      await plainBrowser.close();
+      await plain?.close();
+      await ownedPlain?.close();
     }
   });
 
@@ -982,10 +991,15 @@ try {
     assert.deepEqual(await result(asked), { answer: 'OK' });
   });
 } finally {
-  await browser.close();
-  await close();
+  await ownedBrowser?.close();
+  await ownedSite?.close();
   await rm(scratch, { recursive: true, force: true });
 }
 const failed = results.filter(passed => !passed).length;
 console.log(`webmcp examination checks: ${results.length - failed} pass, ${failed} fail`);
-process.exitCode = failed ? 1 : 0;
+if (failed) throw new Error(`webmcp examination checks failed: ${failed} of ${results.length}`);
+}
+
+if (isEntrypoint(import.meta.url)) {
+  await runWebmcpExamination();
+}

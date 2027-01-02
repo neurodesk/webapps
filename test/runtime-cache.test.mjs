@@ -1,18 +1,17 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { writeCompositeRuntimeCacheManifests, writeRuntimeCacheManifest } from '../scripts/lib/runtime-cache.mjs';
 import { writeCoiServiceWorker } from '../scripts/lib/runtime-support.mjs';
+import { testTempDir } from '../test-utils/temp-dir.mjs';
 
 const repoRoot = fileURLToPath(new URL('..', import.meta.url));
 
 async function fixture(t) {
-  const root = await mkdtemp(join(tmpdir(), 'runtime-cache-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  const root = await testTempDir(t, 'runtime-cache-');
   return root;
 }
 

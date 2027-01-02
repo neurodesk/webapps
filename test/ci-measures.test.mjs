@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { closeSync, constants, openSync, readdirSync, readFileSync, readSync, writeSync } from 'node:fs';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -17,6 +16,7 @@ import { jobEvidence } from '../scripts/lib/ci-snapshot.mjs';
 import { readJobPages } from '../scripts/lib/github-actions.mjs';
 import { LARGE_RUN_JOBS } from '../scripts/lib/ci-usage.mjs';
 import { stubCommand } from '../test-utils/stub-command.mjs';
+import { testTempDir } from '../test-utils/temp-dir.mjs';
 
 const workflowsDir = new URL('../.github/workflows/', import.meta.url);
 const workflows = readdirSync(workflowsDir).filter((file) => /\.ya?ml$/.test(file)).map((file) => ({ file, ...parse(readFileSync(new URL(file, workflowsDir), 'utf8')) }));
@@ -329,8 +329,7 @@ test('the measures reproduce the hand-computed numbers of the measured window', 
 // makes it three. `requests` are the calls the measures sent: every page and
 // retry of theirs is one `gh` call.
 async function stubbed(t, { mode = [], args = [], summary = false } = {}) {
-  const root = await mkdtemp(join(tmpdir(), 'ci-usage-report-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  const root = await testTempDir(t, 'ci-usage-report-');
   const bin = join(root, 'bin');
   await mkdir(bin);
   const stub = stubCommand(bin, 'gh', `require(${JSON.stringify(fileURLToPath(new URL('fixtures/ci-usage-gh-stub.cjs', import.meta.url)))});`);
@@ -687,8 +686,7 @@ test('retry copies can precede the original without losing same-attempt legs, re
 });
 
 test('a partial checkpoint reuses only unchanged completed runs and expires on retry', async (t) => {
-  const dir = await mkdtemp(join(tmpdir(), 'ci-job-evidence-'));
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  const dir = await testTempDir(t, 'ci-job-evidence-');
   const runs = [1, 2, 3].map((id) => run({ id, status: 'completed', run_attempt: 1 }));
   const calls = [];
   const reads = {

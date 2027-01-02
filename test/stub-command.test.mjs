@@ -1,14 +1,12 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import test from 'node:test';
 import { stubCommand } from '../test-utils/stub-command.mjs';
+import { testTempDir } from '../test-utils/temp-dir.mjs';
 
 test('a stubbed command runs instead of the installed one, with its arguments, output and exit status', async (t) => {
-  const directory = await mkdtemp(join(tmpdir(), 'stub-command-'));
-  t.after(() => rm(directory, { recursive: true, force: true }));
+  const directory = await testTempDir(t, 'stub-command-');
   // Every machine that runs the tests has a real git.
   assert.match(execFileSync('git', ['--version'], { encoding: 'utf8' }), /^git version/);
   const env = { ...process.env, ...stubCommand(directory, 'git', `
@@ -32,8 +30,7 @@ test('a stubbed command runs instead of the installed one, with its arguments, o
 });
 
 test('a stand-in that PATH cannot reach is refused, and gh is signed out', async (t) => {
-  const directory = await mkdtemp(join(tmpdir(), 'stub-command-'));
-  t.after(() => rm(directory, { recursive: true, force: true }));
+  const directory = await testTempDir(t, 'stub-command-');
   assert.throws(() => stubCommand(join(directory, `semi${delimiter}colon`), 'gh', ''), /Cannot put .* on PATH/);
   const { GH_CONFIG_DIR, GH_HOST, GH_TOKEN, GITHUB_TOKEN } = stubCommand(directory, 'gh', '');
   assert.deepEqual({ GH_CONFIG_DIR, GH_HOST, GH_TOKEN, GITHUB_TOKEN }, { GH_CONFIG_DIR: directory, GH_HOST: 'invalid.localhost', GH_TOKEN: '', GITHUB_TOKEN: '' });

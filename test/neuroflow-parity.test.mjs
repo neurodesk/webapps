@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { join } from 'node:path';
 import { resolveStepInputs, scientificProvenance } from '../scripts/lib/neuroflow-parity.mjs';
+import { testTempDir } from '../test-utils/temp-dir.mjs';
 
 test('individual app comparisons resolve the exact chain files and constant settings', () => {
   const step = { inputs: {
@@ -30,8 +31,7 @@ test('archive evidence distinguishes timestamps from scientific member differenc
   const require = createRequire(new URL('../apps/dwi2trx/package.json', import.meta.url));
   const entry = require.resolve('@dipy/gpu-streamlines');
   const { zipSync } = await import(pathToFileURL(require.resolve('fflate', { paths: [dirname(entry)] })));
-  const root = await mkdtemp(join(tmpdir(), 'archive-evidence-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  const root = await testTempDir(t, 'archive-evidence-');
   const header = Buffer.from(JSON.stringify({ NB_VERTICES: 1, NB_STREAMLINES: 1 }));
   const members = { 'header.json': header, 'positions.3.float32': new Uint8Array(new Float32Array([1, 2, 3]).buffer) };
   const first = join(root, 'first.trx');
@@ -54,8 +54,7 @@ test('independent failure retains snapshots and desktop stderr without accepting
   const { mkdtemp, readFile, rm } = await import('node:fs/promises');
   const { tmpdir } = await import('node:os');
   const { compareIndividualApps } = await import('../scripts/lib/neuroflow-parity.mjs');
-  const scratch = await mkdtemp(join(tmpdir(), 'neuroflow-failed-comparison-'));
-  t.after(() => rm(scratch, { recursive: true, force: true }));
+  const scratch = await testTempDir(t, 'neuroflow-failed-comparison-');
   let closed = false;
   const client = {
     initialize: async () => {},

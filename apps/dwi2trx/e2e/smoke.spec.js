@@ -12,17 +12,6 @@ test("app boots", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Privacy" })).toBeVisible();
 });
 
-test("shared app bar owns information actions and theme", async ({ page }) => {
-  await page.goto("/");
-  await expect(page.locator(".nd-app-bar")).toHaveCount(1);
-  await expect(page.locator("#controls > #aboutBtn")).toBeHidden();
-  await page.getByRole("button", { name: "About" }).click();
-  await expect(page.locator("#aboutDlg")).toBeVisible();
-  await page.locator("#aboutDlg").getByRole("button", { name: "Close" }).click();
-  await page.getByRole("button", { name: "Light" }).click();
-  await expect(page.locator("html")).toHaveAttribute("data-neurodesk-theme", "light");
-});
-
 test("page is cross-origin isolated (COOP/COEP active)", async ({ page }) => {
   await page.goto("/");
   // Threaded ONNX Runtime needs this; asserts _headers (or the COI service worker) worked.

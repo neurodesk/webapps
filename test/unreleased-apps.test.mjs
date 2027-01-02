@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -15,6 +14,7 @@ import {
   versionCommit,
 } from '../scripts/lib/unreleased-apps.mjs';
 import { listRepositoryReleases } from '../scripts/unreleased-apps.mjs';
+import { testTempDir } from '../test-utils/temp-dir.mjs';
 
 const portableSpec = {
   app: 'demo',
@@ -105,8 +105,7 @@ test('planUnreleasedApps separates untagged versions from published releases lac
 });
 
 test('versionCommit resolves the commit that introduced the current version even after later edits', async (t) => {
-  const dir = await mkdtemp(join(tmpdir(), 'unreleased-apps-'));
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  const dir = await testTempDir(t, 'unreleased-apps-');
   const git = (...args) => execFileSync('git', args, { cwd: dir, encoding: 'utf8' }).trim();
   git('init', '-q');
   git('config', 'user.name', 'Test');
@@ -130,8 +129,7 @@ test('versionCommit resolves the commit that introduced the current version even
 });
 
 test('versionCommit fails on git read or JSON parse errors while allowing absent earlier manifests', async (t) => {
-  const dir = await mkdtemp(join(tmpdir(), 'version-commit-errors-'));
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  const dir = await testTempDir(t, 'version-commit-errors-');
   const git = (...args) => execFileSync('git', args, { cwd: dir, encoding: 'utf8' }).trim();
   git('init', '-q');
   git('config', 'user.name', 'Test');

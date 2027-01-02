@@ -1,20 +1,10 @@
-import { withBrowserBuild } from '../../test-utils/playwright-build.mjs';
-import { defineConfig } from '@playwright/test';
-import { e2eTier } from '../../test-utils/e2e-tier.mjs';
+import { vitePreviewPlaywrightConfig } from '../../test-utils/playwright-vite-preview.mjs';
 
-export default defineConfig({
-  ...e2eTier,
-  testDir: './e2e',
+export default vitePreviewPlaywrightConfig({
+  port: 4189,
+  host: '127.0.0.1',
+  basePath: '/brain-extraction/',
+  webgl: true,
   timeout: 120000,
   workers: 1,
-  webServer: {
-    command: withBrowserBuild('pnpm preview --port 4189 --strictPort'),
-    url: 'http://127.0.0.1:4189/brain-extraction/',
-    reuseExistingServer: !process.env.CI,
-    timeout: 60000,
-  },
-  use: {
-    baseURL: 'http://127.0.0.1:4189/brain-extraction/',
-    launchOptions: { args: ['--enable-webgl', '--use-gl=angle', '--use-angle=swiftshader'] },
-  },
 });

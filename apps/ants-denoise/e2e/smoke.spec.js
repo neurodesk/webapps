@@ -6,7 +6,7 @@ import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { loadDenoise } from "@neurodesk/ants-denoise/node";
 import { example, exampleBytes, exampleFile, halfMask, inflate, nonzeroMask, phantom, series4d, sha256 } from "./fixtures.mjs";
-import { selectExample } from "../../../test-utils/load-example.mjs";
+import { exampleFailureAndCancelTests, selectExample } from "../../../test-utils/load-example.mjs";
 
 const automation = JSON.parse(readFileSync(new URL("../automation.json", import.meta.url), "utf8"));
 const native = JSON.parse(readFileSync(new URL("./expected.json", import.meta.url), "utf8"));
@@ -223,54 +223,7 @@ test("the automation operation denoises with its parameters and downloads the re
   expect(sha256(inflate(bytes))).toBe(expected);
 });
 
-for (const failure of ["download", "empty image"]) {
-  test(`a failed ${failure} can retry the same example`, async ({ page }) => {
-    test.setTimeout(150000);
-    let attempts = 0;
-    await page.context().route(exampleFile.url, (route) => {
-      attempts++;
-      if (attempts > 1) return route.fallback();
-      return route.fulfill({ status: failure === "download" ? 503 : 200, body: "" });
-    });
-    await page.goto("/");
-    const picker = page.getByRole("combobox", { name: "Input", exact: true });
-    await picker.selectOption(example.id);
-    await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "error");
-    await expect(page.locator("#runButton")).toBeDisabled();
-    await expect(picker).toBeEnabled();
-    await selectExample(page, example.id);
-    await expect(page.locator("#runButton")).toBeEnabled();
-    expect(attempts).toBeGreaterThanOrEqual(2);
-  });
-}
-
-test("cancelling during image reading prevents a late commit and permits retry", async ({ page }) => {
-  test.setTimeout(150000);
-  await page.goto("/");
-  await page.evaluate(() => {
-    const read = File.prototype.arrayBuffer;
-    File.prototype.arrayBuffer = function () {
-      const file = this;
-      return new Promise((resolve, reject) => {
-        window.finishExampleRead = () => {
-          File.prototype.arrayBuffer = read;
-          read.call(file).then(resolve, reject);
-        };
-      });
-    };
-  });
-  const picker = page.getByRole("combobox", { name: "Input", exact: true });
-  await picker.selectOption(example.id);
-  await page.waitForFunction(() => typeof window.finishExampleRead === "function", null, { timeout: 120000 });
-  await page.getByRole("button", { name: "Cancel example download", exact: true }).click();
-  await page.evaluate(() => window.finishExampleRead());
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "cancelled");
-  await expect(page.locator("#fileInfo")).toBeHidden();
-  await expect(page.locator("#runButton")).toBeDisabled();
-  await expect(picker).toBeEnabled();
-  await selectExample(page, example.id);
-  await expect(page.locator("#runButton")).toBeEnabled();
-});
+exampleFailureAndCancelTests(example);
 
 test("truncated voxel data is refused before an image can be run", async ({ page }) => {
   await page.goto("/");

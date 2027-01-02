@@ -1,78 +1,8 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { vitePreviewPlaywrightConfig } from './playwright-vite-preview.mjs';
-import { selectExample } from './load-example.mjs';
-
-const CRC_TABLE = (() => {
-  const table = new Uint32Array(256);
-  for (let i = 0; i < 256; i += 1) {
-    let c = i;
-    for (let k = 0; k < 8; k += 1) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
-    table[i] = c >>> 0;
-  }
-  return table;
-})();
-
-function crc32(buf) {
-  let c = 0xffffffff;
-  for (let i = 0; i < buf.length; i += 1) c = CRC_TABLE[(c ^ buf[i]) & 0xff] ^ (c >>> 8);
-  return (c ^ 0xffffffff) >>> 0;
-}
-
-function makeStoreZip(entries) {
-  const localParts = [];
-  const centralParts = [];
-  let offset = 0;
-  for (const [name, text] of Object.entries(entries)) {
-    const nameBuf = Buffer.from(name, 'utf8');
-    const dataBuf = Buffer.from(text, 'utf8');
-    const crc = crc32(dataBuf);
-    const local = Buffer.alloc(30 + nameBuf.length);
-    local.writeUInt32LE(0x04034b50, 0);
-    local.writeUInt16LE(20, 4);
-    local.writeUInt16LE(0, 6);
-    local.writeUInt16LE(0, 8);
-    local.writeUInt32LE(crc, 14);
-    local.writeUInt32LE(dataBuf.length, 18);
-    local.writeUInt32LE(dataBuf.length, 22);
-    local.writeUInt16LE(nameBuf.length, 26);
-    nameBuf.copy(local, 30);
-    localParts.push(local, dataBuf);
-
-    const central = Buffer.alloc(46 + nameBuf.length);
-    central.writeUInt32LE(0x02014b50, 0);
-    central.writeUInt16LE(20, 4);
-    central.writeUInt16LE(20, 6);
-    central.writeUInt32LE(crc, 16);
-    central.writeUInt32LE(dataBuf.length, 20);
-    central.writeUInt32LE(dataBuf.length, 24);
-    central.writeUInt16LE(nameBuf.length, 28);
-    central.writeUInt32LE(offset, 42);
-    nameBuf.copy(central, 46);
-    centralParts.push(central);
-    offset += local.length + dataBuf.length;
-  }
-  const centralBuf = Buffer.concat(centralParts);
-  const eocd = Buffer.alloc(22);
-  eocd.writeUInt32LE(0x06054b50, 0);
-  const count = Object.keys(entries).length;
-  eocd.writeUInt16LE(count, 8);
-  eocd.writeUInt16LE(count, 10);
-  eocd.writeUInt32LE(centralBuf.length, 12);
-  eocd.writeUInt32LE(offset, 16);
-  return Buffer.concat([...localParts, centralBuf, eocd]);
-}
-
-export function omopBrowserConfig(id, port) {
-  return vitePreviewPlaywrightConfig({
-    host: '127.0.0.1',
-    port,
-    basePath: `/${id}/`,
-    use: { serviceWorkers: 'block' },
-    timeout: 90_000,
-  });
-}
+import { exampleRetryTest, selectExample } from './load-example.mjs';
+import { makeStoreZip } from './zip-fixture.mjs';
 
 const tableDownload = '#resultList [data-stage="table"] .nd-download-btn';
 
@@ -393,35 +323,7 @@ export function omopWorkflowTests(example, { expected, minRows = 1, automationPa
     await expect(page.locator(tableDownload)).toHaveCount(0);
   });
 
-  test('example download can be cancelled, fail and retry', async ({ page }) => {
-    const url = example.files[0].url;
-    await page.goto('./');
-    const picker = page.locator('select[data-neurodesk-example]');
-    const control = page.locator('nd-example-selector');
-
-    let release;
-    const held = new Promise(resolve => { release = resolve; });
-    await page.route(url, async route => {
-      await held;
-      await route.abort();
-    });
-    const request = page.waitForRequest(url);
-    await picker.selectOption(example.id);
-    await request;
-    await page.locator('#cancelButton').click();
-    release();
-    await expect(control).toHaveAttribute('data-example-state', 'cancelled');
-    await expect(page.locator('#runButton')).toBeDisabled();
-    await page.unroute(url);
-
-    await page.route(url, route => route.fulfill({ status: 404, headers: { 'access-control-allow-origin': '*' } }));
-    await picker.selectOption(example.id);
-    await expect(control).toHaveAttribute('data-example-state', 'error');
-    await page.unroute(url);
-
-    await selectExample(page, example.id);
-    await expect(page.locator('#runButton')).toBeEnabled();
-  });
+  exampleRetryTest(example, { title: 'example download can be cancelled, fail and retry' });
 
   test('offline workflow verifies output without network access', async ({ page }) => {
     await page.goto('./');

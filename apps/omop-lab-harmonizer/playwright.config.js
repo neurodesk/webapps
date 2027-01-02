@@ -1,3 +1,3 @@
-import { omopBrowserConfig } from '../../test-utils/omop-workflow.mjs';
+import { appPreviewPlaywrightConfig } from '../../test-utils/playwright-vite-preview.mjs';
 
-export default omopBrowserConfig('omop-lab-harmonizer', 4877);
+export default appPreviewPlaywrightConfig('omop-lab-harmonizer', 4877);

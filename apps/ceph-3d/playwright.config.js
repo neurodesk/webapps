@@ -1,12 +1,6 @@
-import { withBrowserBuild } from "../../test-utils/playwright-build.mjs";
-import { defineConfig } from "@playwright/test";
+import { vitePreviewPlaywrightConfig } from '../../test-utils/playwright-vite-preview.mjs';
 
-export default defineConfig({
-  testDir: "./e2e",
-  webServer: {
-    command: withBrowserBuild("pnpm preview --host 127.0.0.1 --port 4275 --strictPort"),
-    url: "http://127.0.0.1:4275",
-    reuseExistingServer: !process.env.CI,
-  },
-  use: { baseURL: "http://127.0.0.1:4275" },
+export default vitePreviewPlaywrightConfig({
+  port: 4275,
+  host: '127.0.0.1',
 });

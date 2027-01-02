@@ -19,12 +19,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer as createHttpServer } from 'node:http';
 import { tmpdir } from 'node:os';
-import { dirname, extname, join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chromium } from '@playwright/test';
+import { launchChromium } from '../test-utils/browser-launch.mjs';
+import { serveSite } from '../test-utils/serve-site.mjs';
 import { startTwoOrthancPair } from '../test-utils/orthanc-harness.mjs';
 import {
   SOP_COMPREHENSIVE_SR_STORAGE,
@@ -43,19 +44,6 @@ const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(here, '..');
 const miniT1Path = join(repoRoot, 'apps/calmar/tests/fixtures/synthstrip-mini/T1.nii.gz');
 const appDistDir = join(repoRoot, 'apps/brain-extraction/dist');
-
-const MIME_TYPES = {
-  '.html': 'text/html; charset=utf-8',
-  '.js': 'application/javascript; charset=utf-8',
-  '.mjs': 'application/javascript; charset=utf-8',
-  '.css': 'text/css; charset=utf-8',
-  '.json': 'application/json; charset=utf-8',
-  '.wasm': 'application/wasm',
-  '.bin': 'application/octet-stream',
-  '.svg': 'image/svg+xml',
-  '.png': 'image/png',
-  '.woff2': 'font/woff2',
-};
 
 function findRustBinary() {
   if (process.env.COMPUTE_SERVER_BINARY && existsSync(process.env.COMPUTE_SERVER_BINARY)) {
@@ -147,38 +135,11 @@ function niftiToClassicSlices(vol, meta) {
 
 async function startStaticServer(rootDir, mountPrefix = '/brain-extraction') {
   const prefix = mountPrefix.replace(/\/+$/, '');
-  const server = createHttpServer((req, res) => {
-    const url = new URL(req.url, 'http://127.0.0.1');
-    let pathname = decodeURIComponent(url.pathname);
-    if (pathname.startsWith(`${prefix}/`)) {
-      pathname = pathname.slice(prefix.length);
-    } else if (pathname === prefix) {
-      pathname = '/';
-    }
-    let rel = pathname.replace(/^\/+/, '');
-    if (!rel || rel.endsWith('/')) rel += 'index.html';
-    const full = resolve(rootDir, rel);
-    if (!full.startsWith(resolve(rootDir)) || !existsSync(full) || !statSync(full).isFile()) {
-      res.writeHead(404);
-      res.end('Not found');
-      return;
-    }
-    res.writeHead(200, {
-      'Content-Type': MIME_TYPES[extname(full)] || 'application/octet-stream',
-      'Cross-Origin-Opener-Policy': 'same-origin',
-      'Cross-Origin-Embedder-Policy': 'require-corp',
-    });
-    res.end(readFileSync(full));
-  });
-  await new Promise(r => server.listen(0, '127.0.0.1', r));
-  const { port } = server.address();
+  const site = await serveSite(rootDir, { mountPrefix: prefix, coep: 'require-corp' });
   return {
-    url: `http://127.0.0.1:${port}${prefix}/`,
-    origin: `http://127.0.0.1:${port}`,
-    close: () => new Promise(r => {
-      server.closeAllConnections();
-      server.close(r);
-    }),
+    url: `${site.origin}${prefix}/`,
+    origin: site.origin,
+    close: site.close,
   };
 }
 
@@ -319,7 +280,7 @@ test('Stage 4 two-Orthanc + Brain Extraction browser workflow + Stone Web Viewer
     }
 
     // Launch real Chromium and drive `apps/brain-extraction` end-to-end!
-    browser = await chromium.launch({ headless: true });
+    browser = await launchChromium();
     const context = await browser.newContext({ acceptDownloads: true });
     const page = await context.newPage();
     const pageErrors = [];

@@ -9,6 +9,7 @@ import { promisify } from 'node:util';
 import sourceParser from '@neurodesk/code-quality';
 import { moduleById, modules, smoke, strykerConfig } from '../scripts/lib/mutation-modules.mjs';
 import { runMutations, summarizeMutations } from '../scripts/report-mutations.mjs';
+import { testTempDirSync } from '../test-utils/temp-dir.mjs';
 
 const execFileAsync = promisify(execFile);
 const JS_MODULE = /\.[cm]?js$/;
@@ -25,8 +26,7 @@ const lines = (spec) => {
 };
 
 function fixture(t) {
-  const cwd = mkdtempSync(join(tmpdir(), 'mutation-quality-'));
-  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const cwd = testTempDirSync(t, 'mutation-quality-');
   writeFileSync(join(cwd, 'package.json'), JSON.stringify({ name: 'mutation-canary', private: true, type: 'module' }));
   for (const path of ['packages/nii2tvx/src', 'packages/nii2tvx/test']) mkdirSync(join(cwd, path), { recursive: true });
   cpSync(target, join(cwd, target));

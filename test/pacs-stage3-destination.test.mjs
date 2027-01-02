@@ -2,13 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { createServer as createHttpServer } from 'node:http';
 import https from 'node:https';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startReferenceServer } from '../test-utils/compute-reference-server.mjs';
 import { findComputeBinary, startSimulatedComputeServer } from '../test-utils/compute-server-harness.mjs';
+import { startMockDicomWebServer } from '../test-utils/dicomweb-mock-server.mjs';
 import { compareReadBack, encodeElement } from '../test-utils/pacs-dicom.mjs';
 import { ComputeClient } from '../packages/components/src/compute/client.js';
 import {
@@ -101,154 +101,8 @@ function makeClassicMrSlice({
  * Minimal DICOMweb PACS mock supporting QIDO-RS, WADO-RS, STOW-RS, plus
  * configurable read-back byte coercion / tampering and duplicate-UID policies.
  */
-async function startMockDicomWebPacs(initialInstances) {
-  const store = new Map();
-  let mode = { kind: 'clean' }; // 'clean' | 'coerce-station' | 'tamper-pixel' | 'reject-duplicate'
-  for (const inst of initialInstances) {
-    store.set(inst.sopUid, { ...inst, bytes: Buffer.from(inst.bytes) });
-  }
-  const server = createHttpServer(async (req, res) => {
-    const url = new URL(req.url, 'http://127.0.0.1');
-    const path = url.pathname;
-    if (req.method === 'GET' && path === '/dicom-web/studies') {
-      const studyMap = new Map();
-      for (const inst of store.values()) {
-        if (!studyMap.has(inst.studyUid)) {
-          studyMap.set(inst.studyUid, {
-            '0020000D': { vr: 'UI', Value: [inst.studyUid] },
-            '00100020': { vr: 'LO', Value: [inst.patientId] },
-            '00100021': { vr: 'LO', Value: [inst.issuer] },
-            '00100010': { vr: 'PN', Value: [{ Alphabetic: inst.patientName }] },
-            '00100030': { vr: 'DA', Value: ['19800101'] },
-            '00100040': { vr: 'CS', Value: ['F'] },
-            '00080050': { vr: 'SH', Value: ['ACC100'] },
-            '00080020': { vr: 'DA', Value: ['20260101'] },
-            '00081030': { vr: 'LO', Value: ['Brain MP2RAGE'] },
-          });
-        }
-      }
-      res.writeHead(200, { 'Content-Type': 'application/dicom+json' });
-      res.end(JSON.stringify([...studyMap.values()]));
-      return;
-    }
-    const serMatch = /^\/dicom-web\/studies\/([^/]+)\/series$/.exec(path);
-    if (req.method === 'GET' && serMatch) {
-      const studyUid = decodeURIComponent(serMatch[1]);
-      const seriesMap = new Map();
-      for (const inst of store.values()) {
-        if (inst.studyUid !== studyUid) continue;
-        const entry = seriesMap.get(inst.seriesUid) || {
-          '0020000E': { vr: 'UI', Value: [inst.seriesUid] },
-          '00080060': { vr: 'CS', Value: ['MR'] },
-          '0008103E': { vr: 'LO', Value: [inst.seriesDescription] },
-          '00200011': { vr: 'IS', Value: [1] },
-          '00201209': { vr: 'IS', Value: [0] },
-        };
-        entry['00201209'].Value[0] += 1;
-        seriesMap.set(inst.seriesUid, entry);
-      }
-      res.writeHead(200, { 'Content-Type': 'application/dicom+json' });
-      res.end(JSON.stringify([...seriesMap.values()]));
-      return;
-    }
-    const instListMatch = /^\/dicom-web\/studies\/([^/]+)\/series\/([^/]+)\/instances$/.exec(path);
-    if (req.method === 'GET' && instListMatch) {
-      const studyUid = decodeURIComponent(instListMatch[1]);
-      const seriesUid = decodeURIComponent(instListMatch[2]);
-      const filterSop = url.searchParams.get('SOPInstanceUID');
-      const items = [...store.values()]
-        .filter(i => i.studyUid === studyUid && i.seriesUid === seriesUid && (!filterSop || i.sopUid === filterSop))
-        .map(i => ({ '00080018': { vr: 'UI', Value: [i.sopUid] } }));
-      res.writeHead(200, { 'Content-Type': 'application/dicom+json' });
-      res.end(JSON.stringify(items));
-      return;
-    }
-    const instGetMatch = /^\/dicom-web\/studies\/([^/]+)\/series\/([^/]+)\/instances\/([^/]+)$/.exec(path);
-    if (req.method === 'GET' && instGetMatch) {
-      const sopUid = decodeURIComponent(instGetMatch[3]);
-      const item = store.get(sopUid);
-      if (!item) {
-        res.writeHead(404).end();
-        return;
-      }
-      const boundary = 'nd-wado-boundary';
-      const head = Buffer.from(`--${boundary}\r\nContent-Type: application/dicom\r\n\r\n`, 'ascii');
-      const tail = Buffer.from(`\r\n--${boundary}--\r\n`, 'ascii');
-      res.writeHead(200, { 'Content-Type': `multipart/related; type="application/dicom"; boundary=${boundary}` });
-      res.end(Buffer.concat([head, item.bytes, tail]));
-      return;
-    }
-    if (req.method === 'POST' && path === '/dicom-web/studies') {
-      const chunks = [];
-      for await (const c of req) chunks.push(c);
-      const body = Buffer.concat(chunks);
-      const ct = String(req.headers['content-type'] || '');
-      const bm = /boundary=([^;\s]+)/i.exec(ct);
-      let dcm = body;
-      if (bm) {
-        const marker = Buffer.from(`--${bm[1].replace(/^"|"$/g, '')}`, 'ascii');
-        const first = body.indexOf(marker);
-        const hdrEnd = body.indexOf(Buffer.from('\r\n\r\n', 'ascii'), first);
-        const next = body.indexOf(marker, hdrEnd + 4);
-        dcm = body.subarray(hdrEnd + 4, next - 2);
-      }
-      const { parseDicom } = await import('../test-utils/pacs-dicom.mjs');
-      const parsed = parseDicom(dcm);
-      if (mode.kind === 'reject-duplicate' && store.has(parsed.sopInstanceUid)) {
-        res.writeHead(409, { 'Content-Type': 'application/dicom+json' });
-        res.end(JSON.stringify({
-          '00081198': {
-            vr: 'SQ',
-            Value: [{
-              '00081150': { vr: 'UI', Value: [parsed.sopClassUid] },
-              '00081155': { vr: 'UI', Value: [parsed.sopInstanceUid] },
-              '00081197': { vr: 'US', Value: [0x0111] },
-            }],
-          },
-        }));
-        return;
-      }
-      let stored = Buffer.from(dcm);
-      if (mode.kind === 'coerce-patient-name') {
-        const needle = Buffer.from('DOE^JANE', 'ascii');
-        const repl = Buffer.from('DOE^COER', 'ascii');
-        const idx = stored.indexOf(needle);
-        if (idx >= 0) repl.copy(stored, idx);
-      } else if (mode.kind === 'tamper-pixel') {
-        stored[stored.length - 2] ^= 0xFF;
-      }
-      store.set(parsed.sopInstanceUid, {
-        patientId: parsed.patientId,
-        issuer: parsed.issuerOfPatientId,
-        patientName: parsed.originalAttributes.patientName,
-        studyUid: parsed.studyInstanceUid,
-        seriesUid: parsed.seriesInstanceUid,
-        sopUid: parsed.sopInstanceUid,
-        seriesDescription: parsed.seriesDescription,
-        bytes: stored,
-      });
-      res.writeHead(200, { 'Content-Type': 'application/dicom+json' });
-      res.end(JSON.stringify({
-        '00081199': {
-          vr: 'SQ',
-          Value: [{
-            '00081150': { vr: 'UI', Value: [parsed.sopClassUid] },
-            '00081155': { vr: 'UI', Value: [parsed.sopInstanceUid] },
-          }],
-        },
-      }));
-      return;
-    }
-    res.writeHead(404).end();
-  });
-  await new Promise(r => server.listen(0, '127.0.0.1', r));
-  const { port } = server.address();
-  return {
-    baseUrl: `http://127.0.0.1:${port}/dicom-web`,
-    store,
-    setMode(next) { mode = next; },
-    async close() { await new Promise(r => server.close(r)); },
-  };
+function startMockDicomWebPacs(initialInstances) {
+  return startMockDicomWebServer({ basePath: '/dicom-web', initialInstances });
 }
 
 /**

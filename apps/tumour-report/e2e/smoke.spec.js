@@ -6,7 +6,7 @@ import { compareBinaryMasks } from "@neurodesk/tumour-report/results";
 import { assetById } from "@neurodesk/tumour-report/models";
 import reference from "../../../packages/tumour-report/validation/container-reference.json" with { type: "json" };
 import { readContainerReference } from "../../../packages/tumour-report/validation/reference.mjs";
-import { selectExample } from "../../../test-utils/load-example.mjs";
+import { exampleFailureAndCancelTests, selectExample } from "../../../test-utils/load-example.mjs";
 
 const examples = JSON.parse(await readFile(new URL("../examples.json", import.meta.url), "utf8"));
 const beamster = examples[0];
@@ -212,26 +212,7 @@ test("Greedy initialization failure falls back to native-space report with a war
   await expect(page.locator("#resultsReport")).toContainText("Per-lesion native morphometry");
 });
 
-for (const failure of ["download", "empty image"]) {
-  test(`a failed example ${failure} can retry the same example`, async ({ page }) => {
-    const [first] = beamster.files;
-    let attempts = 0;
-    await page.route(first.url, async (route) => {
-      attempts++;
-      if (attempts === 1) return route.fulfill({ status: failure === "download" ? 503 : 200, body: "" });
-      return route.continue();
-    });
-    await page.goto("./");
-    const picker = page.getByRole("combobox", { name: "Input", exact: true });
-    await picker.selectOption(beamster.id);
-    await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "error", { timeout: 120000 });
-    await expect(page.locator("#runButton")).toBeDisabled();
-    await expect(picker).toBeEnabled();
-    await selectExample(page, beamster.id);
-    await expect(page.locator("#runButton")).toBeEnabled();
-    expect(attempts).toBeGreaterThanOrEqual(2);
-  });
-}
+exampleFailureAndCancelTests(beamster, { path: './', includeCancelRead: false });
 
 test("cancelling an example download leaves nothing loaded and permits a retry", async ({ page }) => {
   const [first] = beamster.files;

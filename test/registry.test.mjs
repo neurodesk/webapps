@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
-import { access, mkdtemp, readFile, readdir, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { access, readFile, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
 import { JSDOM } from 'jsdom';
@@ -8,6 +7,7 @@ import { parse, stringify } from 'yaml';
 import { classifiedInputs, primaryInput, routeFiles } from '../packages/components/src/ui/pageDrop.js';
 import { MAX_DESCRIPTION_LENGTH, catalogApps, findCatalog, loadAppsRegistry, repoRoot } from '../scripts/lib/apps-registry.mjs';
 import { validateAssetManifest } from '../scripts/lib/scientific-assets.mjs';
+import { withTempDir } from '../test-utils/temp-dir.mjs';
 
 test('catalog contains every app workspace without a repeated inventory', async () => {
   const registry = await loadAppsRegistry();
@@ -111,9 +111,11 @@ test('registry validation rejects ci.hardware_gpu without a browser suite', asyn
   const raw = parse(await readFile(join(repoRoot, 'registry', 'apps.yml'), 'utf8'));
   raw.apps[0].ci.browser_test = false;
   raw.apps[0].ci.hardware_gpu = true;
-  const path = join(await mkdtemp(join(tmpdir(), 'apps-registry-')), 'apps.yml');
-  await writeFile(path, stringify(raw));
-  await assert.rejects(loadAppsRegistry(path), /ci\.hardware_gpu needs ci\.browser_test/);
+  await withTempDir('apps-registry-', async (dir) => {
+    const path = join(dir, 'apps.yml');
+    await writeFile(path, stringify(raw));
+    await assert.rejects(loadAppsRegistry(path), /ci\.hardware_gpu needs ci\.browser_test/);
+  });
 });
 
 test('registry validation rejects file-group ci.e2e_shards on a hardware-GPU app', async () => {
@@ -121,37 +123,44 @@ test('registry validation rejects file-group ci.e2e_shards on a hardware-GPU app
   raw.apps[0].ci.browser_test = true;
   raw.apps[0].ci.hardware_gpu = true;
   raw.apps[0].ci.e2e_shards = [['e2e/fixture.spec.js'], ['*']];
-  const path = join(await mkdtemp(join(tmpdir(), 'apps-registry-')), 'apps.yml');
-  await writeFile(path, stringify(raw));
-  await assert.rejects(loadAppsRegistry(path), /cannot use file groups with ci\.hardware_gpu/);
+  await withTempDir('apps-registry-', async (dir) => {
+    const path = join(dir, 'apps.yml');
+    await writeFile(path, stringify(raw));
+    await assert.rejects(loadAppsRegistry(path), /cannot use file groups with ci\.hardware_gpu/);
+  });
 });
 
 test('registry validation rejects a description too long for the app bar', async () => {
   const raw = parse(await readFile(join(repoRoot, 'registry', 'apps.yml'), 'utf8'));
-  raw.apps[0].description = 'x'.repeat(MAX_DESCRIPTION_LENGTH);
-  const fits = join(await mkdtemp(join(tmpdir(), 'apps-registry-')), 'apps.yml');
-  await writeFile(fits, stringify(raw));
-  await loadAppsRegistry(fits);
-  raw.apps[0].description = 'x'.repeat(MAX_DESCRIPTION_LENGTH + 1);
-  const path = join(await mkdtemp(join(tmpdir(), 'apps-registry-')), 'apps.yml');
-  await writeFile(path, stringify(raw));
-  await assert.rejects(loadAppsRegistry(path), /description must be at most 60 characters/);
+  await withTempDir('apps-registry-', async (dir) => {
+    const path = join(dir, 'apps.yml');
+    raw.apps[0].description = 'x'.repeat(MAX_DESCRIPTION_LENGTH);
+    await writeFile(path, stringify(raw));
+    await loadAppsRegistry(path);
+    raw.apps[0].description = 'x'.repeat(MAX_DESCRIPTION_LENGTH + 1);
+    await writeFile(path, stringify(raw));
+    await assert.rejects(loadAppsRegistry(path), /description must be at most 60 characters/);
+  });
 });
 
 test('registry validation rejects a brand theme the stylesheets do not define', async () => {
   const raw = parse(await readFile(join(repoRoot, 'registry', 'apps.yml'), 'utf8'));
   raw.site.catalogs[1].brand.theme = 'starlight';
-  const path = join(await mkdtemp(join(tmpdir(), 'apps-registry-')), 'apps.yml');
-  await writeFile(path, stringify(raw));
-  await assert.rejects(loadAppsRegistry(path), /catalog msk\.brand\.theme must be one of neurodesk, sciget/);
+  await withTempDir('apps-registry-', async (dir) => {
+    const path = join(dir, 'apps.yml');
+    await writeFile(path, stringify(raw));
+    await assert.rejects(loadAppsRegistry(path), /catalog msk\.brand\.theme must be one of neurodesk, sciget/);
+  });
 });
 
 test('registry validation rejects a non-boolean ci.browser_test', async () => {
   const raw = parse(await readFile(join(repoRoot, 'registry', 'apps.yml'), 'utf8'));
   raw.apps[0].ci.browser_test = 'sometimes';
-  const path = join(await mkdtemp(join(tmpdir(), 'apps-registry-')), 'apps.yml');
-  await writeFile(path, stringify(raw));
-  await assert.rejects(loadAppsRegistry(path), /ci\.browser_test must be a boolean/);
+  await withTempDir('apps-registry-', async (dir) => {
+    const path = join(dir, 'apps.yml');
+    await writeFile(path, stringify(raw));
+    await assert.rejects(loadAppsRegistry(path), /ci\.browser_test must be a boolean/);
+  });
 });
 
 test('release workflow runs each app\'s declared release test script', async () => {
@@ -267,52 +276,60 @@ test('catalog descriptions do not repeat where apps run', async () => {
 
 test('registry rejects unknown or missing facets', async () => {
   const raw = parse(await readFile(join(repoRoot, 'registry', 'apps.yml'), 'utf8'));
-  const path = join(await mkdtemp(join(tmpdir(), 'apps-facets-')), 'apps.yml');
-  for (const [field, value, message] of [
-    ['inputs', ['bmp'], /inputs for musclemap must be a non-empty array of unique values/],
-    ['anatomy', [], /anatomy for musclemap must be a non-empty array/],
-    ['modalities', ['mri', 'mri'], /modalities for musclemap must be a non-empty array of unique values/],
-    ['hardware', 'gpu', /hardware for musclemap must be one of/],
-    ['remote_compute', 'yes', /remote_compute for musclemap must be true or absent/],
-  ]) {
-    const copy = structuredClone(raw);
-    copy.apps[0][field] = value;
-    await writeFile(path, stringify(copy));
-    await assert.rejects(loadAppsRegistry(path), message);
-  }
+  await withTempDir('apps-facets-', async (dir) => {
+    const path = join(dir, 'apps.yml');
+    for (const [field, value, message] of [
+      ['inputs', ['bmp'], /inputs for musclemap must be a non-empty array of unique values/],
+      ['anatomy', [], /anatomy for musclemap must be a non-empty array/],
+      ['modalities', ['mri', 'mri'], /modalities for musclemap must be a non-empty array of unique values/],
+      ['hardware', 'gpu', /hardware for musclemap must be one of/],
+      ['remote_compute', 'yes', /remote_compute for musclemap must be true or absent/],
+    ]) {
+      const copy = structuredClone(raw);
+      copy.apps[0][field] = value;
+      await writeFile(path, stringify(copy));
+      await assert.rejects(loadAppsRegistry(path), message);
+    }
+  });
 });
 
 test('registry rejects missing, unknown, repeated, and legacy categories', async () => {
   const raw = parse(await readFile(join(repoRoot, 'registry', 'apps.yml'), 'utf8'));
-  const path = join(await mkdtemp(join(tmpdir(), 'apps-categories-')), 'apps.yml');
-  for (const categories of [undefined, [], ['unknown'], ['visualization', 'visualization']]) {
-    raw.apps[0].categories = categories;
+  await withTempDir('apps-categories-', async (dir) => {
+    const path = join(dir, 'apps.yml');
+    for (const categories of [undefined, [], ['unknown'], ['visualization', 'visualization']]) {
+      raw.apps[0].categories = categories;
+      await writeFile(path, stringify(raw));
+      await assert.rejects(loadAppsRegistry(path), /categories must be a non-empty array of unique declared category ids/);
+    }
+    raw.apps[0].categories = ['visualization'];
+    raw.apps[0].category = 'visualization';
     await writeFile(path, stringify(raw));
-    await assert.rejects(loadAppsRegistry(path), /categories must be a non-empty array of unique declared category ids/);
-  }
-  raw.apps[0].categories = ['visualization'];
-  raw.apps[0].category = 'visualization';
-  await writeFile(path, stringify(raw));
-  await assert.rejects(loadAppsRegistry(path), /use categories instead of category/);
+    await assert.rejects(loadAppsRegistry(path), /use categories instead of category/);
+  });
 });
 
 test('registry validation rejects a handoff form apps cannot receive', async () => {
   const raw = parse(await readFile(join(repoRoot, 'registry', 'apps.yml'), 'utf8'));
   raw.apps[0].handoff = 'mgz';
-  const path = join(await mkdtemp(join(tmpdir(), 'apps-registry-')), 'apps.yml');
-  await writeFile(path, stringify(raw));
-  await assert.rejects(loadAppsRegistry(path), /handoff for .* must be one of nifti, dicom, none/);
+  await withTempDir('apps-registry-', async (dir) => {
+    const path = join(dir, 'apps.yml');
+    await writeFile(path, stringify(raw));
+    await assert.rejects(loadAppsRegistry(path), /handoff for .* must be one of nifti, dicom, none/);
+  });
 });
 
 test('single-file destinations opt in only to formats the app accepts', async () => {
   const raw = parse(await readFile(join(repoRoot, 'registry', 'apps.yml'), 'utf8'));
   const app = raw.apps.find(app => app.id === 'niimath');
-  const path = join(await mkdtemp(join(tmpdir(), 'apps-registry-')), 'apps.yml');
-  for (const invalid of ['nifti', [], ['nifti', 'nifti'], ['csv']]) {
-    app.result_inputs = invalid;
-    await writeFile(path, stringify(raw));
-    await assert.rejects(loadAppsRegistry(path), /result_inputs for niimath/);
-  }
+  await withTempDir('apps-registry-', async (dir) => {
+    const path = join(dir, 'apps.yml');
+    for (const invalid of ['nifti', [], ['nifti', 'nifti'], ['csv']]) {
+      app.result_inputs = invalid;
+      await writeFile(path, stringify(raw));
+      await assert.rejects(loadAppsRegistry(path), /result_inputs for niimath/);
+    }
+  });
 });
 
 test('every app belongs to exactly one declared catalogue', async () => {
@@ -335,16 +352,18 @@ test('every catalogue and the hub name a logo and an icon the site ships', async
 
 test('registry rejects unknown, missing and repeated catalogue membership', async () => {
   const raw = parse(await readFile(join(repoRoot, 'registry', 'apps.yml'), 'utf8'));
-  const path = join(await mkdtemp(join(tmpdir(), 'apps-catalogs-')), 'apps.yml');
-  const original = raw.apps[0].catalog;
-  for (const catalog of [undefined, 'unknown', ['neuro', 'msk']]) {
-    raw.apps[0].catalog = catalog;
+  await withTempDir('apps-catalogs-', async (dir) => {
+    const path = join(dir, 'apps.yml');
+    const original = raw.apps[0].catalog;
+    for (const catalog of [undefined, 'unknown', ['neuro', 'msk']]) {
+      raw.apps[0].catalog = catalog;
+      await writeFile(path, stringify(raw));
+      await assert.rejects(loadAppsRegistry(path), /catalog for musclemap must be exactly one declared catalog id/);
+    }
+    raw.apps[0].catalog = original;
     await writeFile(path, stringify(raw));
-    await assert.rejects(loadAppsRegistry(path), /catalog for musclemap must be exactly one declared catalog id/);
-  }
-  raw.apps[0].catalog = original;
-  await writeFile(path, stringify(raw));
-  await loadAppsRegistry(path);
+    await loadAppsRegistry(path);
+  });
 });
 
 test('analysis handoffs have a receiver on every catalogue hosting the sender', async () => {
@@ -388,16 +407,18 @@ test('catalogue search exposes supported image formats and spectroscopy workflow
 
 test('also_in lists other declared catalogues, each once', async () => {
   const raw = parse(await readFile(join(repoRoot, 'registry', 'apps.yml'), 'utf8'));
-  const path = join(await mkdtemp(join(tmpdir(), 'apps-also-in-')), 'apps.yml');
-  for (const alsoIn of [[], 'neuro', ['unknown'], [raw.apps[0].catalog], ['neuro', 'neuro']]) {
-    raw.apps[0].also_in = alsoIn;
+  await withTempDir('apps-also-in-', async (dir) => {
+    const path = join(dir, 'apps.yml');
+    for (const alsoIn of [[], 'neuro', ['unknown'], [raw.apps[0].catalog], ['neuro', 'neuro']]) {
+      raw.apps[0].also_in = alsoIn;
+      await writeFile(path, stringify(raw));
+      await assert.rejects(loadAppsRegistry(path), /also_in for musclemap must list other declared catalog ids, each once/);
+    }
+    raw.apps[0].also_in = ['neuro'];
     await writeFile(path, stringify(raw));
-    await assert.rejects(loadAppsRegistry(path), /also_in for musclemap must list other declared catalog ids, each once/);
-  }
-  raw.apps[0].also_in = ['neuro'];
-  await writeFile(path, stringify(raw));
-  const registry = await loadAppsRegistry(path);
-  assert.ok(catalogApps(registry, findCatalog(registry, 'neuro')).some(({ id }) => id === 'musclemap'));
+    const registry = await loadAppsRegistry(path);
+    assert.ok(catalogApps(registry, findCatalog(registry, 'neuro')).some(({ id }) => id === 'musclemap'));
+  });
 });
 
 test('registry rejects duplicate catalogue hosts and ids, and catalogues without apps', async () => {
@@ -415,13 +436,15 @@ test('registry rejects duplicate catalogue hosts and ids, and catalogues without
     [raw => { delete raw.site.catalogs[1].brand.icon; }, /catalog msk\.brand\.icon must name an SVG file/],
     [raw => { raw.site.catalogs = []; }, /site\.catalogs must be a non-empty array/],
   ];
-  for (const [mutate, message] of cases) {
-    const raw = parse(await readFile(join(repoRoot, 'registry', 'apps.yml'), 'utf8'));
-    mutate(raw);
-    const path = join(await mkdtemp(join(tmpdir(), 'apps-catalogs-')), 'apps.yml');
-    await writeFile(path, stringify(raw));
-    await assert.rejects(loadAppsRegistry(path), message);
-  }
+  await withTempDir('apps-catalogs-', async (dir) => {
+    const path = join(dir, 'apps.yml');
+    for (const [mutate, message] of cases) {
+      const raw = parse(await readFile(join(repoRoot, 'registry', 'apps.yml'), 'utf8'));
+      mutate(raw);
+      await writeFile(path, stringify(raw));
+      await assert.rejects(loadAppsRegistry(path), message);
+    }
+  });
 });
 
 test('every catalogue names its own desktop suite, and neuro keeps the installed identity', async () => {
@@ -448,26 +471,30 @@ test('every catalogue names its own desktop suite, and neuro keeps the installed
     [raw => { raw.site.catalogs[1].desktop.release = 'musclemap'; }, /desktop release musclemap is an app id/],
     [raw => { raw.site.catalogs[1].webmcp_origin_trial = '"><script>'; }, /catalog msk\.webmcp_origin_trial must be a Chrome origin trial token for mskapps\.sciget\.org, or empty/],
   ];
-  for (const [mutate, message] of cases) {
-    const raw = parse(await readFile(join(repoRoot, 'registry', 'apps.yml'), 'utf8'));
-    mutate(raw);
-    const path = join(await mkdtemp(join(tmpdir(), 'apps-desktop-')), 'apps.yml');
-    await writeFile(path, stringify(raw));
-    await assert.rejects(loadAppsRegistry(path), message);
-  }
+  await withTempDir('apps-desktop-', async (dir) => {
+    const path = join(dir, 'apps.yml');
+    for (const [mutate, message] of cases) {
+      const raw = parse(await readFile(join(repoRoot, 'registry', 'apps.yml'), 'utf8'));
+      mutate(raw);
+      await writeFile(path, stringify(raw));
+      await assert.rejects(loadAppsRegistry(path), message);
+    }
+  });
 });
 
 test('registry rejects a former path that is repeated or still in use', async () => {
-  for (const [paths, message] of [
-    [['dicom2vid'], /former_paths for .* must be unique app paths/],
-    [['dicomview'], /former path dicomview is a current app path/],
-  ]) {
-    const raw = parse(await readFile(join(repoRoot, 'registry', 'apps.yml'), 'utf8'));
-    raw.apps[0].former_paths = paths;
-    const path = join(await mkdtemp(join(tmpdir(), 'apps-catalogs-')), 'apps.yml');
-    await writeFile(path, stringify(raw));
-    await assert.rejects(loadAppsRegistry(path), message);
-  }
+  await withTempDir('apps-catalogs-', async (dir) => {
+    const path = join(dir, 'apps.yml');
+    for (const [paths, message] of [
+      [['dicom2vid'], /former_paths for .* must be unique app paths/],
+      [['dicomview'], /former path dicomview is a current app path/],
+    ]) {
+      const raw = parse(await readFile(join(repoRoot, 'registry', 'apps.yml'), 'utf8'));
+      raw.apps[0].former_paths = paths;
+      await writeFile(path, stringify(raw));
+      await assert.rejects(loadAppsRegistry(path), message);
+    }
+  });
 });
 
 test('every catalogue serving vesselboost also serves vesselcharter for direct segmentation handoff', async () => {
@@ -509,8 +536,9 @@ test('local_mounts registry policy validates values and stays disabled for study
 
   const raw = parse(await readFile(join(repoRoot, 'registry', 'apps.yml'), 'utf8'));
   raw.apps[0].local_mounts = 'session-only';
-  const dir = await mkdtemp(join(tmpdir(), 'apps-local-mounts-'));
-  const filePath = join(dir, 'apps.yml');
-  await writeFile(filePath, stringify(raw));
-  await assert.rejects(loadAppsRegistry(filePath), /local_mounts/);
+  await withTempDir('apps-local-mounts-', async (dir) => {
+    const filePath = join(dir, 'apps.yml');
+    await writeFile(filePath, stringify(raw));
+    await assert.rejects(loadAppsRegistry(filePath), /local_mounts/);
+  });
 });

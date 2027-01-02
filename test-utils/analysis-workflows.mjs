@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { expect } from "@playwright/test";
-import { selectExample } from "./load-example.mjs";
+import { selectExample, verifyExampleCancelAndFailure } from "./load-example.mjs";
 import { parseTable } from "../packages/analysis-workspace/src/tables.js";
 import { readNiftiVolume } from "../packages/components/src/file-io/nifti-volume.js";
 import { readNiftiFrames } from "../packages/components/src/file-io/NiftiUtils.js";
@@ -598,26 +598,11 @@ export function analysisBrowserTests(test, id, example) {
     await page.goto("./");
     const contract = await page.evaluate(() => globalThis.neurodeskAutomation.dispatch("describe"));
     expect(contract).toMatchObject({ app: id, defaultOperation: "analyze" });
-    const picker = page.locator("select[data-neurodesk-example]");
-    const state = page.locator("[data-neurodesk-examples]");
     const glob = new URL(".", example.files[0].url).href + "*";
-    const pending = [];
-    await page.route(glob, (route) => {
-      pending.push(route);
+    await verifyExampleCancelAndFailure(page, example, {
+      cancelSelector: (p) => p.getByRole("button", { name: "Cancel example download" }),
+      useGlob: true,
     });
-    await picker.selectOption(example.id);
-    await expect(state).toHaveAttribute("data-example-state", "loading");
-    await page.getByRole("button", { name: "Cancel example download" }).click();
-    await expect(state).toHaveAttribute("data-example-state", "cancelled");
-    await page.unroute(glob);
-    await Promise.all(pending.map((route) => route.abort().catch(() => {})));
-    await page.route(glob, (route) =>
-      route.fulfill({ status: 404, headers: { "access-control-allow-origin": "*" } })
-    );
-    await picker.selectOption(example.id);
-    await expect(state).toHaveAttribute("data-example-state", "error");
-    await expect(page.locator("#runButton")).toBeDisabled();
-    await page.unroute(glob);
     // The workflow has to recover from a dropped connection by itself.
     await page.route(glob, (route) => route.abort("namenotresolved"), { times: 1 });
     await exampleWorkflow(page, id, async (selector) => {

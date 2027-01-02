@@ -1,7 +1,7 @@
-import { chromium } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { repoRoot } from '../scripts/lib/apps-registry.mjs';
+import { launchChromium } from '../test-utils/browser-launch.mjs';
 import { navigateDeployed } from '../test-utils/deployed-navigation.mjs';
 import { waitForAppIsolation } from '../test-utils/deployed-isolation.mjs';
 import { siteUnderTest } from '../test-utils/site-catalog.mjs';
@@ -18,7 +18,7 @@ for (const app of apps) {
   if (packageJson.neurodeskWebapp?.coiServiceWorker || packageJson.neurodeskWebapp?.static?.coiServiceWorker) isolatedApps.push(app);
 }
 
-const browser = await chromium.launch({ headless: true });
+const browser = await launchChromium();
 try {
   for (const app of isolatedApps) {
     const context = await browser.newContext();

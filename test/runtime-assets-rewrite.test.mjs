@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { access, cp, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { access, cp, mkdir, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
 import vm from 'node:vm';
 import { pathToFileURL } from 'node:url';
 import { loadAppsRegistry } from '../scripts/lib/apps-registry.mjs';
 import { assembleRuntimeAssetStore } from '../scripts/lib/runtime-assets.mjs';
+import { testTempDir } from '../test-utils/temp-dir.mjs';
 
 async function prepareParameterRuntimeFixture(repoRoot) {
   await cp(new URL('../packages/components/src/automation/parameters.js', import.meta.url), join(repoRoot, 'packages/components/src/automation/parameters.js'), { recursive: true });
@@ -15,8 +15,7 @@ async function prepareParameterRuntimeFixture(repoRoot) {
 }
 
 test('composite rewrite gives ONNX Runtime an absolute WASM base URL', async (t) => {
-  const root = await mkdtemp(join(tmpdir(), 'runtime-assets-rewrite-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  const root = await testTempDir(t, 'runtime-assets-rewrite-');
 
   const sourceRoot = new URL('../apps/', import.meta.url);
   const repoRoot = join(root, 'repo');
@@ -161,8 +160,7 @@ test('composite rewrite gives ONNX Runtime an absolute WASM base URL', async (t)
 });
 
 test('composite rewrite preserves vendored component file suffixes before removing app copies', async (t) => {
-  const root = await mkdtemp(join(tmpdir(), 'component-runtime-rewrite-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  const root = await testTempDir(t, 'component-runtime-rewrite-');
 
   const repoRoot = join(root, 'repo');
   const siteDist = join(root, 'site');
@@ -218,8 +216,7 @@ test('composite rewrite preserves vendored component file suffixes before removi
 });
 
 test('declared single-file runtime deduplication rewrites references and removes the real app copy', async t => {
-  const root = await mkdtemp(join(tmpdir(), 'runtime-single-file-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  const root = await testTempDir(t, 'runtime-single-file-');
   const siteDist = join(root, 'dist');
   await prepareParameterRuntimeFixture(root);
   const body = Buffer.from('globalThis.viewerRuntime = true;');
@@ -237,8 +234,7 @@ test('declared single-file runtime deduplication rewrites references and removes
 });
 
 test('shared NGFF codecs retain their relative helper and leave other app codecs working', async t => {
-  const root = await mkdtemp(join(tmpdir(), 'runtime-ngff-codecs-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  const root = await testTempDir(t, 'runtime-ngff-codecs-');
   const siteDist = join(root, 'dist');
   await prepareParameterRuntimeFixture(root);
   await mkdir(join(root, 'runtime-assets'), { recursive: true });
@@ -283,8 +279,7 @@ test('shared NGFF codecs retain their relative helper and leave other app codecs
 });
 
 test('a shared lazy chunk is deduplicated beside vendored component sources of the same name', async t => {
-  const root = await mkdtemp(join(tmpdir(), 'runtime-lazy-chunk-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  const root = await testTempDir(t, 'runtime-lazy-chunk-');
   const siteDist = join(root, 'dist');
   await prepareParameterRuntimeFixture(root);
   await mkdir(join(root, 'runtime-assets'), { recursive: true });
@@ -317,8 +312,7 @@ test('a shared lazy chunk is deduplicated beside vendored component sources of t
 });
 
 test('a declared WASM runtime is shared across app-relative and root-relative worker references', async t => {
-  const root = await mkdtemp(join(tmpdir(), 'runtime-wasm-copies-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  const root = await testTempDir(t, 'runtime-wasm-copies-');
   const siteDist = join(root, 'dist');
   await prepareParameterRuntimeFixture(root);
   await mkdir(join(root, 'runtime-assets'), { recursive: true });
@@ -401,8 +395,7 @@ test('a declared WASM runtime is shared across app-relative and root-relative wo
 });
 
 test('a content-matched family fails when a declared consumer ships other bytes or an undeclared app shares it', async t => {
-  const root = await mkdtemp(join(tmpdir(), 'runtime-consumers-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  const root = await testTempDir(t, 'runtime-consumers-');
   const siteDist = join(root, 'dist');
   await prepareParameterRuntimeFixture(root);
   await mkdir(join(root, 'runtime-assets'), { recursive: true });
@@ -449,8 +442,7 @@ test('a content-matched family fails when a declared consumer ships other bytes 
 });
 
 test('MindGrab binaries are shared per file and per version while a scoped app keeps its pinned copy', async t => {
-  const root = await mkdtemp(join(tmpdir(), 'runtime-mindgrab-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  const root = await testTempDir(t, 'runtime-mindgrab-');
   const siteDist = join(root, 'dist');
   await prepareParameterRuntimeFixture(root);
   await mkdir(join(root, 'runtime-assets'), { recursive: true });
@@ -530,8 +522,7 @@ test('MindGrab binaries are shared per file and per version while a scoped app k
 });
 
 test('asyncify shares its binary while keeping each pthread module in its app scope', async t => {
-  const root = await mkdtemp(join(tmpdir(), 'runtime-asyncify-copies-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  const root = await testTempDir(t, 'runtime-asyncify-copies-');
   const siteDist = join(root, 'dist');
   await prepareParameterRuntimeFixture(root);
   await mkdir(join(root, 'runtime-assets'), { recursive: true });
@@ -574,8 +565,7 @@ test('asyncify shares its binary while keeping each pthread module in its app sc
 });
 
 test('identical workspace styles share one file while different app CSS stays local', async (t) => {
-  const root = await mkdtemp(join(tmpdir(), 'workspace-css-rewrite-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  const root = await testTempDir(t, 'workspace-css-rewrite-');
   const siteDist = join(root, 'dist');
   await prepareParameterRuntimeFixture(root);
   await mkdir(join(root, 'runtime-assets'), { recursive: true });
@@ -613,8 +603,7 @@ test('identical workspace styles share one file while different app CSS stays lo
 });
 
 test('lazy chunks preload a deduplicated stylesheet from the shared store', async (t) => {
-  const root = await mkdtemp(join(tmpdir(), 'workspace-css-preload-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  const root = await testTempDir(t, 'workspace-css-preload-');
   const siteDist = join(root, 'dist');
   await prepareParameterRuntimeFixture(root);
   await mkdir(join(root, 'runtime-assets'), { recursive: true });
@@ -655,8 +644,7 @@ const sharedCssHash = createHash('sha256').update(sharedCss).digest('hex');
 
 // Two apps ship the same hashed stylesheet; `other` also ships `lazy-Abcd1234.js` with the given source.
 async function sharedStylesheetSite(t, label, lazySource) {
-  const root = await mkdtemp(join(tmpdir(), `workspace-css-${label}-`));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  const root = await testTempDir(t, `workspace-css-${label}-`);
   const siteDist = join(root, 'dist');
   await prepareParameterRuntimeFixture(root);
   await mkdir(join(root, 'runtime-assets'), { recursive: true });
@@ -721,8 +709,7 @@ test('a deduplicated stylesheet URL keeps its query and fragment', async (t) => 
 });
 
 test('a declared WASM runtime deduplicates backtick-quoted static URLs from Rolldown workers without rewriting interpolations', async (t) => {
-  const root = await mkdtemp(join(tmpdir(), 'runtime-wasm-backtick-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  const root = await testTempDir(t, 'runtime-wasm-backtick-');
   const siteDist = join(root, 'dist');
   await prepareParameterRuntimeFixture(root);
   await mkdir(join(root, 'runtime-assets'), { recursive: true });
@@ -755,8 +742,7 @@ test('a declared WASM runtime deduplicates backtick-quoted static URLs from Roll
 });
 
 test('identical self-contained lazy JS chunks deduplicate to _runtime/chunks while chunks with imports stay local', async (t) => {
-  const root = await mkdtemp(join(tmpdir(), 'runtime-shared-chunks-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  const root = await testTempDir(t, 'runtime-shared-chunks-');
   const siteDist = join(root, 'dist');
   await prepareParameterRuntimeFixture(root);
   await mkdir(join(root, 'runtime-assets'), { recursive: true });

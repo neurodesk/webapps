@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
 import { loadAppsRegistry, repoRoot, SHELLS } from '../scripts/lib/apps-registry.mjs';
 import { appFileReaders, CANARY_APPS, parseShardSpec, requireChecked, shardApps, siteCheckApps, smokeApps, WEBMCP_INTERACTION_SHARD_THRESHOLD, WEBMCP_INTERACTION_SHARDS, webmcpInteractionShards } from '../scripts/lib/smoke-apps.mjs';
 import { assertParity, parityPeers, segmentationsToRun } from '../test-utils/shared-binary-startup.mjs';
+import { testTempDir } from '../test-utils/temp-dir.mjs';
 
 const registry = await loadAppsRegistry();
 const manifest = JSON.parse(await readFile(join(repoRoot, 'runtime-assets/manifest.json'), 'utf8'));
@@ -160,8 +160,7 @@ test('pull requests, pushes and affected dispatches check the selected apps and 
 });
 
 test('the CI step writes the value as the smoke_apps output and computes webmcp_shards', async (t) => {
-  const directory = await mkdtemp(join(tmpdir(), 'site-check-apps-'));
-  t.after(() => rm(directory, { recursive: true, force: true }));
+  const directory = await testTempDir(t, 'site-check-apps-');
   const output = join(directory, 'output');
   const env = { ...process.env, GITHUB_OUTPUT: output, GITHUB_STEP_SUMMARY: '', EVENT: 'pull_request', SCOPE: '', ALL_APPS: 'false', SITE_CODE: 'false', SELECTED_IDS: '["zarro"]' };
   const stdout = execFileSync(process.execPath, ['scripts/site-check-apps.mjs'], { cwd: repoRoot, env, encoding: 'utf8' });

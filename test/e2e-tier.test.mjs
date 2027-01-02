@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { readdir, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import test from 'node:test';
 import YAML from 'yaml';
 import { createAppPlan } from '../scripts/lib/app-plan.mjs';
@@ -15,20 +16,31 @@ async function* specFiles(dir) {
   }
 }
 
-test('every app with @slow or @heavy tests applies the pull request tier in its Playwright config', async () => {
-  for (const app of await readdir(join(repoRoot, 'apps'))) {
-    let tagged = false;
-    for await (const file of specFiles(join(repoRoot, 'apps', app))) {
-      if (/'@(?:slow|heavy)'/.test(await readFile(file, 'utf8'))) tagged = true;
-    }
-    if (!tagged) continue;
+test('every app uses a shared Playwright config builder with e2eTier, PW_EXECUTABLE_PATH and a unique preview port', async () => {
+  const builders = new Map();
+  for (const name of ['playwright-vite-preview.mjs', 'playwright-static-app.mjs']) {
+    const source = await readFile(join(repoRoot, 'test-utils', name), 'utf8');
+    assert.match(source, /e2e-tier\.mjs/, `${name} imports e2eTier`);
+    assert.match(source, /\.\.\.e2eTier/, `${name} spreads e2eTier into its config`);
+    assert.match(source, /PW_EXECUTABLE_PATH/, `${name} forwards PW_EXECUTABLE_PATH`);
+    builders.set(name, source);
+  }
+  const ports = new Map();
+  const apps = (await readdir(join(repoRoot, 'apps'))).sort();
+  for (const app of apps) {
     const configs = (await readdir(join(repoRoot, 'apps', app))).filter((name) => /^playwright\.config\./.test(name));
     assert.equal(configs.length, 1, `${app} has one Playwright config`);
-    const config = await readFile(join(repoRoot, 'apps', app, configs[0]), 'utf8');
+    const configPath = join(repoRoot, 'apps', app, configs[0]);
+    const config = await readFile(configPath, 'utf8');
     const builder = config.match(/test-utils\/(playwright-(?:static-app|vite-preview)\.mjs)/)?.[1];
-    const source = builder ? await readFile(join(repoRoot, 'test-utils', builder), 'utf8') : config;
-    assert.match(source, /e2e-tier\.mjs/, `${app} imports e2eTier`);
-    assert.match(source, /\.\.\.e2eTier/, `${app} spreads e2eTier into its config`);
+    assert.ok(builder && builders.has(builder), `${app} must use playwright-vite-preview.mjs or playwright-static-app.mjs`);
+    assert.doesNotMatch(config, /\bretries\s*:/, `${app} delegates retries to e2eTier`);
+    const loaded = (await import(pathToFileURL(configPath).href)).default;
+    const primaryServer = Array.isArray(loaded.webServer) ? loaded.webServer[0] : loaded.webServer;
+    const port = Number(new URL(primaryServer.url).port);
+    assert.ok(Number.isInteger(port) && port > 0, `${app} declares a numeric preview port`);
+    assert.equal(ports.has(port), false, `${app} collides with ${ports.get(port)} on preview port ${port}`);
+    ports.set(port, app);
   }
 });
 
@@ -232,7 +244,9 @@ test('file-group e2e_shards partition every spec cleanly and collapse safely whe
     const configs = (await readdir(join(repoRoot, 'apps', app.id))).filter((name) => /^playwright\.config\./.test(name));
     assert.equal(configs.length, 1, `${app.id} has one Playwright config`);
     const configSource = await readFile(join(repoRoot, 'apps', app.id, configs[0]), 'utf8');
-    assert.match(configSource, /\.\.\.e2eTier/, `${app.id} spreads e2eTier into its Playwright config`);
+    const builder = configSource.match(/test-utils\/(playwright-(?:static-app|vite-preview)\.mjs)/)?.[1];
+    const effectiveSource = builder ? await readFile(join(repoRoot, 'test-utils', builder), 'utf8') : configSource;
+    assert.match(effectiveSource, /\.\.\.e2eTier/, `${app.id} spreads e2eTier into its Playwright config`);
     assert.doesNotMatch(configSource, /\btest(?:Match|Ignore)\s*:/, `${app.id} does not override e2eTier testMatch/testIgnore`);
 
     const named = app.ci.e2e_shards.flatMap((group) => (group.length === 1 && group[0] === '*' ? [] : group));

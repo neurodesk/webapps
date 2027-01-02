@@ -1,5 +1,5 @@
-import { Buffer } from 'node:buffer';
 import { isUrlWithinServiceWorkerScope } from '../scripts/lib/runtime-support.mjs';
+import { syntheticNifti } from '../test-utils/nifti-fixture.mjs';
 
 const MODEL_SHA256 = '6380bd2487eeb47bdc59d63eef69fb0241bd11976712677ccee329f83552a1e6';
 const INPUT_DIMS = [32, 32, 1];
@@ -9,39 +9,18 @@ function requireCondition(condition, message) {
 }
 
 export function createSyntheticMuscleMapNifti() {
-  const [nx, ny, nz] = INPUT_DIMS;
-  const headerSize = 352;
-  const buffer = Buffer.alloc(headerSize + nx * ny * nz * 4);
-  const view = new DataView(buffer.buffer, buffer.byteOffset, buffer.byteLength);
-
-  view.setInt32(0, 348, true);
-  [3, nx, ny, nz, 1, 1, 1, 1].forEach((value, index) => {
-    view.setInt16(40 + index * 2, value, true);
-  });
-  view.setInt16(70, 16, true);
-  view.setInt16(72, 32, true);
-  [1, 1, 1, 1, 1, 1, 1, 1].forEach((value, index) => {
-    view.setFloat32(76 + index * 4, value, true);
-  });
-  view.setFloat32(108, headerSize, true);
-  view.setFloat32(112, 1, true);
-  view.setUint8(123, 10);
-  view.setInt16(254, 1, true);
-  view.setFloat32(280, 1, true);
-  view.setFloat32(300, 1, true);
-  view.setFloat32(320, 1, true);
-  buffer.write('n+1\0', 344, 'binary');
-
-  for (let y = 0; y < ny; y++) {
-    for (let x = 0; x < nx; x++) {
+  return syntheticNifti({
+    dims: INPUT_DIMS,
+    spacing: [1, 1, 1],
+    xyztUnits: 10,
+    qformCode: 0,
+    value: (_i, x, y) => {
       const dx = x - 15.5;
       const dy = y - 15.5;
-      const value = 50 + 900 * Math.exp(-(dx * dx + dy * dy) / 120) + x * 2 + y;
-      view.setFloat32(headerSize + (x + y * nx) * 4, value, true);
-    }
-  }
-
-  return buffer;
+      return 50 + 900 * Math.exp(-(dx * dx + dy * dy) / 120) + x * 2 + y;
+    },
+    gzip: false,
+  });
 }
 
 // Without `reference` this is a transport smoke on a synthetic blob: it proves the real model ran,
@@ -75,9 +54,6 @@ export async function verifyMuscleMapFullPipeline(page, appUrl, { timeout = 180_
     await page.waitForFunction(() => window.crossOriginIsolated === true, null, { timeout: 30_000 });
     await page.waitForFunction(() => Boolean(window.app), null, { timeout: 30_000 });
 
-    if (await page.locator('#enterAppButton').isVisible()) {
-      await page.locator('#enterAppButton').click();
-    }
     const settings = page.locator('[data-disclosure]').filter({ has: page.locator('#modelSelect') });
     if (await settings.locator('[data-disclosure-toggle]').getAttribute('aria-expanded') === 'false') {
       await settings.locator('[data-disclosure-toggle]').click();

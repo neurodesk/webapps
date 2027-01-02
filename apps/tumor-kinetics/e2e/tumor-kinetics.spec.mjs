@@ -13,21 +13,6 @@ test("app boots and cross-origin isolation is active", async ({ page }) => {
   expect(isolated).toBe(true);
 });
 
-test("shared app bar owns information actions and theme", async ({ page }) => {
-  await page.goto("./");
-  const bar = page.locator(".nd-app-bar:visible");
-  await expect(bar).toHaveCount(1);
-  await expect(page.locator("#controls > #aboutBtn")).toBeHidden();
-  await bar.getByRole("button", { name: "About", exact: true }).click();
-  await expect(page.locator("#infoDialog")).toBeVisible();
-  await expect(
-    page.locator("#infoDialog").getByRole("heading", { name: `About ${automation.title}`, exact: true })
-  ).toBeVisible();
-  await page.locator("#infoDialog").getByRole("button", { name: "Close" }).click();
-  await bar.locator("[data-neurodesk-theme-toggle]").click();
-  await expect(page.locator("html")).toHaveAttribute("data-neurodesk-theme", "light");
-});
-
 analysisBrowserTests(test, automation.app, examples[0]);
 
 test("runs both PROTEAS P17a and P08 examples, verifies downloads, and resets state on clear", async ({ page }) => {

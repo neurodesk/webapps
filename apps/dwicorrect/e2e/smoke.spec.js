@@ -37,16 +37,6 @@ test("app boots on its workspace, isolated for threads", async ({ page }) => {
   expect(await page.evaluate(() => self.crossOriginIsolated === true)).toBe(true);
 });
 
-test("shared app bar owns information actions and theme", async ({ page }) => {
-  await page.goto("/");
-  const bar = page.locator(".nd-app-bar:visible");
-  await expect(bar).toHaveCount(1);
-  await expect(page.locator("#controls > #aboutBtn")).toBeHidden();
-  await bar.getByRole("button", { name: "About", exact: true }).click();
-  await expect(page.locator("#infoDialog")).toBeVisible();
-  await page.locator("#infoDialog").getByRole("button", { name: "Close" }).click();
-});
-
 test("the series sets the defaults, and each states its rule", async ({ page }) => {
   await loadPhantom(page);
   await expect(page.locator("#fileInfo")).toHaveText("sub-phantom_dwi.nii.gz");
@@ -363,7 +353,6 @@ test("the example selector lists the examples", async ({ page }) => {
   const options = await page.locator("select[data-neurodesk-example] option").evaluateAll((list) => list.map((o) => o.value).filter(Boolean));
   expect(options).toEqual(examples.map((example) => example.id));
 });
-
 
 test("automation refuses missing acquisition metadata before launching correction", async ({ page }) => {
   await page.goto("/");

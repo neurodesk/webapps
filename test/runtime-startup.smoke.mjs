@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import vm from 'node:vm';
-import { chromium } from '@playwright/test';
 import { loadAppsRegistry, repoRoot } from '../scripts/lib/apps-registry.mjs';
+import { launchChromium } from '../test-utils/browser-launch.mjs';
 import { requireChecked, smokeApps } from '../scripts/lib/smoke-apps.mjs';
 import { serveSite } from '../test-utils/serve-site.mjs';
 import { asyncifyNeeds, verifyAsyncifyRuntime } from '../test-utils/asyncify-runtime-startup.mjs';
@@ -25,7 +25,7 @@ function gate(name, needs) {
 }
 const site = process.env.BASE_URL ? null : await serveSite(join(repoRoot, 'dist'), { isolationHeaders: false });
 const base = `${(process.env.BASE_URL || site.origin).replace(/\/$/, '')}/`;
-const browser = await chromium.launch({ headless: true });
+const browser = await launchChromium();
 const failures = [];
 let tested = 0;
 const workersEnv = Number(process.env.RUNTIME_STARTUP_WORKERS || 2);

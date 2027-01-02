@@ -1,10 +1,9 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { selectExample } from './load-example.mjs';
+import { exampleRetryTest as sharedExampleRetryTest, selectExample } from './load-example.mjs';
 
 const stage = key => '#resultList [data-stage="' + key + '"] .nd-download-btn';
-const picker = 'select[data-neurodesk-example]';
 
 export function verifyExampleTable(id, header, count, statistic, value, verifyRows) {
   return async (page, { download, example }) => {
@@ -58,42 +57,5 @@ export function analysisWorkflowTests(example, verify, { plot, optional }) {
 }
 
 export function exampleRetryTest(example) {
-  test('a cancelled or failed example can be retried', async ({ page }) => {
-    test.setTimeout(150_000);
-    await page.goto('./');
-    // A sibling request can fail before Cancel is clicked. Control the whole
-    // bundle during the two fault cases, then load every file from its host.
-    const menu = page.locator(picker);
-    const selector = page.locator('nd-example-selector');
-    const held = Promise.withResolvers();
-    const intercepted = Promise.withResolvers();
-    let fail = false;
-    for (const { url } of example.files) {
-      await page.route(url, async route => {
-        if (fail) return route.fulfill({ status: 404, headers: { 'access-control-allow-origin': '*' } });
-        intercepted.resolve();
-        await held.promise;
-        await route.abort();
-      });
-    }
-    try {
-      await menu.selectOption(example.id);
-      await intercepted.promise;
-      await expect(selector).toHaveAttribute('data-example-state', 'loading');
-      await expect(selector.getByRole('button', { name: 'Cancel example download' })).toBeHidden();
-      await page.locator('#cancelButton').click({ timeout: 10000 });
-      await expect(selector).toHaveAttribute('data-example-state', 'cancelled');
-
-      fail = true;
-      held.resolve();
-      await menu.selectOption(example.id);
-      await expect(selector).toHaveAttribute('data-example-state', 'error');
-    } finally {
-      held.resolve();
-      // Drain the held routes before Playwright can resume them on removal.
-      await page.unrouteAll({ behavior: 'wait' });
-    }
-    await selectExample(page, example.id);
-    await expect(page.locator('#runButton')).toBeEnabled();
-  });
+  sharedExampleRetryTest(example, { checkHiddenInlineCancel: true });
 }

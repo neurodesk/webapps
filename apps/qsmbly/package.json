@@ -18,7 +18,7 @@
     "predev": "pnpm vendor && pnpm runtime-support",
     "prebuild": "pnpm vendor && pnpm runtime-support && node scripts/build-wasm.mjs",
     "build": "node ../../scripts/build-static.mjs && node ../../scripts/theme-app-dist.mjs --app qsmbly",
-    "lint": "node ../../scripts/check-app-js.mjs .",
+    "lint": "node ../../scripts/lint.mjs --workspace",
     "pretest": "pnpm vendor && pnpm runtime-support",
     "test": "node --experimental-vm-modules node_modules/jest/bin/jest.js",
     "test:watch": "node --experimental-vm-modules node_modules/jest/bin/jest.js --watch",

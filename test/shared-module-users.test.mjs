@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { existsSync, statSync } from 'node:fs';
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, relative, resolve } from 'node:path';
 import test from 'node:test';
 import { build } from 'esbuild';
@@ -21,14 +20,14 @@ import {
 } from '../scripts/lib/shared-module-users.mjs';
 import { COMPUTE_SHELL_COMPONENTS, SHELL_COMPONENTS, SHELL_ENTRIES } from '../scripts/lib/standalone.mjs';
 import { loadConservativeWorkspaceGraph } from '../scripts/lib/workspace-graph.mjs';
+import { testTempDir } from '../test-utils/temp-dir.mjs';
 
 const SHARED = 'packages/shared';
 
 // A repository with one shared package and the users `files` describes; every
 // user gets a graph edge to the package, as a workspace dependency gives it.
 async function fixture(t, files, users, listed = []) {
-  const root = await mkdtemp(join(tmpdir(), 'shared-module-users-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  const root = await testTempDir(t, 'shared-module-users-');
   const all = {
     [`${SHARED}/package.json`]: JSON.stringify({
       name: '@scope/shared',
@@ -482,8 +481,7 @@ test('a change to one component module selects the apps that load it', () => {
 });
 
 test('changedManifests loads before/after/null/unreadable states for shared .d.ts declarations from git', async (t) => {
-  const dir = await mkdtemp(join(tmpdir(), 'dts-manifests-'));
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  const dir = await testTempDir(t, 'dts-manifests-');
   const git = (...args) => execFileSync('git', args, { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
   git('init', '-b', 'main');
   git('config', 'user.email', 'test@example.com');

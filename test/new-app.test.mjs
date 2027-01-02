@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { access, cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { access, cp, readFile, writeFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { promisify } from 'node:util';
 import { findApp, loadAppsRegistry, repoRoot } from '../scripts/lib/apps-registry.mjs';
+import { testTempDir } from '../test-utils/temp-dir.mjs';
 
 const script = join(repoRoot, 'scripts', 'new-app.mjs');
 const sourceRegistry = join(repoRoot, 'registry', 'apps.yml');
@@ -15,8 +15,7 @@ const run = promisify(execFile);
 // A hermetic copy of the parts of the repo the scaffolder touches: the
 // template and the registry. Everything else (apps/**) starts empty.
 async function makeRepo(t) {
-  const root = await mkdtemp(join(tmpdir(), 'new-app-test-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  const root = await testTempDir(t, 'new-app-test-');
   await cp(join(repoRoot, 'templates', 'app-template'), join(root, 'templates', 'app-template'), {
     recursive: true,
   });

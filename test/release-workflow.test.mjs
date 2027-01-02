@@ -3,8 +3,7 @@ import { createHash } from 'node:crypto';
 import { execFile, execFileSync, spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { createServer } from 'node:http';
-import { cp, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { cp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -12,6 +11,7 @@ import { promisify } from 'node:util';
 import YAML from 'yaml';
 import { AUTO_DRAFT_MARKER } from '../scripts/release-upload.mjs';
 import { stubCommand } from '../test-utils/stub-command.mjs';
+import { testTempDir } from '../test-utils/temp-dir.mjs';
 
 const execFileAsync = promisify(execFile);
 const repoRoot = fileURLToPath(new URL('../', import.meta.url));
@@ -73,8 +73,7 @@ test('standalone theme is applied after tests and before auditing and packaging,
 });
 
 test('catch-up stages the historical license and source commit even when the checkout predates staging', async (t) => {
-  const cwd = await mkdtemp(join(tmpdir(), 'neurodesk-catchup-licenses-'));
-  t.after(() => rm(cwd, { recursive: true, force: true }));
+  const cwd = await testTempDir(t, 'neurodesk-catchup-licenses-');
   const git = async (...args) => (await execFileAsync('git', args, { cwd })).stdout.trim();
   const commit = async (message) => {
     await git('add', 'apps', 'scripts', 'registry');
@@ -123,8 +122,7 @@ test('catch-up stages the historical license and source commit even when the che
 });
 
 test('extracted disable-analytics tooling runs standalone against a historical app checkout without repo dependencies', async (t) => {
-  const scratch = await mkdtemp(join(tmpdir(), 'neurodesk-catchup-release-'));
-  t.after(() => rm(scratch, { recursive: true, force: true }));
+  const scratch = await testTempDir(t, 'neurodesk-catchup-release-');
 
   const toolDir = join(scratch, 'tool');
   await mkdir(join(toolDir, 'lib'), { recursive: true });
@@ -161,8 +159,7 @@ test('app-plan writes pinned release_apps once through unreleased-apps --plan wi
   assert.equal(parsedWorkflow.jobs['app-plan'].outputs.unbuilt_releases, '${{ steps.plan.outputs.unbuilt_releases }}');
   assert.equal(parsedWorkflow.jobs['app-plan'].outputs.has_unbuilt_releases, '${{ steps.plan.outputs.has_unbuilt_releases }}');
 
-  const dir = await mkdtemp(join(tmpdir(), 'neurodesk-release-plan-'));
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  const dir = await testTempDir(t, 'neurodesk-release-plan-');
   const qsmblyVersion = JSON.parse(await readFile(join(repoRoot, 'apps/qsmbly/package.json'), 'utf8')).version;
 
   // Stub gh returning empty releases -> explicit qsmbly writes release_apps exactly once with a pinned 40-hex commit.
@@ -232,8 +229,7 @@ test('app-plan --release refuses planner fallbacks (invalid base, zero base, equ
   assert.equal(JSON.parse(ciEqual.stdout).all_apps, 'true');
 
   // Unreadable workspace graph -> --release refuses while CI keeps falling back.
-  const broken = await mkdtemp(join(tmpdir(), 'neurodesk-broken-graph-'));
-  t.after(() => rm(broken, { recursive: true, force: true }));
+  const broken = await testTempDir(t, 'neurodesk-broken-graph-');
   await symlink(join(repoRoot, 'node_modules'), join(broken, 'node_modules'), 'junction');
   for (const rel of ['scripts', 'registry', '.github/workflows/ci.yml', '.github/actions/build-composite/action.yml', 'package.json', 'pnpm-workspace.yaml', 'pnpm-lock.yaml']) {
     // The fixture already has the workspace install. Copy only the source
@@ -422,8 +418,7 @@ test('changed native and compute-server workflow run steps execute cleanly again
   }
 
   // Create a temporary git repo with real commits and release tags and copy only the Node built-in scripts.
-  const work = await mkdtemp(join(tmpdir(), 'neurodesk-native-shell-'));
-  t.after(() => rm(work, { recursive: true, force: true }));
+  const work = await testTempDir(t, 'neurodesk-native-shell-');
   const git = async (...args) => (await execFileAsync('git', args, { cwd: work })).stdout.trim();
   await git('init', '-q');
   await git('config', 'core.autocrlf', 'false');
@@ -450,8 +445,7 @@ test('changed native and compute-server workflow run steps execute cleanly again
     await cp(join(repoRoot, rel), join(work, rel));
   }
   await writeFile(join(work, 'scripts/lib/windows_signing.py'), 'import sys\nsys.exit(0)\n');
-  const binDir = await mkdtemp(join(tmpdir(), 'neurodesk-native-bin-'));
-  t.after(() => rm(binDir, { recursive: true, force: true }));
+  const binDir = await testTempDir(t, 'neurodesk-native-bin-');
   const shasumJs = join(binDir, 'shasum.cjs');
   await writeFile(shasumJs, `
 const fs = require('node:fs');

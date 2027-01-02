@@ -10,7 +10,7 @@ import { runNiimath } from "@neurodesk/dwi2trx/runner";
 import { MAPS, bidsStem, gradientText, mapName, maskName } from "@neurodesk/noddi/pipeline";
 import { oversizedHeaderDwi, syntheticDwi, syntheticMask } from "./fixtures.mjs";
 import { dropFolder, exampleBidsTree } from "../../../test-utils/bids-folder-drop.mjs";
-import { selectExample } from "../../../test-utils/load-example.mjs";
+import { exampleFailureAndCancelTests, selectExample } from "../../../test-utils/load-example.mjs";
 
 const examples = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"));
 const slab = examples.find((example) => example.id === "ds005134-slab");
@@ -58,18 +58,6 @@ async function holdCompression(page) {
 test("app boots", async ({ page }) => {
   await page.goto("/");
   await expect(page.locator("#viewer")).toBeVisible();
-});
-
-test("shared app bar owns information actions and theme", async ({ page }) => {
-  await page.goto("/");
-  const bar = page.locator(".nd-app-bar:visible");
-  await expect(bar).toHaveCount(1);
-  await expect(page.locator("#controls > #aboutBtn")).toBeHidden();
-  await bar.getByRole("button", { name: "About", exact: true }).click();
-  await expect(page.getByRole("dialog")).toBeVisible();
-  await page.getByRole("dialog").getByRole("button", { name: "Close", exact: true }).click();
-  await bar.locator("[data-neurodesk-theme-toggle]").click();
-  await expect(page.locator("html")).toHaveAttribute("data-neurodesk-theme", "light");
 });
 
 test("page is cross-origin isolated (COOP/COEP active)", async ({ page }) => {
@@ -374,56 +362,7 @@ test("cancelling default MindGrab extraction permits a complete retry", async ({
   await expect(page.locator("#resultList .nd-volume-toggle")).toHaveCount(7);
 });
 
-for (const failure of ["download", "empty image"]) {
-  test(`a failed ${failure} can retry the same example`, async ({ page }) => {
-    // The retry downloads the real example, which can take longer than the 30 s default.
-    test.setTimeout(150000);
-    const example = examples[0];
-    let attempts = 0;
-    await page.context().route(dwiUrl, (route) => {
-      attempts++;
-      if (attempts > 1) return route.fallback();
-      return route.fulfill({ status: failure === "download" ? 503 : 200, body: "" });
-    });
-    await page.goto("/");
-    const picker = page.getByRole("combobox", { name: "Input", exact: true });
-    await picker.selectOption(example.id);
-    await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "error");
-    await expect(page.locator("#runButton")).toBeDisabled();
-    await expect(picker).toBeEnabled();
-    await selectExample(page, example.id);
-    await expect(page.locator("#runButton")).toBeEnabled();
-    expect(attempts).toBeGreaterThanOrEqual(2);
-  });
-}
-
-test("cancelling during image reading prevents a late commit and permits retry", async ({ page }) => {
-  test.setTimeout(150000);
-  const example = examples[0];
-  await page.goto("/");
-  await page.evaluate(() => {
-    const read = File.prototype.arrayBuffer;
-    File.prototype.arrayBuffer = function () {
-      const file = this;
-      return new Promise((resolve, reject) => {
-        window.finishExampleRead = () => {
-          File.prototype.arrayBuffer = read;
-          read.call(file).then(resolve, reject);
-        };
-      });
-    };
-  });
-  const picker = page.getByRole("combobox", { name: "Input", exact: true });
-  await picker.selectOption(example.id);
-  await page.waitForFunction(() => typeof window.finishExampleRead === "function", null, { timeout: 120000 });
-  await page.getByRole("button", { name: "Cancel example download", exact: true }).click();
-  await page.evaluate(() => window.finishExampleRead());
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "cancelled");
-  await expect(page.locator("#fileInfo")).toBeHidden();
-  await expect(page.locator("#runButton")).toBeDisabled();
-  await expect(picker).toBeEnabled();
-  await selectExample(page, example.id);
-});
+exampleFailureAndCancelTests(examples[0], { checkEnabledAfterCancel: false });
 
 test("the automation operation fits the tensor and returns its maps", async ({ page }) => {
   const dwi = syntheticDwi({ shells: [1000] });
@@ -544,7 +483,6 @@ test("a BIDS run without its gradient tables shows as a disabled choice", async 
   await expect(runs.locator("option:disabled")).toHaveText(["sub-01_run-1_dwi (no .bval, .bvec)"]);
   await expect(runs).toHaveValue("1");
 });
-
 
 for (const method of ["dmipy", "toolbox"]) test(`the nonlinear ${method} option fits in workers and downloads bounded NODDI fractions`, async ({ page }) => {
   test.setTimeout(120000);

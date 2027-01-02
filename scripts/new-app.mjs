@@ -224,6 +224,21 @@ const manifest = JSON.parse(await readFile(manifestPath, 'utf8'));
 manifest.version = nextVersion(manifest.version, 'patch', releaseDate());
 await writeFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
 
+// Assign the next unused preview port so new apps never collide with existing ones.
+const usedPorts = new Set();
+for (const entry of await readdir(join(root, 'apps'), { withFileTypes: true })) {
+  if (!entry.isDirectory() || entry.name === name) continue;
+  const configText = await readFile(join(root, 'apps', entry.name, 'playwright.config.js'), 'utf8').catch(() => '');
+  for (const match of configText.matchAll(/\bport\s*:\s*(\d+)|appPreviewPlaywrightConfig\([^,]+,\s*(\d+)\)|\bPORT\s*\|\|\s*['"]?(\d+)/g)) {
+    usedPorts.add(Number(match[1] ?? match[2] ?? match[3]));
+  }
+}
+let previewPort = 4500;
+while (usedPorts.has(previewPort)) previewPort += 1;
+const playwrightConfigPath = join(dest, 'playwright.config.js');
+const playwrightConfig = await readFile(playwrightConfigPath, 'utf8');
+await writeFile(playwrightConfigPath, playwrightConfig.replace('port: 4173', `port: ${previewPort}`));
+
 const automationPath = join(dest, 'automation.json');
 const automation = JSON.parse(await readFile(automationPath, 'utf8'));
 automation.title = title;

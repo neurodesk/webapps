@@ -1,14 +1,15 @@
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, cp, rm, readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { chromium, expect } from "@playwright/test";
+import { expect } from "@playwright/test";
+import { launchChromium } from "../test-utils/browser-launch.mjs";
 import { serveSite } from "../test-utils/serve-site.mjs";
 import { selectExample } from "../test-utils/load-example.mjs";
 import { readNifti } from "../packages/easy-mp2rage/src/nifti.js";
 import { repoRoot } from "../scripts/lib/apps-registry.mjs";
 
 const site = await serveSite(join(repoRoot, "apps", "easy-mp2rage", "dist"));
-const browser = await chromium.launch();
+const browser = await launchChromium();
 const bidsDirectory = await mkdtemp(join(process.env.TMPDIR || process.env.RUNNER_TEMP || "test-results", "mp2rage-bids-"));
 const anatomy = join(bidsDirectory, "sub-001", "anat");
 await mkdir(anatomy, { recursive: true });

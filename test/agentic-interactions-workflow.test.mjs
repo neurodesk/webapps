@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import { execFile, execFileSync } from 'node:child_process';
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { delimiter, join } from 'node:path';
 import test from 'node:test';
 import { runInNewContext } from 'node:vm';
 import { promisify } from 'node:util';
 import YAML from 'yaml';
 import { agenticCatalog } from '../test-utils/agentic-catalog.mjs';
+import { testTempDir } from '../test-utils/temp-dir.mjs';
 
 const ci = YAML.parse(await readFile(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8'));
 const builder = YAML.parse(await readFile(new URL('../.github/actions/build-composite/action.yml', import.meta.url), 'utf8')).runs;
@@ -23,8 +23,7 @@ const keepSteps = job.steps.find(step => step.with?.name === restoreSteps.env.RE
 const catalogE2e = ci.jobs['site-e2e'].steps.find(step => step.run?.includes('pnpm test:e2e:catalog'));
 
 async function scratch(t) {
-  const root = await mkdtemp(join(tmpdir(), 'agent-workflow-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  const root = await testTempDir(t, 'agent-workflow-');
   return root;
 }
 

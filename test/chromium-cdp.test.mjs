@@ -1,14 +1,13 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout } from 'node:timers/promises';
 import { test } from 'node:test';
 import { waitForChromiumEndpoint } from '../test-utils/chromium-cdp.mjs';
+import { testTempDir } from '../test-utils/temp-dir.mjs';
 
 async function profile(t) {
-  const directory = await mkdtemp(join(tmpdir(), 'chromium-cdp-test-'));
-  t.after(() => rm(directory, { recursive: true, force: true }));
+  const directory = await testTempDir(t, 'chromium-cdp-test-');
   return directory;
 }
 

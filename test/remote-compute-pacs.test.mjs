@@ -8,12 +8,12 @@
 //      is set (exercised by `exes/compute-server/scripts/conformance.sh`!).
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmdirSync, rmSync } from 'node:fs';
-import { createServer as createHttpServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
 import { startReferenceServer } from '../test-utils/compute-reference-server.mjs';
 import { startSimulatedComputeServer } from '../test-utils/compute-server-harness.mjs';
+import { startMockDicomWebServer as startSharedMockDicomWebServer } from '../test-utils/dicomweb-mock-server.mjs';
 import { MemoryPacsBackend } from '../test-utils/pacs-reference.mjs';
 import {
   SOP_MR_IMAGE_STORAGE,
@@ -44,227 +44,14 @@ test('transfer watch retries a lost final snapshot but respects revoked access',
   await assert.rejects(client.dicomWatchTransfer('example'), err => err.status === 403);
 });
 
-function wildcardMatch(pattern, value) {
-  const p = String(pattern || '').trim().toLowerCase();
-  const v = String(value || '').trim().toLowerCase();
-  if (!p || p === '*') return true;
-  if (!p.includes('*') && !p.includes('?')) return v === p;
-  const escaped = p.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.');
-  return new RegExp(`^${escaped}$`).test(v);
-}
-
-function extractMultipartFirstPart(contentType, bodyBuf) {
-  const m = String(contentType || '').match(/boundary=(?:"([^"]+)"|([^;\s]+))/i);
-  if (!m) return bodyBuf;
-  const boundary = m[1] || m[2];
-  const delim = Buffer.from(`--${boundary}`);
-  let pos = bodyBuf.indexOf(delim);
-  while (pos >= 0) {
-    pos += delim.length;
-    if (bodyBuf.subarray(pos, pos + 2).equals(Buffer.from('--'))) break;
-    if (bodyBuf[pos] === 0x0d && bodyBuf[pos + 1] === 0x0a) pos += 2;
-    else if (bodyBuf[pos] === 0x0a) pos += 1;
-    let sep = bodyBuf.indexOf(Buffer.from('\r\n\r\n'), pos);
-    let sepLen = 4;
-    if (sep < 0) {
-      sep = bodyBuf.indexOf(Buffer.from('\n\n'), pos);
-      sepLen = 2;
-    }
-    if (sep < 0) break;
-    const partStart = sep + sepLen;
-    const next = bodyBuf.indexOf(delim, partStart);
-    if (next < 0) break;
-    let partEnd = next;
-    if (partEnd >= 2 && bodyBuf[partEnd - 2] === 0x0d && bodyBuf[partEnd - 1] === 0x0a) partEnd -= 2;
-    else if (partEnd >= 1 && bodyBuf[partEnd - 1] === 0x0a) partEnd -= 1;
-    const part = bodyBuf.subarray(partStart, partEnd);
-    if (part.length > 0) return Buffer.from(part);
-    pos = next;
-  }
-  return bodyBuf;
-}
-
 /**
  * In-process mock DICOMweb PACS supporting QIDO-RS, multipart/related WADO-RS,
  * and STOW-RS with configurable per-call receipts (accept, warn, reject, 500 unknown, delay).
  */
 async function startMockDicomWebServer() {
-  const instances = new Map(); // sopUid -> { bytes, parsed }
-  const state = {
-    stowMode: 'accept', // 'accept' | 'warn_second' | 'unknown_second' | 'reject_second'
-    wadoCount: 0,
-    stowCount: 0,
-    stowDelayMs: 0,
-  };
-
-  const server = createHttpServer(async (req, res) => {
-    const url = new URL(req.url, 'http://127.0.0.1');
-    const path = url.pathname;
-    const q = url.searchParams;
-
-    if (req.method === 'GET' && path === '/studies') {
-      const studies = new Map();
-      for (const { parsed } of instances.values()) {
-        if (q.get('PatientID') && !wildcardMatch(q.get('PatientID'), parsed.patientId)) continue;
-        if (q.get('StudyInstanceUID') && !wildcardMatch(q.get('StudyInstanceUID'), parsed.studyInstanceUid)) continue;
-        if (q.get('ModalitiesInStudy') && !wildcardMatch(q.get('ModalitiesInStudy'), parsed.modality)) continue;
-        if (!studies.has(parsed.studyInstanceUid)) {
-          studies.set(parsed.studyInstanceUid, {
-            '0020000D': { vr: 'UI', Value: [parsed.studyInstanceUid] },
-            '00100020': { vr: 'LO', Value: [parsed.patientId] },
-            '00100021': { vr: 'LO', Value: [parsed.issuerOfPatientId] },
-            '00100010': { vr: 'PN', Value: [state.personName ?? { Alphabetic: parsed.originalAttributes.patientName }] },
-            '00100030': { vr: 'DA', Value: [parsed.originalAttributes.patientBirthDate] },
-            '00100040': { vr: 'CS', Value: [parsed.originalAttributes.patientSex] },
-            '00080050': { vr: 'SH', Value: [parsed.originalAttributes.accessionNumber] },
-            '00080020': { vr: 'DA', Value: [parsed.studyDate] },
-            '00081030': { vr: 'LO', Value: [parsed.studyDescription] },
-          });
-        }
-      }
-      res.writeHead(200, { 'Content-Type': 'application/dicom+json' });
-      res.end(JSON.stringify([...studies.values()]));
-      return;
-    }
-
-    const seriesMatch = path.match(/^\/studies\/([^/]+)\/series$/);
-    if (req.method === 'GET' && seriesMatch) {
-      const studyUid = decodeURIComponent(seriesMatch[1]);
-      const map = new Map();
-      for (const { parsed } of instances.values()) {
-        if (parsed.studyInstanceUid !== studyUid) continue;
-        if (q.get('Modality') && !wildcardMatch(q.get('Modality'), parsed.modality)) continue;
-        if (!map.has(parsed.seriesInstanceUid)) {
-          map.set(parsed.seriesInstanceUid, {
-            '0020000E': { vr: 'UI', Value: [parsed.seriesInstanceUid] },
-            '00080060': { vr: 'CS', Value: [parsed.modality] },
-            '0008103E': { vr: 'LO', Value: [parsed.seriesDescription] },
-            '00200011': { vr: 'IS', Value: [parsed.seriesNumber ?? 1] },
-            '00201209': { vr: 'IS', Value: [0] },
-          });
-        }
-        map.get(parsed.seriesInstanceUid)['00201209'].Value[0] += 1;
-      }
-      res.writeHead(200, { 'Content-Type': 'application/dicom+json' });
-      if (state.omitCount) for (const entry of map.values()) delete entry['00201209'];
-      res.end(JSON.stringify([...map.values()]));
-      return;
-    }
-
-    const instListMatch = path.match(/^\/studies\/([^/]+)\/series\/([^/]+)\/instances$/);
-    if (req.method === 'GET' && instListMatch) {
-      const studyUid = decodeURIComponent(instListMatch[1]);
-      const seriesUid = decodeURIComponent(instListMatch[2]);
-      const sopFilter = q.get('SOPInstanceUID');
-      const docs = [];
-      for (const { parsed } of instances.values()) {
-        if (parsed.studyInstanceUid !== studyUid || parsed.seriesInstanceUid !== seriesUid) continue;
-        if (sopFilter && parsed.sopInstanceUid !== sopFilter) continue;
-        docs.push({ '00080018': { vr: 'UI', Value: [parsed.sopInstanceUid] } });
-      }
-      res.writeHead(200, { 'Content-Type': 'application/dicom+json' });
-      res.end(JSON.stringify(docs));
-      return;
-    }
-
-    const wadoMatch = path.match(/^\/studies\/([^/]+)\/series\/([^/]+)\/instances\/([^/]+)$/);
-    if (req.method === 'GET' && wadoMatch) {
-      state.wadoCount += 1;
-      await state.beforeWado?.();
-      const sopUid = decodeURIComponent(wadoMatch[3]);
-      const entry = instances.get(sopUid);
-      if (!entry) {
-        res.writeHead(404);
-        res.end();
-        return;
-      }
-      // Return genuine multipart/related; type="application/dicom" response!
-      const boundary = 'wado-mock-boundary';
-      const body = Buffer.concat([
-        Buffer.from(`--${boundary}\r\nContent-Type: application/dicom\r\n\r\n`),
-        entry.bytes,
-        Buffer.from(`\r\n--${boundary}--\r\n`),
-      ]);
-      res.writeHead(200, {
-        'Content-Type': `multipart/related; type="application/dicom"; boundary=${boundary}`,
-        'Content-Length': body.length,
-      });
-      res.end(body);
-      return;
-    }
-
-    if (req.method === 'POST' && path === '/studies') {
-      const chunks = [];
-      for await (const c of req) chunks.push(c);
-      const raw = Buffer.concat(chunks);
-      const dicomBytes = extractMultipartFirstPart(req.headers['content-type'], raw);
-      const parsed = parseDicom(dicomBytes);
-      state.stowCount += 1;
-      if (state.stowDelayMs > 0) await new Promise(r => setTimeout(r, state.stowDelayMs));
-
-      if (state.stowMode === 'html_200_second' && state.stowCount === 2) {
-        res.writeHead(200, { 'Content-Type': 'text/html' });
-        res.end('<html><body>Sign in</body></html>');
-        return;
-      }
-      if (state.stowMode === 'unknown_second' && state.stowCount === 2) {
-        res.writeHead(500, { 'Content-Type': 'text/plain' });
-        res.end('simulated upstream gateway timeout');
-        return;
-      }
-      if (state.stowMode === 'reject_second' && state.stowCount === 2) {
-        res.writeHead(202, { 'Content-Type': 'application/dicom+json' });
-        res.end(JSON.stringify({
-          '00081198': {
-            vr: 'SQ',
-            Value: [{
-              '00081150': { vr: 'UI', Value: [parsed.sopClassUid] },
-              '00081155': { vr: 'UI', Value: [parsed.sopInstanceUid] },
-              '00081197': { vr: 'US', Value: [0xC000] },
-            }],
-          },
-        }));
-        return;
-      }
-      instances.set(parsed.sopInstanceUid, { bytes: dicomBytes, parsed });
-      if (state.stowMode === 'warn_second' && state.stowCount === 2) {
-        res.writeHead(202, { 'Content-Type': 'application/dicom+json' });
-        res.end(JSON.stringify({
-          '00081199': {
-            vr: 'SQ',
-            Value: [{
-              '00081150': { vr: 'UI', Value: [parsed.sopClassUid] },
-              '00081155': { vr: 'UI', Value: [parsed.sopInstanceUid] },
-              '00081196': { vr: 'US', Value: [0xB000] },
-            }],
-          },
-        }));
-        return;
-      }
-      res.writeHead(200, { 'Content-Type': 'application/dicom+json' });
-      res.end(JSON.stringify({
-        '00081199': {
-          vr: 'SQ',
-          Value: [{
-            '00081150': { vr: 'UI', Value: [parsed.sopClassUid] },
-            '00081155': { vr: 'UI', Value: [parsed.sopInstanceUid] },
-          }],
-        },
-      }));
-      return;
-    }
-
-    res.writeHead(404);
-    res.end();
-  });
-
-  await new Promise(resolveListen => server.listen(0, '127.0.0.1', resolveListen));
-  const { port } = server.address();
-  const baseUrl = `http://127.0.0.1:${port}`;
+  const mock = await startSharedMockDicomWebServer({ parseDicom });
   return {
-    baseUrl,
-    instances,
-    state,
+    ...mock,
     seedStudy({ patientId = 'PAT001', studyUid = '1.2.826.0.1.3680043.10.99.1', seriesUid = '1.2.826.0.1.3680043.10.99.2', count = 4 } = {}) {
       const sops = [];
       for (let i = 1; i <= count; i += 1) {
@@ -277,17 +64,11 @@ async function startMockDicomWebServer() {
           instanceNumber: i,
           zMm: i,
         });
-        instances.set(sop, { bytes, parsed: parseDicom(bytes) });
+        mock.insertInstance(bytes);
         sops.push(sop);
       }
       return { studyUid, seriesUid, sops };
     },
-    resetStow(mode = 'accept', delayMs = 0) {
-      state.stowMode = mode;
-      state.stowCount = 0;
-      state.stowDelayMs = delayMs;
-    },
-    close: () => new Promise(done => server.close(() => done())),
   };
 }
 

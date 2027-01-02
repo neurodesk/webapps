@@ -1,25 +1,45 @@
 import { createReadStream } from 'node:fs';
-import { stat } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { extname, join, normalize } from 'node:path';
 
 const mimeTypes = new Map([
+  ['.bin', 'application/octet-stream'],
   ['.css', 'text/css; charset=utf-8'],
   ['.html', 'text/html; charset=utf-8'],
   ['.js', 'text/javascript; charset=utf-8'],
   ['.json', 'application/json; charset=utf-8'],
   ['.mjs', 'text/javascript; charset=utf-8'],
+  ['.png', 'image/png'],
   ['.svg', 'image/svg+xml'],
   ['.wasm', 'application/wasm'],
+  ['.woff2', 'font/woff2'],
 ]);
 
 export function siteContentType(path) {
   return mimeTypes.get(extname(path)) ?? 'application/octet-stream';
 }
 
-export async function serveSite(dist, { isolationHeaders = true, port = 0, files = new Map() } = {}) {
+export async function serveSite(dist, {
+  isolationHeaders = true,
+  coep = 'credentialless',
+  port = 0,
+  files = new Map(),
+  mountPrefix = '',
+  notFoundFile = null,
+  skipIsolationPaths = [],
+  onRequest = null,
+} = {}) {
+  let sendIsolationHeaders = isolationHeaders;
+  const normalizedPrefix = mountPrefix.replace(/\/+$/, '');
+
   function resolveRequest(pathname) {
-    const decoded = decodeURIComponent(pathname);
+    let decoded = decodeURIComponent(pathname);
+    if (normalizedPrefix) {
+      if (decoded.startsWith(`${normalizedPrefix}/`)) decoded = decoded.slice(normalizedPrefix.length);
+      else if (decoded === normalizedPrefix) decoded = '/';
+      else return null;
+    }
     const relative = normalize(decoded).replace(/^[/\\]+/, '');
     if (relative.startsWith('..')) return null;
     return join(dist, relative);
@@ -28,6 +48,10 @@ export async function serveSite(dist, { isolationHeaders = true, port = 0, files
   const server = createServer(async (request, response) => {
     try {
       const url = new URL(request.url, 'http://127.0.0.1');
+      if (onRequest) {
+        const handled = await onRequest(request, response, url);
+        if (handled || response.writableEnded || response.headersSent) return;
+      }
       if (url.pathname === '/qsm-nav.js') {
         // QSMbly deliberately selects a local ecosystem-bar script on localhost.
         // Production uses qsmxt.github.io; this fixture keeps the composite smoke
@@ -50,7 +74,12 @@ export async function serveSite(dist, { isolationHeaders = true, port = 0, files
       try {
         metadata = await stat(path);
       } catch {
-        response.writeHead(404).end('Not found');
+        if (notFoundFile) {
+          response.writeHead(404, { 'content-type': 'text/html; charset=utf-8' })
+            .end(await readFile(notFoundFile));
+        } else {
+          response.writeHead(404).end('Not found');
+        }
         return;
       }
 
@@ -63,11 +92,12 @@ export async function serveSite(dist, { isolationHeaders = true, port = 0, files
         metadata = await stat(path);
       }
 
+      const skipIsolation = skipIsolationPaths.some((prefix) => url.pathname.startsWith(prefix));
       response.writeHead(200, {
         'content-length': metadata.size,
         'content-type': mapped?.contentType ?? siteContentType(path),
-        ...(isolationHeaders ? {
-          'cross-origin-embedder-policy': 'credentialless',
+        ...(sendIsolationHeaders && !skipIsolation ? {
+          'cross-origin-embedder-policy': coep,
           'cross-origin-opener-policy': 'same-origin',
         } : {}),
         ...(files.has(url.pathname) ? { 'access-control-allow-origin': '*' } : {}),
@@ -92,5 +122,8 @@ export async function serveSite(dist, { isolationHeaders = true, port = 0, files
     server.closeAllConnections();
     server.close(resolve);
   });
-  return { origin, close };
+  const setIsolationHeaders = (enabled) => {
+    sendIsolationHeaders = Boolean(enabled);
+  };
+  return { origin, close, setIsolationHeaders };
 }

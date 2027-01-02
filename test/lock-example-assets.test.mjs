@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { copyFile, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { copyFile, mkdir, readFile, symlink, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
+import { testTempDir } from '../test-utils/temp-dir.mjs';
 
 const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)));
 const url = 'https://assets.invalid/shared.nii.gz';
@@ -21,8 +21,7 @@ const lockedAsset = {
 };
 
 async function fixture(t, { model = false, template = false, templateExample = false, conflict = false, locked = false } = {}) {
-  const root = await mkdtemp(join(tmpdir(), 'lock-example-assets-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  const root = await testTempDir(t, 'lock-example-assets-');
   for (const path of ['scripts/lib', 'registry', 'models', 'apps/alpha', 'apps/beta', 'storage', 'packages/components/src/ui']) {
     await mkdir(join(root, path), { recursive: true });
   }

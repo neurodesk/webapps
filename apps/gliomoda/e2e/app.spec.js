@@ -12,7 +12,7 @@ import { BRAIN_EXTRACTION_NOTICE, readNativeNifti } from "@neurodesk/brats-prepr
 import reference from "../../../packages/gliomoda/validation/container-reference.json" with { type: "json" };
 
 import { readContainerReference } from "../../../packages/gliomoda/validation/reference.mjs";
-import { selectExample } from "../../../test-utils/load-example.mjs";
+import { exampleFailureAndCancelTests, selectExample } from "../../../test-utils/load-example.mjs";
 
 const examples = JSON.parse(await readFile(new URL("../examples.json", import.meta.url), "utf8"));
 const example = examples[0];
@@ -312,26 +312,7 @@ test("automation refuses busy jobs without mutating controls, restores settings 
   await expect(page.locator("#cancelButton")).toBeHidden();
 });
 
-for (const failure of ["download", "empty image"]) {
-  test(`a failed example ${failure} can retry the same example`, async ({ page }) => {
-    const [first] = example.files;
-    let attempts = 0;
-    await page.route(first.url, async (route) => {
-      attempts++;
-      if (attempts === 1) return route.fulfill({ status: failure === "download" ? 503 : 200, body: "" });
-      return route.continue();
-    });
-    await page.goto("./");
-    const picker = page.getByRole("combobox", { name: "Input", exact: true });
-    await picker.selectOption(example.id);
-    await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "error", { timeout: 120000 });
-    await expect(page.locator("#runButton")).toBeDisabled();
-    await expect(picker).toBeEnabled();
-    await selectExample(page, example.id);
-    await expect(page.locator("#runButton")).toBeEnabled();
-    expect(attempts).toBeGreaterThanOrEqual(2);
-  });
-}
+exampleFailureAndCancelTests(example, { path: './', includeCancelRead: false });
 
 test("cancelling an example download leaves nothing loaded and permits a retry", async ({ page }) => {
   const [first] = example.files;

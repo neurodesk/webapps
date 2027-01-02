@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
 import { promisify } from 'node:util';
@@ -11,6 +10,7 @@ import {
   planRelease, releaseDate, syncEmbeddedVersions, unsyncedVersionLiterals, validateReleaseDate, workspacePackages,
 } from '../scripts/lib/app-versions.mjs';
 import { stringLiterals } from '../scripts/lib/string-literals.mjs';
+import { testTempDir } from '../test-utils/temp-dir.mjs';
 
 const registry = await loadAppsRegistry();
 const packages = await workspacePackages();
@@ -128,8 +128,7 @@ test('MuscleMap app releases version portable features separately from checkpoin
 });
 
 async function fixture(t) {
-  const root = await mkdtemp(join(tmpdir(), 'app-versions-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  const root = await testTempDir(t, 'app-versions-');
   const put = async (path, text) => {
     await mkdir(join(root, path, '..'), { recursive: true });
     await writeFile(join(root, path), text);

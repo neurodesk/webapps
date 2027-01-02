@@ -2,8 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { createServer } from 'node:http';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -37,6 +36,7 @@ import {
   verifyChecksumText,
 } from '../scripts/release-upload.mjs';
 import { stubCommand } from '../test-utils/stub-command.mjs';
+import { testTempDir } from '../test-utils/temp-dir.mjs';
 
 const execFileAsync = promisify(execFile);
 const SHA_A = 'a'.repeat(40);
@@ -378,8 +378,7 @@ function createFakeGitHubRest({
 }
 
 test('publishRelease leaves existing manual drafts untouched, publishes through its own fresh draft by ID, and honors --generate-notes', async (t) => {
-  const dir = await mkdtemp(join(tmpdir(), 'release-upload-manual-draft-'));
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  const dir = await testTempDir(t, 'release-upload-manual-draft-');
   const archive = join(dir, 'demo-0.1.20261231-web.zip');
   await writeFile(archive, 'fresh-archive-bytes');
 
@@ -449,8 +448,7 @@ test('publishRelease leaves existing manual drafts untouched, publishes through 
 });
 
 test('publishRelease never replaces uploaded published assets even under outdated reads, and repairs starter or missing assets', async (t) => {
-  const dir = await mkdtemp(join(tmpdir(), 'release-upload-published-'));
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  const dir = await testTempDir(t, 'release-upload-published-');
   const archive = join(dir, 'demo-0.1.20261231-web.zip');
   await writeFile(archive, 'rebuilt-zip-different-timestamp');
 
@@ -576,8 +574,7 @@ test('publishRelease never replaces uploaded published assets even under outdate
 });
 
 test('publishRelease fails safely and retries cleanly across HTTP 500 before/after create, upload, verify and publish', async (t) => {
-  const dir = await mkdtemp(join(tmpdir(), 'release-upload-faults-'));
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  const dir = await testTempDir(t, 'release-upload-faults-');
   const archive = join(dir, 'demo-0.1.20261231-web.zip');
   const bytes = 'verified-release-bytes';
   await writeFile(archive, bytes);
@@ -720,8 +717,7 @@ test('publishRelease fails safely and retries cleanly across HTTP 500 before/aft
 });
 
 test('publishRelease verifies lightweight and annotated orphan tags against pinned commit', async (t) => {
-  const dir = await mkdtemp(join(tmpdir(), 'release-upload-tags-'));
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  const dir = await testTempDir(t, 'release-upload-tags-');
   const archive = join(dir, 'demo-0.1.20261231-web.zip');
   await writeFile(archive, 'orphan-tag-bytes');
 
@@ -951,8 +947,7 @@ test('dispatchNativeRelease reads active runs BEFORE assets, handles starter ass
 });
 
 test('control case: first release of two apps, one with and one without native builds, and safe retry', async (t) => {
-  const dir = await mkdtemp(join(tmpdir(), 'release-control-two-apps-'));
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  const dir = await testTempDir(t, 'release-control-two-apps-');
   const nativeZip = join(dir, 'with-cli-0.1.20261231-web.zip');
   const webOnlyZip = join(dir, 'web-only-0.1.20261231-web.zip');
   await writeFile(nativeZip, 'with-cli-web-bundle');
@@ -1089,8 +1084,7 @@ test('control case: first release of two apps, one with and one without native b
 });
 
 test('release-upload CLI streams uploads and publishes end-to-end against a loopback REST server', async (t) => {
-  const dir = await mkdtemp(join(tmpdir(), 'release-upload-http-cli-'));
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  const dir = await testTempDir(t, 'release-upload-http-cli-');
   const archive = join(dir, 'demo-0.1.20261231-web.zip');
   const bytes = Buffer.from('loopback-http-streamed-zip-bytes');
   await writeFile(archive, bytes);
@@ -1176,8 +1170,7 @@ test('release-upload CLI streams uploads and publishes end-to-end against a loop
 });
 
 test('deleteStarterAssetSafely re-checks asset state before every DELETE retry and reconciles 404 cleanup at both sites', async (t) => {
-  const dir = await mkdtemp(join(tmpdir(), 'release-upload-delete-safety-'));
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  const dir = await testTempDir(t, 'release-upload-delete-safety-');
   const archive = join(dir, 'demo-0.1.20261231-web.zip');
   const bytes = 'replacement-bytes';
   await writeFile(archive, bytes);
@@ -1309,8 +1302,7 @@ test('deleteStarterAssetSafely re-checks asset state before every DELETE retry a
 });
 
 test('PATCH retry revalidates draft tag and assets, upload propagates permanent verify errors, and nested sleeps stay bounded', async (t) => {
-  const dir = await mkdtemp(join(tmpdir(), 'release-upload-invariants-'));
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  const dir = await testTempDir(t, 'release-upload-invariants-');
   const archive = join(dir, 'demo-0.1.20261231-web.zip');
   const bytes = 'invariant-check-bytes';
   await writeFile(archive, bytes);
@@ -1613,8 +1605,7 @@ test('dispatchNativeRelease ignores pre-existing recent completed runs, passes -
   assert.ok(pollSleptMs <= 60000, `nested dispatch confirmation slept ${pollSleptMs}ms (> 60000ms budget)`);
 
   // 3. CLI `--repo owner/other` flows through to both API reads AND `gh workflow run --repo owner/other`.
-  const dir = await mkdtemp(join(tmpdir(), 'dispatch-cli-repo-'));
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  const dir = await testTempDir(t, 'dispatch-cli-repo-');
   const logFile = join(dir, 'gh.log');
   const stub = stubCommand(dir, 'gh', `
 const fs = require('node:fs');
@@ -1694,8 +1685,7 @@ function makeRemoteSet(archiveName, archiveBody, startId = 600, { includeChecksu
 }
 
 test('attachReleaseSets uploads three platforms plus Greedy npm set with receipts last and rejects orphan files', async (t) => {
-  const dir = await mkdtemp(join(tmpdir(), 'attach-sets-normal-'));
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  const dir = await testTempDir(t, 'attach-sets-normal-');
   const tag = 'greedy-v0.11.20261230';
   const linux = await writeArchiveSet(dir, 'greedy-0.11.20261230-linux-x64.tar.gz', 'linux-bytes');
   const win = await writeArchiveSet(dir, 'greedy-0.11.20261230-windows-x64.zip', 'win-bytes');
@@ -1752,8 +1742,7 @@ test('attachReleaseSets uploads three platforms plus Greedy npm set with receipt
 });
 
 test('attachReleaseSets keeps complete sets byte for byte when rebuilding a missing platform, and supports allowCreate for qiba-msk', async (t) => {
-  const dir = await mkdtemp(join(tmpdir(), 'attach-sets-missing-platform-'));
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  const dir = await testTempDir(t, 'attach-sets-missing-platform-');
   const tag = 'syncro-v1.0.20261231';
 
   // Local rebuild produces DIFFERENT bytes for all three platforms (non-reproducible builds).
@@ -1828,8 +1817,7 @@ test('attachReleaseSets keeps complete sets byte for byte when rebuilding a miss
 });
 
 test('attachReleaseSets repairs matching incomplete sets, never deletes uploaded files under any read sequence, and uploads healthy sibling sets despite a refused set', async (t) => {
-  const dir = await mkdtemp(join(tmpdir(), 'attach-sets-interrupted-'));
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  const dir = await testTempDir(t, 'attach-sets-interrupted-');
   const tag = 'synthsr-v0.4.20261231';
 
   // 1. Interrupted after archive, re-run with SAME bytes -> adds only .sha256 and .validation.txt, zero DELETEs.
@@ -2118,8 +2106,7 @@ test('attachReleaseSets repairs matching incomplete sets, never deletes uploaded
 });
 
 test('attachReleaseSets and checkReleaseTarget retry HTTP 500 before and after mutations', async (t) => {
-  const dir = await mkdtemp(join(tmpdir(), 'attach-sets-faults-'));
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  const dir = await testTempDir(t, 'attach-sets-faults-');
   const tag = 'topofit-v0.5.20261231';
   const linux = await writeArchiveSet(dir, 'topofit-0.5.20261231-linux-x64.tar.gz', 'rebuilt-linux-bytes');
 
@@ -2174,8 +2161,7 @@ test('attachReleaseSets and checkReleaseTarget retry HTTP 500 before and after m
 });
 
 test('attachReleaseSets enforces consistency and target refusal cases naming tag, set, and disagreeing files', async (t) => {
-  const dir = await mkdtemp(join(tmpdir(), 'attach-sets-refusals-'));
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  const dir = await testTempDir(t, 'attach-sets-refusals-');
   const tag = 'synthseg-v0.6.20261231';
   const mac = await writeArchiveSet(dir, 'synthseg-0.6.20261231-macos-arm64.pkg', 'new-mac-bytes');
 
@@ -2230,8 +2216,7 @@ test('attachReleaseSets enforces consistency and target refusal cases naming tag
 });
 
 test('compute-server target inspection and draft-route publish handle tag recovery, deliberate vs leftover drafts, marker placement, page limit, API errors, and already-published versions', async (t) => {
-  const dir = await mkdtemp(join(tmpdir(), 'compute-server-release-'));
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  const dir = await testTempDir(t, 'compute-server-release-');
   const tag = 'neurodesk-compute-v0.9.20261231';
   const archive = join(dir, 'neurodesk-compute-0.9.20261231-linux-x64.tar.gz');
   const sha = join(dir, 'neurodesk-compute-0.9.20261231-linux-x64.tar.gz.sha256');
@@ -2515,8 +2500,7 @@ test('compute-server target inspection and draft-route publish handle tag recove
 });
 
 test('publishRelease fails immediately without retrying when a local file changes size during upload', async (t) => {
-  const dir = await mkdtemp(join(tmpdir(), 'release-upload-size-change-'));
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  const dir = await testTempDir(t, 'release-upload-size-change-');
   const archive = join(dir, 'demo-0.1.20261231-web.zip');
   await writeFile(archive, 'initial-bytes');
   const fake = createFakeGitHubRest({});

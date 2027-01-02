@@ -8,8 +8,8 @@
     "dev": "vite",
     "build": "vite build && node ../../scripts/theme-app-dist.mjs --app niimath",
     "preview": "vite preview",
-    "lint": "node ../../scripts/check-app-js.mjs .",
-    "test": "node ../../scripts/check-app-js.mjs . && node --test test/*.test.mjs",
+    "lint": "node ../../scripts/lint.mjs --workspace",
+    "test": "node --test test/*.test.mjs",
     "test:e2e": "node ../../test-utils/run-browser-tests.mjs \"node ../../test/examples.smoke.mjs --app niimath && playwright test\""
   },
   "devDependencies": {

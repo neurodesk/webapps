@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 import { pathToFileURL } from 'node:url';
@@ -13,10 +12,10 @@ import {
   upstreamApps,
   workspaceReach,
 } from '../scripts/report-maintainability.mjs';
+import { testTempDirSync } from '../test-utils/temp-dir.mjs';
 
 function fixture(t) {
-  const cwd = mkdtempSync(join(tmpdir(), 'maintainability-report-'));
-  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const cwd = testTempDirSync(t, 'maintainability-report-');
   execFileSync('git', ['init'], { cwd, stdio: 'ignore' });
   execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd, stdio: 'ignore' });
   execFileSync('git', ['config', 'user.name', 'Test'], { cwd, stdio: 'ignore' });
@@ -118,8 +117,7 @@ test('shallow clones fail by default and omit commit counts with allowShallow', 
   execFileSync('git', ['add', 'apps/firstparty/src/clean.ts'], { cwd: origin, stdio: 'ignore' });
   execFileSync('git', ['-c', 'commit.gpgsign=false', 'commit', '-m', 'second commit'], { cwd: origin, stdio: 'ignore' });
 
-  const shallow = mkdtempSync(join(tmpdir(), 'maintainability-shallow-'));
-  t.after(() => rmSync(shallow, { recursive: true, force: true }));
+  const shallow = testTempDirSync(t, 'maintainability-shallow-');
   // Use a file:// URL because plain local-path clones ignore --depth.
   execFileSync('git', ['clone', '--depth', '1', pathToFileURL(origin).href, shallow], { stdio: 'ignore' });
   assert.equal(isShallowRepository(shallow), true);
@@ -142,13 +140,11 @@ test('shallow clones fail by default and omit commit counts with allowShallow', 
 });
 
 test('git history errors propagate instead of silently reporting zero commits', (t) => {
-  const notGit = mkdtempSync(join(tmpdir(), 'maintainability-nogit-'));
-  t.after(() => rmSync(notGit, { recursive: true, force: true }));
+  const notGit = testTempDirSync(t, 'maintainability-nogit-');
   assert.throws(() => commitCounts(notGit));
 
   // An empty git repository passes rev-parse --is-shallow-repository and fails specifically in git log.
-  const emptyRepo = mkdtempSync(join(tmpdir(), 'maintainability-emptygit-'));
-  t.after(() => rmSync(emptyRepo, { recursive: true, force: true }));
+  const emptyRepo = testTempDirSync(t, 'maintainability-emptygit-');
   execFileSync('git', ['init'], { cwd: emptyRepo, stdio: 'ignore' });
   assert.equal(isShallowRepository(emptyRepo), false);
   assert.throws(() => commitCounts(emptyRepo), /does not have any commits|Command failed/);

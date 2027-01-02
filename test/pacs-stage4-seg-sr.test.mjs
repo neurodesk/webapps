@@ -12,12 +12,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { createServer as createHttpServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startReferenceServer } from '../test-utils/compute-reference-server.mjs';
 import { findComputeBinary, startSimulatedComputeServer } from '../test-utils/compute-server-harness.mjs';
+import { startMockDicomWebServer } from '../test-utils/dicomweb-mock-server.mjs';
 import { parseDicom as parseIndependentDicom } from '../test-utils/pacs-dicom.mjs';
 import { ComputeClient } from '../packages/components/src/compute/client.js';
 import {
@@ -154,145 +154,13 @@ function niftiVolumeToClassicMrSeries(vol, {
 
 /** Minimal local DICOMweb server (QIDO-RS, WADO-RS, STOW-RS) supporting MR, SEG, and SR. */
 async function startLocalDicomWebPacs(initialInstances) {
-  const bySop = new Map();
-  const addInstance = bytes => {
-    const buf = Buffer.from(bytes);
-    const parsed = parseIndependentDicom(buf);
-    bySop.set(parsed.sopInstanceUid, { parsed, bytes: buf });
-    return parsed;
-  };
-  for (const raw of initialInstances) addInstance(raw);
-
-  const server = createHttpServer((req, res) => {
-    const url = new URL(req.url, 'http://127.0.0.1');
-    const path = url.pathname;
-    const chunks = [];
-    req.on('data', c => chunks.push(c));
-    req.on('end', () => {
-      const body = Buffer.concat(chunks);
-      if (req.method === 'GET' && path === '/studies') {
-        const pidFilter = (url.searchParams.get('PatientID') || '').replace(/\*/g, '').toLowerCase();
-        const studies = new Map();
-        for (const { parsed } of bySop.values()) {
-          if (pidFilter && !parsed.patientId.toLowerCase().includes(pidFilter)) continue;
-          if (!studies.has(parsed.studyInstanceUid)) {
-            studies.set(parsed.studyInstanceUid, {
-              '0020000D': { vr: 'UI', Value: [parsed.studyInstanceUid] },
-              '00100020': { vr: 'LO', Value: [parsed.patientId] },
-              '00100021': { vr: 'LO', Value: [parsed.issuerOfPatientId] },
-              '00100010': { vr: 'PN', Value: [{ Alphabetic: parsed.originalAttributes.patientName }] },
-              '00100030': { vr: 'DA', Value: [parsed.originalAttributes.patientBirthDate] },
-              '00100040': { vr: 'CS', Value: [parsed.originalAttributes.patientSex] },
-              '00080050': { vr: 'SH', Value: [parsed.originalAttributes.accessionNumber] },
-              '00080020': { vr: 'DA', Value: [parsed.studyDate] },
-              '00081030': { vr: 'LO', Value: [parsed.studyDescription] },
-            });
-          }
-        }
-        res.writeHead(200, { 'Content-Type': 'application/dicom+json' });
-        res.end(JSON.stringify([...studies.values()]));
-        return;
-      }
-
-      const serMatch = path.match(/^\/studies\/([^/]+)\/series$/);
-      if (req.method === 'GET' && serMatch) {
-        const studyUid = decodeURIComponent(serMatch[1]);
-        const seriesMap = new Map();
-        for (const { parsed } of bySop.values()) {
-          if (parsed.studyInstanceUid !== studyUid) continue;
-          if (!seriesMap.has(parsed.seriesInstanceUid)) {
-            seriesMap.set(parsed.seriesInstanceUid, {
-              '0020000E': { vr: 'UI', Value: [parsed.seriesInstanceUid] },
-              '00080060': { vr: 'CS', Value: [parsed.modality] },
-              '0008103E': { vr: 'LO', Value: [parsed.seriesDescription] },
-              '00200011': { vr: 'IS', Value: [parsed.seriesNumber ?? 1] },
-              '00201209': { vr: 'IS', Value: [0] },
-            });
-          }
-          seriesMap.get(parsed.seriesInstanceUid)['00201209'].Value[0] += 1;
-        }
-        res.writeHead(200, { 'Content-Type': 'application/dicom+json' });
-        res.end(JSON.stringify([...seriesMap.values()]));
-        return;
-      }
-
-      const instMetaMatch = path.match(/^\/studies\/([^/]+)\/series\/([^/]+)\/instances$/);
-      if (req.method === 'GET' && instMetaMatch) {
-        const studyUid = decodeURIComponent(instMetaMatch[1]);
-        const seriesUid = decodeURIComponent(instMetaMatch[2]);
-        const list = [...bySop.values()]
-          .filter(v => v.parsed.studyInstanceUid === studyUid && v.parsed.seriesInstanceUid === seriesUid)
-          .map(v => ({
-            '00080018': { vr: 'UI', Value: [v.parsed.sopInstanceUid] },
-            '00080016': { vr: 'UI', Value: [v.parsed.sopClassUid] },
-          }));
-        res.writeHead(200, { 'Content-Type': 'application/dicom+json' });
-        res.end(JSON.stringify(list));
-        return;
-      }
-
-      const wadoMatch = path.match(/^\/studies\/([^/]+)\/series\/([^/]+)\/instances\/([^/]+)$/);
-      if (req.method === 'GET' && wadoMatch) {
-        const sopUid = decodeURIComponent(wadoMatch[3]);
-        const rec = bySop.get(sopUid);
-        if (!rec) {
-          res.writeHead(404);
-          res.end();
-          return;
-        }
-        const boundary = 'nd-stage4-wado-boundary';
-        const part = Buffer.concat([
-          Buffer.from(`--${boundary}\r\nContent-Type: application/dicom\r\n\r\n`),
-          rec.bytes,
-          Buffer.from(`\r\n--${boundary}--\r\n`),
-        ]);
-        res.writeHead(200, { 'Content-Type': `multipart/related; type="application/dicom"; boundary=${boundary}` });
-        res.end(part);
-        return;
-      }
-
-      if (req.method === 'POST' && path === '/studies') {
-        const ct = String(req.headers['content-type'] || '');
-        const bMatch = ct.match(/boundary="?([^";]+)"?/i);
-        const boundary = bMatch ? bMatch[1] : '';
-        const sep = Buffer.from(`--${boundary}`);
-        const storedRefs = [];
-        let cursor = body.indexOf(sep);
-        while (cursor >= 0) {
-          const next = body.indexOf(sep, cursor + sep.length);
-          if (next < 0) break;
-          const rawPart = body.subarray(cursor + sep.length, next);
-          const hdrEnd = rawPart.indexOf(Buffer.from('\r\n\r\n'));
-          if (hdrEnd >= 0) {
-            let payload = rawPart.subarray(hdrEnd + 4);
-            if (payload.length >= 2 && payload[payload.length - 2] === 13 && payload[payload.length - 1] === 10) {
-              payload = payload.subarray(0, payload.length - 2);
-            }
-            const parsed = addInstance(payload);
-            storedRefs.push({
-              '00081150': { vr: 'UI', Value: [parsed.sopClassUid] },
-              '00081155': { vr: 'UI', Value: [parsed.sopInstanceUid] },
-            });
-          }
-          cursor = next;
-        }
-        res.writeHead(200, { 'Content-Type': 'application/dicom+json' });
-        res.end(JSON.stringify({ '00081199': { vr: 'SQ', Value: storedRefs } }));
-        return;
-      }
-
-      res.writeHead(404);
-      res.end();
-    });
+  const mock = await startMockDicomWebServer({
+    initialInstances,
+    parseDicom: parseIndependentDicom,
+    includeSopClassInInstances: true,
+    caseInsensitivePatientId: true,
   });
-
-  await new Promise(r => server.listen(0, '127.0.0.1', r));
-  const addr = server.address();
-  return {
-    baseUrl: `http://127.0.0.1:${addr.port}`,
-    bySop,
-    close: () => new Promise(r => server.close(r)),
-  };
+  return { baseUrl: mock.baseUrl, bySop: mock.instances, close: mock.close };
 }
 
 let pydicomAvailable = null;

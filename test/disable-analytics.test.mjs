@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { cp, mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { cp, mkdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { pathToFileURL } from 'node:url';
@@ -23,6 +22,7 @@ import { disableAnalytics, stripAnalyticsFromHtml } from '../scripts/lib/disable
 import { loadNotFoundTemplate } from '../scripts/lib/not-found-page.mjs';
 import { loadStandalone } from '../scripts/lib/standalone.mjs';
 import { emptyAnalytics } from '../scripts/write-analytics.mjs';
+import { testTempDir } from '../test-utils/temp-dir.mjs';
 
 const execFileAsync = promisify(execFile);
 const registry = await loadAppsRegistry();
@@ -55,8 +55,7 @@ async function put(root, path, text) {
 }
 
 test('standalone release disables analytics while hosted projection keeps GA4 intact', async (t) => {
-  const root = await mkdtemp(join(tmpdir(), 'neurodesk-standalone-analytics-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  const root = await testTempDir(t, 'neurodesk-standalone-analytics-');
 
   const app = findApp(registry, 'niimath');
   const appPackage = JSON.parse(await readFile(join(repoRoot, 'apps', app.id, 'package.json'), 'utf8'));
@@ -225,8 +224,7 @@ test('Unicode before mixed-case base, meta and script tags preserves their sourc
 });
 
 test('dot and root-relative bases resolve the shell module beside the document', async (t) => {
-  const root = await mkdtemp(join(tmpdir(), 'neurodesk-dot-base-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  const root = await testTempDir(t, 'neurodesk-dot-base-');
   for (const [dir, base] of [['nested', '.'], ['a+b@c', '/a+b@c/']]) {
     const html = `<base href="${base}"><script data-neurodesk-app-shell data-analytics-href="./analytics.js"></script>`;
     const { document } = new JSDOM(html, { url: `https://bundle.invalid/${dir}/index.html` }).window;
@@ -239,8 +237,7 @@ test('dot and root-relative bases resolve the shell module beside the document',
 });
 
 test('shell validation rejects URL controls before trimming and checks both resolved origins', async (t) => {
-  const root = await mkdtemp(join(tmpdir(), 'neurodesk-unsafe-url-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  const root = await testTempDir(t, 'neurodesk-unsafe-url-');
   await put(root, 'analytics.js', '');
   for (const [base, href, expected] of [
     ['/&#9;/evil.example/', './analytics.js', 'https://evil.example/analytics.js'],
@@ -262,8 +259,7 @@ test('shell validation rejects URL controls before trimming and checks both reso
 });
 
 test('disableAnalytics strips external analytics tags and rejects unstubbed or escaping references', async (t) => {
-  const root = await mkdtemp(join(tmpdir(), 'neurodesk-disable-analytics-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  const root = await testTempDir(t, 'neurodesk-disable-analytics-');
 
   const bundle = join(root, 'bundle');
   await put(bundle, 'analytics.js', 'export function initAnalytics() { throw new Error("should be replaced"); }');

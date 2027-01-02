@@ -1,18 +1,15 @@
 import { expect } from '@playwright/test';
+import { syntheticNifti } from './nifti-fixture.mjs';
 
 function createTestNiftiBuffer() {
   // A NIfTI-1 header followed by a 16×16×16 uint8 volume.
-  const buffer = Buffer.alloc(352 + 4096);
-  buffer.writeInt32LE(348, 0);
-  [3, 16, 16, 16, 1, 1, 1, 1].forEach((value, index) => buffer.writeInt16LE(value, 40 + index * 2));
-  buffer.writeInt16LE(2, 70);
-  buffer.writeInt16LE(8, 72);
-  for (let index = 0; index < 8; index++) buffer.writeFloatLE(1, 76 + index * 4);
-  buffer.writeFloatLE(352, 108);
-  buffer.writeFloatLE(1, 112);
-  buffer.write('n+1\0', 344);
-  for (let index = 352; index < buffer.length; index++) buffer[index] = index % 251;
-  return buffer;
+  return syntheticNifti({
+    dims: [16, 16, 16],
+    spacing: [1, 1, 1],
+    datatype: 'uint8',
+    value: (index) => (352 + index) % 251,
+    gzip: false,
+  });
 }
 
 export async function verifyMobileImageImport(page) {

@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { execFile, spawn } from 'node:child_process';
-import { mkdtemp, readFile, writeFile, rm, mkdir, readdir, stat } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readFile, writeFile, mkdir, readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -11,6 +10,7 @@ import { generateTools, validateTool } from '../packages/desktop/neuroflow/gener
 import { contractHash, makeRequest } from '../packages/desktop/neuroflow/runtime/contract.mjs';
 import { loadAppsRegistry, repoRoot } from '../scripts/lib/apps-registry.mjs';
 import { loadAppContract } from '../scripts/lib/app-automation.mjs';
+import { testTempDir } from '../test-utils/temp-dir.mjs';
 
 const exec = promisify(execFile);
 const generator = join(repoRoot, 'scripts/generate-neuroflow.mjs');
@@ -176,8 +176,7 @@ test('the pinned upstream schemas retain their published bytes', async () => {
 });
 
 async function setup(t) {
-  const directory = await mkdtemp(join(tmpdir(), 'neuroflow-test-'));
-  t.after(() => rm(directory, { recursive: true, force: true }));
+  const directory = await testTempDir(t, 'neuroflow-test-');
   const contract = join(directory, 'automation.json');
   await writeFile(contract, JSON.stringify(fixture));
   const bundle = join(directory, 'bundle');

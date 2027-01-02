@@ -4,7 +4,7 @@ import {
   createNiftiFromData,
   createNiftiHeaderFromVolume,
 } from '@neurodesk/webapp-components/file-io';
-import { selectExample } from '../../../test-utils/load-example.mjs';
+import { exampleFailureAndCancelTests, selectExample } from '../../../test-utils/load-example.mjs';
 
 const examples = JSON.parse(readFileSync(new URL('../examples.json', import.meta.url), 'utf8'));
 const automation = JSON.parse(readFileSync(new URL('../automation.json', import.meta.url), 'utf8'));
@@ -80,19 +80,6 @@ test('app boots, is cross-origin isolated, and registers NiiVue viewer in WebMCP
       }),
     )
     .toContain('image');
-});
-
-test('shared app bar owns information actions and theme', async ({ page }) => {
-  await page.goto('/');
-  const bar = page.locator('.nd-app-bar:visible');
-  await expect(bar).toHaveCount(1);
-  await expect(page.locator('#controls > #aboutBtn')).toBeHidden();
-  await bar.getByRole('button', { name: 'About', exact: true }).click();
-  await expect(page.locator('#infoDialog')).toBeVisible();
-  await expect(page.locator('#infoDialog').getByRole('heading', { name: `About ${automation.title}`, exact: true })).toBeVisible();
-  await page.locator('#infoDialog').getByRole('button', { name: 'Close' }).click();
-  await bar.locator('[data-neurodesk-theme-toggle]').click();
-  await expect(page.locator('html')).toHaveAttribute('data-neurodesk-theme', 'light');
 });
 
 test('ROI time-series TSV runs HRF estimation, escapes untrusted HTML labels, and downloads TSV', async ({ page }) => {
@@ -407,28 +394,7 @@ for (const example of examples) {
   });
 }
 
-for (const failure of ['download', 'empty image']) {
-  test(`a failed ${failure} can retry the same example`, async ({ page }) => {
-    test.setTimeout(120000);
-    const example = examples[0];
-    let attempts = 0;
-    await page.route(example.files[0].url, (route) => {
-      attempts++;
-      return attempts === 1
-        ? route.fulfill({ status: failure === 'download' ? 503 : 200, body: '' })
-        : route.continue();
-    });
-    await page.goto('/');
-    const picker = page.getByRole('combobox', { name: 'Input', exact: true });
-    await picker.selectOption(example.id);
-    await expect(page.locator('[data-neurodesk-examples]')).toHaveAttribute('data-example-state', 'error');
-    await expect(page.locator('#runButton')).toBeDisabled();
-    await expect(picker).toBeEnabled();
-    await selectExample(page, example.id);
-    await expect(page.locator('#runButton')).toBeEnabled({ timeout: 90000 });
-    expect(attempts).toBe(2);
-  });
-}
+exampleFailureAndCancelTests(examples[0], { includeCancelRead: false });
 
 test('cancelling during example download prevents late commit and permits retry', async ({ page }) => {
   test.setTimeout(120000);

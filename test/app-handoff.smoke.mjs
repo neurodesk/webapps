@@ -10,16 +10,24 @@ import { join } from 'node:path';
 import { chromium, expect as baseExpect, firefox, webkit } from '@playwright/test';
 import { biasedSeries, tissueMask } from '../apps/n4/e2e/fixtures.mjs';
 import { repoRoot } from '../scripts/lib/apps-registry.mjs';
+import { isEntrypoint, SWIFTSHADER_WEBGL_ARGS } from '../test-utils/browser-launch.mjs';
 import { dicomSeries } from '../test-utils/dicom-fixture.mjs';
 import { firstVisit } from '../test-utils/first-visit.mjs';
 import { serveSite } from '../test-utils/serve-site.mjs';
 
-const engines = process.argv.slice(2).length ? process.argv.slice(2) : ['chromium', 'firefox', 'webkit'];
 const siteDir = process.env.HANDOFF_SITE_DIR ?? join(repoRoot, 'dist');
-const launchArgs = { chromium: ['--enable-webgl', '--use-gl=angle', '--use-angle=swiftshader'] };
+const launchArgs = { chromium: [...SWIFTSHADER_WEBGL_ARGS] };
 const LOADED = 'Loaded series7_test_scan_7.nii from DICOM View';
 // As patient as the page's own 60 s timeout: conversion and the isolation reloads take time.
 const expect = baseExpect.configure({ timeout: 60000 });
+
+async function acquireSite(sharedSite, isolationHeaders = true) {
+  if (sharedSite) {
+    sharedSite.setIsolationHeaders(isolationHeaders);
+    return { site: sharedSite, owned: false };
+  }
+  return { site: await serveSite(siteDir, { isolationHeaders }), owned: true };
+}
 
 // WebKit can reload even with isolation headers. A file chosen in the
 // first document disappears when the service worker replaces that page.
@@ -28,8 +36,8 @@ async function waitForApp(page) {
     && (window.crossOriginIsolated || !document.querySelector('script[src*="coi-serviceworker.js"]')));
 }
 
-async function handoff(engine, isolationHeaders) {
-  const site = await serveSite(siteDir, { isolationHeaders });
+async function handoff(engine, isolationHeaders, sharedSite) {
+  const { site, owned } = await acquireSite(sharedSite, isolationHeaders);
   const profile = await mkdtemp(join(tmpdir(), `handoff-${engine}-`));
   // A profile on disk: WebKit's ephemeral sessions refuse Blobs in IndexedDB.
   const context = await { chromium, firefox, webkit }[engine].launchPersistentContext(profile, { args: launchArgs[engine] ?? [] });
@@ -105,7 +113,7 @@ async function handoff(engine, isolationHeaders) {
     throw error;
   } finally {
     await context.close();
-    await site.close();
+    if (owned) await site.close();
     await rm(profile, { recursive: true, force: true });
   }
 }
@@ -114,8 +122,8 @@ async function handoff(engine, isolationHeaders) {
 // the shell must deliver the handoff to that input as soon as the page is up, not after its 60 s
 // fallback. Timed at delivery: headless Firefox in CI has no WebGL2, and an app that needs a
 // viewer to load keeps its input disabled there; Carotid Flow takes the series without one.
-async function shellHandoff(engine) {
-  const site = await serveSite(siteDir, { isolationHeaders: true });
+async function shellHandoff(engine, sharedSite) {
+  const { site, owned } = await acquireSite(sharedSite, true);
   const profile = await mkdtemp(join(tmpdir(), `handoff-shell-${engine}-`));
   const context = await { chromium, firefox, webkit }[engine].launchPersistentContext(profile, { args: launchArgs[engine] ?? [] });
   try {
@@ -142,15 +150,15 @@ async function shellHandoff(engine) {
     return delivered.at / 1000;
   } finally {
     await context.close();
-    await site.close();
+    if (owned) await site.close();
     await rm(profile, { recursive: true, force: true });
   }
 }
 
 // Real output bytes travel through the shared result list, the tab's
 // one-use handoff and the destination's normal input handler.
-async function resultHandoff(engine) {
-  const site = await serveSite(siteDir);
+async function resultHandoff(engine, sharedSite) {
+  const { site, owned } = await acquireSite(sharedSite, true);
   const profile = await mkdtemp(join(tmpdir(), `handoff-result-${engine}-`));
   let context;
   try {
@@ -236,39 +244,49 @@ async function resultHandoff(engine) {
     assert.equal(await page.evaluate(() => window[Symbol.for('neurodesk.handoff')].files.length), 1);
   } finally {
     await context?.close();
-    await site.close();
+    if (owned) await site.close();
     await rm(profile, { recursive: true, force: true });
   }
 }
 
-const failures = [];
-for (const engine of engines) {
+export async function runAppHandoff({ site, engines = ['chromium', 'firefox', 'webkit'] } = {}) {
+  const failures = [];
   try {
-    await resultHandoff(engine);
-    console.log(`PASS ${engine}, opening selected results in another app`);
-  } catch (error) {
-    failures.push(`${engine}, result handoff: ${error.message}`);
-    console.error(`FAIL ${engine}, result handoff: ${error.message}`);
-  }
-  for (const isolationHeaders of [true, false]) {
-    const label = `${engine}, ${isolationHeaders ? 'isolation headers' : 'isolation service worker'}`;
-    try {
-      const loads = await handoff(engine, isolationHeaders);
-      console.log(`PASS ${label}: image loaded from DICOM View (${loads} receiving page load${loads === 1 ? '' : 's'})`);
-    } catch (error) {
-      failures.push(`${label}: ${error.message}`);
-      console.error(`FAIL ${label}: ${error.message}`);
+    for (const engine of engines) {
+      try {
+        await resultHandoff(engine, site);
+        console.log(`PASS ${engine}, opening selected results in another app`);
+      } catch (error) {
+        failures.push(`${engine}, result handoff: ${error.message}`);
+        console.error(`FAIL ${engine}, result handoff: ${error.message}`);
+      }
+      for (const isolationHeaders of [true, false]) {
+        const label = `${engine}, ${isolationHeaders ? 'isolation headers' : 'isolation service worker'}`;
+        try {
+          const loads = await handoff(engine, isolationHeaders, site);
+          console.log(`PASS ${label}: image loaded from DICOM View (${loads} receiving page load${loads === 1 ? '' : 's'})`);
+        } catch (error) {
+          failures.push(`${label}: ${error.message}`);
+          console.error(`FAIL ${label}: ${error.message}`);
+        }
+      }
+      try {
+        const seconds = await shellHandoff(engine, site);
+        console.log(`PASS ${engine}, shell receiver: Carotid Flow received the series ${seconds.toFixed(1)} s after its page started`);
+      } catch (error) {
+        failures.push(`${engine}, shell receiver: ${error.message}`);
+        console.error(`FAIL ${engine}, shell receiver: ${error.message}`);
+      }
     }
+  } finally {
+    site?.setIsolationHeaders(true);
   }
-  try {
-    const seconds = await shellHandoff(engine);
-    console.log(`PASS ${engine}, shell receiver: Carotid Flow received the series ${seconds.toFixed(1)} s after its page started`);
-  } catch (error) {
-    failures.push(`${engine}, shell receiver: ${error.message}`);
-    console.error(`FAIL ${engine}, shell receiver: ${error.message}`);
+  if (failures.length) {
+    throw new Error(`${failures.length} handoff check(s) failed:\n${failures.join('\n')}`);
   }
 }
-if (failures.length) {
-  console.error(`\n${failures.length} handoff check(s) failed`);
-  process.exit(1);
+
+if (isEntrypoint(import.meta.url)) {
+  const engines = process.argv.slice(2).length ? process.argv.slice(2) : ['chromium', 'firefox', 'webkit'];
+  await runAppHandoff({ engines });
 }

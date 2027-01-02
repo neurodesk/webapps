@@ -8,7 +8,8 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chromium, expect } from '@playwright/test';
+import { expect } from '@playwright/test';
+import { launchChromium } from '../test-utils/browser-launch.mjs';
 import { serveSite } from '../test-utils/serve-site.mjs';
 import { startReferenceServer } from '../test-utils/compute-reference-server.mjs';
 import { readNifti } from '../packages/easy-mp2rage/src/nifti.js';
@@ -171,7 +172,7 @@ for (const b of [...uniSlices, ...inv2Slices, ...saSlices]) {
   mem.insertRemote(Buffer.from(b));
 }
 
-const browser = await chromium.launch();
+const browser = await launchChromium();
 try {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   const errors = [];

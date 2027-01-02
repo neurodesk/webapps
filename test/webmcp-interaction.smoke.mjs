@@ -25,14 +25,12 @@ import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { availableParallelism, tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { chromium } from '@playwright/test';
 import { loadAppsRegistry, repoRoot } from '../scripts/lib/apps-registry.mjs';
 import { parseShardSpec, requireChecked, shardApps, smokeApps } from '../scripts/lib/smoke-apps.mjs';
+import { launchChromium } from '../test-utils/browser-launch.mjs';
 import { serveSite } from '../test-utils/serve-site.mjs';
 import { syntheticNifti } from '../test-utils/nifti-fixture.mjs';
 
-const GPU_ARGS = process.platform === 'linux' ? ['--enable-unsafe-webgpu', '--use-angle=swiftshader', '--use-vulkan=swiftshader', '--disable-vulkan-surface'] : [];
-const FEATURES = `--enable-features=${[...(process.platform === 'linux' ? ['Vulkan'] : []), 'WebMCPTesting'].join(',')}`;
 const REMOVERS = /remove|clear|delete|reset|discard|^\s*[×✕]\s*$/i;
 const APP_SECONDS = Number(process.env.WEBMCP_APP_SECONDS ?? 600);
 const MAX_ACTIONS = Number(process.env.WEBMCP_INTERACTION_MAX ?? 40);
@@ -568,7 +566,7 @@ async function checkApp(browser, app) {
   return { entry, healthy: !timedOut && Boolean(context) && contextClosed && browser.isConnected() };
 }
 
-const launchBrowser = () => chromium.launch({ args: [...GPU_ARGS, FEATURES] });
+const launchBrowser = () => launchChromium({ webgpu: true, features: ['WebMCPTesting'] });
 
 let nextIndex = 0;
 async function runWorker() {
