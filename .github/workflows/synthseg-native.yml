@@ -5,6 +5,7 @@ on:
     types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
     paths:
       - '.github/workflows/synthseg-native.yml'
+      - 'scripts/lib/macos_notarize.py'
       - 'exes/synthseg/**'
       - 'exes/synth-common/**'
       - 'exes/nifti/**'

@@ -7,6 +7,10 @@ on:
       - '.github/workflows/node-cli.yml'
       - '.github/workflows/node-cli-portable.yml'
       - 'exes/node-cli/**'
+      - 'scripts/lib/native_package.py'
+      - 'scripts/lib/macos_notarize.py'
+      - 'scripts/lib/scanner_descriptor.py'
+      - 'scripts/lib/scanner-descriptor-schema.json'
 
 concurrency:
   group: node-cli-${{ github.ref }}

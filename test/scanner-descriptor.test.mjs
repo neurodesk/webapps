@@ -852,3 +852,70 @@ test('openads scanner descriptor expands optional bValue and b0Value flags clean
   assert.ok(bIdx >= 0 && withBArgv[bIdx + 1] === '800', `expected --b-value 800 in ${withBArgv.join(' ')}`);
   assert.ok(b0Idx >= 0 && withBArgv[b0Idx + 1] === '50', `expected --b0-value 50 in ${withBArgv.join(' ')}`);
 });
+
+test('JS and Python scanner descriptor builders and validators stay byte-for-byte identical across all 61 scanner apps', async () => {
+  const specs = [];
+  for (const appId of SCANNER_APPS) {
+    const pkg = JSON.parse(await readFile(join(repoRoot, 'apps', appId, 'package.json'), 'utf8'));
+    const contract = await loadAppContract({ id: appId }, pkg.version);
+    const desc = buildScannerDescriptor({
+      contract,
+      version: pkg.version,
+      target: 'linux-x64',
+      executable: appId,
+      archiveLayout: appId === 'synthsr' ? 'flat' : 'single-top-dir',
+    });
+    specs.push({
+      appId,
+      version: pkg.version,
+      archiveLayout: appId === 'synthsr' ? 'flat' : 'single-top-dir',
+      jsCanonical: canonicalJsonBytes(desc).toString('utf8'),
+    });
+  }
+  const pyJson = execFileSync(
+    'python3',
+    [
+      '-c',
+      `
+import json, pathlib, sys
+sys.path.insert(0, 'scripts/lib')
+import scanner_descriptor as sd
+specs = json.loads(sys.argv[1])
+out = {}
+for item in specs:
+    d = sd.build_scanner_descriptor_from_repo(
+        pathlib.Path('.'),
+        app_id=item['appId'],
+        version=item['version'],
+        target='linux-x64',
+        executable=item['appId'],
+        archive_layout=item['archiveLayout'],
+    )
+    out[item['appId']] = json.dumps(d, sort_keys=True, indent=2, ensure_ascii=False) + '\\n'
+fixture_dir = pathlib.Path('test/fixtures/scanner-descriptor')
+rejected = []
+for bad in ('invalid-traversal.json', 'invalid-placeholder.json', 'invalid-quant-no-ucum.json'):
+    try:
+        sd.validate_scanner_descriptor(json.loads((fixture_dir / bad).read_text(encoding='utf-8')))
+    except ValueError:
+        rejected.append(bad)
+print(json.dumps({'descriptors': out, 'rejected': rejected}))
+`,
+      JSON.stringify(specs.map(({ appId, version, archiveLayout }) => ({ appId, version, archiveLayout }))),
+    ],
+    { cwd: repoRoot, encoding: 'utf8' },
+  );
+  const pyResult = JSON.parse(pyJson);
+  for (const spec of specs) {
+    assert.equal(
+      pyResult.descriptors[spec.appId],
+      spec.jsCanonical,
+      `${spec.appId}: Python and JS scanner descriptors drifted`,
+    );
+  }
+  assert.deepEqual(pyResult.rejected, [
+    'invalid-traversal.json',
+    'invalid-placeholder.json',
+    'invalid-quant-no-ucum.json',
+  ]);
+});

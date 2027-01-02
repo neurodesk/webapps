@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 import { readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
-import { defaultPort, hostedOrigin, startAgentServer } from './server.js';
+import { defaultPort, hostedOrigin, hostedOrigins, startAgentServer } from './server.js';
 
 const usage = `Usage: neurodesk-mcp [--port ${defaultPort}] [--allow-origin <origin>]...
 
 Lets an AI agent on this computer view and control the Neurodesk webapp viewers
-you connect with "Connect an agent". Pages on ${hostedOrigin} and on
+you connect with "Connect an agent". Pages on ${hostedOrigin}, the hosted
+SciGet catalogue sites (${hostedOrigins.length} catalogues in all), and on
 localhost may connect; --allow-origin adds another page origin.`;
 
 const { values } = parseArgs({
@@ -27,7 +28,7 @@ if (!Number.isInteger(port) || port < 0 || port > 65535) {
 }
 
 const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
-const server = startAgentServer({ port, version, allowedOrigins: [hostedOrigin, ...values['allow-origin']] });
+const server = startAgentServer({ port, version, allowedOrigins: [...hostedOrigins, ...values['allow-origin']] });
 try {
   await server.listening;
 } catch (error) {

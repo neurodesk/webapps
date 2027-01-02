@@ -7,20 +7,16 @@ Downloads the reference maps, the slab DWI they were fitted to and the WM select
 Prints NODDI_TOOLBOX_REFERENCE=DEST; prepare_reference.py stages the gate voxels from it.
 """
 
-import hashlib
 import json
 from pathlib import Path
-import shutil
 import sys
-import tempfile
-import urllib.request
 
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[3]
+sys.path.insert(0, str(ROOT / "scripts/lib"))
+import fetch_hf_manifest
 
-def verified(path, entry):
-    if not path.is_file() or path.stat().st_size != entry["bytes"]:
-        return False
-    with path.open("rb") as stream:
-        return hashlib.file_digest(stream, "sha256").hexdigest() == entry["sha256"]
+verified = fetch_hf_manifest.is_verified
 
 
 def main():
@@ -28,19 +24,10 @@ def main():
         raise SystemExit(__doc__)
     destination = Path(sys.argv[1]).resolve()
     destination.mkdir(parents=True, exist_ok=True)
-    manifest = json.loads(Path(__file__).with_name("reference.manifest.json").read_text())
+    manifest = json.loads((HERE / "reference.manifest.json").read_text(encoding="utf-8"))
     for entry in manifest["inputs"] + manifest["files"] + [manifest["wmSelection"]]:
-        path = destination / entry["path"]
-        if verified(path, entry):
-            continue
-        path.parent.mkdir(parents=True, exist_ok=True)
-        with tempfile.TemporaryDirectory(dir=destination, prefix=".download-") as temporary:
-            partial = Path(temporary) / Path(entry["path"]).name
-            with urllib.request.urlopen(entry.get("url", manifest["base"] + entry["path"]), timeout=120) as response, partial.open("wb") as output:
-                shutil.copyfileobj(response, output)
-            if not verified(partial, entry):
-                raise ValueError(f"Size or SHA-256 mismatch: {entry['path']}")
-            partial.replace(path)
+        url = entry.get("url", manifest["base"] + entry["path"])
+        fetch_hf_manifest.download_verified(url, destination / entry["path"], entry, attempts=5, use_tempdir=True)
     print(f"NODDI_TOOLBOX_REFERENCE={destination}")
 
 

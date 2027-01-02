@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { app, BrowserWindow, dialog, net, session, Menu } from 'electron';
-import { appendFile, mkdir } from 'node:fs/promises';
+import { appendFile, mkdir, readFile } from 'node:fs/promises';
 import { join, resolve, basename, isAbsolute } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { canonicalUrl, loadBundle, verifyBundle } from './bundle.js';
@@ -9,7 +9,7 @@ import { mimeType, parseComputeOrigins, startOfflineServer } from './server.js';
 import { createModelResolver } from './models.js';
 import { createAutomationService, loadAutomationContracts } from './automation.js';
 import { generateJob, operationFor } from './contracts.js';
-import { runNativeSynthseg } from './native.js';
+import { discoverNativeExecutables, runNativeTool } from './native.js';
 import { browserDispatcher, runBrowserOperation, watchRendererExit } from './browser-automation.js';
 import { createSourceGrants } from './source-grants.js';
 import { createSourceGranter, parseApprovedSources } from './source-approval.js';
@@ -254,12 +254,33 @@ try {
     }
   };
   if (mcpMode) {
+    let standaloneCatalog = null;
+    try {
+      standaloneCatalog = JSON.parse(await readFile(join(root, 'site/standalone.json'), 'utf8'));
+    } catch (error) {
+      if (error?.code !== 'ENOENT') {
+        throw new Error(`Could not load standalone catalog ${join(root, 'site/standalone.json')}: ${error.message}`);
+      }
+    }
+    const nativeBinaries = await discoverNativeExecutables({
+      env: process.env,
+      standaloneCatalog,
+      onWarning: message => console.error(`native discovery warning: ${message}`),
+    });
     const service = createAutomationService({
       contracts: await loadAutomationContracts(root, bundle),
       outputRoot: argument('--output') || join(app.getPath('userData'), 'runs'),
-      nativeBinary: process.env.NEURODESK_SYNTHSEG_BIN,
+      nativeBinaries,
       async execute(options) {
-        if (options.request.engine === 'native') return runNativeSynthseg({ ...options, contract: options.operation, binary: options.nativeBinary });
+        if (options.request.engine === 'native') {
+          return runNativeTool({
+            ...options,
+            contract: options.operation,
+            binary: options.nativeEntry?.binary ?? options.nativeBinary,
+            descriptor: options.nativeEntry?.descriptor ?? null,
+            catalogVerified: options.nativeEntry?.catalogVerified ?? null,
+          });
+        }
         return executeBrowser(options);
       },
     });

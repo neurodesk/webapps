@@ -1,10 +1,15 @@
-export const SCT_IMAGE = 'vnmd/spinalcordtoolbox_7.3.3@sha256:974f6019415df81465ac03102d27b8a23945155b96a45e7b5f525a3d0d55ab83';
-export const SCT_VERSION = '7.3';
-export const SCT_COMMANDS = ['process_segmentation', 'analyze_lesion'];
+import specData from './analysis-spec.json' with { type: 'json' };
+
+export const SCT_SPEC = Object.freeze(specData);
+export const SCT_IMAGE = specData.image;
+export const SCT_VERSION = specData.version;
+export const SCT_COMMANDS = Object.freeze([...specData.commands]);
+
+const OPTION_BY_NAME = new Map(specData.options.map(opt => [opt.name, opt]));
 
 export function validateSctSpec(spec, partNames) {
     if (!spec || typeof spec !== 'object' || Array.isArray(spec)) throw new Error('spec must be an object');
-    if (spec.tool !== 'sct') throw new Error('tool must be sct');
+    if (spec.tool !== specData.tool) throw new Error(`tool must be ${specData.tool}`);
     if (!SCT_COMMANDS.includes(spec.command)) throw new Error('unknown SCT command');
     const morphometry = spec.command === 'process_segmentation';
     const allowed = morphometry ? ['tool', 'command', 'cord', 'options'] : ['tool', 'command', 'cord', 'lesion', 'options'];
@@ -20,13 +25,14 @@ export function validateSctSpec(spec, partNames) {
     const options = spec.options === undefined ? {} : spec.options;
     if (!options || typeof options !== 'object' || Array.isArray(options)) throw new Error('options must be an object');
     for (const [key, value] of Object.entries(options)) {
-        const valid = morphometry && (
-            (['perSlice', 'angleCorrection'].includes(key) && typeof value === 'boolean') ||
-            (key === 'slices' && validSlices(value))
+        const def = OPTION_BY_NAME.get(key);
+        const valid = morphometry && Boolean(def) && (
+            (def.kind === 'bool' && typeof value === 'boolean') ||
+            (def.kind === 'slices' && validSlices(value))
         );
         if (!valid) throw new Error(`invalid SCT option '${key}'`);
     }
-    return { tool: 'sct', command: spec.command, ...Object.fromEntries(roles.map(role => [role, role])), options: { ...options } };
+    return { tool: specData.tool, command: spec.command, ...Object.fromEntries(roles.map(role => [role, role])), options: { ...options } };
 }
 
 function validSlices(value) {
@@ -43,10 +49,10 @@ export function sctArgv(spec, fileNames = {}, paths = { input: '/job/in', output
     const args = spec.command === 'process_segmentation'
         ? ['sct_process_segmentation', '-i', input('cord'), '-o', `${paths.output}/morphometry.csv`]
         : ['sct_analyze_lesion', '-m', input('lesion'), ...(spec.cord ? ['-s', input('cord')] : []), '-ofolder', paths.output];
-    for (const [key, flag] of [['perSlice', '-perslice'], ['angleCorrection', '-angle-corr'], ['slices', '-z']]) {
-        if (key in spec.options) {
-            const value = spec.options[key];
-            args.push(flag, typeof value === 'boolean' ? (value ? '1' : '0') : value);
+    for (const def of specData.options) {
+        if (def.name in spec.options) {
+            const value = spec.options[def.name];
+            args.push(def.flag, typeof value === 'boolean' ? (value ? '1' : '0') : value);
         }
     }
     return args;

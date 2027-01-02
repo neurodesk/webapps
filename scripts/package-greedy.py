@@ -2,22 +2,18 @@
 """Package Greedy and verify the extracted executable on a generated NIfTI."""
 import argparse
 import gzip
-import hashlib
 import json
 import os
 from pathlib import Path
-import platform
 import shutil
 import struct
 import subprocess
 import sys
-import tarfile
 import tempfile
-import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts/lib'))
-import scanner_descriptor
+import native_package
 import windows_signing
 
 CRATE = ROOT / 'exes/greedy'
@@ -25,8 +21,7 @@ VERSION = json.loads((ROOT / 'apps/greedy/package.json').read_text())['version']
 if os.environ.get('RUNNER_TEMP'):
     tempfile.tempdir = os.environ['RUNNER_TEMP']
 
-TARGETS = {'linux-x64': ('Linux', 'x86_64'), 'windows-x64': ('Windows', 'AMD64'),
-           'macos-arm64': ('Darwin', 'arm64')}
+TARGETS = native_package.TARGET_HOSTS
 
 
 def verify(executable, node_cli=False):
@@ -64,27 +59,11 @@ def verify(executable, node_cli=False):
 
 
 def write_manifest(root, version, target):
-    files = []
-    for path in sorted(root.rglob('*')):
-        if path.is_symlink():
-            raise ValueError(f'greedy archive cannot contain a symlink: {path}')
-        if path.is_file() and path.name != 'manifest.json':
-            relative = path.relative_to(root).as_posix()
-            files.append({
-                'path': relative,
-                'bytes': path.stat().st_size,
-                'sha256': hashlib.sha256(path.read_bytes()).hexdigest(),
-            })
-    manifest = {'schema': 1, 'version': version, 'target': target, 'files': files}
-    (root / 'manifest.json').write_bytes(
-        (json.dumps(manifest, indent=2, sort_keys=True, ensure_ascii=False) + '\n').encode('utf-8')
-    )
+    return native_package.write_manifest(root, version, target)
 
 
 def package(target):
-    expected_os, expected_arch = TARGETS[target]
-    if (platform.system(), platform.machine()) != (expected_os, expected_arch):
-        raise ValueError(f'{target} must be built and tested on {expected_os} {expected_arch}')
+    native_package.assert_native_host(target)
     subprocess.run([sys.executable, str(ROOT / 'scripts/greedy-third-party-notices.py'), '--check'], check=True)
     executable = 'greedy-rs.exe' if target == 'windows-x64' else 'greedy-rs'
     build_env = os.environ.copy()
@@ -101,7 +80,8 @@ def package(target):
         shutil.copy2(CRATE / 'target/release' / executable, stage / executable)
         for filename in ('README.md', 'LICENSE', 'NOTICE', 'THIRD_PARTY_NOTICES.md'):
             shutil.copy2(CRATE / filename, stage / filename)
-        descriptor = scanner_descriptor.build_scanner_descriptor_from_repo(
+        native_package.write_scanner_descriptor(
+            stage,
             ROOT,
             app_id='greedy',
             version=VERSION,
@@ -110,42 +90,32 @@ def package(target):
             archive_layout='single-top-dir',
             notices=['LICENSE', 'NOTICE', 'THIRD_PARTY_NOTICES.md'],
         )
-        if descriptor is not None:
-            (stage / 'scanner.json').write_bytes(
-                (json.dumps(descriptor, indent=2, sort_keys=True, ensure_ascii=False) + '\n').encode('utf-8')
-            )
         if target == 'windows-x64':
             windows_signing.sign_tree(stage, (executable,))
-            write_manifest(stage, VERSION, target)
-            archive = dist / f'{name}.zip'
-            with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED) as bundle:
-                for item in sorted(stage.iterdir()):
-                    bundle.write(item, f'{name}/{item.name}')
-        else:
-            write_manifest(stage, VERSION, target)
-            archive = dist / f'{name}.tar.gz'
-            with tarfile.open(archive, 'w:gz') as bundle:
-                bundle.add(stage, arcname=name)
-        extracted = Path(directory) / 'extracted'
+        write_manifest(stage, VERSION, target)
+        entries = [
+            (f'{name}/{item.name}', item, 0o755 if item.name == executable else 0o644)
+            for item in sorted(stage.iterdir())
+        ]
         if target == 'windows-x64':
-            with zipfile.ZipFile(archive) as bundle:
-                bundle.extractall(extracted)
+            archive = dist / f'{name}.zip'
+            native_package.write_deterministic_zip(archive, entries)
         else:
-            with tarfile.open(archive) as bundle:
-                bundle.extractall(extracted, filter='data')
+            archive = dist / f'{name}.tar.gz'
+            native_package.write_deterministic_tar_gz(archive, entries)
+        extracted = Path(directory) / 'extracted'
+        native_package.safe_extract_archive(archive, extracted)
         if target == 'windows-x64':
             windows_signing.verify_tree(extracted / name, (executable,), native=True)
-        for required_meta in ('scanner.json', 'manifest.json'):
-            if not (extracted / name / required_meta).is_file():
-                raise SystemExit(f'{archive.name}: missing embedded {required_meta}')
-        parsed_descriptor = json.loads((extracted / name / 'scanner.json').read_text(encoding='utf-8'))
-        scanner_descriptor.validate_scanner_descriptor(parsed_descriptor)
+        native_package.verify_manifest(extracted / name, VERSION, target)
+        native_package.verify_scanner_descriptor_file(
+            extracted / name, app_id='greedy', target=target, version=VERSION, executable=executable, required=True
+        )
         report = verify(extracted / name / executable)
         native = ROOT / 'packages/greedy/native' / target
         native.mkdir(parents=True, exist_ok=True)
         shutil.copy2(extracted / name / executable, native / executable)
-    digest = hashlib.sha256(archive.read_bytes()).hexdigest()
-    Path(f'{archive}.sha256').write_text(f'{digest}  {archive.name}\n', encoding='utf-8', newline='\n')
+    _, digest = native_package.write_sha256_file(archive)
     # The Standalone catalog accepts a receipt only when it records the archive's digest and name.
     receipt = report.rstrip('\n') + f'\nsha256: {digest}  {archive.name}\n'
     Path(f'{archive}.validation.txt').write_text(receipt, encoding='utf-8', newline='\n')

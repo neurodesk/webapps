@@ -1,0 +1,98 @@
+{
+  "tool": "nesvor",
+  "label": "NeSVoR",
+  "version": "0.5.0",
+  "image": "vnmd/nesvor_0.5.0@sha256:4a9b346297bd5c10af4047745b6fa82f2912e06c8fecaab615f2adcb32599f64",
+  "simgName": "nesvor_0.5.0_20260722.simg",
+  "simgUrl": "https://neurocontainers.neurodesk.workers.dev/nesvor_0.5.0_20260722.simg",
+  "commands": [
+    "reconstruct"
+  ],
+  "maxStacks": 20,
+  "maxThickness": 20,
+  "maxInferenceBatchSize": 8192,
+  "registrations": [
+    "svort",
+    "svort-only",
+    "svort-stack",
+    "stack",
+    "none"
+  ],
+  "options": [
+    { "name": "outputResolution", "kind": "number", "flag": "--output-resolution", "default": 0.8, "min": 0.3, "max": 3.0 },
+    { "name": "registration", "kind": "choice", "flag": "--registration", "default": "svort" },
+    { "name": "segmentation", "kind": "bool", "flag": "--segmentation", "default": false },
+    { "name": "biasFieldCorrection", "kind": "bool", "flag": "--bias-field-correction", "default": false },
+    { "name": "otsuThresholding", "kind": "bool", "flag": "--otsu-thresholding", "default": false },
+    { "name": "stacksIntersection", "kind": "bool", "flag": "--stacks-intersection", "default": false },
+    { "name": "deformable", "kind": "bool", "flag": "--deformable", "default": false },
+    { "name": "iterations", "kind": "integer", "flag": "--n-iter", "default": 6000, "min": 100, "max": 20000 },
+    { "name": "singlePrecision", "kind": "bool", "flag": "--single-precision", "default": false },
+    { "name": "weightTransformation", "kind": "number", "flag": "--weight-transformation", "default": 0.1, "min": 0.0, "max": 100.0 },
+    { "name": "weightDeform", "kind": "number", "flag": "--weight-deform", "default": 0.1, "min": 0.0, "max": 100.0 },
+    { "name": "weightImage", "kind": "number", "flag": "--weight-image", "default": 1.0, "min": 0.0, "max": 100.0 },
+    { "name": "batchSize", "kind": "integer", "flag": "--batch-size", "default": 4096, "min": 256, "max": 32768 },
+    { "name": "log2HashmapSize", "kind": "integer", "flag": "--log2-hashmap-size", "default": 19, "min": 15, "max": 24 }
+  ],
+  "outputs": [
+    { "name": "volume.nii.gz", "contentType": "application/gzip", "required": true },
+    { "name": "log.txt", "contentType": "text/plain", "required": true }
+  ],
+  "stages": [
+    { "needle": "Data loading starts", "stage": "Loading stacks", "fraction": 0.02 },
+    { "needle": "Segmentation starts", "stage": "Brain masking", "fraction": 0.08 },
+    { "needle": "Bias Field Correction starts", "stage": "Bias field correction", "fraction": 0.15 },
+    { "needle": "Assessment starts", "stage": "Stack assessment", "fraction": 0.2 },
+    { "needle": "Registration starts", "stage": "Motion correction", "fraction": 0.25 },
+    { "needle": "Reconsturction starts", "stage": "Reconstruction", "fraction": 0.4 },
+    { "needle": "Reconstruction starts", "stage": "Reconstruction", "fraction": 0.4 },
+    { "needle": "NeSVoR training starts.", "stage": "Reconstruction", "fraction": 0.4 },
+    { "needle": "Results saving starts", "stage": "Sampling volume", "fraction": 0.92 },
+    { "needle": "finished, overall time", "stage": "Finished", "fraction": 1.0 }
+  ],
+  "presets": [
+    {
+      "id": "fetal-brain",
+      "label": "Fetal brain",
+      "description": "Brain masking, N4 bias correction and SVoRT motion correction, then NeSVoR reconstruction at 0.8 mm.",
+      "overrides": {
+        "registration": "svort",
+        "segmentation": true,
+        "biasFieldCorrection": true
+      }
+    },
+    {
+      "id": "neonatal-brain",
+      "label": "Neonatal brain",
+      "description": "Otsu background removal, N4 bias correction and stack-to-stack motion correction at 0.8 mm. SVoRT is trained on fetal brains only.",
+      "overrides": {
+        "registration": "stack",
+        "otsuThresholding": true,
+        "biasFieldCorrection": true
+      }
+    },
+    {
+      "id": "fetal-body",
+      "label": "Fetal body (deformable)",
+      "description": "Stacks intersection, stack-to-stack registration and deformable NeSVoR at 1.0 mm with the upstream deformable weights.",
+      "overrides": {
+        "outputResolution": 1.0,
+        "registration": "stack",
+        "stacksIntersection": true,
+        "deformable": true,
+        "weightTransformation": 1,
+        "weightDeform": 0.1,
+        "weightImage": 0.1,
+        "singlePrecision": true,
+        "log2HashmapSize": 22,
+        "batchSize": 8192
+      }
+    },
+    {
+      "id": "custom",
+      "label": "Custom",
+      "description": "Keep the current settings and edit any of them.",
+      "overrides": null
+    }
+  ]
+}
