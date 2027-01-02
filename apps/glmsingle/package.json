@@ -1,0 +1,24 @@
+{
+  "name": "glmsingle",
+  "version": "0.0.20270101",
+  "private": true,
+  "type": "module",
+  "license": "BSD-2-Clause AND BSD-3-Clause",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build && node ../../scripts/theme-app-dist.mjs --app glmsingle",
+    "preview": "vite preview",
+    "test": "node --test test/*.test.js && node ../../scripts/check-app-js.mjs .",
+    "test:e2e": "playwright test",
+    "lint": "node ../../scripts/lint.mjs --workspace"
+  },
+  "dependencies": {
+    "@neurodesk/runtime-support": "workspace:*",
+    "@neurodesk/webapp-components": "workspace:*",
+    "@niivue/niivue": "1.0.0-rc.300"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.64.0",
+    "vite": "6.4.6"
+  }
+}
