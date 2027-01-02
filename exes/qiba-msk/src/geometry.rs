@@ -2,9 +2,9 @@
 
 use std::path::{Path, PathBuf};
 
-use ndarray::{Array3, Array4, Ix3, Ix4};
-use nifti::writer::WriterOptions;
-use nifti::{InMemNiftiObject, IntoNdArray, NiftiHeader, NiftiObject, ReaderOptions};
+use ndarray::{Array3, Array4, ShapeBuilder};
+use neurodesk_nifti::affine::{affine_from_mat4, mat4_from_affine, mat4_invert, ras_lps_flip};
+use neurodesk_nifti::volume::{read_3d_f32, read_4d_f32, write_3d_f32, write_3d_u16, Volume3D};
 
 use crate::{QibaError, Result};
 
@@ -61,12 +61,8 @@ impl StackGeometry {
         ras_affine: [[f64; 4]; 4],
         frame_of_reference_uid: String,
     ) -> Result<Self> {
-        let lps_affine = [
-            ras_affine[0].map(|v| -v),
-            ras_affine[1].map(|v| -v),
-            ras_affine[2],
-            [0.0, 0.0, 0.0, 1.0],
-        ];
+        let mut lps_affine = ras_lps_flip(&ras_affine);
+        lps_affine[3] = [0.0, 0.0, 0.0, 1.0];
         Self::from_lps_affine(shape, lps_affine, frame_of_reference_uid)
     }
 
@@ -198,12 +194,9 @@ impl StackGeometry {
     /// 4x4 voxel-to-RAS affine in millimeters (`diag(-1, -1, +1) * lps_affine`).
     #[must_use]
     pub fn voxel_to_ras_affine_mm(&self) -> [[f64; 4]; 4] {
-        [
-            self.lps_affine[0].map(|v| -v),
-            self.lps_affine[1].map(|v| -v),
-            self.lps_affine[2],
-            [0.0, 0.0, 0.0, 1.0],
-        ]
+        let mut ras = ras_lps_flip(&self.lps_affine);
+        ras[3] = [0.0, 0.0, 0.0, 1.0];
+        ras
     }
 
     /// Voxel volume in cubic millimeters.
@@ -242,26 +235,23 @@ pub struct MultiContrastVolume {
 /// # Errors
 /// Returns [`QibaError`] if reading or affine extraction fails.
 pub fn load_nifti_3d(path: &Path, frame_of_reference_uid: String) -> Result<SingleVolume> {
-    let obj: InMemNiftiObject =
-        ReaderOptions::new()
-            .read_file(path)
-            .map_err(|err| QibaError::InvalidAlignment {
-                reason: format!("reading 3D NIfTI '{}': {err}", path.display()),
-            })?;
-    let affine = extract_ras_affine(obj.header())?;
-    let dyn_arr =
-        obj.into_volume()
-            .into_ndarray::<f32>()
-            .map_err(|err| QibaError::DimensionMismatch {
-                reason: format!("decoding 3D NIfTI '{}': {err}", path.display()),
-            })?;
-    let data: Array3<f32> =
-        dyn_arr
-            .into_dimensionality::<Ix3>()
-            .map_err(|err| QibaError::DimensionMismatch {
-                reason: format!("expected 3D NIfTI '{}': {err}", path.display()),
-            })?;
-    let geometry = StackGeometry::from_ras_affine(data.dim(), affine, frame_of_reference_uid)?;
+    let raw = std::fs::read(path).map_err(|err| QibaError::InvalidAlignment {
+        reason: format!("reading 3D NIfTI '{}': {err}", path.display()),
+    })?;
+    let vol = read_3d_f32(&raw).map_err(|err| QibaError::DimensionMismatch {
+        reason: format!("decoding 3D NIfTI '{}': {err}", path.display()),
+    })?;
+    let [nx, ny, nz] = vol.dims;
+    let data = Array3::from_shape_vec((nx, ny, nz).f(), vol.data).map_err(|err| {
+        QibaError::DimensionMismatch {
+            reason: format!("shaping 3D NIfTI '{}': {err}", path.display()),
+        }
+    })?;
+    let geometry = StackGeometry::from_ras_affine(
+        (nx, ny, nz),
+        mat4_from_affine(&vol.affine),
+        frame_of_reference_uid,
+    )?;
     Ok(SingleVolume {
         geometry,
         data,
@@ -276,28 +266,78 @@ pub fn load_nifti_3d(path: &Path, frame_of_reference_uid: String) -> Result<Sing
 /// # Errors
 /// Returns [`QibaError`] if reading or affine extraction fails.
 pub fn load_nifti_4d(path: &Path, frame_of_reference_uid: String) -> Result<MultiContrastVolume> {
-    let obj: InMemNiftiObject =
-        ReaderOptions::new()
-            .read_file(path)
-            .map_err(|err| QibaError::InvalidAlignment {
-                reason: format!("reading 4D NIfTI '{}': {err}", path.display()),
-            })?;
-    let affine = extract_ras_affine(obj.header())?;
-    let dyn_arr =
-        obj.into_volume()
-            .into_ndarray::<f32>()
-            .map_err(|err| QibaError::DimensionMismatch {
-                reason: format!("decoding 4D NIfTI '{}': {err}", path.display()),
-            })?;
-    let data: Array4<f32> =
-        dyn_arr
-            .into_dimensionality::<Ix4>()
-            .map_err(|err| QibaError::DimensionMismatch {
-                reason: format!("expected 4D NIfTI '{}': {err}", path.display()),
-            })?;
-    let (nx, ny, nz, _) = data.dim();
-    let geometry = StackGeometry::from_ras_affine((nx, ny, nz), affine, frame_of_reference_uid)?;
+    let raw = std::fs::read(path).map_err(|err| QibaError::InvalidAlignment {
+        reason: format!("reading 4D NIfTI '{}': {err}", path.display()),
+    })?;
+    let vol = read_4d_f32(&raw).map_err(|err| QibaError::DimensionMismatch {
+        reason: format!("decoding 4D NIfTI '{}': {err}", path.display()),
+    })?;
+    let [nx, ny, nz, nt] = vol.dims;
+    let data = Array4::from_shape_vec((nx, ny, nz, nt).f(), vol.data).map_err(|err| {
+        QibaError::DimensionMismatch {
+            reason: format!("shaping 4D NIfTI '{}': {err}", path.display()),
+        }
+    })?;
+    let geometry = StackGeometry::from_ras_affine(
+        (nx, ny, nz),
+        mat4_from_affine(&vol.affine),
+        frame_of_reference_uid,
+    )?;
     Ok(MultiContrastVolume { geometry, data })
+}
+
+fn is_gz_path(path: &Path) -> bool {
+    path.to_string_lossy().to_ascii_lowercase().ends_with(".gz")
+}
+
+/// Encode a 3D `u16` label volume as NIfTI-1 bytes (gzipped when `compress` is true).
+pub fn encode_nifti_u16(
+    data: &Array3<u16>,
+    geometry: &StackGeometry,
+    compress: bool,
+) -> Result<Vec<u8>> {
+    let (nx, ny, nz) = data.dim();
+    let mut flat = Vec::with_capacity(nx * ny * nz);
+    for z in 0..nz {
+        for y in 0..ny {
+            for x in 0..nx {
+                flat.push(data[(x, y, z)]);
+            }
+        }
+    }
+    let vol = Volume3D {
+        dims: [nx, ny, nz],
+        affine: affine_from_mat4(&geometry.voxel_to_ras_affine_mm()),
+        data: flat,
+    };
+    write_3d_u16(&vol, b"neurodesk-qiba-msk", compress).map_err(|err| QibaError::InvalidAlignment {
+        reason: format!("encoding u16 NIfTI: {err}"),
+    })
+}
+
+/// Encode a 3D `f32` quantitative map as NIfTI-1 bytes (gzipped when `compress` is true).
+pub fn encode_nifti_f32(
+    data: &Array3<f32>,
+    geometry: &StackGeometry,
+    compress: bool,
+) -> Result<Vec<u8>> {
+    let (nx, ny, nz) = data.dim();
+    let mut flat = Vec::with_capacity(nx * ny * nz);
+    for z in 0..nz {
+        for y in 0..ny {
+            for x in 0..nx {
+                flat.push(data[(x, y, z)]);
+            }
+        }
+    }
+    let vol = Volume3D {
+        dims: [nx, ny, nz],
+        affine: affine_from_mat4(&geometry.voxel_to_ras_affine_mm()),
+        data: flat,
+    };
+    write_3d_f32(&vol, b"neurodesk-qiba-msk", compress).map_err(|err| QibaError::InvalidAlignment {
+        reason: format!("encoding f32 NIfTI: {err}"),
+    })
 }
 
 /// Write a 3D `u16` label volume as NIfTI-1 preserving the RAS affine of `geometry`.
@@ -305,13 +345,10 @@ pub fn load_nifti_4d(path: &Path, frame_of_reference_uid: String) -> Result<Mult
 /// # Errors
 /// Returns [`QibaError::InvalidAlignment`] on I/O failure.
 pub fn write_nifti_u16(path: &Path, data: &Array3<u16>, geometry: &StackGeometry) -> Result<()> {
-    let header = build_header_from_geometry(geometry, data.dim());
-    WriterOptions::new(path)
-        .reference_header(&header)
-        .write_nifti(data)
-        .map_err(|err| QibaError::InvalidAlignment {
-            reason: format!("writing u16 NIfTI '{}': {err}", path.display()),
-        })
+    let bytes = encode_nifti_u16(data, geometry, is_gz_path(path))?;
+    std::fs::write(path, bytes).map_err(|err| QibaError::InvalidAlignment {
+        reason: format!("writing u16 NIfTI '{}': {err}", path.display()),
+    })
 }
 
 /// Write a 3D `f32` quantitative map as NIfTI-1 preserving the RAS affine of `geometry`.
@@ -319,57 +356,10 @@ pub fn write_nifti_u16(path: &Path, data: &Array3<u16>, geometry: &StackGeometry
 /// # Errors
 /// Returns [`QibaError::InvalidAlignment`] on I/O failure.
 pub fn write_nifti_f32(path: &Path, data: &Array3<f32>, geometry: &StackGeometry) -> Result<()> {
-    let header = build_header_from_geometry(geometry, data.dim());
-    WriterOptions::new(path)
-        .reference_header(&header)
-        .write_nifti(data)
-        .map_err(|err| QibaError::InvalidAlignment {
-            reason: format!("writing f32 NIfTI '{}': {err}", path.display()),
-        })
-}
-
-fn build_header_from_geometry(
-    geometry: &StackGeometry,
-    dims: (usize, usize, usize),
-) -> NiftiHeader {
-    let ras = geometry.voxel_to_ras_affine_mm();
-    NiftiHeader {
-        dim: [3, dims.0 as u16, dims.1 as u16, dims.2 as u16, 1, 1, 1, 1],
-        pixdim: [
-            1.0,
-            geometry.plane.column_spacing_mm as f32,
-            geometry.plane.row_spacing_mm as f32,
-            geometry.slice_spacing_mm as f32,
-            0.0,
-            0.0,
-            0.0,
-            0.0,
-        ],
-        sform_code: 1,
-        qform_code: 0,
-        srow_x: ras[0].map(|v| v as f32),
-        srow_y: ras[1].map(|v| v as f32),
-        srow_z: ras[2].map(|v| v as f32),
-        ..NiftiHeader::default()
-    }
-}
-
-fn extract_ras_affine(hdr: &NiftiHeader) -> Result<[[f64; 4]; 4]> {
-    if hdr.sform_code > 0 {
-        return Ok([
-            hdr.srow_x.map(f64::from),
-            hdr.srow_y.map(f64::from),
-            hdr.srow_z.map(f64::from),
-            [0.0, 0.0, 0.0, 1.0],
-        ]);
-    }
-    let m = hdr.affine();
-    Ok([
-        [m[(0, 0)], m[(0, 1)], m[(0, 2)], m[(0, 3)]],
-        [m[(1, 0)], m[(1, 1)], m[(1, 2)], m[(1, 3)]],
-        [m[(2, 0)], m[(2, 1)], m[(2, 2)], m[(2, 3)]],
-        [0.0, 0.0, 0.0, 1.0],
-    ])
+    let bytes = encode_nifti_f32(data, geometry, is_gz_path(path))?;
+    std::fs::write(path, bytes).map_err(|err| QibaError::InvalidAlignment {
+        reason: format!("writing f32 NIfTI '{}': {err}", path.display()),
+    })
 }
 
 fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
@@ -387,47 +377,5 @@ fn norm(v: [f64; 3]) -> f64 {
 /// Invert a 4x4 matrix via Gauss-Jordan elimination with partial pivoting.
 #[must_use]
 pub fn invert_4x4(m: [[f64; 4]; 4]) -> Option<[[f64; 4]; 4]> {
-    let mut a = [[0.0_f64; 8]; 4];
-    for r in 0..4 {
-        for c in 0..4 {
-            a[r][c] = m[r][c];
-            a[r][c + 4] = if r == c { 1.0 } else { 0.0 };
-        }
-    }
-    for col in 0..4 {
-        let mut pivot_row = col;
-        let mut max_val = a[col][col].abs();
-        for (r, row) in a.iter().enumerate().skip(col + 1) {
-            let v = row[col].abs();
-            if v > max_val {
-                max_val = v;
-                pivot_row = r;
-            }
-        }
-        if !max_val.is_finite() || max_val < 1e-12 {
-            return None;
-        }
-        if pivot_row != col {
-            a.swap(pivot_row, col);
-        }
-        let diag = a[col][col];
-        for cell in &mut a[col] {
-            *cell /= diag;
-        }
-        for r in 0..4 {
-            if r != col {
-                let factor = a[r][col];
-                for c in 0..8 {
-                    a[r][c] -= factor * a[col][c];
-                }
-            }
-        }
-    }
-    let mut inv = [[0.0_f64; 4]; 4];
-    for r in 0..4 {
-        for c in 0..4 {
-            inv[r][c] = a[r][c + 4];
-        }
-    }
-    Some(inv)
+    mat4_invert(&m)
 }

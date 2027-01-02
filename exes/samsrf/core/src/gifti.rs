@@ -1,4 +1,4 @@
-//! GIFTI reader and writer.
+//! GIFTI reader and writer, backed by `neurodesk-gifti`.
 //!
 //! Reads every encoding (`ASCII`, `Base64Binary`, `GZipBase64Binary`, both zlib and gzip
 //! framing; `ExternalFileBinary` is refused), `NIFTI_TYPE_FLOAT32`, `INT32` and `UINT8`,
@@ -9,9 +9,6 @@
 use crate::error::{Error, Result};
 use crate::surface::{Faces, Surface};
 use crate::timeseries::RawRun;
-use base64::engine::general_purpose::{GeneralPurpose, GeneralPurposeConfig};
-use base64::engine::DecodePaddingMode;
-use base64::Engine;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DataType {
@@ -39,12 +36,45 @@ fn format_error(message: impl Into<String>) -> Error {
     Error::format("GIFTI", message)
 }
 
+fn in_array(index: usize, error: Error) -> Error {
+    match error {
+        Error::Format { format, message } => Error::Format {
+            format,
+            message: format!("DataArray {index}: {message}"),
+        },
+        other => other,
+    }
+}
+
+fn map_data_type(dt: neurodesk_gifti::DataType) -> Result<DataType> {
+    match dt {
+        neurodesk_gifti::DataType::Float32 => Ok(DataType::Float32),
+        neurodesk_gifti::DataType::Int32 => Ok(DataType::Int32),
+        neurodesk_gifti::DataType::Uint8 => Ok(DataType::Uint8),
+        neurodesk_gifti::DataType::Int16 => Err(format_error("unsupported DataType NIFTI_TYPE_INT16")),
+    }
+}
+
 /// Parses a whole GIFTI file.
 pub fn read(bytes: &[u8]) -> Result<Gifti> {
-    let arrays = scan(bytes)?
+    let raw_arrays = neurodesk_gifti::scan(bytes).map_err(format_error)?;
+    let arrays = raw_arrays
         .iter()
         .enumerate()
-        .map(|(index, raw)| decode(raw).map_err(|error| in_array(index, error)))
+        .map(|(index, raw)| {
+            let header = neurodesk_gifti::ArrayHeader::parse(raw.attributes)
+                .map_err(|e| in_array(index, format_error(e)))?;
+            let data_type = map_data_type(header.data_type).map_err(|e| in_array(index, e))?;
+            let data = header
+                .decode_f64(raw.data)
+                .map_err(|e| in_array(index, format_error(e)))?;
+            Ok(DataArray {
+                intent: header.intent,
+                data_type,
+                dims: header.dims,
+                data,
+            })
+        })
         .collect::<Result<Vec<DataArray>>>()?;
     Ok(Gifti { arrays })
 }
@@ -57,12 +87,17 @@ pub fn read(bytes: &[u8]) -> Result<Gifti> {
 /// A 2-D array counts as one volume per column (`vertices x volumes`), as SPM's
 /// `gifti(...).cdata` presents it, so a run stored as one matrix reads the same.
 pub fn read_run(bytes: &[u8]) -> Result<RawRun> {
-    let raws = scan(bytes)?;
+    let raws = neurodesk_gifti::scan(bytes).map_err(format_error)?;
     let headers = raws
         .iter()
         .enumerate()
-        .map(|(index, raw)| Header::parse(raw.attributes).map_err(|error| in_array(index, error)))
-        .collect::<Result<Vec<Header>>>()?;
+        .map(|(index, raw)| {
+            let header = neurodesk_gifti::ArrayHeader::parse(raw.attributes)
+                .map_err(|e| in_array(index, format_error(e)))?;
+            map_data_type(header.data_type).map_err(|e| in_array(index, e))?;
+            Ok(header)
+        })
+        .collect::<Result<Vec<neurodesk_gifti::ArrayHeader>>>()?;
     let Some(first) = headers.first() else {
         return Err(format_error("file has no DataArray"));
     };
@@ -83,7 +118,9 @@ pub fn read_run(bytes: &[u8]) -> Result<RawRun> {
     let mut data = vec![0f32; vertices * volumes];
     let mut volume = 0;
     for (index, (raw, header)) in raws.iter().zip(&headers).enumerate() {
-        let values = header.values(raw.data).map_err(|error| in_array(index, error))?;
+        let values = header
+            .decode_f64(raw.data)
+            .map_err(|e| in_array(index, format_error(e)))?;
         for column in values.chunks_exact(vertices) {
             for (vertex, value) in column.iter().enumerate() {
                 data[vertex * volumes + volume] = *value as f32;
@@ -91,7 +128,11 @@ pub fn read_run(bytes: &[u8]) -> Result<RawRun> {
             volume += 1;
         }
     }
-    Ok(RawRun { volumes, vertices, data })
+    Ok(RawRun {
+        volumes,
+        vertices,
+        data,
+    })
 }
 
 /// Reads a mesh: the `NIFTI_INTENT_POINTSET` and `NIFTI_INTENT_TRIANGLE` arrays.
@@ -123,13 +164,19 @@ pub fn read_surface(bytes: &[u8]) -> Result<Surface> {
             Ok(indices)
         })
         .collect::<Result<Vec<[u32; 3]>>>()?;
-    Ok(Surface { vertices, faces: Faces::Triangles(faces) })
+    Ok(Surface {
+        vertices,
+        faces: Faces::Triangles(faces),
+    })
 }
 
 /// Rows of an `n x 3` array stored column-major.
 fn columns3(array: &DataArray, intent: &str) -> Result<Vec<[f64; 3]>> {
     if array.dims.len() != 2 || array.dims[1] != 3 {
-        return Err(format_error(format!("{intent} array must be n x 3, not {:?}", array.dims)));
+        return Err(format_error(format!(
+            "{intent} array must be n x 3, not {:?}",
+            array.dims
+        )));
     }
     let rows = array.dims[0];
     Ok((0..rows)
@@ -141,391 +188,20 @@ fn columns3(array: &DataArray, intent: &str) -> Result<Vec<[f64; 3]>> {
 /// base64, `RowMajorOrder`). A NaN is written as MATLAB's single NaN, `0xFFC00000`
 /// (`mapset::MATLAB_NAN` in single), which a float cast need not preserve.
 pub fn write_map(values: &[f64]) -> Vec<u8> {
-    let single = |value: f64| if value.is_nan() { f32::from_bits(0xFFC0_0000) } else { value as f32 };
-    let raw: Vec<u8> = values.iter().flat_map(|value| single(*value).to_le_bytes()).collect();
-    let compressed = miniz_oxide::deflate::compress_to_vec_zlib(&raw, 6);
-    let encoded = base64::engine::general_purpose::STANDARD.encode(compressed);
-    let count = values.len();
-    let mut xml = String::with_capacity(encoded.len() + 1024);
-    xml.push_str("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
-    xml.push_str("<!DOCTYPE GIFTI SYSTEM \"http://www.nitrc.org/frs/download.php/115/gifti.dtd\">\n");
-    xml.push_str("<GIFTI Version=\"1.0\"  NumberOfDataArrays=\"1\">\n");
-    xml.push_str("   <MetaData/>\n");
-    xml.push_str("   <LabelTable/>\n");
-    xml.push_str("   <DataArray Intent=\"NIFTI_INTENT_NONE\"\n");
-    xml.push_str("              DataType=\"NIFTI_TYPE_FLOAT32\"\n");
-    xml.push_str("              ArrayIndexingOrder=\"RowMajorOrder\"\n");
-    xml.push_str("              Dimensionality=\"1\"\n");
-    xml.push_str(&format!("              Dim0=\"{count}\"\n"));
-    xml.push_str("              Encoding=\"GZipBase64Binary\"\n");
-    xml.push_str("              Endian=\"LittleEndian\"\n");
-    xml.push_str("              ExternalFileName=\"\"\n");
-    xml.push_str("              ExternalFileOffset=\"\">\n");
-    xml.push_str("      <MetaData/>\n");
-    xml.push_str("      <Data>");
-    xml.push_str(&encoded);
-    xml.push_str("</Data>\n");
-    xml.push_str("   </DataArray>\n");
-    xml.push_str("</GIFTI>\n");
-    xml.into_bytes()
-}
-
-fn in_array(index: usize, error: Error) -> Error {
-    match error {
-        Error::Format { format, message } => Error::Format { format, message: format!("DataArray {index}: {message}") },
-        other => other,
-    }
-}
-
-/// A `<DataArray>` before decoding: its attribute text and the raw `<Data>` content.
-struct RawArray<'a> {
-    attributes: &'a [u8],
-    data: &'a [u8],
-}
-
-fn find(haystack: &[u8], from: usize, needle: &[u8]) -> Option<usize> {
-    haystack
-        .get(from..)?
-        .windows(needle.len())
-        .position(|window| window == needle)
-        .map(|position| position + from)
-}
-
-/// The index just past the `>` closing the tag that starts at `start`, honouring quotes.
-fn tag_end(bytes: &[u8], start: usize) -> Result<usize> {
-    let mut quote = None;
-    for (offset, byte) in bytes[start..].iter().enumerate() {
-        match (quote, *byte) {
-            (None, b'"' | b'\'') => quote = Some(*byte),
-            (Some(open), _) if *byte == open => quote = None,
-            (None, b'>') => return Ok(start + offset + 1),
-            _ => {}
-        }
-    }
-    Err(format_error(format!("tag at byte {start} is never closed")))
-}
-
-/// Skips a comment, CDATA section, processing instruction or declaration at `start`,
-/// returning the index after it, or `None` when `start` opens an element tag.
-fn skip_markup(bytes: &[u8], start: usize) -> Result<Option<usize>> {
-    let rest = &bytes[start..];
-    let terminator: &[u8] = if rest.starts_with(b"<!--") {
-        b"-->"
-    } else if rest.starts_with(b"<![CDATA[") {
-        b"]]>"
-    } else if rest.starts_with(b"<?") {
-        b"?>"
-    } else if rest.starts_with(b"<!") {
-        b">"
-    } else {
-        return Ok(None);
-    };
-    let end = find(bytes, start + 2, terminator).ok_or_else(|| format_error(format!("markup at byte {start} is never closed")))?;
-    Ok(Some(end + terminator.len()))
-}
-
-/// Finds every DataArray's attributes and data text without decoding anything.
-fn scan(bytes: &[u8]) -> Result<Vec<RawArray<'_>>> {
-    let mut arrays = Vec::new();
-    let mut open: Option<(&[u8], &[u8])> = None;
-    let mut position = 0;
-    while let Some(start) = find(bytes, position, b"<") {
-        if let Some(next) = skip_markup(bytes, start)? {
-            position = next;
-            continue;
-        }
-        let end = tag_end(bytes, start)?;
-        let inner = &bytes[start + 1..end - 1];
-        let closing = usize::from(inner.starts_with(b"/"));
-        let name_length = inner[closing..]
-            .iter()
-            .position(|byte| byte.is_ascii_whitespace() || *byte == b'/')
-            .map_or(inner.len(), |length| length + closing);
-        let name = &inner[..name_length];
-        let self_closing = inner.ends_with(b"/");
-        position = end;
-        match name {
-            b"DataArray" => {
-                let attributes = &inner[name_length..inner.len() - usize::from(self_closing)];
-                if self_closing {
-                    arrays.push(RawArray { attributes, data: &[] });
-                } else {
-                    open = Some((attributes, &[]));
-                }
-            }
-            b"Data" => {
-                let Some((attributes, _)) = open else {
-                    return Err(format_error(format!("<Data> at byte {start} is outside a DataArray")));
-                };
-                if self_closing {
-                    open = Some((attributes, &[]));
-                    continue;
-                }
-                let close = data_end(bytes, end)?;
-                open = Some((attributes, &bytes[end..close]));
-                position = close;
-            }
-            b"/DataArray" => {
-                let (attributes, data) = open.take().ok_or_else(|| format_error(format!("</DataArray> at byte {start} closes nothing")))?;
-                arrays.push(RawArray { attributes, data });
-            }
-            _ => {}
-        }
-    }
-    if open.is_some() {
-        return Err(format_error("a DataArray is never closed"));
-    }
-    Ok(arrays)
-}
-
-/// Where the `<Data>` text that starts at `start` ends, skipping CDATA sections.
-fn data_end(bytes: &[u8], start: usize) -> Result<usize> {
-    let mut position = start;
-    loop {
-        let lt = find(bytes, position, b"<").ok_or_else(|| format_error("<Data> is never closed"))?;
-        if bytes[lt..].starts_with(b"</Data") {
-            return Ok(lt);
-        }
-        position = skip_markup(bytes, lt)?.ok_or_else(|| format_error(format!("unexpected tag inside <Data> at byte {lt}")))?;
-    }
-}
-
-/// Attribute `name="value"` pairs, in any order.
-fn attributes(text: &[u8]) -> Result<Vec<(&str, &str)>> {
-    let text = std::str::from_utf8(text).map_err(|_| format_error("DataArray attributes are not UTF-8"))?;
-    let mut pairs = Vec::new();
-    let mut rest = text.trim_start();
-    while !rest.is_empty() {
-        let equals = rest.find('=').ok_or_else(|| format_error(format!("attribute without a value near {rest:.40}")))?;
-        let name = rest[..equals].trim();
-        let after = rest[equals + 1..].trim_start();
-        let quote = after.chars().next().filter(|c| *c == '"' || *c == '\'');
-        let quote = quote.ok_or_else(|| format_error(format!("attribute {name} has an unquoted value")))?;
-        let close = after[1..].find(quote).ok_or_else(|| format_error(format!("attribute {name} is never closed")))?;
-        pairs.push((name, &after[1..close + 1]));
-        rest = after[close + 2..].trim_start();
-    }
-    Ok(pairs)
-}
-
-#[derive(Clone, Copy, PartialEq)]
-enum Encoding {
-    Ascii,
-    Base64,
-    GzipBase64,
-}
-
-/// What the attributes say about a DataArray's storage.
-struct Header {
-    intent: String,
-    data_type: DataType,
-    dims: Vec<usize>,
-    encoding: Encoding,
-    big_endian: bool,
-    row_major: bool,
-}
-
-impl Header {
-    fn parse(text: &[u8]) -> Result<Self> {
-        let pairs = attributes(text)?;
-        let get = |name: &str| pairs.iter().find(|(key, _)| *key == name).map(|(_, value)| *value);
-        let require = |name: &str| get(name).ok_or_else(|| format_error(format!("missing attribute {name}")));
-        let data_type = match require("DataType")? {
-            "NIFTI_TYPE_FLOAT32" => DataType::Float32,
-            "NIFTI_TYPE_INT32" => DataType::Int32,
-            "NIFTI_TYPE_UINT8" => DataType::Uint8,
-            other => return Err(format_error(format!("unsupported DataType {other}"))),
-        };
-        let encoding = match require("Encoding")? {
-            "ASCII" => Encoding::Ascii,
-            "Base64Binary" => Encoding::Base64,
-            "GZipBase64Binary" => Encoding::GzipBase64,
-            "ExternalFileBinary" => return Err(format_error("ExternalFileBinary data is not supported; save the data inside the GIFTI file")),
-            other => return Err(format_error(format!("unknown Encoding {other}"))),
-        };
-        let big_endian = match get("Endian").unwrap_or("LittleEndian") {
-            "LittleEndian" => false,
-            "BigEndian" => true,
-            other => return Err(format_error(format!("unknown Endian {other}"))),
-        };
-        let row_major = match get("ArrayIndexingOrder").unwrap_or("RowMajorOrder") {
-            "RowMajorOrder" => true,
-            "ColumnMajorOrder" => false,
-            other => return Err(format_error(format!("unknown ArrayIndexingOrder {other}"))),
-        };
-        let dimensionality: usize = parse_count(require("Dimensionality")?, "Dimensionality")?;
-        if dimensionality == 0 {
-            return Err(format_error("Dimensionality is 0"));
-        }
-        let dims = (0..dimensionality)
-            .map(|axis| {
-                let name = format!("Dim{axis}");
-                parse_count(require(&name)?, &name)
-            })
-            .collect::<Result<Vec<usize>>>()?;
-        let intent = get("Intent").unwrap_or("NIFTI_INTENT_NONE").to_string();
-        Ok(Self { intent, data_type, dims, encoding, big_endian, row_major })
-    }
-
-    fn count(&self) -> usize {
-        self.dims.iter().product()
-    }
-
-    /// Decodes the `<Data>` text to f64 in column-major order.
-    fn values(&self, text: &[u8]) -> Result<Vec<f64>> {
-        let text = strip_cdata(text);
-        let values = match self.encoding {
-            Encoding::Ascii => ascii_values(text)?,
-            Encoding::Base64 => self.binary_values(&base64_bytes(text)?)?,
-            Encoding::GzipBase64 => {
-                let limit = self.count() * self.width();
-                self.binary_values(&inflate(&base64_bytes(text)?, limit).map_err(format_error)?)?
-            }
-        };
-        if values.len() != self.count() {
-            return Err(format_error(format!("{} values for dimensions {:?}", values.len(), self.dims)));
-        }
-        if self.row_major && self.dims.len() > 1 {
-            return Ok(row_to_column_major(&values, &self.dims));
-        }
-        Ok(values)
-    }
-
-    fn width(&self) -> usize {
-        match self.data_type {
-            DataType::Float32 | DataType::Int32 => 4,
-            DataType::Uint8 => 1,
-        }
-    }
-
-    fn binary_values(&self, bytes: &[u8]) -> Result<Vec<f64>> {
-        let width = self.width();
-        if bytes.len() != self.count() * width {
-            return Err(format_error(format!(
-                "{} data bytes for dimensions {:?} of {width}-byte values",
-                bytes.len(),
-                self.dims
-            )));
-        }
-        let words = bytes.as_chunks::<4>().0.iter().map(|raw| {
-            if self.big_endian {
-                u32::from_be_bytes(*raw)
-            } else {
-                u32::from_le_bytes(*raw)
-            }
-        });
-        Ok(match self.data_type {
-            DataType::Float32 => words.map(|word| f32::from_bits(word) as f64).collect(),
-            DataType::Int32 => words.map(|word| word as i32 as f64).collect(),
-            DataType::Uint8 => bytes.iter().map(|byte| *byte as f64).collect(),
-        })
-    }
-}
-
-fn decode(raw: &RawArray<'_>) -> Result<DataArray> {
-    let header = Header::parse(raw.attributes)?;
-    let data = header.values(raw.data)?;
-    Ok(DataArray { intent: header.intent, data_type: header.data_type, dims: header.dims, data })
-}
-
-fn parse_count(text: &str, name: &str) -> Result<usize> {
-    text.trim()
-        .parse()
-        .map_err(|_| format_error(format!("{name}=\"{text}\" is not a non-negative integer")))
-}
-
-fn strip_cdata(text: &[u8]) -> &[u8] {
-    let trimmed = text.trim_ascii();
-    trimmed
-        .strip_prefix(b"<![CDATA[")
-        .and_then(|inner| inner.strip_suffix(b"]]>"))
-        .unwrap_or(trimmed)
-}
-
-fn ascii_values(text: &[u8]) -> Result<Vec<f64>> {
-    let text = std::str::from_utf8(text).map_err(|_| format_error("ASCII data is not UTF-8"))?;
-    text.split_ascii_whitespace()
-        .map(|token| token.parse::<f64>().map_err(|_| format_error(format!("ASCII value {token:.40} is not a number"))))
-        .collect()
-}
-
-fn base64_bytes(text: &[u8]) -> Result<Vec<u8>> {
-    const ENGINE: GeneralPurpose = GeneralPurpose::new(
-        &base64::alphabet::STANDARD,
-        GeneralPurposeConfig::new().with_decode_padding_mode(DecodePaddingMode::Indifferent),
-    );
-    let compact: Vec<u8> = text.iter().copied().filter(|byte| !byte.is_ascii_whitespace()).collect();
-    ENGINE
-        .decode(compact)
-        .map_err(|error| format_error(format!("invalid base64 data: {error}")))
+    neurodesk_gifti::write_map(values)
 }
 
 /// Inflates zlib or gzip framing (detected by the gzip magic `1f 8b`), refusing output
 /// longer than `limit` bytes.
 pub(crate) fn inflate(bytes: &[u8], limit: usize) -> std::result::Result<Vec<u8>, String> {
-    let inflated = if bytes.starts_with(&[0x1f, 0x8b]) {
-        miniz_oxide::inflate::decompress_to_vec_with_limit(gzip_body(bytes)?, limit)
-    } else {
-        miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(bytes, limit)
-    };
-    inflated.map_err(|error| format!("compressed data does not inflate: {error}"))
-}
-
-/// The raw deflate stream inside a gzip member (RFC 1952 header fields skipped).
-fn gzip_body(bytes: &[u8]) -> std::result::Result<&[u8], String> {
-    const FHCRC: u8 = 0x02;
-    const FEXTRA: u8 = 0x04;
-    const FNAME: u8 = 0x08;
-    const FCOMMENT: u8 = 0x10;
-    let truncated = || "gzip header is truncated".to_string();
-    if bytes.len() < 10 || bytes[2] != 8 {
-        return Err("gzip data does not use deflate".to_string());
-    }
-    let flags = bytes[3];
-    let mut position = 10;
-    if flags & FEXTRA != 0 {
-        let length = bytes.get(position..position + 2).ok_or_else(truncated)?;
-        position += 2 + u16::from_le_bytes([length[0], length[1]]) as usize;
-    }
-    for flag in [FNAME, FCOMMENT] {
-        if flags & flag != 0 {
-            let nul = bytes.get(position..).and_then(|rest| rest.iter().position(|byte| *byte == 0)).ok_or_else(truncated)?;
-            position += nul + 1;
-        }
-    }
-    if flags & FHCRC != 0 {
-        position += 2;
-    }
-    bytes.get(position..).ok_or_else(truncated)
-}
-
-/// Reorders values stored with the last index fastest into MATLAB's first-index-fastest order.
-fn row_to_column_major(values: &[f64], dims: &[usize]) -> Vec<f64> {
-    let mut column_major = vec![0.0; values.len()];
-    let mut index = vec![0usize; dims.len()];
-    for value in values {
-        let mut target = 0;
-        let mut stride = 1;
-        for (axis, extent) in dims.iter().enumerate() {
-            target += index[axis] * stride;
-            stride *= extent;
-        }
-        column_major[target] = *value;
-        for axis in (0..dims.len()).rev() {
-            index[axis] += 1;
-            if index[axis] < dims[axis] {
-                break;
-            }
-            index[axis] = 0;
-        }
-    }
-    column_major
+    neurodesk_gifti::inflate(bytes, limit)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use base64::engine::general_purpose::STANDARD;
+    use base64::Engine as _;
 
     fn document(arrays: &[String]) -> Vec<u8> {
         let mut xml = String::from("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE GIFTI SYSTEM \"gifti.dtd\">\n");

@@ -11,6 +11,10 @@ name = "pepolar"
 path = "src/main.rs"
 
 [dependencies]
+dwi-common = { path = "../common" }
 dwi-pe-field = { path = "../pe-field" }
-flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
+neurodesk-nifti = { path = "../../nifti", features = ["gzip-zlib-rs"] }
 rayon = "1"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+neurodesk-native-publish = { path = "../../native-publish" }

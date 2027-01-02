@@ -1,8 +1,5 @@
 // Parity with the pinned Python/JS contract (fixtures) and with saved goldens (real volumes).
-#[path = "../src/nifti.rs"]
-mod nifti;
-#[path = "../src/volume.rs"]
-mod volume;
+use synthsr_core::{nifti, volume};
 
 use std::{
     fs,

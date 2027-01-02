@@ -7,8 +7,7 @@ repository.workspace = true
 description = "Clean-room Rust implementation of HippUnfold v2.4.1 volume, surface, Laplace-Beltrami, unfolding and subfield geometry stages"
 
 [dependencies]
-base64 = "0.22"
-flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
-neurodesk-nifti = { path = "../../nifti" }
+neurodesk-gifti = { path = "../../gifti" }
+neurodesk-nifti = { path = "../../nifti", features = ["gzip"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

@@ -62,8 +62,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "neurodesk-native-publish"
+version = "0.1.0"
+
+[[package]]
 name = "neurodesk-nifti"
 version = "0.1.0"
+dependencies = [
+ "flate2",
+]
 
 [[package]]
 name = "num-complex"
@@ -137,7 +144,7 @@ dependencies = [
 name = "sdc"
 version = "0.1.0"
 dependencies = [
- "flate2",
+ "neurodesk-native-publish",
  "neurodesk-nifti",
  "sdc-core",
  "serde_json",

@@ -1,89 +1,10 @@
-use flate2::read::GzDecoder;
-use flate2::write::GzEncoder;
-use flate2::Compression;
+use neurodesk_nifti::affine::{
+    affine_from_mat4, column_spacing_mat4, det3_mat4, mat4_from_affine, MAT4_IDENTITY,
+};
+use neurodesk_nifti::volume::{resolve_ras_affine, HeaderSpec, QformMode, ScalarType};
 use neurodesk_nifti::Nifti1Header;
-use std::io::{Read, Write};
 
-fn sform_to_affine(srow: &[[f32; 4]; 3]) -> Mat4 {
-    [
-        [srow[0][0] as f64, srow[0][1] as f64, srow[0][2] as f64, srow[0][3] as f64],
-        [srow[1][0] as f64, srow[1][1] as f64, srow[1][2] as f64, srow[1][3] as f64],
-        [srow[2][0] as f64, srow[2][1] as f64, srow[2][2] as f64, srow[2][3] as f64],
-        [0.0, 0.0, 0.0, 1.0],
-    ]
-}
-
-fn qform_to_affine(qfac: f32, pixdim: [f32; 3], quat: [f32; 3], qoffset: [f32; 3]) -> Mat4 {
-    let b = quat[0] as f64;
-    let c = quat[1] as f64;
-    let d = quat[2] as f64;
-    let a = (1.0 - (b * b + c * c + d * d)).max(0.0).sqrt();
-    let r = [
-        [a * a + b * b - c * c - d * d, 2.0 * (b * c - a * d), 2.0 * (b * d + a * c)],
-        [2.0 * (b * c + a * d), a * a + c * c - b * b - d * d, 2.0 * (c * d - a * b)],
-        [2.0 * (b * d - a * c), 2.0 * (c * d + a * b), a * a + d * d - b * b - c * c],
-    ];
-    let q = if qfac < 0.0 { -1.0 } else { 1.0 };
-    let sx = pixdim[0] as f64;
-    let sy = pixdim[1] as f64;
-    let sz = (pixdim[2] as f64) * q;
-    [
-        [r[0][0] * sx, r[0][1] * sy, r[0][2] * sz, qoffset[0] as f64],
-        [r[1][0] * sx, r[1][1] * sy, r[1][2] * sz, qoffset[1] as f64],
-        [r[2][0] * sx, r[2][1] * sy, r[2][2] * sz, qoffset[2] as f64],
-        [0.0, 0.0, 0.0, 1.0],
-    ]
-}
-
-fn quaternion_from_mat3(m: &[[f64; 3]; 3]) -> (f64, [f64; 3], [f64; 3]) {
-    let mut sx = (m[0][0] * m[0][0] + m[1][0] * m[1][0] + m[2][0] * m[2][0]).sqrt();
-    let mut sy = (m[0][1] * m[0][1] + m[1][1] * m[1][1] + m[2][1] * m[2][1]).sqrt();
-    let mut sz = (m[0][2] * m[0][2] + m[1][2] * m[1][2] + m[2][2] * m[2][2]).sqrt();
-    if sx == 0.0 { sx = 1.0; }
-    if sy == 0.0 { sy = 1.0; }
-    if sz == 0.0 { sz = 1.0; }
-    let mut r = [
-        [m[0][0] / sx, m[0][1] / sy, m[0][2] / sz],
-        [m[1][0] / sx, m[1][1] / sy, m[1][2] / sz],
-        [m[2][0] / sx, m[2][1] / sy, m[2][2] / sz],
-    ];
-    let det = r[0][0] * (r[1][1] * r[2][2] - r[1][2] * r[2][1])
-        - r[0][1] * (r[1][0] * r[2][2] - r[1][2] * r[2][0])
-        + r[0][2] * (r[1][0] * r[2][1] - r[1][1] * r[2][0]);
-    let qfac = if det < 0.0 {
-        r[0][2] = -r[0][2];
-        r[1][2] = -r[1][2];
-        r[2][2] = -r[2][2];
-        -1.0
-    } else {
-        1.0
-    };
-    let tr = r[0][0] + r[1][1] + r[2][2];
-    let (mut a, mut b, mut c, mut d) = if tr > 0.0 {
-        let s = (tr + 1.0).sqrt() * 2.0;
-        (0.25 * s, (r[2][1] - r[1][2]) / s, (r[0][2] - r[2][0]) / s, (r[1][0] - r[0][1]) / s)
-    } else if r[0][0] > r[1][1] && r[0][0] > r[2][2] {
-        let s = (1.0 + r[0][0] - r[1][1] - r[2][2]).max(0.0).sqrt() * 2.0;
-        ((r[2][1] - r[1][2]) / s, 0.25 * s, (r[0][1] + r[1][0]) / s, (r[0][2] + r[2][0]) / s)
-    } else if r[1][1] > r[2][2] {
-        let s = (1.0 + r[1][1] - r[0][0] - r[2][2]).max(0.0).sqrt() * 2.0;
-        ((r[0][2] - r[2][0]) / s, (r[0][1] + r[1][0]) / s, 0.25 * s, (r[1][2] + r[2][1]) / s)
-    } else {
-        let s = (1.0 + r[2][2] - r[0][0] - r[1][1]).max(0.0).sqrt() * 2.0;
-        ((r[1][0] - r[0][1]) / s, (r[0][2] + r[2][0]) / s, (r[1][2] + r[2][1]) / s, 0.25 * s)
-    };
-    if a < 0.0 {
-        a = -a;
-        b = -b;
-        c = -c;
-        d = -d;
-    }
-    let _ = a;
-    (qfac, [sx, sy, sz], [b, c, d])
-}
-
-/// 4x4 row-major affine matrix (voxel i,j,k -> scanner RAS x,y,z in mm).
-pub type Mat4 = [[f64; 4]; 4];
+pub use neurodesk_nifti::affine::{mat4_apply, mat4_invert_affine as mat4_invert, mat4_mul, Mat4};
 
 /// Scalar 3D NIfTI volume stored in Fortran (x-fastest: x + nx*(y + ny*z)) order.
 #[derive(Clone, Debug)]
@@ -112,64 +33,7 @@ pub struct VectorField2D {
 }
 
 pub fn mat4_identity() -> Mat4 {
-    [
-        [1.0, 0.0, 0.0, 0.0],
-        [0.0, 1.0, 0.0, 0.0],
-        [0.0, 0.0, 1.0, 0.0],
-        [0.0, 0.0, 0.0, 1.0],
-    ]
-}
-
-pub fn mat4_mul(a: &Mat4, b: &Mat4) -> Mat4 {
-    let mut out = [[0.0; 4]; 4];
-    for r in 0..4 {
-        for c in 0..4 {
-            out[r][c] = a[r][0] * b[0][c]
-                + a[r][1] * b[1][c]
-                + a[r][2] * b[2][c]
-                + a[r][3] * b[3][c];
-        }
-    }
-    out
-}
-
-pub fn mat4_apply(m: &Mat4, p: [f64; 3]) -> [f64; 3] {
-    [
-        m[0][0] * p[0] + m[0][1] * p[1] + m[0][2] * p[2] + m[0][3],
-        m[1][0] * p[0] + m[1][1] * p[1] + m[1][2] * p[2] + m[1][3],
-        m[2][0] * p[0] + m[2][1] * p[1] + m[2][2] * p[2] + m[2][3],
-    ]
-}
-
-pub fn mat4_invert(m: &Mat4) -> Result<Mat4, String> {
-    let a = [
-        [m[0][0], m[0][1], m[0][2]],
-        [m[1][0], m[1][1], m[1][2]],
-        [m[2][0], m[2][1], m[2][2]],
-    ];
-    let det = a[0][0] * (a[1][1] * a[2][2] - a[1][2] * a[2][1])
-        - a[0][1] * (a[1][0] * a[2][2] - a[1][2] * a[2][0])
-        + a[0][2] * (a[1][0] * a[2][1] - a[1][1] * a[2][0]);
-    if det.abs() < 1e-18 {
-        return Err("Singular 4x4 affine matrix".to_string());
-    }
-    let inv_det = 1.0 / det;
-    let mut inv = [[0.0; 4]; 4];
-    inv[0][0] = (a[1][1] * a[2][2] - a[1][2] * a[2][1]) * inv_det;
-    inv[0][1] = (a[0][2] * a[2][1] - a[0][1] * a[2][2]) * inv_det;
-    inv[0][2] = (a[0][1] * a[1][2] - a[0][2] * a[1][1]) * inv_det;
-    inv[1][0] = (a[1][2] * a[2][0] - a[1][0] * a[2][2]) * inv_det;
-    inv[1][1] = (a[0][0] * a[2][2] - a[0][2] * a[2][0]) * inv_det;
-    inv[1][2] = (a[0][2] * a[1][0] - a[0][0] * a[1][2]) * inv_det;
-    inv[2][0] = (a[1][0] * a[2][1] - a[1][1] * a[2][0]) * inv_det;
-    inv[2][1] = (a[0][1] * a[2][0] - a[0][0] * a[2][1]) * inv_det;
-    inv[2][2] = (a[0][0] * a[1][1] - a[0][1] * a[1][0]) * inv_det;
-    let t = [m[0][3], m[1][3], m[2][3]];
-    for row in inv.iter_mut().take(3) {
-        row[3] = -(row[0] * t[0] + row[1] * t[1] + row[2] * t[2]);
-    }
-    inv[3][3] = 1.0;
-    Ok(inv)
+    MAT4_IDENTITY
 }
 
 impl Volume {
@@ -199,22 +63,11 @@ impl Volume {
     }
 
     pub fn spacing(&self) -> [f64; 3] {
-        [
-            (self.affine[0][0].powi(2) + self.affine[1][0].powi(2) + self.affine[2][0].powi(2))
-                .sqrt(),
-            (self.affine[0][1].powi(2) + self.affine[1][1].powi(2) + self.affine[2][1].powi(2))
-                .sqrt(),
-            (self.affine[0][2].powi(2) + self.affine[1][2].powi(2) + self.affine[2][2].powi(2))
-                .sqrt(),
-        ]
+        column_spacing_mat4(&self.affine)
     }
 
     pub fn voxel_volume(&self) -> f64 {
-        let a = &self.affine;
-        let det = a[0][0] * (a[1][1] * a[2][2] - a[1][2] * a[2][1])
-            - a[0][1] * (a[1][0] * a[2][2] - a[1][2] * a[2][0])
-            + a[0][2] * (a[1][0] * a[2][1] - a[1][1] * a[2][0]);
-        det.abs()
+        det3_mat4(&self.affine).abs()
     }
 
     pub fn sample_trilinear(&self, x: f64, y: f64, z: f64, outside: f32) -> f32 {
@@ -357,42 +210,18 @@ impl VectorField3D {
 pub const MAX_NIFTI_DECOMPRESSED_BYTES: usize = 512 * 1024 * 1024;
 
 pub fn maybe_gunzip(bytes: &[u8]) -> Result<Vec<u8>, String> {
-    if bytes.len() >= 2 && bytes[0] == 0x1f && bytes[1] == 0x8b {
-        let dec = GzDecoder::new(bytes);
-        let mut limited = dec.take((MAX_NIFTI_DECOMPRESSED_BYTES + 1) as u64);
-        let mut out = Vec::new();
-        limited
-            .read_to_end(&mut out)
-            .map_err(|e| format!("Failed to gunzip NIfTI: {e}"))?;
-        if out.len() > MAX_NIFTI_DECOMPRESSED_BYTES {
-            return Err(format!(
-                "Decompressed NIfTI exceeds safety limit ({MAX_NIFTI_DECOMPRESSED_BYTES} bytes)"
-            ));
-        }
-        Ok(out)
-    } else {
+    if !neurodesk_nifti::is_gzip(bytes) {
         if bytes.len() > MAX_NIFTI_DECOMPRESSED_BYTES {
             return Err(format!(
                 "NIfTI input exceeds safety limit ({MAX_NIFTI_DECOMPRESSED_BYTES} bytes)"
             ));
         }
-        Ok(bytes.to_vec())
+        return Ok(bytes.to_vec());
     }
-}
-
-/// Per the NIfTI-1 specification, `scl_slope == 0` (or non-finite) disables intensity scaling
-/// completely (`slope = 1`, `inter = 0`) so `scl_inter` is ignored when `scl_slope == 0`.
-fn effective_scaling(hdr: &Nifti1Header) -> (f64, f64) {
-    if hdr.scl_slope.is_finite() && hdr.scl_slope != 0.0 {
-        let inter = if hdr.scl_inter.is_finite() {
-            hdr.scl_inter as f64
-        } else {
-            0.0
-        };
-        (hdr.scl_slope as f64, inter)
-    } else {
-        (1.0, 0.0)
-    }
+    let limit_err =
+        format!("Decompressed NIfTI exceeds safety limit ({MAX_NIFTI_DECOMPRESSED_BYTES} bytes)");
+    neurodesk_nifti::gzip::decompress(bytes, Some(MAX_NIFTI_DECOMPRESSED_BYTES as u64), &limit_err)
+        .map(|cow| cow.into_owned())
 }
 
 fn checked_payload_end(vox_offset: usize, count: usize, width: usize) -> Result<usize, String> {
@@ -411,67 +240,24 @@ fn checked_dim_pos(val: i16, name: &str) -> Result<usize, String> {
     Ok(val as usize)
 }
 
-fn checked_vox_offset(hdr: &Nifti1Header) -> Result<usize, String> {
+fn checked_vox_offset(hdr: &Nifti1Header, raw: &[u8]) -> Result<usize, String> {
     if !hdr.vox_offset.is_finite() || hdr.vox_offset < 0.0 {
         return Err(format!("Invalid NIfTI vox_offset {}", hdr.vox_offset));
     }
-    Ok((hdr.vox_offset as usize).max(348))
+    let min_offset = if neurodesk_nifti::has_nifti1_magic(raw) {
+        352
+    } else {
+        348
+    };
+    Ok((hdr.vox_offset as usize).max(min_offset))
 }
 
 pub fn gzip_bytes(bytes: &[u8]) -> Result<Vec<u8>, String> {
-    let mut enc = GzEncoder::new(Vec::new(), Compression::fast());
-    enc.write_all(bytes)
-        .map_err(|e| format!("Failed to gzip bytes: {e}"))?;
-    enc.finish()
-        .map_err(|e| format!("Failed to finish gzip stream: {e}"))
+    neurodesk_nifti::gzip::compress_level(bytes, 1)
 }
 
 fn header_affine(hdr: &Nifti1Header) -> Mat4 {
-    let unit_scale: f64 = match hdr.xyzt_units & 0x07 {
-        1 => 1000.0, // meters -> mm
-        3 => 0.001,  // microns -> mm
-        _ => 1.0,    // mm or unspecified
-    };
-    let mut aff = if hdr.sform_code > 0 {
-        sform_to_affine(&hdr.srow)
-    } else if hdr.qform_code > 0 {
-        qform_to_affine(
-            hdr.pixdim[0],
-            [hdr.pixdim[1], hdr.pixdim[2], hdr.pixdim[3]],
-            hdr.quaternion,
-            hdr.qoffset,
-        )
-    } else {
-        let sx = if hdr.pixdim[1] > 0.0 {
-            hdr.pixdim[1] as f64
-        } else {
-            1.0
-        };
-        let sy = if hdr.pixdim[2] > 0.0 {
-            hdr.pixdim[2] as f64
-        } else {
-            1.0
-        };
-        let sz = if hdr.pixdim[3] > 0.0 {
-            hdr.pixdim[3] as f64
-        } else {
-            1.0
-        };
-        [
-            [sx, 0.0, 0.0, 0.0],
-            [0.0, sy, 0.0, 0.0],
-            [0.0, 0.0, sz, 0.0],
-            [0.0, 0.0, 0.0, 1.0],
-        ]
-    };
-    if (unit_scale - 1.0).abs() > 1e-12 {
-        for row in aff.iter_mut().take(3) {
-            for cell in row.iter_mut() {
-                *cell *= unit_scale;
-            }
-        }
-    }
-    aff
+    mat4_from_affine(&resolve_ras_affine(hdr))
 }
 
 pub fn read_volume(bytes: &[u8]) -> Result<Volume, String> {
@@ -485,11 +271,16 @@ pub fn read_volume(bytes: &[u8]) -> Result<Volume, String> {
     if !(2..=7).contains(&ndim) {
         return Err(format!("Invalid NIfTI ndim {ndim}"));
     }
-    for d in 4..=(ndim as usize).min(7) {
-        if hdr.dim[d] > 1 {
+    for (d, &size) in hdr
+        .dim
+        .iter()
+        .enumerate()
+        .take((ndim as usize).min(7) + 1)
+        .skip(4)
+    {
+        if size > 1 {
             return Err(format!(
-                "Expected 3D structural NIfTI volume, got {}D volume with dim[{d}]={}",
-                ndim, hdr.dim[d]
+                "Expected 3D structural NIfTI volume, got {ndim}D volume with dim[{d}]={size}"
             ));
         }
     }
@@ -500,7 +291,7 @@ pub fn read_volume(bytes: &[u8]) -> Result<Volume, String> {
     } else {
         1
     };
-    let vox_offset = checked_vox_offset(&hdr)?;
+    let vox_offset = checked_vox_offset(&hdr, &raw)?;
     let (width, decode) = hdr.scalar_decoder()?;
     let n = nx
         .checked_mul(ny)
@@ -513,7 +304,7 @@ pub fn read_volume(bytes: &[u8]) -> Result<Volume, String> {
             raw.len()
         ));
     }
-    let (slope, inter) = effective_scaling(&hdr);
+    let (slope, inter) = hdr.effective_scaling();
     let mut data = Vec::with_capacity(n);
     for chunk in raw[vox_offset..end].chunks_exact(width) {
         data.push((decode(chunk) * slope + inter) as f32);
@@ -542,7 +333,7 @@ pub fn read_vector_field_3d(bytes: &[u8]) -> Result<VectorField3D, String> {
     let total_elems = n
         .checked_mul(3)
         .ok_or_else(|| "3D vector NIfTI element count overflow".to_string())?;
-    let vox_offset = checked_vox_offset(&hdr)?;
+    let vox_offset = checked_vox_offset(&hdr, &raw)?;
     let (width, decode) = hdr.scalar_decoder()?;
     let end = checked_payload_end(vox_offset, total_elems, width)?;
     if raw.len() < end {
@@ -551,7 +342,7 @@ pub fn read_vector_field_3d(bytes: &[u8]) -> Result<VectorField3D, String> {
             raw.len()
         ));
     }
-    let (slope, inter) = effective_scaling(&hdr);
+    let (slope, inter) = hdr.effective_scaling();
     // NIfTI 5D vector field stores all X components, then all Y, then all Z.
     let mut data = vec![0.0f32; total_elems];
     let comp_bytes = n * width;
@@ -583,7 +374,7 @@ pub fn read_vector_field_2d(bytes: &[u8]) -> Result<VectorField2D, String> {
     let total_elems = n
         .checked_mul(2)
         .ok_or_else(|| "2D vector NIfTI element count overflow".to_string())?;
-    let vox_offset = checked_vox_offset(&hdr)?;
+    let vox_offset = checked_vox_offset(&hdr, &raw)?;
     let (width, decode) = hdr.scalar_decoder()?;
     let end = checked_payload_end(vox_offset, total_elems, width)?;
     if raw.len() < end {
@@ -592,7 +383,7 @@ pub fn read_vector_field_2d(bytes: &[u8]) -> Result<VectorField2D, String> {
             raw.len()
         ));
     }
-    let (slope, inter) = effective_scaling(&hdr);
+    let (slope, inter) = hdr.effective_scaling();
     let mut data = vec![0.0f32; total_elems];
     let comp_bytes = n * width;
     for comp in 0..2 {
@@ -616,67 +407,28 @@ pub enum NiftiDtype {
 }
 
 fn build_header(
-    dims: [i16; 8],
+    dims: &[usize],
     affine: &Mat4,
-    datatype: i16,
-    bitpix: i16,
+    datatype: ScalarType,
     intent_code: i16,
-) -> [u8; 352] {
-    let mut h = [0u8; 352];
-    let write_i16 = |buf: &mut [u8], o: usize, v: i16| buf[o..o + 2].copy_from_slice(&v.to_le_bytes());
-    let write_i32 = |buf: &mut [u8], o: usize, v: i32| buf[o..o + 4].copy_from_slice(&v.to_le_bytes());
-    let write_f32 = |buf: &mut [u8], o: usize, v: f32| buf[o..o + 4].copy_from_slice(&v.to_le_bytes());
-
-    write_i32(&mut h, 0, 348);
-    for (k, &d) in dims.iter().enumerate() {
-        write_i16(&mut h, 40 + 2 * k, d);
-    }
-    write_i16(&mut h, 68, intent_code);
-    write_i16(&mut h, 70, datatype);
-    write_i16(&mut h, 72, bitpix);
-
-    let rot = [
-        [affine[0][0], affine[0][1], affine[0][2]],
-        [affine[1][0], affine[1][1], affine[1][2]],
-        [affine[2][0], affine[2][1], affine[2][2]],
-    ];
-    let (qfac, pixdim3, quat) = quaternion_from_mat3(&rot);
-    write_f32(&mut h, 76, qfac as f32);
-    write_f32(&mut h, 80, pixdim3[0] as f32);
-    write_f32(&mut h, 84, pixdim3[1] as f32);
-    write_f32(&mut h, 88, pixdim3[2] as f32);
-    write_f32(&mut h, 92, 1.0);
-    write_f32(&mut h, 108, 352.0);
-    write_f32(&mut h, 112, 1.0);
-    write_f32(&mut h, 116, 0.0);
-    h[123] = 2; // NIFTI_UNITS_MM
-    write_i16(&mut h, 252, 1); // qform_code = scanner
-    write_i16(&mut h, 254, 1); // sform_code = scanner
-    write_f32(&mut h, 256, quat[0] as f32);
-    write_f32(&mut h, 260, quat[1] as f32);
-    write_f32(&mut h, 264, quat[2] as f32);
-    write_f32(&mut h, 268, affine[0][3] as f32);
-    write_f32(&mut h, 272, affine[1][3] as f32);
-    write_f32(&mut h, 276, affine[2][3] as f32);
-    for (r, row) in affine.iter().enumerate().take(3) {
-        for (c, &val) in row.iter().enumerate() {
-            write_f32(&mut h, 280 + (r * 4 + c) * 4, val as f32);
-        }
-    }
-    h[344..348].copy_from_slice(b"n+1\0");
-    h
+) -> Result<[u8; 352], String> {
+    let mut spec = HeaderSpec::new(dims, datatype, affine_from_mat4(affine));
+    spec.trailing_pixdim = 0.0;
+    spec.xyzt_units = 2;
+    spec.qform = QformMode::Always { qform_code: 1 };
+    spec.sform_code = 1;
+    spec.intent_code = intent_code;
+    spec.encode()
 }
 
 pub fn write_volume(vol: &Volume, dtype: NiftiDtype, compress: bool) -> Result<Vec<u8>, String> {
-    let [nx, ny, nz] = vol.dims;
-    let dims = [3, nx as i16, ny as i16, nz as i16, 1, 1, 1, 1];
-    let (dt, bp, stride) = match dtype {
-        NiftiDtype::U8 => (2i16, 8i16, 1usize),
-        NiftiDtype::I16 => (4i16, 16i16, 2usize),
-        NiftiDtype::F32 => (16i16, 32i16, 4usize),
+    let scalar = match dtype {
+        NiftiDtype::U8 => ScalarType::U8,
+        NiftiDtype::I16 => ScalarType::I16,
+        NiftiDtype::F32 => ScalarType::F32,
     };
-    let hdr = build_header(dims, &vol.affine, dt, bp, 0);
-    let mut out = Vec::with_capacity(352 + vol.data.len() * stride);
+    let hdr = build_header(&vol.dims, &vol.affine, scalar, 0)?;
+    let mut out = Vec::with_capacity(352 + vol.data.len() * scalar.bytes());
     out.extend_from_slice(&hdr);
     match dtype {
         NiftiDtype::U8 => {
@@ -710,8 +462,7 @@ pub fn write_volume_2d(
     data: &[f32],
     compress: bool,
 ) -> Result<Vec<u8>, String> {
-    let dims_hdr = [2, dims[0] as i16, dims[1] as i16, 1, 1, 1, 1, 1];
-    let hdr = build_header(dims_hdr, affine, 16, 32, 0);
+    let hdr = build_header(&dims, affine, ScalarType::F32, 0)?;
     let mut out = Vec::with_capacity(352 + data.len() * 4);
     out.extend_from_slice(&hdr);
     for &v in data {
@@ -728,8 +479,7 @@ pub fn write_volume_2d(
 pub fn write_vector_field_3d(field: &VectorField3D, compress: bool) -> Result<Vec<u8>, String> {
     let [nx, ny, nz] = field.dims;
     let n = nx * ny * nz;
-    let dims = [5, nx as i16, ny as i16, nz as i16, 1, 3, 1, 1];
-    let hdr = build_header(dims, &field.affine, 16, 32, 1007);
+    let hdr = build_header(&[nx, ny, nz, 1, 3], &field.affine, ScalarType::F32, 1007)?;
     let mut out = Vec::with_capacity(352 + 3 * n * 4);
     out.extend_from_slice(&hdr);
     for comp in 0..3 {
@@ -796,6 +546,9 @@ mod tests {
         bytes[48..50].copy_from_slice(&1i16.to_le_bytes());
         bytes[50..52].copy_from_slice(&3i16.to_le_bytes());
         let err = read_volume(&bytes).unwrap_err();
-        assert!(err.contains("5D") && err.contains("dim[5]=3"), "unexpected error: {err}");
+        assert!(
+            err.contains("5D") && err.contains("dim[5]=3"),
+            "unexpected error: {err}"
+        );
     }
 }

@@ -202,9 +202,10 @@ test('WASM build stamps detect fresh builds, input/env/tool edits, missing snipp
       'exes/syncro/Cargo.toml',
       'exes/syncro/wasm/src/lib.rs',
       'exes/nifti/Cargo.toml',
+      'exes/native-publish/Cargo.toml',
       'exes/pipeline-host/Cargo.toml',
-      'exes/synthsr/src/nifti.rs',
       'packages/syncro/scripts/build-wasm.mjs',
+      'scripts/lib/build-wasm.mjs',
     ]) {
       const full = join(scratch, rel);
       mkdirSync(dirname(full), { recursive: true });
@@ -226,8 +227,8 @@ test('WASM build stamps detect fresh builds, input/env/tool edits, missing snipp
     assert.equal(isWasmFresh(WASM_BUILDS.syncro, { root: scratch, tools: toolsA, env: { RUSTFLAGS: '-C opt-level=s' } }).fresh, false);
     assert.equal(isWasmFresh(WASM_BUILDS.syncro, { root: scratch, tools: toolsA, env: { CARGO_ENCODED_RUSTFLAGS: '-C\x1fopt-level=s' } }).fresh, false);
 
-    // Mutate a transitive input file (exes/synthsr/src/nifti.rs).
-    writeFileSync(join(scratch, 'exes/synthsr/src/nifti.rs'), '// modified\n');
+    // Mutate a transitive input file (exes/nifti/Cargo.toml).
+    writeFileSync(join(scratch, 'exes/nifti/Cargo.toml'), '// modified\n');
     assert.equal(isWasmFresh(WASM_BUILDS.syncro, { root: scratch, tools: toolsA, env: {} }).fresh, false);
 
     // Re-stamp, then corrupt an output file.
@@ -282,18 +283,22 @@ test('WASM build stamps detect fresh builds, input/env/tool edits, missing snipp
 });
 
 test('all six WASM build scripts use isWasmFresh/writeWasmStamp and setup-wasm-bindgen isolates env and cache path', () => {
+  const sharedHelper = readFileSync(join(repoRoot, 'scripts/lib/build-wasm.mjs'), 'utf8');
+  assert.match(sharedHelper, /\bisWasmFresh\b/, 'scripts/lib/build-wasm.mjs must check isWasmFresh');
+  assert.match(sharedHelper, /\bwriteWasmStamp\b/, 'scripts/lib/build-wasm.mjs must call writeWasmStamp');
   for (const script of [
     'packages/greedy/scripts/build-wasm.mjs',
     'packages/syncro/scripts/build-wasm.mjs',
     'packages/fastprep/scripts/build-wasm.mjs',
     'packages/shoreline/scripts/build-wasm.mjs',
     'packages/pepolar/scripts/build-wasm.mjs',
-    'apps/qsmbly/scripts/build-wasm.mjs',
   ]) {
     const src = readFileSync(join(repoRoot, script), 'utf8');
-    assert.match(src, /\bisWasmFresh\b/, `${script} must check isWasmFresh`);
-    assert.match(src, /\bwriteWasmStamp\b/, `${script} must call writeWasmStamp`);
+    assert.match(src, /\brunWasmBuild\b/, `${script} must delegate to shared runWasmBuild`);
   }
+  const qsmblySrc = readFileSync(join(repoRoot, 'apps/qsmbly/scripts/build-wasm.mjs'), 'utf8');
+  assert.match(qsmblySrc, /\bisWasmFresh\b/, 'apps/qsmbly/scripts/build-wasm.mjs must check isWasmFresh');
+  assert.match(qsmblySrc, /\bwriteWasmStamp\b/, 'apps/qsmbly/scripts/build-wasm.mjs must call writeWasmStamp');
   const action = readFileSync(join(repoRoot, '.github/actions/setup-wasm-bindgen/action.yml'), 'utf8');
   assert.match(action, /~\/\.cargo\/bin\/wasm-bindgen/);
   assert.doesNotMatch(action, /~\/\.cargo\/bin\/?$/m, 'setup-wasm-bindgen must cache only the wasm-bindgen executable, not all of ~/.cargo/bin');

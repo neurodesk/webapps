@@ -5,6 +5,10 @@ on:
     types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
     paths:
       - '.github/workflows/hippunfold-native.yml'
+      - 'exes/hippunfold/**'
+      - 'exes/nifti/**'
+      - 'exes/gifti/**'
+      - 'exes/native-publish/**'
       - 'packages/hippunfold/**'
       - 'packages/hmc-registration/**'
       - 'packages/laynii/**'
@@ -23,6 +27,10 @@ on:
       - '.github/workflows/hippunfold-native.yml'
       - '.github/workflows/node-cli-portable.yml'
       - 'exes/node-cli/**'
+      - 'exes/hippunfold/**'
+      - 'exes/nifti/**'
+      - 'exes/gifti/**'
+      - 'exes/native-publish/**'
       - 'packages/hippunfold/**'
       - 'packages/hmc-registration/**'
       - 'packages/laynii/**'
@@ -66,6 +74,39 @@ jobs:
       portable_app_paths: |
         apps/hippunfold/automation.json
         apps/hippunfold/package.json
+
+  rust:
+    needs: gate
+    if: needs.gate.outputs.run == 'true'
+    name: clippy, Rust tests and wasm32 build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
+        with:
+          toolchain: '1.100.1'
+          targets: wasm32-unknown-unknown
+          components: clippy
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: 22
+      - name: Set up wasm-pack
+        uses: ./.github/actions/setup-wasm-pack
+      - name: Clippy
+        working-directory: exes/hippunfold
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - name: Rust tests
+        working-directory: exes/hippunfold
+        run: cargo test --locked --workspace
+      - name: Test committed WASM
+        run: node --test packages/hippunfold/test/wasm.test.js
+      - name: Rebuild and test WASM from source
+        run: |
+          bash exes/hippunfold/wasm/build.sh
+          node --test packages/hippunfold/test/wasm.test.js
 
   portable:
     needs: gate

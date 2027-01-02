@@ -12,12 +12,14 @@ on:
     paths:
       - '.github/workflows/histo2mri-native.yml'
       - 'exes/histo2mri/**'
+      - 'exes/nifti/**'
       - 'packages/histo2mri/**'
   push:
     branches: [main]
     paths:
       - '.github/workflows/histo2mri-native.yml'
       - 'exes/histo2mri/**'
+      - 'exes/nifti/**'
       - 'packages/histo2mri/**'
   workflow_dispatch:
 

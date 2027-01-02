@@ -1,87 +1,32 @@
-import { execFileSync } from "node:child_process";
-import { existsSync, globSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
-import { isWasmFresh, writeWasmStamp } from "../../../scripts/lib/wasm-build-stamp.mjs";
+import { fileURLToPath } from 'node:url';
+import { atomicsRustflags, isMainModule, loadWasmSpec, runWasmBuild } from '../../../scripts/lib/build-wasm.mjs';
 
-export const WASM_SPEC = Object.freeze(
-  JSON.parse(readFileSync(new URL("../../../scripts/lib/wasm-specs.json", import.meta.url), "utf8")).greedy,
-);
+export const WASM_SPEC = loadWasmSpec('greedy');
 
 function main() {
-  const packageRoot = fileURLToPath(new URL("..", import.meta.url));
-  const crate = fileURLToPath(new URL("../../../exes/greedy/wasm", import.meta.url));
-  const output = fileURLToPath(new URL("../wasm", import.meta.url));
-  const lock = fileURLToPath(new URL("../.wasm-build.lock", import.meta.url));
-  const atomics = [
-    "-C target-feature=+atomics,+bulk-memory",
-    "-C link-arg=--shared-memory",
-    "-C link-arg=--max-memory=2147483648",
-    "-C link-arg=--import-memory",
-    "-C link-arg=--export=__wasm_init_tls",
-    "-C link-arg=--export=__tls_size",
-    "-C link-arg=--export=__tls_align",
-    "-C link-arg=--export=__tls_base",
-  ].join(" ");
-
-  const wait = new Int32Array(new SharedArrayBuffer(4));
-  const deadline = Date.now() + 10 * 60 * 1000;
-  for (;;) {
-    try {
-      mkdirSync(lock);
-      break;
-    } catch (error) {
-      if (error.code !== "EEXIST") throw error;
-      let modified;
-      try {
-        modified = statSync(lock).mtimeMs;
-      } catch (statError) {
-        if (statError.code === "ENOENT") continue;
-        throw statError;
-      }
-      if (Date.now() - modified > 15 * 60 * 1000) {
-        rmSync(lock, { recursive: true, force: true });
-        continue;
-      }
-      if (Date.now() >= deadline) throw new Error("Timed out waiting for another Greedy WebAssembly build.");
-      Atomics.wait(wait, 0, 0, 250);
-    }
-  }
-
-  try {
-    const status = isWasmFresh(WASM_SPEC);
-    if (status.fresh) {
-      console.log(`Skipping Greedy WebAssembly build (${status.digest.slice(0, 12)} up to date).`);
-    } else {
-      execFileSync("rustup", [
-        "run",
-        "nightly-2025-11-15",
-        "wasm-pack",
-        "build",
-        crate,
-        "--target",
-        "web",
-        "--release",
-        "--out-dir",
-        output,
-        "--out-name",
-        "greedy_rs_wasm",
-        "--",
-        "-Z",
-        "build-std=panic_abort,std",
-      ], { cwd: packageRoot, stdio: "inherit", env: { ...process.env, CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS: atomics } });
-
-      rmSync(new URL("../wasm/.gitignore", import.meta.url), { force: true });
-      for (const file of globSync(`${output}/**/*.js`)) {
-        const source = readFileSync(file, "utf8");
-        writeFileSync(file, source.replaceAll("\r\n", "\n"));
-      }
-      writeWasmStamp(WASM_SPEC);
-    }
-  } finally {
-    rmSync(lock, { recursive: true, force: true });
-  }
+  const packageRoot = fileURLToPath(new URL('..', import.meta.url));
+  const outputRoot = fileURLToPath(new URL('../wasm', import.meta.url));
+  runWasmBuild({
+    spec: WASM_SPEC,
+    label: 'Greedy',
+    packageRoot,
+    outputRoot,
+    lockPath: fileURLToPath(new URL('../.wasm-build.lock', import.meta.url)),
+    toolchain: 'nightly-2025-11-15',
+    normalizeJs: true,
+    builds: [
+      {
+        crateDir: fileURLToPath(new URL('../../../exes/greedy/wasm', import.meta.url)),
+        outDir: outputRoot,
+        outName: 'greedy_rs_wasm',
+        rustflags: atomicsRustflags(2147483648),
+        cargoArgs: ['-Z', 'build-std=panic_abort,std'],
+        removeGitignore: true,
+      },
+    ],
+  });
 }
 
-if (process.argv[1] && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
+if (isMainModule(import.meta.url)) {
   main();
 }

@@ -6,6 +6,7 @@ on:
     paths:
       - '.github/workflows/compute-server-native.yml'
       - 'exes/compute-server/**'
+      - 'exes/nifti/**'
       - 'apps/nesvor/**'
       - 'apps/cryo-em/**'
       - 'apps/spinalcordtoolbox/web/js/app/analysis-spec.json'
@@ -28,6 +29,7 @@ on:
     paths:
       - '.github/workflows/compute-server-native.yml'
       - 'exes/compute-server/**'
+      - 'exes/nifti/**'
       - 'apps/nesvor/**'
       - 'apps/cryo-em/**'
       - 'apps/spinalcordtoolbox/web/js/app/analysis-spec.json'

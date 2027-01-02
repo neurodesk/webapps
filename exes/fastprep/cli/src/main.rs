@@ -206,6 +206,7 @@ fn start(a: Args) -> Result<(), String> {
         env,
         gpu_slots,
         gpu_lock_dir: a.gpu_lock_dir,
+        gpu_lock_prefix: "fastprep-gpu".into(),
     };
     fastprep_core::block_on(async {
         host.append(&format!("{work}/commands.sh"), header.as_bytes())

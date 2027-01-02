@@ -6,7 +6,8 @@ publish = false
 
 [dependencies]
 neurodesk-nifti = { path = "../../exes/nifti" }
-neurodesk-synth-common = { path = "../../exes/synth-common", default-features = false }
+synthseg-core = { path = "../../exes/synthseg/core" }
+synthsr-core = { path = "../../exes/synthsr/core" }
 flate2 = "1.1.10"
 
 [workspace]

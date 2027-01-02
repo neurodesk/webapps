@@ -17,7 +17,7 @@ use neurodesk_qiba_msk::align::{
 use neurodesk_qiba_msk::compartments::{compute_compartment_stats, LabelSchema};
 use neurodesk_qiba_msk::fit::{fit_relaxation_volume, RelaxationFitConfig};
 use neurodesk_qiba_msk::geometry::{
-    load_nifti_3d, load_nifti_4d, write_nifti_f32, write_nifti_u16,
+    encode_nifti_f32, encode_nifti_u16, load_nifti_3d, load_nifti_4d,
 };
 use neurodesk_qiba_msk::onnx::{segment_dess_onnx, validate_onnx_model};
 use neurodesk_qiba_msk::report::QibaMetricsReport;
@@ -233,8 +233,16 @@ fn main() -> Result<()> {
                 .with_context(|| format!("creating output dir {}", output_dir.display()))?;
             let labels_path = output_dir.join("cartilage_labels.nii.gz");
             let t1rho_path = output_dir.join("t1rho_map.nii.gz");
-            write_nifti_u16(&labels_path, &t1rho_proj.labels, &t1rho_4d.geometry)?;
-            write_nifti_f32(&t1rho_path, &t1rho_fit.t_map_ms, &t1rho_4d.geometry)?;
+            let mut staged: Vec<(PathBuf, Vec<u8>)> = vec![
+                (
+                    labels_path.clone(),
+                    encode_nifti_u16(&t1rho_proj.labels, &t1rho_4d.geometry, true)?,
+                ),
+                (
+                    t1rho_path.clone(),
+                    encode_nifti_f32(&t1rho_fit.t_map_ms, &t1rho_4d.geometry, true)?,
+                ),
+            ];
 
             let mut artifacts = vec![
                 serde_json::json!({ "role": "cartilage_labels", "path": abs_path_string(&labels_path) }),
@@ -293,7 +301,10 @@ fn main() -> Result<()> {
                     &schema,
                 )?;
                 let t2_path = output_dir.join("t2_map.nii.gz");
-                write_nifti_f32(&t2_path, &t2_fit.t_map_ms, &t2_4d.geometry)?;
+                staged.push((
+                    t2_path.clone(),
+                    encode_nifti_f32(&t2_fit.t_map_ms, &t2_4d.geometry, true)?,
+                ));
                 artifacts.push(
                     serde_json::json!({ "role": "t2_map", "path": abs_path_string(&t2_path) }),
                 );
@@ -319,31 +330,34 @@ fn main() -> Result<()> {
                 t2_rigid_registration: t2_reg_out,
             };
             let metrics_path = output_dir.join("qiba-msk-metrics.json");
-            fs::write(
-                &metrics_path,
-                format!("{}\n", serde_json::to_string_pretty(&metrics)?),
-            )?;
+            staged.push((
+                metrics_path.clone(),
+                format!("{}\n", serde_json::to_string_pretty(&metrics)?).into_bytes(),
+            ));
             artifacts.push(
                 serde_json::json!({ "role": "metrics", "path": abs_path_string(&metrics_path) }),
             );
 
             if let Some(report_path) = report {
-                if let Some(parent) = report_path.parent() {
-                    if !parent.as_os_str().is_empty() {
-                        fs::create_dir_all(parent)?;
-                    }
-                }
                 let report_doc = serde_json::json!({
                     "schemaVersion": 1,
                     "app": "qiba-msk",
                     "operation": "analyze",
                     "artifacts": artifacts
                 });
-                fs::write(
-                    &report_path,
-                    format!("{}\n", serde_json::to_string_pretty(&report_doc)?),
-                )?;
+                staged.push((
+                    report_path,
+                    format!("{}\n", serde_json::to_string_pretty(&report_doc)?).into_bytes(),
+                ));
             }
+            let paths: Vec<PathBuf> = staged.iter().map(|(p, _)| p.clone()).collect();
+            let publish_refs: Vec<(&std::path::Path, Vec<u8>)> = paths
+                .iter()
+                .zip(staged.into_iter().map(|(_, b)| b))
+                .map(|(p, b)| (p.as_path(), b))
+                .collect();
+            neurodesk_native_publish::publish(&publish_refs, true)
+                .map_err(|e| anyhow::anyhow!("{e}"))?;
             println!("{}", output_dir.display());
         }
     }

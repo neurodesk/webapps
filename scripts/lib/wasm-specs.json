@@ -3,7 +3,10 @@
     "id": "greedy",
     "inputs": [
       "exes/greedy",
-      "packages/greedy/scripts/build-wasm.mjs"
+      "exes/nifti",
+      "exes/native-publish",
+      "packages/greedy/scripts/build-wasm.mjs",
+      "scripts/lib/build-wasm.mjs"
     ],
     "toolchain": "nightly-2025-11-15",
     "useRustup": true,
@@ -21,9 +24,10 @@
     "inputs": [
       "exes/syncro",
       "exes/nifti",
+      "exes/native-publish",
       "exes/pipeline-host",
-      "exes/synthsr/src/nifti.rs",
-      "packages/syncro/scripts/build-wasm.mjs"
+      "packages/syncro/scripts/build-wasm.mjs",
+      "scripts/lib/build-wasm.mjs"
     ],
     "toolchain": "stable",
     "outputDirs": [
@@ -41,8 +45,10 @@
       "exes/fastprep",
       "exes/glm",
       "exes/nifti",
+      "exes/native-publish",
       "exes/pipeline-host",
-      "packages/fastprep/scripts/build-wasm.mjs"
+      "packages/fastprep/scripts/build-wasm.mjs",
+      "scripts/lib/build-wasm.mjs"
     ],
     "toolchain": "stable",
     "outputDirs": [
@@ -61,13 +67,18 @@
     "inputs": [
       "exes/dwi/Cargo.toml",
       "exes/dwi/Cargo.lock",
+      "exes/dwi/common",
+      "exes/dwi/gp",
       "exes/dwi/shoreline-wasm",
       "exes/dwi/shoreline",
       "exes/dwi/shore",
       "exes/dwi/pe-field",
       "exes/dwi/slice-outliers",
       "exes/dwi/ec-distortion",
-      "packages/shoreline/scripts/build-wasm.mjs"
+      "exes/nifti",
+      "exes/native-publish",
+      "packages/shoreline/scripts/build-wasm.mjs",
+      "scripts/lib/build-wasm.mjs"
     ],
     "toolchain": "nightly-2025-11-15",
     "useRustup": true,
@@ -87,12 +98,14 @@
     "inputs": [
       "exes/dwi/Cargo.toml",
       "exes/dwi/Cargo.lock",
+      "exes/dwi/common",
       "exes/dwi/pepolar-wasm",
       "exes/dwi/pepolar",
       "exes/dwi/pe-field",
-      "exes/dwi/shoreline/src/nifti.rs",
-      "exes/dwi/shoreline/src/rigid.rs",
-      "packages/pepolar/scripts/build-wasm.mjs"
+      "exes/nifti",
+      "exes/native-publish",
+      "packages/pepolar/scripts/build-wasm.mjs",
+      "scripts/lib/build-wasm.mjs"
     ],
     "toolchain": "nightly-2025-11-15",
     "useRustup": true,

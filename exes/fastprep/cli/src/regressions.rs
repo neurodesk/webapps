@@ -24,6 +24,7 @@ impl Fixture {
             env: vec![],
             gpu_slots: 0,
             gpu_lock_dir: self.0.clone(),
+            gpu_lock_prefix: "fastprep-gpu".into(),
         }
     }
 }

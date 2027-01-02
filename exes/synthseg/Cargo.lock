@@ -180,7 +180,6 @@ checksum = "6e634e2e0ebac1ee034020da1ca582e17ffe4e0f5e985823721e168928136dcb"
 dependencies = [
  "crc32fast",
  "miniz_oxide",
- "zlib-rs",
 ]
 
 [[package]]
@@ -387,14 +386,18 @@ version = "0.1.0"
 [[package]]
 name = "neurodesk-nifti"
 version = "0.1.0"
+dependencies = [
+ "flate2",
+]
 
 [[package]]
 name = "neurodesk-synth-common"
 version = "0.1.0"
 dependencies = [
- "flate2",
+ "metal",
  "neurodesk-nifti",
  "serde_json",
+ "sha2",
 ]
 
 [[package]]
@@ -746,14 +749,20 @@ dependencies = [
 name = "synthseg"
 version = "0.12.20261230"
 dependencies = [
- "flate2",
- "metal",
  "neurodesk-native-publish",
  "neurodesk-nifti",
  "neurodesk-synth-common",
  "ort",
  "serde_json",
- "sha2",
+ "synthseg-core",
+]
+
+[[package]]
+name = "synthseg-core"
+version = "0.1.0"
+dependencies = [
+ "neurodesk-nifti",
+ "neurodesk-synth-common",
 ]
 
 [[package]]
@@ -899,12 +908,6 @@ name = "zeroize"
 version = "1.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e13c156562582aa81c60cb29407084cdb54c4164760106ab78e6c5b0858cf64e"
-
-[[package]]
-name = "zlib-rs"
-version = "0.6.7"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "34b31d188d9d685a4f9c7b46d6e36631b07058d2cfe190267adce54dc230bf12"
 
 [[package]]
 name = "zmij"

@@ -1,14 +1,12 @@
 // synthseg: SynthSeg 2.0 with ONNX Runtime (CPU) or native Metal, embedded model, no run-time dependencies.
 #[cfg(target_os = "macos")]
 mod metal;
-mod nifti;
-mod post;
-mod volume;
 
 use neurodesk_native_publish::publish;
 use neurodesk_synth_common::cli::{
-    check_output_paths, default_output, default_threads, encode_nifti, probe_device,
-    self_check_devices, strip_nii, Timings,
+    check_output_paths, default_output, default_threads, encode_nifti, parse_device,
+    parse_positive_threads, print_self_check_header, probe_device, self_check_devices, strip_nii,
+    Timings,
 };
 use ort::session::{builder::GraphOptimizationLevel, Session};
 use ort::value::Tensor;
@@ -17,6 +15,7 @@ use std::{
     path::{Path, PathBuf},
     process::exit,
 };
+use synthseg_core::{nifti, post, volume};
 
 const MODEL: &[u8] = include_bytes!(env!("SYNTHSEG_MODEL_PATH"));
 const MODEL_SHA256: &str = env!("SYNTHSEG_MODEL_SHA256");
@@ -113,19 +112,8 @@ fn parse_args() -> Result<Args, String> {
             "--tissues" => a.tissues = true,
             "--force" => a.force = true,
             "--quiet" => a.quiet = true,
-            "--threads" => {
-                a.threads = it
-                    .next()
-                    .and_then(|s| s.parse().ok())
-                    .filter(|&n| n > 0)
-                    .ok_or("Threads must be a positive integer.")?
-            }
-            "--device" => {
-                a.device = match it.next().as_deref() {
-                    Some(d) if DEVICES.contains(&d) => d.into(),
-                    _ => return Err(format!("Device must be one of {}.", DEVICES.join(", "))),
-                }
-            }
+            "--threads" => a.threads = parse_positive_threads(it.next())?,
+            "--device" => a.device = parse_device(it.next().as_deref(), DEVICES)?,
             s if s.starts_with('-') => return Err(format!("Unknown option {s}. See --help.")),
             _ => positional.push(PathBuf::from(arg)),
         }
@@ -190,12 +178,14 @@ fn ort_session(threads: usize, device: &str) -> Result<Session, String> {
 
 // Each device is probed in a child process so an aborting provider cannot take the report down.
 fn self_check() -> ! {
-    println!(
-        "synthseg {VERSION}\ntarget: {}-{}\nmodel: synthseg-2.0.onnx sha256 {MODEL_SHA256} ({} bytes)\nonnxruntime: {}\ndefault device: {DEFAULT_DEVICE}",
-        std::env::consts::ARCH,
-        std::env::consts::OS,
+    print_self_check_header(
+        "synthseg",
+        VERSION,
+        "synthseg-2.0.onnx",
+        MODEL_SHA256,
         MODEL.len(),
-        ort_version()
+        &ort_version(),
+        DEFAULT_DEVICE,
     );
     exit(self_check_devices(DEVICES))
 }

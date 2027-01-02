@@ -18,8 +18,8 @@ Implemented so far (Steps 1A–1D and the export):
 
 ## Crates
 
-- `core/`: the pipeline. Its only dependencies are `miniz_oxide`, `serde` and `serde_json`, and it
-  contains no unsafe code.
+- `core/`: the pipeline. Its dependencies are `neurodesk-nifti`, `miniz_oxide`, `serde`, and
+  `serde_json`, and it contains no unsafe code.
 - `cli/`: the native `histo2mri-parity` binary. It runs Steps 1A–1D, writes the transform grid,
   and can check each step against histo2mri parity fixtures.
 - `wasm/`: a plain C ABI over the module's linear memory, without wasm-bindgen. Every export

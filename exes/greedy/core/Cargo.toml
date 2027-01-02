@@ -10,10 +10,10 @@ rust-version.workspace = true
 [features]
 default = ["ssd", "nmi", "parallel", "gzip"]
 parallel = ["dep:rayon"]
-gzip = ["dep:flate2"]
+gzip = ["neurodesk-nifti/gzip"]
 ssd = []
 nmi = []
 
 [dependencies]
+neurodesk-nifti = { path = "../../nifti" }
 rayon = { version = "1", optional = true }
-flate2 = { version = "1", default-features = false, features = ["rust_backend"], optional = true }

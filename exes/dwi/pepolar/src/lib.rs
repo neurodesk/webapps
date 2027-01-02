@@ -16,10 +16,7 @@ pub mod cli;
 pub mod field;
 pub mod image;
 pub mod model;
-#[path = "../../shoreline/src/nifti.rs"]
-pub mod nifti;
-#[path = "../../shoreline/src/rigid.rs"]
-pub mod rigid;
+pub use dwi_common::{nifti, rigid};
 pub mod series;
 pub mod solve;
 pub mod spline;

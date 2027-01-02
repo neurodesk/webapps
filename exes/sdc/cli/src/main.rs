@@ -1,13 +1,13 @@
 //! `sdc`: reverse phase-encoding distortion correction from the command line, with the same
 //! core as the sdc web app.
 
-use flate2::read::MultiGzDecoder;
-use flate2::write::GzEncoder;
 use neurodesk_nifti::Nifti1Header;
 use neurodesk_nifti::accept::parse;
+use neurodesk_nifti::affine::column_spacing;
+use neurodesk_nifti::gzip::{compress_level, decompress};
+use neurodesk_nifti::volume::{HeaderSpec, ScalarType};
 use sdc_core::{Pair, hysco};
 use serde_json::{Value, json};
-use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -36,18 +36,8 @@ const B0_MAX: f64 = 50.0;
 
 /// The image, averaged over the volumes `keep` selects (all when it is `None`).
 fn decode(bytes: &[u8], keep: Option<&[bool]>) -> Result<Image, String> {
-    let inflated;
-    let bytes = if bytes.starts_with(&[0x1f, 0x8b]) {
-        let mut out = vec![];
-        MultiGzDecoder::new(bytes)
-            .read_to_end(&mut out)
-            .map_err(|e| format!("corrupt gzip: {e}"))?;
-        inflated = out;
-        &inflated[..]
-    } else {
-        bytes
-    };
-    let h = parse(bytes)?;
+    let bytes = decompress(bytes, None, "").map_err(|e| format!("corrupt gzip: {e}"))?;
+    let h = parse(&bytes)?;
     let raw = Nifti1Header::decode(bytes[..348].try_into().unwrap());
     if h.shape.len() < 3 || h.shape.len() > 4 {
         return Err(format!(
@@ -69,8 +59,8 @@ fn decode(bytes: &[u8], keep: Option<&[bool]>) -> Result<Image, String> {
     {
         return Err("voxel data is truncated or vox_offset is invalid".into());
     }
-    let (slope, inter) = (raw.scl_slope as f64, raw.scl_inter as f64);
-    let scaled = slope.is_finite() && slope != 0.0 && (slope != 1.0 || inter != 0.0);
+    let (slope, inter) = raw.effective_scaling();
+    let scaled = slope != 1.0 || inter != 0.0;
     if let Some(keep) = keep
         && keep.len() != volumes
     {
@@ -108,42 +98,13 @@ fn decode(bytes: &[u8], keep: Option<&[bool]>) -> Result<Image, String> {
 
 /// float32 NIfTI-1, gzipped: sform from the affine, qform unset.
 fn encode(img: &Image, data: &[f64]) -> Vec<u8> {
-    let mut b = vec![0u8; 352];
-    let put16 = |b: &mut Vec<u8>, o: usize, v: i16| b[o..o + 2].copy_from_slice(&v.to_le_bytes());
-    let put32 = |b: &mut Vec<u8>, o: usize, v: f32| b[o..o + 4].copy_from_slice(&v.to_le_bytes());
-    b[0..4].copy_from_slice(&348i32.to_le_bytes());
-    for (i, d) in [3, img.dims[0], img.dims[1], img.dims[2], 1, 1, 1, 1]
-        .iter()
-        .enumerate()
-    {
-        put16(&mut b, 40 + 2 * i, *d as i16);
-    }
-    put16(&mut b, 70, 16);
-    put16(&mut b, 72, 32);
-    let zooms = voxel(&img.affine);
-    put32(&mut b, 76, 1.0);
-    (0..3).for_each(|j| put32(&mut b, 80 + 4 * j, zooms[j] as f32));
-    for j in 4..8 {
-        put32(&mut b, 76 + 4 * j, 1.0);
-    }
-    put32(&mut b, 108, 352.0);
-    put32(&mut b, 112, 1.0);
-    b[123] = 2; // mm
-    put16(&mut b, 254, 2);
-    for (k, v) in img.affine.iter().flatten().enumerate() {
-        put32(&mut b, 280 + 4 * k, *v as f32);
-    }
-    b[344..348].copy_from_slice(b"n+1\0");
+    let mut spec = HeaderSpec::new(&img.dims, ScalarType::F32, img.affine);
+    spec.sform_code = 2;
+    let hdr = spec.encode().expect("valid 3D SDC image header");
+    let mut b = Vec::with_capacity(hdr.len() + data.len() * 4);
+    b.extend_from_slice(&hdr);
     b.extend(data.iter().flat_map(|v| (*v as f32).to_le_bytes()));
-    let mut z = GzEncoder::new(Vec::new(), flate2::Compression::new(6));
-    z.write_all(&b)
-        .and_then(|_| z.finish())
-        .expect("gzip into memory")
-}
-
-/// The affine's column lengths, as nibabel's `affine` gives PyHySCO its voxel size.
-fn voxel(a: &[[f64; 4]; 3]) -> [f64; 3] {
-    std::array::from_fn(|j| (a[0][j].powi(2) + a[1][j].powi(2) + a[2][j].powi(2)).sqrt())
+    compress_level(&b, 6).expect("gzip into memory")
 }
 
 fn stem(path: &Path) -> String {
@@ -273,7 +234,7 @@ fn run(args: &[String]) -> Result<(), String> {
         image1: &im1.data,
         image2: &im2.data,
         dims: im1.dims,
-        voxel: voxel(&im1.affine),
+        voxel: column_spacing(&im1.affine),
         pe: axis1,
         pe_sign: sign1,
         total_readout_time: trt,
@@ -285,23 +246,28 @@ fn run(args: &[String]) -> Result<(), String> {
         out.loss[0],
         out.loss[out.loss.len() - 1]
     );
-    let write = |suffix: &str, bytes: &[u8]| {
-        let path = format!("{prefix}{suffix}");
-        std::fs::write(&path, bytes).map_err(|e| format!("{path}: {e}"))
-    };
-    write("_fieldmap.nii.gz", &encode(&im1, &out.field_hz))?;
     let meta = json!({
         "Units": "Hz",
         "PhaseEncodingDirection": pe1,
         "TotalReadoutTime": trt,
         "Description": "Susceptibility field from a reverse phase-encoding pair, PyHySCO 0.0.4 defaults, sdc. Sign as FSL topup: image 1 corrected is image1(x + field * TotalReadoutTime * PE sign) voxels.",
     });
-    write(
-        "_fieldmap.json",
-        format!("{}\n", serde_json::to_string_pretty(&meta).unwrap()).as_bytes(),
+    let fieldmap_path = PathBuf::from(format!("{prefix}_fieldmap.nii.gz"));
+    let sidecar_path = PathBuf::from(format!("{prefix}_fieldmap.json"));
+    let corrected1_path = PathBuf::from(format!("{prefix}_corrected1.nii.gz"));
+    let corrected2_path = PathBuf::from(format!("{prefix}_corrected2.nii.gz"));
+    neurodesk_native_publish::publish(
+        &[
+            (fieldmap_path.as_path(), encode(&im1, &out.field_hz)),
+            (
+                sidecar_path.as_path(),
+                format!("{}\n", serde_json::to_string_pretty(&meta).unwrap()).into_bytes(),
+            ),
+            (corrected1_path.as_path(), encode(&im1, &out.corrected1)),
+            (corrected2_path.as_path(), encode(&im1, &out.corrected2)),
+        ],
+        true,
     )?;
-    write("_corrected1.nii.gz", &encode(&im1, &out.corrected1))?;
-    write("_corrected2.nii.gz", &encode(&im1, &out.corrected2))?;
     Ok(())
 }
 

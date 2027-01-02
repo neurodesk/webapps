@@ -15,6 +15,9 @@
 //! `sitk.RegionOfInterest`), and the closing follows `scipy.ndimage.binary_closing`, whose
 //! erosion treats voxels beyond the field of view as background.
 
+use neurodesk_nifti::Nifti1Header;
+use neurodesk_nifti::affine::{qform_from_header_clamped, sform_affine};
+use neurodesk_nifti::volume::{HeaderSpec, QformMode, ScalarType};
 use serde::Serialize;
 
 use crate::geometry::Geometry;
@@ -51,137 +54,34 @@ pub struct HeaderInfo {
     pub xform_difference_mm: Option<f64>,
 }
 
-struct RawHeader {
-    dims: [i16; 8],
-    datatype: i16,
-    pixdim: [f64; 8],
-    qform_code: i16,
-    sform_code: i16,
-    quatern: [f64; 3],
-    qoffset: [f64; 3],
-    srow: [f64; 12],
-}
-
-fn raw_header(b: &[u8]) -> Result<RawHeader> {
-    if b.len() < 348 {
-        bail!("Not a NIfTI file");
-    }
-    let sizeof_hdr = i32::from_le_bytes([b[0], b[1], b[2], b[3]]);
-    let swap = if sizeof_hdr == 348 {
-        false
-    } else if sizeof_hdr.swap_bytes() == 348 {
-        true
-    } else {
-        bail!("Not a NIfTI-1 file (NIfTI-2 is not supported)");
-    };
-    let i16_at = |at: usize| {
-        let v = [b[at], b[at + 1]];
-        if swap {
-            i16::from_be_bytes(v)
-        } else {
-            i16::from_le_bytes(v)
-        }
-    };
-    let f32_at = |at: usize| {
-        let v = [b[at], b[at + 1], b[at + 2], b[at + 3]];
-        (if swap {
-            f32::from_be_bytes(v)
-        } else {
-            f32::from_le_bytes(v)
-        }) as f64
-    };
-    let mut dims = [0i16; 8];
-    for (k, d) in dims.iter_mut().enumerate() {
-        *d = i16_at(40 + 2 * k);
-    }
-    let mut pixdim = [0.0; 8];
-    for (k, p) in pixdim.iter_mut().enumerate() {
-        *p = f32_at(76 + 4 * k);
-    }
-    let mut srow = [0.0; 12];
-    for (k, s) in srow.iter_mut().enumerate() {
-        *s = f32_at(280 + 4 * k);
-    }
-    Ok(RawHeader {
-        dims,
-        datatype: i16_at(70),
-        pixdim,
-        qform_code: i16_at(252),
-        sform_code: i16_at(254),
-        quatern: [f32_at(256), f32_at(260), f32_at(264)],
-        qoffset: [f32_at(268), f32_at(272), f32_at(276)],
-        srow,
-    })
-}
-
-/// The qform affine (RAS, 3x4 row-major), as `nifti_quatern_to_mat44`.
-fn qform_affine(h: &RawHeader) -> [f64; 12] {
-    let [b, c, d] = h.quatern;
-    let mut a = 1.0 - (b * b + c * c + d * d);
-    let (b, c, d) = if a < 1e-7 {
-        let n = (b * b + c * c + d * d).sqrt();
-        a = 0.0;
-        (b / n, c / n, d / n)
-    } else {
-        a = a.sqrt();
-        (b, c, d)
-    };
-    let qfac = if h.pixdim[0] < 0.0 { -1.0 } else { 1.0 };
-    let (xd, yd, zd) = (
-        if h.pixdim[1] > 0.0 { h.pixdim[1] } else { 1.0 },
-        if h.pixdim[2] > 0.0 { h.pixdim[2] } else { 1.0 },
-        if h.pixdim[3] > 0.0 {
-            h.pixdim[3] * qfac
-        } else {
-            qfac
-        },
-    );
-    let r = [
-        [
-            a * a + b * b - c * c - d * d,
-            2.0 * (b * c - a * d),
-            2.0 * (b * d + a * c),
-        ],
-        [
-            2.0 * (b * c + a * d),
-            a * a + c * c - b * b - d * d,
-            2.0 * (c * d - a * b),
-        ],
-        [
-            2.0 * (b * d - a * c),
-            2.0 * (c * d + a * b),
-            a * a + d * d - c * c - b * b,
-        ],
-    ];
-    let mut m = [0.0; 12];
-    for i in 0..3 {
-        m[4 * i] = r[i][0] * xd;
-        m[4 * i + 1] = r[i][1] * yd;
-        m[4 * i + 2] = r[i][2] * zd;
-        m[4 * i + 3] = h.qoffset[i];
-    }
-    m
-}
-
 /// Validate a raw T1w header: one 3D volume, and qform and sform that agree when both are set
 /// (a browser has no basis to choose between two different placements of the head).
 pub fn inspect_header(bytes: &[u8]) -> Result<HeaderInfo> {
     let b = maybe_gunzip(bytes)?;
-    let h = raw_header(&b)?;
-    let ndim = h.dims[0];
-    if !(3..=4).contains(&ndim) || (ndim == 4 && h.dims[4] > 1) {
+    if b.len() < 348 {
+        bail!("Not a NIfTI file");
+    }
+    let h = Nifti1Header::decode_checked(&b)
+        .map_err(|_| crate::Error("Not a NIfTI-1 file (NIfTI-2 is not supported)".into()))?;
+    let ndim = h.dim[0];
+    if !(3..=4).contains(&ndim) || (ndim == 4 && h.dim[4] > 1) {
         bail!("Expected a 3D T1w volume, got {ndim} dimensions");
     }
-    let size = [h.dims[1], h.dims[2], h.dims[3]];
+    let size = [h.dim[1], h.dim[2], h.dim[3]];
     if size.iter().any(|&n| n < 1) {
         bail!("The NIfTI header has an empty dimension: {size:?}");
     }
-    let pixdim = [h.pixdim[1].abs(), h.pixdim[2].abs(), h.pixdim[3].abs()];
+    let pixdim = [
+        (h.pixdim[1] as f64).abs(),
+        (h.pixdim[2] as f64).abs(),
+        (h.pixdim[3] as f64).abs(),
+    ];
     if pixdim.iter().any(|p| !(p.is_finite() && *p > 0.0)) {
         bail!("The NIfTI header has no valid voxel size: {pixdim:?}");
     }
     let xform_difference_mm = if h.qform_code > 0 && h.sform_code > 0 {
-        let q = qform_affine(&h);
+        let q = qform_from_header_clamped(&h, false, true);
+        let s = sform_affine(&h.srow);
         // Compare where each affine puts the volume's corners, in mm.
         let mut worst = 0.0f64;
         for corner in 0..8 {
@@ -203,14 +103,8 @@ pub fn inspect_header(bytes: &[u8]) -> Result<HeaderInfo> {
                 },
             ];
             for i in 0..3 {
-                let pq = q[4 * i] * idx[0]
-                    + q[4 * i + 1] * idx[1]
-                    + q[4 * i + 2] * idx[2]
-                    + q[4 * i + 3];
-                let ps = h.srow[4 * i] * idx[0]
-                    + h.srow[4 * i + 1] * idx[1]
-                    + h.srow[4 * i + 2] * idx[2]
-                    + h.srow[4 * i + 3];
+                let pq = q[i][0] * idx[0] + q[i][1] * idx[1] + q[i][2] * idx[2] + q[i][3];
+                let ps = s[i][0] * idx[0] + s[i][1] * idx[1] + s[i][2] * idx[2] + s[i][3];
                 worst = worst.max((pq - ps).abs());
             }
         }
@@ -231,7 +125,7 @@ pub fn inspect_header(bytes: &[u8]) -> Result<HeaderInfo> {
     Ok(HeaderInfo {
         size: [size[0] as usize, size[1] as usize, size[2] as usize],
         pixdim,
-        datatype: h.datatype,
+        datatype: h.datatype(),
         qform_code: h.qform_code,
         sform_code: h.sform_code,
         xform_difference_mm,
@@ -246,134 +140,40 @@ pub enum NiftiData<'a> {
     U8(&'a [u8]),
 }
 
-/// The quaternion of a rotation matrix (`nifti_mat44_to_quatern`), and qfac.
-fn quaternion(r: [[f64; 3]; 3]) -> ([f64; 3], f64) {
-    let mut r = r;
-    let det = r[0][0] * (r[1][1] * r[2][2] - r[1][2] * r[2][1])
-        - r[0][1] * (r[1][0] * r[2][2] - r[1][2] * r[2][0])
-        + r[0][2] * (r[1][0] * r[2][1] - r[1][1] * r[2][0]);
-    let qfac = if det > 0.0 { 1.0 } else { -1.0 };
-    if qfac < 0.0 {
-        for row in r.iter_mut() {
-            row[2] = -row[2];
-        }
-    }
-    let (r11, r12, r13) = (r[0][0], r[0][1], r[0][2]);
-    let (r21, r22, r23) = (r[1][0], r[1][1], r[1][2]);
-    let (r31, r32, r33) = (r[2][0], r[2][1], r[2][2]);
-    let trace = r11 + r22 + r33 + 1.0;
-    let a: f64;
-    let (mut b, mut c, mut d): (f64, f64, f64);
-    if trace > 0.5 {
-        a = 0.5 * trace.sqrt();
-        b = 0.25 * (r32 - r23) / a;
-        c = 0.25 * (r13 - r31) / a;
-        d = 0.25 * (r21 - r12) / a;
-    } else {
-        let xd = 1.0 + r11 - (r22 + r33);
-        let yd = 1.0 + r22 - (r11 + r33);
-        let zd = 1.0 + r33 - (r11 + r22);
-        if xd > 1.0 {
-            b = 0.5 * xd.sqrt();
-            c = 0.25 * (r12 + r21) / b;
-            d = 0.25 * (r13 + r31) / b;
-            a = 0.25 * (r32 - r23) / b;
-        } else if yd > 1.0 {
-            c = 0.5 * yd.sqrt();
-            b = 0.25 * (r12 + r21) / c;
-            d = 0.25 * (r23 + r32) / c;
-            a = 0.25 * (r13 - r31) / c;
-        } else {
-            d = 0.5 * zd.sqrt();
-            b = 0.25 * (r13 + r31) / d;
-            c = 0.25 * (r23 + r32) / d;
-            a = 0.25 * (r21 - r12) / d;
-        }
-        if a < 0.0 {
-            b = -b;
-            c = -c;
-            d = -d;
-        }
-    }
-    ([b, c, d], qfac)
-}
-
 /// An uncompressed NIfTI-1 file of a 3D volume whose qform and sform (both code 1, scanner)
 /// hold `geometry`, as `sitk.WriteImage` writes it: RAS = diag(-1, -1, 1) * LPS.
 pub fn write_nifti(geometry: &Geometry, data: NiftiData<'_>) -> Vec<u8> {
-    let [nx, ny, nz] = geometry.size;
-    let (datatype, bitpix, payload): (i16, i16, usize) = match data {
-        NiftiData::F32(v) => (16, 32, v.len() * 4),
-        NiftiData::U8(v) => (2, 8, v.len()),
+    let (datatype, payload) = match data {
+        NiftiData::F32(v) => (ScalarType::F32, v.len() * 4),
+        NiftiData::U8(v) => (ScalarType::U8, v.len()),
     };
-    let mut h = vec![0u8; 352];
-    let put_i16 = |h: &mut [u8], at: usize, v: i16| h[at..at + 2].copy_from_slice(&v.to_le_bytes());
-    let put_f32 =
-        |h: &mut [u8], at: usize, v: f64| h[at..at + 4].copy_from_slice(&(v as f32).to_le_bytes());
-    h[0..4].copy_from_slice(&348i32.to_le_bytes());
-    for (k, v) in [3, nx as i16, ny as i16, nz as i16, 1, 1, 1, 1]
-        .iter()
-        .enumerate()
-    {
-        put_i16(&mut h, 40 + 2 * k, *v);
-    }
-    put_i16(&mut h, 70, datatype);
-    put_i16(&mut h, 72, bitpix);
     let lps = [-1.0, -1.0, 1.0];
-    let mut rot = [[0.0; 3]; 3];
-    for i in 0..3 {
-        for j in 0..3 {
-            rot[i][j] = lps[i] * geometry.direction[3 * i + j];
-        }
-    }
-    let (quat, qfac) = quaternion(rot);
-    put_f32(&mut h, 76, qfac);
-    for (k, &sp) in geometry.spacing.iter().enumerate() {
-        put_f32(&mut h, 80 + 4 * k, sp);
-    }
-    for k in 4..8 {
-        put_f32(&mut h, 76 + 4 * k, 1.0);
-    }
-    put_f32(&mut h, 108, 352.0);
-    put_f32(&mut h, 112, 1.0);
-    put_f32(&mut h, 116, 0.0);
-    h[123] = 2 | 8; // mm, s
-    let descrip = b"histo2mri mriprep";
-    h[148..148 + descrip.len()].copy_from_slice(descrip);
-    put_i16(&mut h, 252, 1);
-    put_i16(&mut h, 254, 1);
-    for (k, &q) in quat.iter().enumerate() {
-        put_f32(&mut h, 256 + 4 * k, q);
-    }
-    let offset = [
-        lps[0] * geometry.origin[0],
-        lps[1] * geometry.origin[1],
-        geometry.origin[2],
-    ];
-    for (k, &o) in offset.iter().enumerate() {
-        put_f32(&mut h, 268 + 4 * k, o);
-    }
-    for i in 0..3 {
-        for j in 0..3 {
-            put_f32(
-                &mut h,
-                280 + 16 * i + 4 * j,
-                rot[i][j] * geometry.spacing[j],
-            );
-        }
-        put_f32(&mut h, 280 + 16 * i + 12, offset[i]);
-    }
-    h[344..348].copy_from_slice(b"n+1\0");
-    h.reserve(payload);
+    let affine: [[f64; 4]; 3] = std::array::from_fn(|i| {
+        [
+            lps[i] * geometry.direction[3 * i] * geometry.spacing[0],
+            lps[i] * geometry.direction[3 * i + 1] * geometry.spacing[1],
+            lps[i] * geometry.direction[3 * i + 2] * geometry.spacing[2],
+            lps[i] * geometry.origin[i],
+        ]
+    });
+    let mut spec = HeaderSpec::new(&geometry.size, datatype, affine);
+    spec.spatial_pixdim = Some(geometry.spacing.map(|v| v as f32));
+    spec.xyzt_units = 2 | 8; // mm, s
+    spec.qform = QformMode::Always { qform_code: 1 };
+    spec.sform_code = 1;
+    spec.descrip = b"histo2mri mriprep";
+    let hdr = spec.encode().expect("valid 3D histo2mri geometry");
+    let mut out = Vec::with_capacity(hdr.len() + payload);
+    out.extend_from_slice(&hdr);
     match data {
         NiftiData::F32(v) => {
             for x in v {
-                h.extend_from_slice(&x.to_le_bytes());
+                out.extend_from_slice(&x.to_le_bytes());
             }
         }
-        NiftiData::U8(v) => h.extend_from_slice(v),
+        NiftiData::U8(v) => out.extend_from_slice(v),
     }
-    h
+    out
 }
 
 // ---------------------------------------------------------------- Otsu (ITK)

@@ -13,6 +13,7 @@ on:
       - '.github/actions/setup-wasm-opt/**'
       - 'exes/samsrf/**'
       - 'exes/nifti/**'
+      - 'exes/gifti/**'
       - 'packages/samsrf/**'
       - 'apps/samsrf/examples.json'
   push:
@@ -24,6 +25,7 @@ on:
       - 'exes/node-cli/**'
       - 'exes/samsrf/**'
       - 'exes/nifti/**'
+      - 'exes/gifti/**'
       - 'packages/samsrf/**'
       - 'apps/samsrf/examples.json'
   workflow_dispatch:

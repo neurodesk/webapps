@@ -179,8 +179,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "neurodesk-native-publish"
+version = "0.1.0"
+
+[[package]]
 name = "neurodesk-nifti"
 version = "0.1.0"
+dependencies = [
+ "flate2",
+]
 
 [[package]]
 name = "neurodesk-pipeline-host"
@@ -305,6 +312,7 @@ dependencies = [
 name = "syncro"
 version = "1.0.20270101"
 dependencies = [
+ "neurodesk-native-publish",
  "neurodesk-pipeline-host",
  "serde_json",
  "sha2",
@@ -315,7 +323,6 @@ dependencies = [
 name = "syncro-core"
 version = "1.0.20270101"
 dependencies = [
- "flate2",
  "neurodesk-nifti",
  "neurodesk-pipeline-host",
  "serde_json",

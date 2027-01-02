@@ -15,6 +15,8 @@ pub struct Native {
     /// Concurrent GPU steps allowed across every instance sharing `gpu_lock_dir` (0: no locking).
     pub gpu_slots: usize,
     pub gpu_lock_dir: PathBuf,
+    /// Filename prefix for GPU slot lockfiles in `gpu_lock_dir` (`{gpu_lock_prefix}-{i}.lock`).
+    pub gpu_lock_prefix: String,
 }
 
 fn executable(p: &Path) -> bool {
@@ -51,9 +53,14 @@ impl Native {
     fn gpu_slot(&self) -> Result<File, String> {
         use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
         use std::os::unix::io::AsRawFd;
+        let prefix = if self.gpu_lock_prefix.is_empty() {
+            "pipeline-gpu"
+        } else {
+            &self.gpu_lock_prefix
+        };
         loop {
             for i in 0..self.gpu_slots {
-                let path = self.gpu_lock_dir.join(format!("fastprep-gpu-{i}.lock"));
+                let path = self.gpu_lock_dir.join(format!("{prefix}-{i}.lock"));
                 // O_NOFOLLOW: a symlink planted in shared /tmp must not redirect the open or the chmod
                 // an open failure is permanent (missing dir, permissions, symlink); only a held flock means wait
                 let f = OpenOptions::new()
@@ -266,29 +273,35 @@ mod tests {
     fn gpu_slot_is_shared_between_instances() {
         let d = std::env::temp_dir().join(format!("fastprep-gpu-test-{}", std::process::id()));
         fs::create_dir_all(&d).unwrap();
-        let host = |d: &Path| Native {
+        let host = |d: &Path, prefix: &str| Native {
             bin: PathBuf::new(),
             env: vec![],
             gpu_slots: 1,
             gpu_lock_dir: d.to_path_buf(),
+            gpu_lock_prefix: prefix.to_string(),
         };
-        let (a, b) = (host(&d), host(&d));
+        let (a, b) = (host(&d, "fastprep-gpu"), host(&d, "fastprep-gpu"));
         let events = std::sync::Mutex::new(vec![]);
         let (acquired, ready) = std::sync::mpsc::channel();
         std::thread::scope(|s| {
             s.spawn(|| {
                 let _f = a.gpu_slot().unwrap();
+                assert!(d.join("fastprep-gpu-0.lock").exists());
                 events.lock().unwrap().push("a+");
                 acquired.send(()).unwrap();
                 std::thread::sleep(std::time::Duration::from_millis(400));
                 events.lock().unwrap().push("a-");
             });
             ready.recv().unwrap();
+            // A different prefix uses its own independent lockfile and does not block.
+            let other = host(&d, "syncro-gpu");
+            let _other_lock = other.gpu_slot().unwrap();
+            assert!(d.join("syncro-gpu-0.lock").exists());
             let _f = b.gpu_slot().unwrap();
             events.lock().unwrap().push("b+");
         });
         assert_eq!(*events.lock().unwrap(), ["a+", "a-", "b+"]);
         fs::remove_dir_all(&d).unwrap();
-        assert!(host(&d).gpu_slot().is_err()); // a missing lock dir fails instead of waiting forever
+        assert!(host(&d, "fastprep-gpu").gpu_slot().is_err()); // a missing lock dir fails instead of waiting forever
     }
 }

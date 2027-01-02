@@ -16,20 +16,12 @@ fn format_error(message: impl Into<String>) -> Error {
 }
 
 pub fn read_apertures(bytes: &[u8]) -> Result<Apertures> {
-    let bytes: Cow<[u8]> = if bytes.starts_with(&[0x1f, 0x8b]) {
+    let bytes: Cow<[u8]> = if neurodesk_nifti::is_gzip(bytes) {
         Cow::Owned(crate::gifti::inflate(bytes, usize::MAX).map_err(format_error)?)
     } else {
         Cow::Borrowed(bytes)
     };
-    let raw_header: &[u8; HEADER_LEN] = bytes
-        .get(..HEADER_LEN)
-        .and_then(|slice| slice.try_into().ok())
-        .ok_or_else(|| format_error("file is shorter than a NIfTI-1 header"))?;
-    let size = [raw_header[0], raw_header[1], raw_header[2], raw_header[3]];
-    if i32::from_le_bytes(size) != 348 && i32::from_be_bytes(size) != 348 {
-        return Err(format_error("not a NIfTI-1 file (sizeof_hdr is not 348)"));
-    }
-    let header = Nifti1Header::decode(raw_header);
+    let header = Nifti1Header::decode_checked(&bytes).map_err(format_error)?;
     let rank = header.dim[0];
     if !(2..=7).contains(&rank) {
         return Err(format_error(format!("image has {rank} dimensions; apertures need rows x columns x frames")));
@@ -57,9 +49,8 @@ pub fn read_apertures(bytes: &[u8]) -> Result<Apertures> {
     let voxels = end
         .and_then(|end| bytes.get(start..end))
         .ok_or_else(|| format_error(format!("file ends before its {dims:?} voxels")))?;
-    let slope = header.scl_slope as f64;
-    let intercept = header.scl_inter as f64;
-    let scaled = slope != 0.0 && slope.is_finite();
+    let (slope, intercept) = header.effective_scaling();
+    let scaled = slope != 1.0 || intercept != 0.0;
     let data: Vec<f64> = voxels
         .chunks_exact(byte_width)
         .map(|chunk| {

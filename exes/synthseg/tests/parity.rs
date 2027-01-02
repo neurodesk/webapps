@@ -1,12 +1,5 @@
 // Parity with the FreeSurfer 8.1.0 mri_synthseg reference.
-#[path = "../src/nifti.rs"]
-mod nifti;
-#[allow(dead_code)]
-#[path = "../src/post.rs"]
-mod post;
-#[allow(dead_code)]
-#[path = "../src/volume.rs"]
-mod volume;
+use synthseg_core::{nifti, post, volume};
 
 use std::{
     fs,
@@ -152,12 +145,7 @@ fn nifti_roundtrip_and_rejections() {
 
 /// Decompressed NIfTI header bytes.
 fn header(path: &Path) -> Vec<u8> {
-    let mut v = Vec::new();
-    std::io::Read::read_to_end(
-        &mut flate2::read::MultiGzDecoder::new(&fs::read(path).unwrap()[..]),
-        &mut v,
-    )
-    .unwrap();
+    let mut v = neurodesk_nifti::gzip::decompress_owned(&fs::read(path).unwrap()).unwrap();
     v.truncate(352);
     v
 }

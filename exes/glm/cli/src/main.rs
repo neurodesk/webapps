@@ -5,7 +5,9 @@
 //!   glm --meica-qc mixing.tsv metrics.tsv confounds.tsv events.tsv|'' bold.json out.json
 
 use glm_core::io::{meica_qc, single, task_analysis};
+use neurodesk_native_publish::publish;
 use std::fs;
+use std::path::Path;
 
 const USAGE: &str = "usage: glm bold.nii.gz confounds.tsv events.tsv condition out.nii.gz [--fwhm 0] [--ols]
        glm --task-analysis bold.nii.gz confounds.tsv events.tsv OUT_LGR OUT_RGL OUT_L OUT_R --summary S.json [--fwhm 5]
@@ -25,8 +27,8 @@ fn text(path: &str) -> Result<String, String> {
     fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))
 }
 
-fn write(path: &str, bytes: &[u8]) -> Result<(), String> {
-    fs::write(path, bytes).map_err(|e| format!("{path}: {e}"))
+fn write(path: &str, bytes: Vec<u8>) -> Result<(), String> {
+    publish(&[(Path::new(path), bytes)], true)
 }
 
 fn run(args: Vec<String>) -> Result<(), String> {
@@ -46,7 +48,7 @@ fn run(args: Vec<String>) -> Result<(), String> {
             events.as_deref(),
             &text(side)?,
         )?;
-        return write(out, qc.as_bytes());
+        return write(out, qc.into_bytes());
     }
     let task = args.first().is_some_and(|a| a == "--task-analysis");
     let mut pos = vec![];
@@ -86,13 +88,17 @@ fn run(args: Vec<String>) -> Result<(), String> {
     let at = |e: String| format!("{}: {e}", pos[0]);
     if task {
         let (maps, summary_json) = task_analysis(&bold, &side, &conf, &ev, fwhm).map_err(at)?;
-        for (map, out) in maps.iter().zip(&pos[3..7]) {
-            write(out, &nifti_for(out, map))?;
-        }
-        write(&summary.unwrap(), summary_json.as_bytes())
+        let summary_path = summary.unwrap();
+        let mut files: Vec<(&Path, Vec<u8>)> = maps
+            .iter()
+            .zip(&pos[3..7])
+            .map(|(map, out)| (Path::new(out.as_str()), nifti_for(out, map)))
+            .collect();
+        files.push((Path::new(summary_path.as_str()), summary_json.into_bytes()));
+        publish(&files, true)
     } else {
         let (map, line) = single(&bold, &side, &conf, &ev, &pos[3], fwhm, ols).map_err(at)?;
-        write(&pos[4], &nifti_for(&pos[4], &map))?;
+        write(&pos[4], nifti_for(&pos[4], &map))?;
         println!("{}: {line}", pos[4]);
         Ok(())
     }

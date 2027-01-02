@@ -80,13 +80,13 @@ name = "glm"
 version = "0.1.20261016"
 dependencies = [
  "glm-core",
+ "neurodesk-native-publish",
 ]
 
 [[package]]
 name = "glm-core"
 version = "0.1.20261016"
 dependencies = [
- "flate2",
  "neurodesk-nifti",
  "serde_json",
 ]
@@ -150,8 +150,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "neurodesk-native-publish"
+version = "0.1.0"
+
+[[package]]
 name = "neurodesk-nifti"
 version = "0.1.0"
+dependencies = [
+ "flate2",
+]
 
 [[package]]
 name = "once_cell"

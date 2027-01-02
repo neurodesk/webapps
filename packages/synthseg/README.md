@@ -1,10 +1,10 @@
 # @neurodesk/synthseg
 
 SynthSeg 2.0 brain segmentation for browsers: FreeSurfer labels from any MRI
-contrast or resolution, no retraining. Preprocessing and postprocessing are
-`exes/synthseg`'s Rust modules compiled to WebAssembly — `wasm/src/lib.rs`
-includes `nifti.rs`, `volume.rs` and `post.rs` by `#[path]` rather than copying
-them, so browser output is bit-identical to the native CLI. Inference is the
+contrast or resolution, no retraining. Preprocessing and postprocessing live in
+the shared `synthseg-core` crate (`exes/synthseg/core`), compiled into both the
+native CLI and this package's WebAssembly module so browser output is
+bit-identical to the native CLI. Inference is the
 caller's: `./browser` runs the shared WebGPU U-Net executor, and the Node tests
 run onnxruntime-node.
 

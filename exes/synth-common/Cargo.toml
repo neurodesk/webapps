@@ -6,11 +6,15 @@ license = "Apache-2.0"
 publish = false
 
 [features]
-cli = ["dep:serde_json"]
+cli = ["dep:serde_json", "dep:sha2"]
+metal = ["dep:serde_json", "dep:metal"]
 
 [dependencies]
-flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
-neurodesk-nifti = { path = "../nifti" }
+neurodesk-nifti = { path = "../nifti", features = ["gzip"] }
 serde_json = { version = "1", optional = true }
+sha2 = { version = "0.10", optional = true }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+metal = { version = "0.33", optional = true }
 
 [workspace]

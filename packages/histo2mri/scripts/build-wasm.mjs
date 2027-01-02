@@ -5,14 +5,16 @@
 //   build-wasm.mjs          rebuild wasm/histo2mri.wasm from the Rust source
 //   build-wasm.mjs --check  rebuild and fail unless the result equals the committed module byte for byte
 //
-// The build is reproducible given the pinned rustc below. Panic messages embed source paths, so this
-// checkout, the Cargo registry and the toolchain's std sources are remapped to fixed names: the bytes
-// then do not depend on where the repository or the Cargo home lives.
+// The build is reproducible given the pinned rustc below. Because exes/nifti is a path dependency
+// outside exes/histo2mri, Cargo would otherwise hash its absolute path into symbol metadata; staging
+// a temporary workspace root that contains both exes/nifti and exes/histo2mri makes Cargo hash only
+// workspace-relative paths. Panic messages also embed source paths, so the staging root, Cargo home
+// and toolchain std sources are remapped to fixed names: the bytes do not depend on the checkout path.
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { homedir, tmpdir } from 'node:os';
+import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const RUST_VERSION = '1.100.1';
@@ -37,20 +39,51 @@ if (release !== RUST_VERSION) {
   process.exit(1);
 }
 const commit = info.match(/^commit-hash: (\S+)$/m)[1];
-const remap = [
-  [root, '/webapps'],
-  [process.env.CARGO_HOME ?? join(homedir(), '.cargo'), '/cargo'],
-  [join(rustc('--print', 'sysroot'), 'lib/rustlib/src/rust'), `/rustc/${commit}`],
-].map(([from, to]) => `--remap-path-prefix=${from}=${to}`);
 
-// RUSTFLAGS replaces the rustflags of .cargo/config.toml, so +simd128 is repeated here.
-execFileSync('cargo', ['build', '--locked', '--release', '--target', 'wasm32-unknown-unknown', '-p', 'histo2mri-wasm'], {
-  cwd: crateDir,
-  stdio: 'inherit',
-  env: { ...process.env, CARGO_TARGET_DIR: targetDir, RUSTFLAGS: ['-C', 'target-feature=+simd128', ...remap].join(' ') },
-});
+function stageWorkspace() {
+  const stage = mkdtempSync(join(tmpdir(), 'histo2mri-wasm-stage-'));
+  const skipTarget = (src) => basename(src) !== 'target';
+  const rootManifest = readFileSync(join(crateDir, 'Cargo.toml'), 'utf8').replace(
+    /members\s*=\s*\[[^\]]*\]/,
+    'members = ["exes/histo2mri/core", "exes/histo2mri/cli", "exes/histo2mri/wasm"]',
+  );
+  writeFileSync(join(stage, 'Cargo.toml'), rootManifest);
+  copyFileSync(join(crateDir, 'Cargo.lock'), join(stage, 'Cargo.lock'));
+  if (existsSync(join(crateDir, '.cargo'))) {
+    cpSync(join(crateDir, '.cargo'), join(stage, '.cargo'), { recursive: true });
+  }
+  for (const member of ['core', 'cli', 'wasm']) {
+    cpSync(join(crateDir, member), join(stage, 'exes/histo2mri', member), { recursive: true, filter: skipTarget });
+  }
+  cpSync(join(root, 'exes/nifti'), join(stage, 'exes/nifti'), { recursive: true, filter: skipTarget });
+  const niftiManifestPath = join(stage, 'exes/nifti/Cargo.toml');
+  const niftiManifest = readFileSync(niftiManifestPath, 'utf8')
+    .replace(/\n?\[workspace\]\s*$/m, '\n')
+    .replace(/^gzip-zlib-rs\s*=.*$/m, 'gzip-zlib-rs = []');
+  writeFileSync(niftiManifestPath, niftiManifest);
+  return stage;
+}
+
+const stage = stageWorkspace();
+let bytes;
 const built = join(targetDir, 'wasm32-unknown-unknown/release/histo2mri_wasm.wasm');
-const bytes = readFileSync(built);
+try {
+  const remap = [
+    [stage, '/webapps'],
+    [process.env.CARGO_HOME ?? join(homedir(), '.cargo'), '/cargo'],
+    [join(rustc('--print', 'sysroot'), 'lib/rustlib/src/rust'), `/rustc/${commit}`],
+  ].map(([from, to]) => `--remap-path-prefix=${from}=${to}`);
+
+  // RUSTFLAGS replaces the rustflags of .cargo/config.toml, so +simd128 is repeated here.
+  execFileSync('cargo', ['build', '--locked', '--release', '--target', 'wasm32-unknown-unknown', '-p', 'histo2mri-wasm'], {
+    cwd: stage,
+    stdio: 'inherit',
+    env: { ...process.env, CARGO_TARGET_DIR: targetDir, RUSTFLAGS: ['-C', 'target-feature=+simd128', ...remap].join(' ') },
+  });
+  bytes = readFileSync(built);
+} finally {
+  rmSync(stage, { recursive: true, force: true });
+}
 const sha = (data) => createHash('sha256').update(data).digest('hex');
 
 if (check) {
@@ -74,6 +107,6 @@ if (check) {
   }
 } else {
   mkdirSync(fileURLToPath(new URL('../wasm/', import.meta.url)), { recursive: true });
-  copyFileSync(built, committed);
+  writeFileSync(committed, bytes);
   console.log(`histo2mri: wrote packages/histo2mri/wasm/histo2mri.wasm (${bytes.length} bytes, sha256 ${sha(bytes)})`);
 }

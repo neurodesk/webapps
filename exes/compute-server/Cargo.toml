@@ -25,6 +25,7 @@ flate2 = "1"
 futures-util = "0.3"
 humantime = "2"
 if-addrs = "0.15"
+neurodesk-nifti = { path = "../nifti", features = ["gzip"] }
 rand = "0.9"
 ring = "0.17"
 rcgen = { version = "0.14", default-features = false, features = ["crypto", "pem", "ring"] }

@@ -42,7 +42,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "626d4928326b646e70f65ed36fc7cf9f206bdb68a0019ee7c6b4709da4e084c4"
 dependencies = [
  "crc32fast",
- "miniz_oxide",
+ "miniz_oxide 0.9.1",
 ]
 
 [[package]]
@@ -74,6 +74,7 @@ name = "hippunfold-cli"
 version = "0.1.0"
 dependencies = [
  "hippunfold-core",
+ "neurodesk-native-publish",
  "serde_json",
 ]
 
@@ -81,8 +82,7 @@ dependencies = [
 name = "hippunfold-core"
 version = "0.1.0"
 dependencies = [
- "base64",
- "flate2",
+ "neurodesk-gifti",
  "neurodesk-nifti",
  "serde",
  "serde_json",
@@ -124,6 +124,15 @@ checksum = "4566d79b1fa17cb1520b5ec00f8d8865b2121b8e2e27a6ebbac504f45d86eb36"
 
 [[package]]
 name = "miniz_oxide"
+version = "0.8.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1fa76a2c86f704bdb222d66965fb3d63269ce38518b83cb0575fca855ebb6316"
+dependencies = [
+ "adler2",
+]
+
+[[package]]
+name = "miniz_oxide"
 version = "0.9.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b63fbc4a50860e98e7b2aa7804ded1db5cbc3aff9193adaff57a6931bf7c4b4c"
@@ -133,8 +142,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "neurodesk-gifti"
+version = "0.1.0"
+dependencies = [
+ "base64",
+ "miniz_oxide 0.8.9",
+]
+
+[[package]]
+name = "neurodesk-native-publish"
+version = "0.1.0"
+
+[[package]]
 name = "neurodesk-nifti"
 version = "0.1.0"
+dependencies = [
+ "flate2",
+]
 
 [[package]]
 name = "pin-project-lite"

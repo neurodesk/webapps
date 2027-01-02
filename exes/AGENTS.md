@@ -42,19 +42,13 @@ tighten. The Metal executor includes `packages/synthseg/src/gpu-model.json`
 `packages/synthseg/model.manifest.json`. `make test-real` fetches inputs and
 FreeSurfer goldens from Hugging Face into `SYNTHSEG_REFERENCE_DIR`.
 
-`packages/synthseg/wasm/src/lib.rs` includes `exes/synthseg/src/{nifti,volume,post}.rs`
-by `#[path]`, so browser pre/postprocessing is the CLI's code, not a port. The
-built `src/synthseg.wasm` is committed: after changing those Rust files run
-`make wasm` and `make test` in `packages/synthseg`. `apps/synthseg` is WebGPU-only
-(no WASM inference fallback); its e2e parity gate mirrors `tests/parity.rs`.
+`exes/synthseg/core` (`synthseg-core`) holds the NIfTI, volume preprocessing, and postprocessing code shared by `exes/synthseg` and `packages/synthseg/wasm` (no `#[path]` cross-crate inclusion), so browser pre/postprocessing is the CLI's code, not a port. The built `packages/synthseg/src/synthseg.wasm` is committed: after changing those Rust files run `make wasm` and `make test` in `packages/synthseg`. `apps/synthseg` is WebGPU-only (no WASM inference fallback); its e2e parity gate mirrors `tests/parity.rs`.
 
-`exes/synth-common` (`neurodesk-synth-common`) holds the CLI shell, gzip framing and generic 3D volume math (`gaussian`, `resample`, `ras_orientation`, `flip_x`) shared by `exes/synthseg`, `exes/synthsr` and `packages/synthseg/wasm` (with pure NIfTI-1 header/affine helpers in `exes/nifti`). Keep `default-features = false` wasm32-clean (`cli` gates `serde_json`-backed CLI helpers). In `exes/synthseg`, posterior finiteness validation runs inside `post::blur`'s parallel first axis pass rather than as a separate single-threaded scan in `main.rs`.
+`exes/synthsr/core` (`synthsr-core`) similarly holds the NIfTI and volume pre/postprocessing code shared by `exes/synthsr` and `packages/synthsr/wasm`, built into the committed `packages/synthsr/src/synthsr.wasm` (`make wasm` and `make test` in `packages/synthsr`) and verified against `packages/synthsr/src/volume.js`.
 
-`exes/synthsr/src/nifti.rs` and `src/volume.rs` delegate to the shared f64-math / f32-storage helpers in `exes/nifti` and `exes/synth-common` and must stay bit-identical to `packages/synthsr/src/volume.js`: change the JS and the Rust together. `exes/synthsr/src/metal.rs`
-mirrors the shared WebGPU executor in
-`packages/runtime-support/src/gpu-unet/` the same way;
-`exes/synthseg/src/metal.rs` mirrors that same executor including its `Concat`
-and `Softmax` kernels and the padded classifier head.
+`exes/synth-common` (`neurodesk-synth-common`) holds the CLI shell, model manifest verification helpers (`cli` feature), gzip framing, generic 3D volume math (`gaussian`, `resample`, `ras_orientation`, `flip_x`), and the unified Metal 3D U-Net GPU executor (`metal` feature, mirroring the shared WebGPU executor in `packages/runtime-support/src/gpu-unet/` for both SynthSeg and SynthSR), backed by pure NIfTI-1/affine/gzip helpers in `exes/nifti`. Keep `default-features = false` wasm32-clean. In `exes/synthseg`, posterior finiteness validation runs inside `post::blur`'s parallel first axis pass rather than as a separate single-threaded scan in `main.rs`.
+
+`exes/nifti` (`neurodesk-nifti`) is the shared NIfTI-1 header, affine/quaternion, optional `gzip` (`MultiGzDecoder`/`GzEncoder`), and 3D/4D volume I/O crate used across `exes/`. `exes/gifti` (`neurodesk-gifti`) is the shared pure-Rust GIfTI 1.0 reader/writer used by `exes/hippunfold` and `exes/samsrf`. `exes/native-publish` provides atomic `.partial` + hard-link/rename publication for native CLIs. `exes/pipeline-host` requires callers to pass a distinct `gpu_lock_prefix` (`"fastprep-gpu"`, `"syncro-gpu"`, etc.) so independent CLIs do not share GPU lock files.
 
 `exes/qiba-msk` (`neurodesk-qiba-msk`, binary `qiba-msk`) is the cross-platform pure-Rust QIBA MSK cartilage segmentation, `for-identity`/`rigid` registration, and T1rho/T2 relaxometry CLI (`make build test lint fmt`), consolidated from `neurodesk/pride`'s parity-verified `pride-qiba` crate so Philips PRIDE and GE SIGNAWorks share one scientific implementation with zero external DLLs.
 

@@ -76,12 +76,11 @@ fn parse_header_full(b: &Bytes) -> Res<NiftiMrsHeader> {
     let i16_ = |off| -> Res<i16> { let v = rd(off, 2)?; Ok(i16::from_le_bytes([v[0], v[1]])) };
     let i32_ = |off| -> Res<i32> { let v = rd(off, 4)?; Ok(i32::from_le_bytes([v[0], v[1], v[2], v[3]])) };
     let i64_ = |off| -> Res<i64> { let v = rd(off, 8)?; Ok(i64::from_le_bytes(v.try_into().unwrap())) };
-    let f32_ = |off| -> Res<f32> { let v = rd(off, 4)?; Ok(f32::from_le_bytes([v[0], v[1], v[2], v[3]])) };
     let f64_ = |off| -> Res<f64> { let v = rd(off, 8)?; Ok(f64::from_le_bytes(v.try_into().unwrap())) };
 
     let mut dim = [0i64; 8];
     let mut pixdim = [0f64; 8];
-    let (datatype, vox, ext_at, qform_code, sform_code, q_off, srow_off, pix0, width, xyzt_units);
+    let (datatype, vox, ext_at, qform_code, sform_code, xyzt_units, srow_raw, q_raw, qoffset_raw);
     if v2 {
         datatype = i16_(12)?;
         for k in 0..8 {
@@ -92,30 +91,32 @@ fn parse_header_full(b: &Bytes) -> Res<NiftiMrsHeader> {
         ext_at = 540;
         qform_code = i32_(344)?.clamp(-1, 255) as i16;
         sform_code = i32_(348)?.clamp(-1, 255) as i16;
-        q_off = [352, 360, 368, 376, 384, 392];
-        srow_off = 400;
-        pix0 = 104;
-        width = 8usize;
         xyzt_units = i32_(500)?;
-    } else {
-        datatype = i16_(70)?;
-        for k in 0..8 {
-            dim[k] = i16_(40 + 2 * k)? as i64;
-            pixdim[k] = f32_(76 + 4 * k)? as f64;
+        let mut s = [[0.0; 4]; 3];
+        for (r, row) in s.iter_mut().enumerate() {
+            for (c, v) in row.iter_mut().enumerate() {
+                *v = f64_(400 + 8 * (4 * r + c))?;
+            }
         }
-        let vox_f = f32_(108)?;
-        if !vox_f.is_finite() || vox_f < 0.0 || vox_f > (i64::MAX as f32) {
+        srow_raw = s;
+        q_raw = [f64_(352)?, f64_(360)?, f64_(368)?];
+        qoffset_raw = [f64_(376)?, f64_(384)?, f64_(392)?];
+    } else {
+        let hdr = neurodesk_nifti::Nifti1Header::decode(b.slice(0, 348)?.try_into().unwrap());
+        datatype = hdr.datatype();
+        dim = hdr.dim.map(i64::from);
+        pixdim = hdr.pixdim.map(f64::from);
+        if !hdr.vox_offset.is_finite() || hdr.vox_offset < 0.0 || hdr.vox_offset > (i64::MAX as f32) {
             return Err("This NIfTI file has an invalid data offset.".into());
         }
-        vox = vox_f as i64;
+        vox = hdr.vox_offset as i64;
         ext_at = 348;
-        qform_code = i16_(252)?;
-        sform_code = i16_(254)?;
-        q_off = [256, 260, 264, 268, 272, 276];
-        srow_off = 280;
-        pix0 = 76;
-        width = 4usize;
-        xyzt_units = b.u8(123)? as i32;
+        qform_code = hdr.qform_code;
+        sform_code = hdr.sform_code;
+        xyzt_units = hdr.xyzt_units as i32;
+        srow_raw = neurodesk_nifti::affine::sform_affine(&hdr.srow);
+        q_raw = hdr.quaternion.map(f64::from);
+        qoffset_raw = hdr.qoffset.map(f64::from);
     }
     let (xyz_scale, _t_scale) = xyzt_scales(xyzt_units)?;
     if vox < ext_at as i64 {
@@ -124,16 +125,9 @@ fn parse_header_full(b: &Bytes) -> Res<NiftiMrsHeader> {
         ));
     }
     let vox = usize::try_from(vox).map_err(|_| "NIfTI vox_offset overflows platform pointer size.")?;
-    let real = |off: usize| -> Res<f64> { if v2 { f64_(off) } else { Ok(f32_(off)? as f64) } };
 
     let sform = if sform_code > 0 {
-        let mut a = [[0.0; 4]; 4];
-        a[3][3] = 1.0;
-        for (r, row) in a.iter_mut().take(3).enumerate() {
-            for (c, v) in row.iter_mut().enumerate() {
-                *v = real(srow_off + width * (4 * r + c))?;
-            }
-        }
+        let mut a = neurodesk_nifti::affine::mat4_from_affine(&srow_raw);
         scale_affine_xyz(&mut a, xyz_scale);
         Some(a)
     } else {
@@ -141,7 +135,7 @@ fn parse_header_full(b: &Bytes) -> Res<NiftiMrsHeader> {
     };
 
     let qform = if qform_code > 0 {
-        let (mut qb, mut qc, mut qd) = (real(q_off[0])?, real(q_off[1])?, real(q_off[2])?);
+        let [mut qb, mut qc, mut qd] = q_raw;
         let q_sq = qb * qb + qc * qc + qd * qd;
         let qa = if q_sq >= 1.0 {
             if q_sq > 1.0 + 1e-6 {
@@ -154,21 +148,17 @@ fn parse_header_full(b: &Bytes) -> Res<NiftiMrsHeader> {
         } else {
             (1.0 - q_sq).sqrt()
         };
-        let qfac = if real(pix0)? < 0.0 { -1.0 } else { 1.0 };
-        let pix = [real(pix0 + width)?, real(pix0 + 2 * width)?, real(pix0 + 3 * width)? * qfac];
-        let r = [
-            [qa * qa + qb * qb - qc * qc - qd * qd, 2.0 * (qb * qc - qa * qd), 2.0 * (qb * qd + qa * qc)],
-            [2.0 * (qb * qc + qa * qd), qa * qa + qc * qc - qb * qb - qd * qd, 2.0 * (qc * qd - qa * qb)],
-            [2.0 * (qb * qd - qa * qc), 2.0 * (qc * qd + qa * qb), qa * qa + qd * qd - qc * qc - qb * qb],
-        ];
-        let mut a = [[0.0; 4]; 4];
-        a[3][3] = 1.0;
-        for i in 0..3 {
-            for j in 0..3 {
-                a[i][j] = r[i][j] * pix[j];
-            }
-            a[i][3] = real(q_off[3 + i])?;
-        }
+        let qfac = if pixdim[0] < 0.0 { -1.0 } else { 1.0 };
+        let aff = neurodesk_nifti::affine::qform_affine(
+            qa,
+            qb,
+            qc,
+            qd,
+            &[pixdim[1], pixdim[2], pixdim[3]],
+            qfac,
+            qoffset_raw,
+        );
+        let mut a = neurodesk_nifti::affine::mat4_from_affine(&aff);
         scale_affine_xyz(&mut a, xyz_scale);
         Some(a)
     } else {
@@ -273,8 +263,7 @@ fn parse_voi_affine(js: &Value) -> Option<Voxel> {
 }
 
 fn column_norms(a: &[[f64; 4]; 4]) -> [f64; 3] {
-    let n = |c: usize| (a[0][c] * a[0][c] + a[1][c] * a[1][c] + a[2][c] * a[2][c]).sqrt();
-    [n(0), n(1), n(2)]
+    neurodesk_nifti::affine::column_spacing_mat4(a)
 }
 
 fn dim_usize(d: i64, name: &str) -> Res<usize> {
