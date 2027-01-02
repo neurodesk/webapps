@@ -324,7 +324,9 @@ test("writeStagedOutputs pins descriptor ownership before writing (mid-write ENO
     }
     assert.equal(existsSync(outEnospc), false);
 
-    // 2. Mid-write pathname replacement is detected before publish, preserves replacement, and keeps lock
+    // 2. Pathname replacement before publication is detected via pre-write fd identity,
+    // preserves replacement, and keeps lock. Perform the rename after closing the handle so
+    // Windows NTFS does not reject renaming over an open handle with EPERM.
     const outRep = join(work, "out-midwrite-rep");
     const claimRep = await claimOutputDirectory(outRep);
     let partialSeen = null;
@@ -341,9 +343,9 @@ test("writeStagedOutputs pins descriptor ownership before writing (mid-write ENO
                 const fh = await open(p, flags);
                 return {
                   stat: () => fh.stat(),
-                  close: () => fh.close(),
-                  async writeFile(data) {
-                    await fh.writeFile(data);
+                  writeFile: (data) => fh.writeFile(data),
+                  async close() {
+                    await fh.close();
                     const repTmp = `${p}.rep`;
                     await writeFile(repTmp, "competitor-payload");
                     await rename(repTmp, p);
@@ -360,7 +362,8 @@ test("writeStagedOutputs pins descriptor ownership before writing (mid-write ENO
     }
     assert.ok(existsSync(join(outRep, OUTPUT_LOCK_FILE)));
 
-    // 3. Directory swap during staging refuses publish AND does NOT delete foreign .partial in replacement dir
+    // 3. Directory swap during staging refuses publish AND does NOT delete foreign .partial in
+    // replacement dir. Close the handle first so Windows NTFS permits moving the directory.
     const outSwap = join(work, "out-midwrite-swap");
     const movedSwap = join(work, "out-midwrite-moved");
     const claimSwap = await claimOutputDirectory(outSwap);
@@ -379,9 +382,9 @@ test("writeStagedOutputs pins descriptor ownership before writing (mid-write ENO
                 const fh = await open(p, flags);
                 return {
                   stat: () => fh.stat(),
-                  close: () => fh.close(),
-                  async writeFile(data) {
-                    await fh.writeFile(data);
+                  writeFile: (data) => fh.writeFile(data),
+                  async close() {
+                    await fh.close();
                     await rename(outSwap, movedSwap);
                     claimReplacement = await claimOutputDirectory(outSwap);
                     await writeFile(p, "foreign-partial");
