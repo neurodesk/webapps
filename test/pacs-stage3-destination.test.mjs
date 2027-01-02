@@ -1,13 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync, spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer as createHttpServer } from 'node:http';
 import https from 'node:https';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startReferenceServer } from '../test-utils/compute-reference-server.mjs';
+import { findComputeBinary, startSimulatedComputeServer } from '../test-utils/compute-server-harness.mjs';
 import { compareReadBack, encodeElement } from '../test-utils/pacs-dicom.mjs';
 import { ComputeClient } from '../packages/components/src/compute/client.js';
 import {
@@ -329,29 +330,8 @@ function createTrustedHttpsFetch(caPem, extraHeaders = {}) {
   };
 }
 
-async function waitForHttpsReady(baseUrl, caPem) {
-  const f = createTrustedHttpsFetch(caPem);
-  for (let i = 0; i < 80; i += 1) {
-    try {
-      const r = await f(`${baseUrl}/api/v1/info`);
-      if (r.status === 200) return;
-    } catch {
-      // retry
-    }
-    await new Promise(r => setTimeout(r, 100));
-  }
-  throw new Error(`HTTPS server at ${baseUrl} did not become ready`);
-}
-
 function findRustBinary() {
-  if (process.env.COMPUTE_SERVER_BINARY && existsSync(process.env.COMPUTE_SERVER_BINARY)) {
-    return process.env.COMPUTE_SERVER_BINARY;
-  }
-  const releaseBin = join(repoRoot, 'exes/compute-server/target/release/neurodesk-compute');
-  if (existsSync(releaseBin)) return releaseBin;
-  const debugBin = join(repoRoot, 'exes/compute-server/target/debug/neurodesk-compute');
-  if (existsSync(debugBin)) return debugBin;
-  return null;
+  return findComputeBinary();
 }
 
 test('Stage 3: Node reference gateway enforces read-back coercion/escalation, viewer confirmation, strict-origins CORS, and desktop origin policy', async () => {
@@ -733,53 +713,41 @@ test('Stage 3: Rust neurodesk-compute serves CA-trusted HTTPS with --strict-orig
   }));
   const dicomWeb = await startMockDicomWebPacs(srcInstances);
   const { caCertPem, srvCert, srvKey } = generateTrustedTestCerts(work);
-  const dataDir = join(work, 'data');
-  const pacsConfigPath = join(work, 'pacs.json');
-  writeFileSync(pacsConfigPath, JSON.stringify({
-    limits: { ownerBytes: 2e7, installationBytes: 4e7, maxInstances: 64, retentionSeconds: 3600, searchSeconds: 300, maxSearchResults: 20, receiverSpoolBytes: 2e7 },
-    audit: { enabled: true, retentionDays: 30, includeProtectedIdentifiers: false },
-    cleanup: { enabled: true, duplicatePreventionSeconds: 3600, allowProtectedDeliveryRecords: true },
-    nodes: [{
-      id: 'hosp',
-      profileRevision: 'r3',
-      destinationIdentity: 'hosp-dicomweb-rust',
-      destinationProduct: { name: 'MockDICOMweb', version: '1.0' },
-      viewerProduct: { name: 'Orthanc Stone Web Viewer', version: '25.6.3' },
-      operations: ['search', 'retrieve', 'store'],
-      outputFamilies: ['derivedMR'],
-      verification: ['query', 'readBack'],
-      acceptedSopClasses: [SOP_MR_IMAGE_STORAGE],
-      acceptedTransferSyntaxes: [TS_EXPLICIT_VR_LE, TS_IMPLICIT_VR_LE],
-      duplicatePolicy: 'reject-duplicate',
-      coercionPolicy: 'none',
-      allowedCoercions: [],
-      adapter: { type: 'dicomweb', qidoUrl: dicomWeb.baseUrl, wadoUrl: dicomWeb.baseUrl, stowUrl: dicomWeb.baseUrl },
-    }],
-  }, null, 2));
-
-  // Pick a free loopback port.
-  const port = Number(execFileSync(process.execPath, [
-    '-e',
-    "const s = require('node:net').createServer().listen(0, '127.0.0.1', () => { console.log(s.address().port); s.close(); });",
-  ], { encoding: 'utf8' }).trim());
-  const baseUrl = `https://127.0.0.1:${port}`;
   const allowedOrigin = 'https://pacs-apps.hospital.example';
-  const child = spawn(binary, [
-    'serve',
-    '--runner', 'simulate',
-    '--listen', `127.0.0.1:${port}`,
-    '--data-dir', dataDir,
-    '--token', 'stage3-rust-secret',
-    '--tls-cert', srvCert,
-    '--tls-key', srvKey,
-    '--strict-origins',
-    '--allow-origin', allowedOrigin,
-    '--pacs-config', pacsConfigPath,
-  ], { stdio: ['ignore', 'pipe', 'pipe'] });
+  const srv = await startSimulatedComputeServer({
+    binary,
+    dataDir: join(work, 'data'),
+    token: 'stage3-rust-secret',
+    tlsCert: srvCert,
+    tlsKey: srvKey,
+    strictOrigins: true,
+    allowOrigins: [allowedOrigin],
+    fetchImpl: createTrustedHttpsFetch(caCertPem),
+    pacs: {
+      limits: { ownerBytes: 2e7, installationBytes: 4e7, maxInstances: 64, retentionSeconds: 3600, searchSeconds: 300, maxSearchResults: 20, receiverSpoolBytes: 2e7 },
+      audit: { enabled: true, retentionDays: 30, includeProtectedIdentifiers: false },
+      cleanup: { enabled: true, duplicatePreventionSeconds: 3600, allowProtectedDeliveryRecords: true },
+      nodes: [{
+        id: 'hosp',
+        profileRevision: 'r3',
+        destinationIdentity: 'hosp-dicomweb-rust',
+        destinationProduct: { name: 'MockDICOMweb', version: '1.0' },
+        viewerProduct: { name: 'Orthanc Stone Web Viewer', version: '25.6.3' },
+        operations: ['search', 'retrieve', 'store'],
+        outputFamilies: ['derivedMR'],
+        verification: ['query', 'readBack'],
+        acceptedSopClasses: [SOP_MR_IMAGE_STORAGE],
+        acceptedTransferSyntaxes: [TS_EXPLICIT_VR_LE, TS_IMPLICIT_VR_LE],
+        duplicatePolicy: 'reject-duplicate',
+        coercionPolicy: 'none',
+        allowedCoercions: [],
+        adapter: { type: 'dicomweb', qidoUrl: dicomWeb.baseUrl, wadoUrl: dicomWeb.baseUrl, stowUrl: dicomWeb.baseUrl },
+      }],
+    },
+  });
+  const baseUrl = srv.origin;
 
   try {
-    await waitForHttpsReady(baseUrl, caCertPem);
-
     // 1. Default system trust (without our ephemeral CA) MUST reject the HTTPS connection.
     await assert.rejects(fetch(`${baseUrl}/api/v1/info`), /fetch failed|self-signed|certificate|unable to verify/i);
 
@@ -813,17 +781,14 @@ test('Stage 3: Rust neurodesk-compute serves CA-trusted HTTPS with --strict-orig
     // 3. Full retrieve -> derivedMR export -> deliver -> query + readBack over CA-trusted HTTPS!
     const client = new ComputeClient({ baseUrl, fetch: okFetch });
     const paired = await client.pair('stage3-rust-secret');
-    execFileSync(binary, [
-      'pacs', 'grant',
-      '--data-dir', dataDir,
-      '--pacs-config', pacsConfigPath,
-      '--owner', paired.clientId,
-      '--principal', 'hosp-user',
-      '--node', 'hosp',
-      '--operations', 'search,retrieve,store',
-      '--output-families', 'derivedMR',
-      '--allow-all-studies',
-    ], { stdio: 'pipe' });
+    srv.pacsCli.grantOwner({
+      owner: paired.clientId,
+      principal: 'hosp-user',
+      nodeId: 'hosp',
+      operations: ['search', 'retrieve', 'store'],
+      outputFamilies: ['derivedMR'],
+      allowAllStudies: true,
+    });
 
     const search = await client.dicomSearch({ nodeId: 'hosp', profileRevision: 'r3', filters: { patientId: 'PAT001' } });
     const retCreate = await client.dicomRetrieve({ searchId: search.searchId, inputs: [{ role: 'uni', seriesId: search.studies[0].series[0].seriesId }] });
@@ -879,29 +844,20 @@ test('Stage 3: Rust neurodesk-compute serves CA-trusted HTTPS with --strict-orig
     assert.equal(snap.verification.readBack.escalations.length, 0);
 
     // 4. Record viewer confirmation via CLI over live operator.sock and read it back over HTTPS!
-    const cliOut = execFileSync(binary, [
-      'pacs', 'record-viewer-confirmation',
-      '--data-dir', dataDir,
-      '--pacs-config', pacsConfigPath,
-      '--transfer-id', tx.transferId,
-      '--operator', 'physicist-1',
-      '--viewer-product', 'Orthanc Stone Web Viewer',
-      '--viewer-version', '25.6.3',
-      '--patient-verified',
-      '--study-verified',
-      '--geometry-verified',
-      '--units-verified',
-      '--notes', 'Verified over CA-trusted HTTPS',
-    ], { encoding: 'utf8' });
-    const parsedCli = JSON.parse(cliOut);
+    const parsedCli = srv.pacsCli.recordViewerConfirmation({
+      transferId: tx.transferId,
+      operator: 'physicist-1',
+      viewerProduct: 'Orthanc Stone Web Viewer',
+      viewerVersion: '25.6.3',
+      notes: 'Verified over CA-trusted HTTPS',
+    });
     assert.equal(parsedCli.verification.viewer.complete, true);
 
     const afterViewer = await client.dicomTransfer(tx.transferId);
     assert.equal(afterViewer.verification.viewer.complete, true);
     assert.equal(afterViewer.verification.viewer.viewerProduct, 'Orthanc Stone Web Viewer');
   } finally {
-    child.kill('SIGTERM');
-    await new Promise(r => child.once('exit', r));
+    await srv.close();
     await dicomWeb.close();
     rmSync(work, { recursive: true, force: true });
   }

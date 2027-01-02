@@ -1,0 +1,33 @@
+{
+  "tool": "sct",
+  "label": "Spinal Cord Toolbox",
+  "version": "7.3",
+  "image": "vnmd/spinalcordtoolbox_7.3.3@sha256:974f6019415df81465ac03102d27b8a23945155b96a45e7b5f525a3d0d55ab83",
+  "commands": [
+    "process_segmentation",
+    "analyze_lesion"
+  ],
+  "options": [
+    { "name": "perSlice", "kind": "bool", "flag": "-perslice" },
+    { "name": "angleCorrection", "kind": "bool", "flag": "-angle-corr" },
+    { "name": "slices", "kind": "slices", "flag": "-z" }
+  ],
+  "outputs": {
+    "morphometry": [
+      { "name": "morphometry.csv", "contentType": "text/csv", "required": true },
+      { "name": "log.txt", "contentType": "text/plain", "required": true }
+    ],
+    "lesionGzip": [
+      { "name": "lesion_analysis.xlsx", "contentType": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "required": true },
+      { "name": "lesion_analysis.pkl", "contentType": "application/octet-stream", "required": true },
+      { "name": "lesion_label.nii.gz", "contentType": "application/gzip", "required": true },
+      { "name": "log.txt", "contentType": "text/plain", "required": true }
+    ],
+    "lesionNifti": [
+      { "name": "lesion_analysis.xlsx", "contentType": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "required": true },
+      { "name": "lesion_analysis.pkl", "contentType": "application/octet-stream", "required": true },
+      { "name": "lesion_label.nii", "contentType": "application/octet-stream", "required": true },
+      { "name": "log.txt", "contentType": "text/plain", "required": true }
+    ]
+  }
+}

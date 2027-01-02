@@ -10,13 +10,14 @@
 //   - Gateway upload validation & read-back tamper escalation (1-bit SEG flip, SR value tamper)
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync, spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer as createHttpServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startReferenceServer } from '../test-utils/compute-reference-server.mjs';
+import { findComputeBinary, startSimulatedComputeServer } from '../test-utils/compute-server-harness.mjs';
 import { parseDicom as parseIndependentDicom } from '../test-utils/pacs-dicom.mjs';
 import { ComputeClient } from '../packages/components/src/compute/client.js';
 import {
@@ -808,11 +809,7 @@ async function runStage4WorkflowAgainstGateway({ label, gatewayUrl, token, pacsB
 }
 
 function findRustBinary() {
-  if (process.env.COMPUTE_SERVER_BINARY && existsSync(process.env.COMPUTE_SERVER_BINARY)) {
-    return process.env.COMPUTE_SERVER_BINARY;
-  }
-  const releaseBin = join(repoRoot, 'exes/compute-server/target/release/neurodesk-compute');
-  return existsSync(releaseBin) ? releaseBin : null;
+  return findComputeBinary();
 }
 
 const rawT1Buf = readFileSync(miniT1Path);
@@ -930,113 +927,80 @@ test('Stage 4 conformance (Rust neurodesk-compute binary): BET SEG + companion T
     seriesDescription: 'T1_MPRAGE_Stage4',
   });
   const pacsBackend = await startLocalDicomWebPacs(mrSlices.map(s => s.bytes));
-  const dataDir = mkdtempSync(join(tmpdir(), 'nd-stage4-rust-'));
-  const cfgPath = join(dataDir, 'pacs.json');
-  writeFileSync(cfgPath, JSON.stringify({
-    limits: { ownerBytes: 200_000_000, installationBytes: 400_000_000, maxInstances: 512, retentionSeconds: 3600, searchSeconds: 300, maxSearchResults: 50, receiverSpoolBytes: 200_000_000 },
-    audit: { enabled: true, retentionDays: 30, includeProtectedIdentifiers: false },
-    cleanup: { enabled: true, duplicatePreventionSeconds: 3600, allowProtectedDeliveryRecords: true },
-    nodes: [
-      {
-        id: 'mr-only',
-        profileRevision: 'r4-mr',
-        destinationIdentity: 'pacs-stage4-mr',
-        operations: ['search', 'retrieve', 'store'],
-        outputFamilies: ['derivedMR'],
-        verification: ['query', 'readBack'],
-        acceptedSopClasses: [SOP_MR_IMAGE_STORAGE],
-        acceptedTransferSyntaxes: [TS_EXPLICIT_VR_LE, TS_IMPLICIT_VR_LE],
-        duplicatePolicy: 'ignore',
-        coercionPolicy: 'none',
-        allowedCoercions: [],
-        adapter: { type: 'dicomweb', qidoUrl: pacsBackend.baseUrl, wadoUrl: pacsBackend.baseUrl, stowUrl: pacsBackend.baseUrl },
-      },
-      {
-        id: 'seg-sr',
-        profileRevision: 'r4-full',
-        destinationIdentity: 'pacs-stage4-full',
-        operations: ['search', 'retrieve', 'store'],
-        outputFamilies: ['derivedMR', 'seg', 'sr'],
-        verification: ['query', 'readBack'],
-        acceptedSopClasses: [SOP_MR_IMAGE_STORAGE, SOP_SEG_STORAGE, SOP_COMPREHENSIVE_SR_STORAGE, SOP_ENHANCED_SR_STORAGE],
-        acceptedTransferSyntaxes: [TS_EXPLICIT_VR_LE, TS_IMPLICIT_VR_LE],
-        duplicatePolicy: 'ignore',
-        coercionPolicy: 'none',
-        allowedCoercions: [],
-        adapter: { type: 'dicomweb', qidoUrl: pacsBackend.baseUrl, wadoUrl: pacsBackend.baseUrl, stowUrl: pacsBackend.baseUrl },
-      },
-    ],
-  }, null, 2));
-
-  const port = await new Promise((resolvePort, rejectPort) => {
-    const s = createHttpServer();
-    s.listen(0, '127.0.0.1', () => {
-      const p = s.address().port;
-      s.close(() => resolvePort(p));
-    });
-    s.on('error', rejectPort);
+  const srv = await startSimulatedComputeServer({
+    binary,
+    token: 'stage4-rust-boot',
+    pacs: {
+      limits: { ownerBytes: 200_000_000, installationBytes: 400_000_000, maxInstances: 512, retentionSeconds: 3600, searchSeconds: 300, maxSearchResults: 50, receiverSpoolBytes: 200_000_000 },
+      audit: { enabled: true, retentionDays: 30, includeProtectedIdentifiers: false },
+      cleanup: { enabled: true, duplicatePreventionSeconds: 3600, allowProtectedDeliveryRecords: true },
+      nodes: [
+        {
+          id: 'mr-only',
+          profileRevision: 'r4-mr',
+          destinationIdentity: 'pacs-stage4-mr',
+          operations: ['search', 'retrieve', 'store'],
+          outputFamilies: ['derivedMR'],
+          verification: ['query', 'readBack'],
+          acceptedSopClasses: [SOP_MR_IMAGE_STORAGE],
+          acceptedTransferSyntaxes: [TS_EXPLICIT_VR_LE, TS_IMPLICIT_VR_LE],
+          duplicatePolicy: 'ignore',
+          coercionPolicy: 'none',
+          allowedCoercions: [],
+          adapter: { type: 'dicomweb', qidoUrl: pacsBackend.baseUrl, wadoUrl: pacsBackend.baseUrl, stowUrl: pacsBackend.baseUrl },
+        },
+        {
+          id: 'seg-sr',
+          profileRevision: 'r4-full',
+          destinationIdentity: 'pacs-stage4-full',
+          operations: ['search', 'retrieve', 'store'],
+          outputFamilies: ['derivedMR', 'seg', 'sr'],
+          verification: ['query', 'readBack'],
+          acceptedSopClasses: [SOP_MR_IMAGE_STORAGE, SOP_SEG_STORAGE, SOP_COMPREHENSIVE_SR_STORAGE, SOP_ENHANCED_SR_STORAGE],
+          acceptedTransferSyntaxes: [TS_EXPLICIT_VR_LE, TS_IMPLICIT_VR_LE],
+          duplicatePolicy: 'ignore',
+          coercionPolicy: 'none',
+          allowedCoercions: [],
+          adapter: { type: 'dicomweb', qidoUrl: pacsBackend.baseUrl, wadoUrl: pacsBackend.baseUrl, stowUrl: pacsBackend.baseUrl },
+        },
+      ],
+    },
   });
-  const baseUrl = `http://127.0.0.1:${port}`;
-  const proc = spawn(binary, [
-    'serve', '--runner', 'simulate', '--insecure-http',
-    '--listen', `127.0.0.1:${port}`,
-    '--data-dir', dataDir,
-    '--token', 'stage4-rust-boot',
-    '--pacs-config', cfgPath,
-  ], { stdio: 'pipe' });
 
   try {
-    for (let i = 0; i < 80; i += 1) {
-      try {
-        const r = await fetch(`${baseUrl}/api/v1/info`);
-        if (r.ok) break;
-      } catch {
-        // Wait for startup.
-      }
-      await new Promise(r => setTimeout(r, 100));
-    }
-
-    const pairResp = await fetch(`${baseUrl}/api/v1/pair`, {
+    const pairResp = await fetch(`${srv.origin}/api/v1/pair`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ code: 'stage4-rust-boot', clientName: 'stage4-rust' }),
     }).then(r => r.json());
 
-    execFileSync(binary, [
-      'pacs', 'grant',
-      '--data-dir', dataDir,
-      '--pacs-config', cfgPath,
-      '--owner', pairResp.clientId,
-      '--principal', 'p-s4',
-      '--node', 'mr-only',
-      '--operations', 'search,retrieve,store',
-      '--output-families', 'derivedMR',
-      '--allow-all-studies',
-    ], { stdio: 'pipe' });
-    execFileSync(binary, [
-      'pacs', 'grant',
-      '--data-dir', dataDir,
-      '--pacs-config', cfgPath,
-      '--owner', pairResp.clientId,
-      '--principal', 'p-s4',
-      '--node', 'seg-sr',
-      '--operations', 'search,retrieve,store',
-      '--output-families', 'derivedMR,seg,sr',
-      '--allow-all-studies',
-    ], { stdio: 'pipe' });
+    srv.pacsCli.grantOwner({
+      owner: pairResp.clientId,
+      principal: 'p-s4',
+      nodeId: 'mr-only',
+      operations: ['search', 'retrieve', 'store'],
+      outputFamilies: ['derivedMR'],
+      allowAllStudies: true,
+    });
+    srv.pacsCli.grantOwner({
+      owner: pairResp.clientId,
+      principal: 'p-s4',
+      nodeId: 'seg-sr',
+      operations: ['search', 'retrieve', 'store'],
+      outputFamilies: ['derivedMR', 'seg', 'sr'],
+      allowAllStudies: true,
+    });
 
     await runStage4WorkflowAgainstGateway({
       label: 'Rust neurodesk-compute binary',
-      gatewayUrl: baseUrl,
+      gatewayUrl: srv.origin,
       token: pairResp.token,
       pacsBackend,
       studyUid,
       frameOfRef,
     });
   } finally {
-    proc.kill('SIGTERM');
-    await new Promise(r => proc.once('exit', r));
+    await srv.close();
     await pacsBackend.close();
-    rmSync(dataDir, { recursive: true, force: true });
   }
 });

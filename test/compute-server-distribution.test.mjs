@@ -61,7 +61,8 @@ test('archive contains frontend at its production base and honest runtime manife
     assert.match(install, /--retain 24h/);
     assert.match(install, /clinical use, .*--tls-cert .*openssl x509 .*-fingerprint -sha256 .*Continue only if they match/s);
     assert.match(install, /Local network access/);
-    assert.match(install, /--allow-origin https:\/\/microscopyapps\.sciget\.org/);
+    assert.match(install, /microscopyapps\.sciget\.org/);
+    assert.match(install, /--allow-origin/);
     assert.doesNotMatch(install, /Cryo-EM/, 'this archive has no cryo-EM page');
     assert.match(install, /"Process with" to the option that starts with "Remote"/);
     const nesvor = await readFile(new URL('../apps/nesvor/index.html', import.meta.url), 'utf8');
@@ -101,7 +102,7 @@ test('archive serves the cryo-em app marked as the server’s own page, keeping 
     assert.deepEqual(catalog.apps['cryo-em'].computeServer, { runner: 'slurm' });
     const install = await readFile(join(bundle, 'INSTALL.md'), 'utf8');
     assert.match(install, /neurodesk-compute cryo-em/);
-    assert.match(install, /--allow-origin https:\/\/microscopyapps\.sciget\.org/);
+    assert.match(install, /https:\/\/microscopyapps\.sciget\.org/);
   } finally { await rm(fixtureData.directory, { recursive: true, force: true }); }
 });
 

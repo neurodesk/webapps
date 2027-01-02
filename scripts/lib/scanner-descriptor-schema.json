@@ -1,0 +1,90 @@
+{
+  "schemaVersion": 1,
+  "patterns": {
+    "safeId": "^[a-z][a-z0-9-]*$",
+    "safeField": "^[a-z][a-zA-Z0-9_-]*$",
+    "version": "^\\d+\\.\\d+\\.\\d+$",
+    "safeRelPath": "^(?![/\\\\])(?!.*(?:^|/)\\.\\.(?:/|$))[A-Za-z0-9._/-]+$",
+    "validPlaceholder": "^(?:input:[a-z][a-zA-Z0-9_-]*|output_dir|output_file|report|opt:[a-z][a-zA-Z0-9_-]*|threads)$",
+    "reportFlag": "^--[a-z][a-z0-9-]*$"
+  },
+  "allowedTopLevelKeys": [
+    "schemaVersion",
+    "app",
+    "operation",
+    "version",
+    "target",
+    "executable",
+    "archiveLayout",
+    "displayName",
+    "description",
+    "notices",
+    "selfCheck",
+    "invocation",
+    "inputs",
+    "options",
+    "outputs"
+  ],
+  "targets": [
+    "linux-x64",
+    "windows-x64",
+    "macos-arm64"
+  ],
+  "archiveLayouts": [
+    "single-top-dir",
+    "flat"
+  ],
+  "optionTypes": [
+    "string",
+    "number",
+    "integer",
+    "boolean"
+  ],
+  "encodings": [
+    "intensity-image",
+    "label-map",
+    "quantitative-map",
+    "dwi-4d",
+    "qc-report"
+  ],
+  "gridModes": [
+    "source-slices",
+    "nifti-grid",
+    "none"
+  ],
+  "gridChecks": [
+    "exact-input",
+    "none"
+  ],
+  "capabilities": [
+    "input.3d-nifti",
+    "input.4d-dwi",
+    "input.bval",
+    "input.bvec",
+    "input.json-sidecar",
+    "output.nifti-grid",
+    "output.qc-report"
+  ],
+  "maxSeriesDescriptionLength": 64,
+  "maxTimeoutSecs": 86400,
+  "defaults": {
+    "archiveLayout": "single-top-dir",
+    "notices": [
+      "LICENSE",
+      "NOTICE"
+    ],
+    "timeoutSecs": 1800,
+    "capabilities": [
+      "input.3d-nifti"
+    ],
+    "reportFlag": "--report",
+    "gridMode": "source-slices",
+    "gridCheck": "exact-input",
+    "minInBoundsPercent": 50,
+    "requireNonzeroVoxels": true,
+    "allowEmptyMask": false,
+    "required": true,
+    "allowEnhancedMr": true,
+    "minContrasts": 1
+  }
+}

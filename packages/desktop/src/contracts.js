@@ -260,9 +260,12 @@ export function operationFor(contract, operation) {
   return { ...selected, app: contract.app, appVersion: contract.appVersion, schemaVersion: 2, operation: id };
 }
 
-export function requestSchema(contract, operation) {
+export function requestSchema(contract, operation, { allowNative = false } = {}) {
   if (contract.schemaVersion === 2) {
     const selected = operationFor(contract, operation);
+    const engines = allowNative && selected.scanner && !selected.engines.includes('native')
+      ? [...selected.engines, 'native']
+      : selected.engines;
     return z.strictObject({
       operation: z.literal(selected.operation).default(selected.operation),
       inputs: z.strictObject(Object.fromEntries(Object.entries(selected.inputs).map(([role, field]) => {
@@ -280,7 +283,7 @@ export function requestSchema(contract, operation) {
       selections: z.strictObject(Object.fromEntries(Object.entries(selected.inputs)
         .filter(([, field]) => field.formats?.includes('dicom') && field.record !== 'count')
         .map(([role]) => [role, z.string().regex(/^[a-f0-9]{64}$/).optional()]))).prefault({}),
-      engine: z.enum(selected.engines).default(selected.engines[0]),
+      engine: z.enum(engines).default(selected.engines[0]),
       timeoutMs: z.number().int().min(1).max(86400000).default(1800000),
       retainViewer: z.boolean().default(selected.mode === 'viewer'),
     });
@@ -295,8 +298,8 @@ export function requestSchema(contract, operation) {
   });
 }
 
-export async function validateRequest(contract, value) {
-  const request = requestSchema(contract, value?.operation).parse(value);
+export async function validateRequest(contract, value, { allowNative = false } = {}) {
+  const request = requestSchema(contract, value?.operation, { allowNative }).parse(value);
   if (contract.schemaVersion === 2) {
     const selected = operationFor(contract, request.operation);
     for (const [role, source] of Object.entries(request.inputs)) {

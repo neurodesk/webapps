@@ -1,0 +1,132 @@
+{
+  "tool": "histo2mri",
+  "label": "Histology to MRI",
+  "version": "0.2.0",
+  "image": "vnmd/histo2mri_0.2.0@sha256:834dbe6617a60b7789bd520f57f02863a54e09f4c1cb67e2c7e22c1294aaecfd",
+  "python": "/opt/histo2mri/venv/bin/python",
+  "minCuda": "12.0",
+  "commands": [
+    "register",
+    "preprocess-mri"
+  ],
+  "orientations": [
+    "axial",
+    "coronal",
+    "sagittal"
+  ],
+  "flips": [
+    "none",
+    "x",
+    "y",
+    "xy"
+  ],
+  "profiles": [
+    "default",
+    "he-cblock"
+  ],
+  "maxPixelSizeUm": 10000,
+  "ransacSampleSizeRange": [
+    3,
+    100
+  ],
+  "outputPrefix": "section",
+  "parts": [
+    "mri",
+    "mri_mask",
+    "histo",
+    "histo_mask"
+  ],
+  "preprocessParts": [
+    "mri"
+  ],
+  "optionKeys": [
+    "orientation",
+    "pixelSizeUm",
+    "rotation",
+    "flip",
+    "cleanslide",
+    "backgroundThreshold",
+    "preprocessMri",
+    "profile",
+    "ransacSampleSize"
+  ],
+  "progress": {
+    "cleaned": 0.1,
+    "prepared": 0.25,
+    "cleanedPrepared": 0.3,
+    "preprocessStages": [
+      ["N4 bias-field correction", 0.15],
+      ["SynthSeg 2.0", 0.45],
+      ["crop and resample", 0.85]
+    ]
+  },
+  "steps": [
+    "Load the section and its MRI",
+    "Histology to MRI spacing",
+    "Prepare the histology",
+    "Prepare the MRI slab",
+    "Find ROI: histology scale",
+    "Find ROI: patch size, strides and z centre",
+    "Fine patch matching",
+    "Outlier filtering",
+    "ROI plane",
+    "Common canvas",
+    "Global in-plane transform G",
+    "Robust TPS",
+    "Residual TPS on top of G",
+    "Histology on the initial surface",
+    "Fold check of the initial sheet",
+    "Curved-sheet refinement",
+    "QC figures in MRI space",
+    "Back to HR histology space",
+    "Save the transform"
+  ],
+  "outputs": {
+    "transform": {
+      "name": "transform_grid.npz",
+      "contentType": "application/octet-stream",
+      "required": true,
+      "writtenAs": "section_transform_grid.npz"
+    },
+    "cleanslideQc": [
+      { "name": "qc_00_cleanslide_stages.png", "contentType": "image/png", "required": false, "writtenAs": "section_qc_00_cleanslide_stages.png", "legacy": "section_cleanslide_qc.png" },
+      { "name": "cleanslide_outputs.png", "contentType": "image/png", "required": false, "writtenAs": "section_cleanslide_outputs.png", "legacy": null }
+    ],
+    "mriQc": {
+      "name": "qc_00_mri_preproc.png",
+      "contentType": "image/png",
+      "required": false,
+      "writtenAs": "section_qc_00_mri_preproc.png",
+      "legacy": null
+    },
+    "qc": [
+      { "name": "qc_01_preprocessed_inputs.png", "contentType": "image/png", "required": false, "writtenAs": "section_qc_01_preprocessed_inputs.png", "legacy": null },
+      { "name": "qc_02_patch_matches.png", "contentType": "image/png", "required": false, "writtenAs": "section_qc_02_patch_matches.png", "legacy": "section_roi_pairs.png" },
+      { "name": "qc_03_roi_plane_3d.png", "contentType": "image/png", "required": false, "writtenAs": "section_qc_03_roi_plane_3d.png", "legacy": "section_roi_3d.png" },
+      { "name": "qc_04_roi_support.png", "contentType": "image/png", "required": false, "writtenAs": "section_qc_04_roi_support.png", "legacy": "section_roi_support.png" },
+      { "name": "qc_05_initial_surface.png", "contentType": "image/png", "required": false, "writtenAs": "section_qc_05_initial_surface.png", "legacy": null },
+      { "name": "qc_06_refined_sheet.png", "contentType": "image/png", "required": false, "writtenAs": "section_qc_06_refined_sheet.png", "legacy": "section_histo_in_mri_space_all.png" },
+      { "name": "qc_07_sheet_in_mri_volume.png", "contentType": "image/png", "required": false, "writtenAs": "section_qc_07_sheet_in_mri_volume.png", "legacy": "section_histo_in_mri_volume.png" },
+      { "name": "qc_08_mri_on_histology.png", "contentType": "image/png", "required": false, "writtenAs": "section_qc_08_mri_on_histology.png", "legacy": "section_mri_on_histo_all.png" },
+      { "name": "qc_09_mri_on_histology_rgb.png", "contentType": "image/png", "required": false, "writtenAs": "section_qc_09_mri_on_histology_rgb.png", "legacy": "section_mri_on_histo_rgb.png" },
+      { "name": "histo_in_mri_space.png", "contentType": "image/png", "required": false, "writtenAs": "section_histo_in_mri_space.png", "legacy": null },
+      { "name": "mri_on_histo.png", "contentType": "image/png", "required": false, "writtenAs": "section_mri_on_histo.png", "legacy": null }
+    ],
+    "cleanslide": [
+      { "name": "clean_BF.tif", "contentType": "image/tiff", "required": false, "writtenAs": "section_desc-clean_BF.tif" },
+      { "name": "tissue_mask.tif", "contentType": "image/tiff", "required": false, "writtenAs": "section_desc-tissue_mask.tif" },
+      { "name": "clean_BF.json", "contentType": "application/json", "required": false, "writtenAs": "section_desc-clean_BF.json" }
+    ],
+    "preparedMri": [
+      { "name": "preproc_T1w.nii.gz", "contentType": "application/gzip", "required": true, "writtenAs": "section_T1w.nii.gz" },
+      { "name": "brain_mask.nii.gz", "contentType": "application/gzip", "required": true, "writtenAs": "section_desc-brain_mask.nii.gz" },
+      { "name": "preproc_T1w.json", "contentType": "application/json", "required": true, "writtenAs": "section_T1w.json" }
+    ],
+    "log": {
+      "name": "log.txt",
+      "contentType": "text/plain",
+      "required": true,
+      "writtenAs": null
+    }
+  }
+}

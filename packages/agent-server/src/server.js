@@ -1,13 +1,20 @@
 import { createServer } from 'node:http';
-import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
-import { Bridge, buildServer } from '@niivue/nv-mcp/server';
+import { McpServer, WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/server';
+import {
+  hostedOrigin,
+  hostedOrigins,
+  loopbackHostHeaders,
+  originAllowed,
+  safeRequestPathname,
+  sendPlainText,
+} from '@neurodesk/local-http';
+import { Bridge, registerCoreTools, toolContext } from '@niivue/nv-mcp/server';
 import { WebSocketServer } from 'ws';
 
 export const defaultPort = 4242;
-/** Where the hosted Neurodesk webapps are served. Their pages may open the app socket. */
-export const hostedOrigin = 'https://webapps.neurodesk.org';
+export { hostedOrigin, hostedOrigins, originAllowed };
 
-const loopbackNames = ['localhost', '127.0.0.1', '[::1]'];
+const MAX_MCP_BODY_BYTES = 4 * 1024 * 1024;
 
 const instructions = [
   'Each tab is a Neurodesk webapp in a browser on this computer whose user chose "Connect an agent".',
@@ -15,16 +22,50 @@ const instructions = [
   'a local path on this computer cannot be loaded. Files the user opened in the page are already listed in its state.',
 ].join(' ');
 
-/**
- * Whether a page may open the app socket: a client that sends no Origin is not a browser; a page on a loopback name or
- * on this server's own host is local; anything else must be listed.
- */
-export function originAllowed(origin, host, allowedOrigins) {
-  if (origin === undefined || allowedOrigins.includes(origin)) return true;
-  let parsed;
-  try { parsed = new URL(origin); } catch { return false; }
-  if (!['http:', 'https:'].includes(parsed.protocol)) return false;
-  return loopbackNames.includes(parsed.hostname) || parsed.hostname === host;
+function readRequestBody(req, limit = MAX_MCP_BODY_BYTES) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let bytes = 0;
+    req.on('data', chunk => {
+      bytes += chunk.length;
+      if (bytes > limit) {
+        req.destroy();
+        reject(Object.assign(new Error('Request body too large.'), { status: 413 }));
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on('end', () => resolve(Buffer.concat(chunks)));
+    req.on('error', reject);
+  });
+}
+
+async function toWebRequest(req, hostHeader) {
+  const headers = new Headers();
+  for (const [name, value] of Object.entries(req.headers)) {
+    if (value === undefined) continue;
+    if (Array.isArray(value)) {
+      for (const item of value) headers.append(name, item);
+    } else {
+      headers.set(name, value);
+    }
+  }
+  const hasBody = !['GET', 'HEAD'].includes(req.method);
+  const body = hasBody ? await readRequestBody(req) : undefined;
+  return new Request(`http://${hostHeader}${req.url}`, {
+    method: req.method,
+    headers,
+    ...(body !== undefined ? { body } : {}),
+  });
+}
+
+async function writeWebResponse(webResponse, res) {
+  const headers = {};
+  for (const [key, value] of webResponse.headers.entries()) {
+    headers[key] = value;
+  }
+  const body = Buffer.from(await webResponse.arrayBuffer());
+  res.writeHead(webResponse.status, headers).end(body);
 }
 
 /**
@@ -34,7 +75,7 @@ export function originAllowed(origin, host, allowedOrigins) {
 export function startAgentServer({
   host = '127.0.0.1',
   port = defaultPort,
-  allowedOrigins = [hostedOrigin],
+  allowedOrigins = hostedOrigins,
   allowedHosts = [],
   version = '0.0.0',
   log = line => console.error(line),
@@ -42,24 +83,36 @@ export function startAgentServer({
   const bridge = new Bridge({
     noTabHint: 'Open a Neurodesk webapp in Chrome or Firefox, open an image, and choose "Connect an agent".',
   });
-  const hostNames = () => [...new Set([...[...loopbackNames, host].map(name => `${name}:${server.address().port}`), ...allowedHosts])];
+  const hostNames = () => loopbackHostHeaders({ host, port: server.address().port, extraHosts: allowedHosts });
   const sockets = new WebSocketServer({ noServer: true, maxPayload: 32 * 1024 * 1024 });
 
   async function mcp(req, res) {
+    const allowed = hostNames();
+    if (!allowed.includes(req.headers.host)) {
+      log(`refused an mcp request to host ${req.headers.host}`);
+      return send(res, 403, 'Forbidden host.');
+    }
     if (req.headers.origin !== undefined && !originAllowed(req.headers.origin, host, allowedOrigins)) {
       log(`refused an mcp request from origin ${req.headers.origin}`);
       return send(res, 403, 'Forbidden origin.');
     }
-    const agent = buildServer({ bridge, name: 'neurodesk', version, instructions });
-    const transport = new StreamableHTTPServerTransport({
+    const agent = new McpServer({ name: 'neurodesk', version }, { instructions });
+    registerCoreTools(agent, toolContext(bridge));
+    const transport = new WebStandardStreamableHTTPServerTransport({
       sessionIdGenerator: undefined,
       enableJsonResponse: true,
       enableDnsRebindingProtection: true,
-      allowedHosts: hostNames(),
+      allowedHosts: allowed,
     });
     res.on('close', () => void agent.close());
     await agent.connect(transport);
-    await transport.handleRequest(req, res);
+    try {
+      const webRequest = await toWebRequest(req, req.headers.host);
+      const webResponse = await transport.handleRequest(webRequest);
+      if (!res.headersSent) await writeWebResponse(webResponse, res);
+    } finally {
+      await agent.close();
+    }
   }
 
   function status(req, res) {
@@ -73,11 +126,11 @@ export function startAgentServer({
   }
 
   const server = createServer((req, res) => {
-    const pathname = pathOf(req);
+    const pathname = safeRequestPathname(req.url);
     if (pathname === '/mcp') {
       mcp(req, res).catch(error => {
         log(`mcp request failed: ${error.message}`);
-        if (!res.headersSent) send(res, 500, 'Internal error.');
+        if (!res.headersSent) send(res, error.status ?? 500, error.status === 413 ? 'Payload too large.' : 'Internal error.');
       });
     } else if (pathname === '/') status(req, res);
     else if (pathname === '/app') send(res, 426, 'Expected a WebSocket.');
@@ -88,7 +141,7 @@ export function startAgentServer({
     // Node stops handling a socket's errors once it is upgraded, so a client that resets a refused socket would
     // otherwise end the process.
     socket.on('error', () => socket.destroy());
-    const pathname = pathOf(req);
+    const pathname = safeRequestPathname(req.url);
     const origin = req.headers.origin;
     if (pathname !== '/app') return refuse(socket, 404, 'Not Found');
     if (!hostNames().includes(req.headers.host)) {
@@ -142,13 +195,8 @@ export function startAgentServer({
   return running;
 }
 
-/** The request's path, or null when its target is not a URL, which no route matches. */
-function pathOf(req) {
-  try { return new URL(req.url, 'http://localhost').pathname; } catch { return null; }
-}
-
 function send(res, code, text) {
-  res.writeHead(code, { 'content-type': 'text/plain' }).end(text);
+  sendPlainText(res, code, text, { contentType: 'text/plain', includeLength: false });
 }
 
 // Closed once the answer is sent, as ws closes a handshake it refuses. Otherwise a client that never closes its side

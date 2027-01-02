@@ -1,17 +1,25 @@
 import { errorMonitor } from 'node:events';
 import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
-import { createReadStream } from 'node:fs';
+import { createReadStream, existsSync } from 'node:fs';
 import { readFile, stat, realpath } from 'node:fs/promises';
 import { basename, extname, join, relative, isAbsolute, sep } from 'node:path';
 import { bundlePath } from './bundle.js';
 
-export const mimeType = path => ({
-  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
-  '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
-  '.json': 'application/json', '.wasm': 'application/wasm', '.svg': 'image/svg+xml',
-  '.png': 'image/png', '.jpg': 'image/jpeg', '.woff2': 'font/woff2', '.txt': 'text/plain',
-}[extname(path)] || 'application/octet-stream');
+// desktop-source-approval.yml runs source-approval.test.js on Windows without pnpm install,
+// whereas the packaged Electron app bundles @neurodesk/local-http inside app.asar/node_modules.
+const workspaceLocalHttp = new URL('../../local-http/src/node-http.js', import.meta.url);
+const {
+  hostedOrigins,
+  isAllowedLoopbackHost,
+  mimeType,
+  parseOriginList,
+  safeRequestPathname,
+  sendPlainText,
+  staticResponseHeaders,
+} = await import(existsSync(workspaceLocalHttp) ? workspaceLocalHttp.href : import.meta.resolve('@neurodesk/local-http'));
+
+export { hostedOrigins, mimeType };
 
 /**
  * Serves the offline bundle, and the files and directories mounted through it, on its own loopback origin. The desktop
@@ -36,12 +44,12 @@ export async function startOfflineServer(root, { port = 0, resolveFile } = {}) {
       }
       const boundPort = server.address()?.port;
       const hostHeader = request.headers.host;
-      if (boundPort && hostHeader && !new Set([`127.0.0.1:${boundPort}`, `localhost:${boundPort}`]).has(hostHeader)) {
-        response.writeHead(403, { 'Content-Type': 'text/plain' }).end('Forbidden host.');
+      if (boundPort && hostHeader && !isAllowedLoopbackHost(hostHeader, { host: '127.0.0.1', port: boundPort })) {
+        sendPlainText(response, 403, 'Forbidden host.', { contentType: 'text/plain', includeLength: false });
         return;
       }
-      const url = new URL(request.url, 'http://localhost');
-      const pathname = decodeURIComponent(url.pathname);
+      const pathname = safeRequestPathname(request.url);
+      if (pathname === null) throw new Error('Malformed request URL');
       const isLocalMount = pathname.startsWith('/_local/');
       let path;
       if (isLocalMount) {
@@ -68,22 +76,16 @@ export async function startOfflineServer(root, { port = 0, resolveFile } = {}) {
       }
       const details = await stat(path);
       if (!details.isFile()) throw new Error('Not a file');
-      const headers = {
-        'Content-Type': isLocalMount
+      const headers = staticResponseHeaders({
+        contentType: isLocalMount
           ? (extname(path).toLowerCase() === '.json' ? 'application/json' : 'application/octet-stream')
           : mimeType(path),
-        'Cross-Origin-Opener-Policy': 'same-origin',
-        'Cross-Origin-Embedder-Policy': 'credentialless',
-        'Cross-Origin-Resource-Policy': 'same-origin',
-        'X-Content-Type-Options': 'nosniff',
-        'X-Frame-Options': 'SAMEORIGIN',
-        'Referrer-Policy': 'no-referrer',
-        'Cache-Control': 'no-store',
-      };
-      if (isLocalMount) {
-        headers['Content-Security-Policy'] = 'sandbox';
-        headers['Content-Disposition'] = 'attachment';
-      }
+        isolation: true,
+        security: true,
+        corp: 'same-origin',
+        cacheControl: 'no-store',
+        extra: isLocalMount ? { 'Content-Security-Policy': 'sandbox', 'Content-Disposition': 'attachment' } : {},
+      });
       if (!isLocalMount && path.endsWith('.html')) {
         const html = (await readFile(path, 'utf8')).replace(/<html\b/, '<html data-neurodesk-offline');
         response.writeHead(200, headers).end(request.method === 'HEAD' ? undefined : html);
@@ -94,7 +96,7 @@ export async function startOfflineServer(root, { port = 0, resolveFile } = {}) {
         else createReadStream(path).on('error', error => { record('stream-error', { code: error.code }); response.destroy(); }).pipe(response);
       }
     } catch {
-      response.writeHead(404, { 'Content-Type': 'text/plain' }).end('File not included in this offline installation.');
+      sendPlainText(response, 404, 'File not included in this offline installation.', { contentType: 'text/plain', includeLength: false });
     }
   });
   if (diagnostic) {
@@ -153,15 +155,5 @@ export async function startOfflineServer(root, { port = 0, resolveFile } = {}) {
 
 /** Origins of user-named compute servers; only absolute http(s) origins count. */
 export function parseComputeOrigins(value) {
-  const origins = new Set();
-  for (const entry of String(value || '').split(',')) {
-    const text = entry.trim();
-    if (!text) continue;
-    let url;
-    try { url = new URL(text); } catch { throw new Error(`NEURODESK_COMPUTE_ORIGINS entry is not a URL: ${text}`); }
-    if (!['http:', 'https:'].includes(url.protocol)) throw new Error(`NEURODESK_COMPUTE_ORIGINS entry must be http or https: ${text}`);
-    if (url.username || url.password) throw new Error(`NEURODESK_COMPUTE_ORIGINS entry must not contain credentials: ${text}`);
-    origins.add(url.origin);
-  }
-  return origins;
+  return parseOriginList(value, { label: 'NEURODESK_COMPUTE_ORIGINS' });
 }

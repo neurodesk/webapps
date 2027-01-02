@@ -3,25 +3,19 @@
 
 import argparse
 from contextlib import contextmanager
-import gzip
-import hashlib
 import json
 import os
 from pathlib import Path
-import re
 import shutil
 import subprocess
 import sys
-import tarfile
-import tempfile
 import time
-import zipfile
 
 NATIVE_ROOT = Path(__file__).resolve().parent.parent
 REPOSITORY_ROOT = NATIVE_ROOT.parent.parent
 sys.path.insert(0, str(REPOSITORY_ROOT / "scripts/lib"))
 import linux_abi
-import scanner_descriptor
+import native_package
 import windows_signing
 
 DOCUMENTS = ("README.md", "LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md")
@@ -41,16 +35,11 @@ PLATFORMS = {
         "target": "x86_64-windows",
     },
 }
-VERSION_PATTERN = re.compile(r"[0-9]+(?:\.[0-9A-Za-z_-]+)+")
+VERSION_PATTERN = native_package.VERSION_PATTERN
 
 
 def release_version(cargo_toml=NATIVE_ROOT / "Cargo.toml"):
-    text = Path(cargo_toml).read_text(encoding="utf-8")
-    package = text.split("[package]", 1)[1].split("[", 1)[0]
-    match = re.search(r'^version\s*=\s*"([^"]+)"\s*$', package, re.MULTILINE)
-    if not match or not VERSION_PATTERN.fullmatch(match.group(1)):
-        raise ValueError("Cargo package version is missing or invalid")
-    return match.group(1)
+    return native_package.read_cargo_version(cargo_toml)
 
 
 def archive_name(platform, version):
@@ -74,34 +63,10 @@ def _payload(platform, target_dir, documents_dir):
     return files
 
 
-def _tar_archive(path, files, executable):
-    partial = path.with_name(path.name + ".partial")
-    with partial.open("wb") as raw:
-        with gzip.GzipFile(filename="", mode="wb", fileobj=raw, mtime=0) as compressed:
-            with tarfile.open(fileobj=compressed, mode="w", format=tarfile.GNU_FORMAT) as archive:
-                for name, source in files:
-                    info = tarfile.TarInfo(name)
-                    info.size = source.stat().st_size
-                    info.mode = 0o755 if name in (executable, "libwebgpu_dawn.so") else 0o644
-                    info.mtime = info.uid = info.gid = 0
-                    info.uname = info.gname = ""
-                    with source.open("rb") as stream:
-                        archive.addfile(info, stream)
-    partial.replace(path)
-
-
-def _zip_archive(path, files, executable):
-    partial = path.with_name(path.name + ".partial")
-    with zipfile.ZipFile(partial, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
-        for name, source in files:
-            info = zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
-            info.compress_type = zipfile.ZIP_DEFLATED
-            info.create_system = 3
-            mode = 0o755 if name == executable else 0o644
-            info.external_attr = mode << 16
-            with source.open("rb") as source_stream, archive.open(info, "w") as output:
-                shutil.copyfileobj(source_stream, output)
-    partial.replace(path)
+@contextmanager
+def package_directory():
+    with native_package.retrying_tempdir("synthsr package ", sleep=time.sleep) as directory:
+        yield directory
 
 
 def build_archive(platform, version, target_dir, documents_dir, dist_dir):
@@ -110,120 +75,60 @@ def build_archive(platform, version, target_dir, documents_dir, dist_dir):
     dist_dir.mkdir(parents=True, exist_ok=True)
     archive = dist_dir / archive_name(platform, version)
     files = _payload(platform, target_dir, documents_dir)
-    descriptor = scanner_descriptor.build_scanner_descriptor_from_repo(
-        REPOSITORY_ROOT,
-        app_id="synthsr",
-        version=version,
-        target=platform,
-        executable=spec["executable"],
-        archive_layout="flat",
-        notices=["LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md"],
-    )
     with package_directory() as stage:
         for name, source in files:
             shutil.copy2(source, stage / name)
-        if descriptor is not None:
-            (stage / "scanner.json").write_bytes(
-                (json.dumps(descriptor, indent=2, sort_keys=True, ensure_ascii=False) + "\n").encode("utf-8")
-            )
+        native_package.write_scanner_descriptor(
+            stage,
+            REPOSITORY_ROOT,
+            app_id="synthsr",
+            version=version,
+            target=platform,
+            executable=spec["executable"],
+            archive_layout="flat",
+            notices=["LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md"],
+        )
         if spec["extension"] != ".tar.gz":
             windows_signing.sign_tree(stage, (spec["executable"], spec["library"]))
-        manifest_entries = []
-        for path in sorted(stage.iterdir()):
-            if not path.is_file() or path.name == "manifest.json":
-                continue
-            raw = path.read_bytes()
-            manifest_entries.append({
-                "path": path.name,
-                "bytes": len(raw),
-                "sha256": hashlib.sha256(raw).hexdigest(),
-            })
-        manifest = {
-            "schema": 1,
-            "version": version,
-            "target": platform,
-            "files": manifest_entries,
-        }
-        (stage / "manifest.json").write_bytes(
-            (json.dumps(manifest, indent=2, sort_keys=True, ensure_ascii=False) + "\n").encode("utf-8")
-        )
-        staged = sorted((path.name, path) for path in stage.iterdir())
+        native_package.write_manifest(stage, version, platform, recursive=False)
+        staged = [
+            (
+                path.name,
+                path,
+                0o755 if path.name in (spec["executable"], "libwebgpu_dawn.so") else 0o644,
+            )
+            for path in sorted(stage.iterdir())
+        ]
         if spec["extension"] == ".tar.gz":
-            _tar_archive(archive, staged, spec["executable"])
+            native_package.write_deterministic_tar_gz(archive, staged)
         else:
-            _zip_archive(archive, staged, spec["executable"])
-    digest = hashlib.sha256(archive.read_bytes()).hexdigest()
-    archive.with_name(archive.name + ".sha256").write_bytes(
-        f"{digest}  {archive.name}\n".encode("utf-8")
-    )
-    archive.chmod(0o644)
-    archive.with_name(archive.name + ".sha256").chmod(0o644)
+            native_package.write_deterministic_zip(archive, staged)
+    native_package.write_sha256_file(archive, chmod_mode=0o644)
     return archive
 
 
 def _extract_checked(platform, archive, destination):
-    expected = {
-        PLATFORMS[platform]["executable"],
-        PLATFORMS[platform]["library"],
-        *DOCUMENTS,
-    }
+    spec = PLATFORMS[platform]
+    expected = {spec["executable"], spec["library"], *DOCUMENTS}
     optional = {"scanner.json", "manifest.json"}
-    if platform == "linux-x64":
-        with tarfile.open(archive, "r:gz") as bundle:
-            members = bundle.getmembers()
-            names = {member.name for member in members}
-            if not expected.issubset(names) or not names.issubset(expected | optional) or any(not member.isfile() for member in members):
-                raise ValueError(f"unexpected archive contents: {sorted(names)}")
-            for member in members:
-                source = bundle.extractfile(member)
-                target = destination / member.name
-                with target.open("wb") as output:
-                    shutil.copyfileobj(source, output)
-                target.chmod(member.mode)
-    else:
-        with zipfile.ZipFile(archive) as bundle:
-            names = set(bundle.namelist())
-            if windows_signing.EVIDENCE in names:
-                expected.add(windows_signing.EVIDENCE)
-            if not expected.issubset(names) or not names.issubset(expected | optional) or any(name.endswith("/") for name in names):
-                raise ValueError(f"unexpected archive contents: {sorted(names)}")
-            for name in names:
-                with bundle.open(name) as source, (destination / name).open("wb") as output:
-                    shutil.copyfileobj(source, output)
-    descriptor_path = destination / "scanner.json"
-    if descriptor_path.is_file():
-        descriptor = scanner_descriptor.validate_scanner_descriptor(json.loads(descriptor_path.read_text(encoding="utf-8")))
-        if descriptor["app"] != "synthsr" or descriptor["target"] != platform or descriptor["executable"] != PLATFORMS[platform]["executable"]:
-            raise ValueError("scanner.json identity mismatch for synthsr archive")
-
-
-@contextmanager
-def package_directory():
-    directory = tempfile.TemporaryDirectory(prefix="synthsr package ")
-    try:
-        yield Path(directory.name)
-    finally:
-        for attempt in range(6):
-            try:
-                directory.cleanup()
-                break
-            except PermissionError as error:
-                if getattr(error, "winerror", None) != 32 or attempt == 5:
-                    raise
-                time.sleep(0.1 * 2 ** attempt)
+    native_package.safe_extract_archive(archive, destination, allow_dirs=False)
+    names = {path.name for path in destination.iterdir() if path.is_file()}
+    if platform == "windows-x64" and windows_signing.EVIDENCE in names:
+        expected.add(windows_signing.EVIDENCE)
+    if not expected.issubset(names) or not names.issubset(expected | optional):
+        raise ValueError(f"unexpected archive contents: {sorted(names)}")
+    native_package.verify_scanner_descriptor_file(
+        destination,
+        app_id="synthsr",
+        target=platform,
+        executable=spec["executable"],
+    )
 
 
 def verify_archive(platform, archive, fixture=REPOSITORY_ROOT / "apps/synthsr/test/fixtures/validation.nii.gz"):
     spec = PLATFORMS[platform]
     archive = Path(archive)
-    checksum = archive.with_name(archive.name + ".sha256")
-    checksum_fields = checksum.read_text(encoding="utf-8").split()
-    if len(checksum_fields) != 2 or checksum_fields[1] != archive.name:
-        raise ValueError("checksum file names a different archive")
-    expected_digest = checksum_fields[0]
-    actual_digest = hashlib.sha256(archive.read_bytes()).hexdigest()
-    if actual_digest != expected_digest:
-        raise ValueError("archive checksum does not match")
+    actual_digest = native_package.verify_sha256_file(archive, check_name=True)
     if sys.platform != spec["host"]:
         raise RuntimeError(f"verify {platform} on its native runner")
 
@@ -232,13 +137,11 @@ def verify_archive(platform, archive, fixture=REPOSITORY_ROOT / "apps/synthsr/te
         if platform == "windows-x64":
             windows_signing.verify_tree(extracted, (spec["executable"], spec["library"]), native=True)
         if platform == "linux-x64":
-            problems = linux_abi.linux_abi_problems(
+            native_package.check_linux_abi(
                 extracted,
                 max_glibc=linux_abi.MR31_MAX_GLIBC,
                 max_glibcxx=linux_abi.MR31_MAX_GLIBCXX,
             )
-            if problems:
-                raise ValueError("portable Linux archive exceeds the glibc/libstdc++ ABI baseline:\n" + "\n".join(problems))
         executable = extracted / spec["executable"]
         executable.chmod(0o755)
         environment = os.environ.copy()
