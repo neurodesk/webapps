@@ -15,8 +15,6 @@ import { exampleFailureAndCancelTests, selectExample } from "../../../test-utils
 const examples = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"));
 const slab = examples.find((example) => example.id === "ds005134-slab");
 const singleShell = examples.find((example) => example.id === "single-shell");
-// The failure, retry and read-cancel tests use the first example, the multi-shell slab.
-const dwiUrl = examples[0].files.find((file) => file.role === "image").url;
 
 /** Loads the series and a mask of every voxel: the synthetic cube is too small for MindGrab. */
 async function loadWithMask(page, dwi, size = 8) {

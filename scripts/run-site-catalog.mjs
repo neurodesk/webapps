@@ -4,7 +4,7 @@
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { repoRoot } from './lib/apps-registry.mjs';
-import { launchChromium } from '../test-utils/browser-launch.mjs';
+import { isEntrypoint, launchChromium } from '../test-utils/browser-launch.mjs';
 import { serveSite } from '../test-utils/serve-site.mjs';
 import { runElementsBrowser } from '../packages/components/scripts/test-elements-browser.mjs';
 import { runShowcaseBrowser } from '../packages/components/scripts/test-showcase-browser.mjs';
@@ -14,61 +14,101 @@ import { runWebmcpExamination } from '../test/webmcp-examination.smoke.mjs';
 import { runAppHandoff } from '../test/app-handoff.smoke.mjs';
 import { runLocalMounts } from '../test/local-mounts.smoke.mjs';
 
-const site = await serveSite(join(repoRoot, 'dist'));
-const plainBrowser = await launchChromium({ webgl: true, webgpu: true });
-let flaggedBrowser;
-try {
-  console.log('::group::Check custom element browser behavior');
-  await runElementsBrowser({ browser: plainBrowser });
-  console.log('::endgroup::');
-
-  console.log('::group::Check the component showcase boots in a browser');
-  await runShowcaseBrowser({ browser: plainBrowser });
-  console.log('::endgroup::');
-
-  console.log('::group::Check passing files between apps in Chromium, Firefox and WebKit');
-  execFileSync(process.execPath, [join(repoRoot, 'packages/components/scripts/test-handoff-browser.mjs')], {
-    stdio: 'inherit',
-  });
-  console.log('::endgroup::');
-
-  console.log('::group::Check published automation contracts and operation registration');
-  await runAutomationCatalog({ origin: site.origin, browser: plainBrowser });
-  console.log('::endgroup::');
-
-  flaggedBrowser = await launchChromium({ webgpu: true, features: ['WebMCPTesting'] });
-  try {
-    console.log('::group::Check the WebMCP tools, agent prompts and Privacy statement at desktop and phone width');
-    await runWebmcpSmoke({
+export const SITE_CATALOG_CHECKS = Object.freeze([
+  {
+    id: 'elements',
+    title: 'Check custom element browser behavior',
+    needsFlaggedBrowser: false,
+    run: ({ plainBrowser }) => runElementsBrowser({ browser: plainBrowser }),
+  },
+  {
+    id: 'showcase',
+    title: 'Check the component showcase boots in a browser',
+    needsFlaggedBrowser: false,
+    run: ({ plainBrowser }) => runShowcaseBrowser({ browser: plainBrowser }),
+  },
+  {
+    id: 'handoff-browser',
+    title: 'Check passing files between apps in Chromium, Firefox and WebKit',
+    needsFlaggedBrowser: false,
+    run: () => {
+      execFileSync(process.execPath, [join(repoRoot, 'packages/components/scripts/test-handoff-browser.mjs')], {
+        stdio: 'inherit',
+      });
+    },
+  },
+  {
+    id: 'automation-catalog',
+    title: 'Check published automation contracts and operation registration',
+    needsFlaggedBrowser: false,
+    run: ({ site, plainBrowser }) => runAutomationCatalog({ origin: site.origin, browser: plainBrowser }),
+  },
+  {
+    id: 'webmcp',
+    title: 'Check the WebMCP tools, agent prompts and Privacy statement at desktop and phone width',
+    needsFlaggedBrowser: true,
+    run: ({ site, flaggedBrowser, plainBrowser, smokeAppsEnv }) => runWebmcpSmoke({
       origin: site.origin,
       flaggedBrowser,
       plainBrowser,
-      smokeAppsEnv: process.env.SMOKE_APPS,
-    });
-    console.log('::endgroup::');
-
-    console.log("::group::Check that the person's own actions end the agent's examination and that its fetches stay inside what they allowed");
-    await runWebmcpExamination({
+      smokeAppsEnv,
+    }),
+  },
+  {
+    id: 'webmcp-examination',
+    title: "Check that the person's own actions end the agent's examination and that its fetches stay inside what they allowed",
+    needsFlaggedBrowser: true,
+    run: ({ site, flaggedBrowser, plainBrowser }) => runWebmcpExamination({
       origin: site.origin,
       browser: flaggedBrowser,
       plainBrowser,
-    });
-    console.log('::endgroup::');
+    }),
+  },
+  {
+    id: 'app-handoff',
+    title: 'Hand an image from DICOM View to White matter lesions in Chromium, Firefox and WebKit',
+    needsFlaggedBrowser: false,
+    run: ({ site }) => runAppHandoff({ site }),
+  },
+  {
+    id: 'local-mounts',
+    title: 'Check local folder mounting, persistence, save-back, and Phase 3 integrations',
+    needsFlaggedBrowser: false,
+    run: ({ site, plainBrowser }) => {
+      site.setIsolationHeaders(true);
+      return runLocalMounts({ origin: site.origin, browser: plainBrowser });
+    },
+  },
+]);
+
+async function runSiteCatalog() {
+  const site = await serveSite(join(repoRoot, 'dist'));
+  const plainBrowser = await launchChromium({ webgl: true, webgpu: true });
+  let flaggedBrowser = null;
+  try {
+    for (const check of SITE_CATALOG_CHECKS) {
+      if (check.needsFlaggedBrowser && !flaggedBrowser) {
+        flaggedBrowser = await launchChromium({ webgpu: true, features: ['WebMCPTesting'] });
+      } else if (!check.needsFlaggedBrowser && flaggedBrowser) {
+        await flaggedBrowser.close();
+        flaggedBrowser = null;
+      }
+      console.log(`::group::${check.title}`);
+      await check.run({
+        site,
+        plainBrowser,
+        flaggedBrowser,
+        smokeAppsEnv: process.env.SMOKE_APPS,
+      });
+      console.log('::endgroup::');
+    }
   } finally {
-    await flaggedBrowser.close();
-    flaggedBrowser = null;
+    await flaggedBrowser?.close();
+    await plainBrowser.close();
+    await site.close();
   }
+}
 
-  console.log('::group::Hand an image from DICOM View to White matter lesions in Chromium, Firefox and WebKit');
-  await runAppHandoff({ site });
-  console.log('::endgroup::');
-
-  console.log('::group::Check local folder mounting, persistence, save-back, and Phase 3 integrations');
-  site.setIsolationHeaders(true);
-  await runLocalMounts({ origin: site.origin, browser: plainBrowser });
-  console.log('::endgroup::');
-} finally {
-  await flaggedBrowser?.close();
-  await plainBrowser.close();
-  await site.close();
+if (isEntrypoint(import.meta.url)) {
+  await runSiteCatalog();
 }

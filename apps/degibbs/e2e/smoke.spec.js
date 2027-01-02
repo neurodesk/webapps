@@ -12,7 +12,6 @@ import { dropFolder, exampleBidsTree } from "../../../test-utils/bids-folder-dro
 import { exampleFailureAndCancelTests, selectExample } from "../../../test-utils/load-example.mjs";
 
 const examples = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"));
-const imageUrl = examples[0].files.find((file) => file.role === "image").url;
 
 async function download(page, label) {
   const event = page.waitForEvent("download");

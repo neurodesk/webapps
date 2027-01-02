@@ -939,7 +939,7 @@ test('a site key the table does not name selects every app, whatever its depth o
   for (const [key, edit] of Object.entries(cases)) {
     const plan = await registryPlan(edit);
     assert.equal(plan.allApps, true, key);
-    assert.match(plan.reasons.fallback ?? '', new RegExp(`^registry/apps\\.yml: (?:its site section has ${key.replace(/[.[\]]/g, '\\$&')}(?:\\.id)?, and no rule|it is not valid at head)`), key);
+    assert.match(plan.reasons.fallback ?? '', new RegExp(`^registry/apps\\.yml: (?:its site section has ${key.replace(/[\\.*+?^${}()|[\]]/g, '\\$&')}(?:\\.id)?, and no rule|it is not valid at head)`), key);
   }
   const text = await readFile(join(repoRoot, 'registry/apps.yml'), 'utf8');
   for (const edit of [cases['site.unclassified'], cases['site.hub.unclassified'], cases['site.hub["brand.home"]']]) {

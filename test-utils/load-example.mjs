@@ -182,6 +182,11 @@ export function exampleFailureAndCancelTests(example, {
     }
   }
   if (includeCancelRead) {
+    const fileInfoSelectors = Array.isArray(fileInfoSelector)
+      ? fileInfoSelector.filter(Boolean)
+      : fileInfoSelector
+        ? [fileInfoSelector]
+        : [];
     test('cancelling during image reading prevents a late commit and permits retry', async ({ page }) => {
       test.setTimeout(timeoutMs);
       if (retryBody !== undefined) {
@@ -190,7 +195,10 @@ export function exampleFailureAndCancelTests(example, {
       await page.goto(path);
       await page.evaluate(() => {
         const read = File.prototype.arrayBuffer;
+        let held = false;
         File.prototype.arrayBuffer = function () {
+          if (held) return read.call(this);
+          held = true;
           const file = this;
           return new Promise((resolve, reject) => {
             window.finishExampleRead = () => {
@@ -203,10 +211,15 @@ export function exampleFailureAndCancelTests(example, {
       const picker = page.getByRole('combobox', { name: 'Input', exact: true });
       await picker.selectOption(example.id);
       await page.waitForFunction(() => typeof window.finishExampleRead === 'function', null, { timeout: 120_000 });
-      await page.getByRole('button', { name: 'Cancel example download', exact: true }).click();
+      const cancelButton = page.getByRole('button', { name: 'Cancel example download', exact: true });
+      await expect(cancelButton).toBeVisible();
+      await expect(page.locator(runButtonSelector)).toBeDisabled();
+      await cancelButton.click();
       await page.evaluate(() => window.finishExampleRead());
       await expect(page.locator('[data-neurodesk-examples]')).toHaveAttribute('data-example-state', 'cancelled');
-      if (fileInfoSelector) await expect(page.locator(fileInfoSelector)).toBeHidden();
+      for (const selector of fileInfoSelectors) {
+        await expect(page.locator(selector)).toBeHidden();
+      }
       await expect(page.locator(runButtonSelector)).toBeDisabled();
       await expect(picker).toBeEnabled();
       await selectExample(page, example.id);

@@ -208,7 +208,7 @@ test('heavy tests in hardware-GPU apps have one PR lane owner and CPU+GPU lanes 
 
   const registry = await loadAppsRegistry();
   const ownedGpuApps = [];
-  const TAG_CALL = /\btest(?:\.(?:only|skip|fixme))?\(\s*(?:'(?:\\.|[^'])*'|"(?:\\.|[^"])*"|`(?:\\.|[^`])*`)\s*,\s*\{[^}]*\btag:\s*(\[[^\]]*\]|[^,}]+)/g;
+  const TAG_CALL = /\btest(?:\.(?:only|skip|fixme))?\(\s*(?:'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`)\s*,\s*\{[^}]*\btag:\s*(\[[^\]]*\]|[^,}]+)/g;
   for (const app of registry.apps.filter((entry) => entry.ci.hardware_gpu)) {
     let hasHeavy = false;
     for await (const file of specFiles(join(repoRoot, 'apps', app.id))) {

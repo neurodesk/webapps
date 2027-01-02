@@ -179,23 +179,27 @@ const SITE_COMMANDS = {
 const SCOPED = ['pnpm test:runtime-startup', 'pnpm audit:interfaces', 'pnpm test:smoke', 'pnpm test:e2e:catalog', 'pnpm test:site-mobile', 'pnpm test:site-catalog', 'node test/webmcp-interaction.smoke.mjs'];
 
 test('shared site-mobile and site-catalog runners invoke every consolidated site check', async () => {
+  const { SITE_MOBILE_CHECKS } = await import('../scripts/run-site-mobile.mjs');
+  assert.deepEqual(
+    SITE_MOBILE_CHECKS.map((check) => check.id),
+    ['interface-workflows', 'image-uploads', 'mobile-layout'],
+  );
+  for (const check of SITE_MOBILE_CHECKS) {
+    assert.equal(typeof check.run, 'function', `site-mobile check ${check.id} has a runnable handler`);
+  }
   const siteMobile = await readFile(new URL('../scripts/run-site-mobile.mjs', import.meta.url), 'utf8');
-  for (const symbol of ['runInterfaceWorkflows', 'runImageUploads', 'runMobileLayout']) {
-    assert.ok(siteMobile.includes(symbol), `scripts/run-site-mobile.mjs invokes ${symbol}`);
+  assert.match(siteMobile, /for\s*\(\s*const\s+check\s+of\s+SITE_MOBILE_CHECKS\s*\)[\s\S]*?await\s+check\.run\(/);
+
+  const { SITE_CATALOG_CHECKS } = await import('../scripts/run-site-catalog.mjs');
+  assert.deepEqual(
+    SITE_CATALOG_CHECKS.map((check) => check.id),
+    ['elements', 'showcase', 'handoff-browser', 'automation-catalog', 'webmcp', 'webmcp-examination', 'app-handoff', 'local-mounts'],
+  );
+  for (const check of SITE_CATALOG_CHECKS) {
+    assert.equal(typeof check.run, 'function', `site-catalog check ${check.id} has a runnable handler`);
   }
   const siteCatalog = await readFile(new URL('../scripts/run-site-catalog.mjs', import.meta.url), 'utf8');
-  for (const symbol of [
-    'runElementsBrowser',
-    'runShowcaseBrowser',
-    'packages/components/scripts/test-handoff-browser.mjs',
-    'runAutomationCatalog',
-    'runWebmcpSmoke',
-    'runWebmcpExamination',
-    'runAppHandoff',
-    'runLocalMounts',
-  ]) {
-    assert.ok(siteCatalog.includes(symbol), `scripts/run-site-catalog.mjs invokes ${symbol}`);
-  }
+  assert.match(siteCatalog, /for\s*\(\s*const\s+check\s+of\s+SITE_CATALOG_CHECKS\s*\)[\s\S]*?await\s+check\.run\(/);
 });
 
 test('the site is built once and every site check runs in one job that tests that build', () => {

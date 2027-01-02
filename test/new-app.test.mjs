@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { access, cp, readFile, writeFile } from 'node:fs/promises';
+import { access, cp, mkdir, readFile, symlink, writeFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import { join } from 'node:path';
 import test from 'node:test';
 import { promisify } from 'node:util';
 import { findApp, loadAppsRegistry, repoRoot } from '../scripts/lib/apps-registry.mjs';
+import { findUsedPreviewPorts, nextUnusedPreviewPort } from '../scripts/new-app.mjs';
 import { testTempDir } from '../test-utils/temp-dir.mjs';
 
 const script = join(repoRoot, 'scripts', 'new-app.mjs');
@@ -218,4 +219,27 @@ test('bad names and unknown flags print usage', async (t) => {
     assert.match(result.stderr, /Usage: pnpm new-app <name>/);
   }
   assert.equal(await exists(join(root, 'apps', 'demo-app')), false);
+});
+
+test('scaffolder assigns an unused preview port across all config shapes and real apps', async (t) => {
+  const realUsed = await findUsedPreviewPorts(repoRoot);
+  assert.ok(realUsed.size >= 270, `expected ports for all catalog apps, found ${realUsed.size}`);
+  const nextRealPort = await nextUnusedPreviewPort(repoRoot);
+  assert.equal(realUsed.has(nextRealPort), false, `chosen port ${nextRealPort} must not collide with any existing app`);
+
+  const root = await makeRepo(t);
+  await symlink(join(repoRoot, 'test-utils'), join(root, 'test-utils'), process.platform === 'win32' ? 'junction' : 'dir');
+  await symlink(join(repoRoot, 'node_modules'), join(root, 'node_modules'), process.platform === 'win32' ? 'junction' : 'dir');
+  for (const [id, content] of [
+    ['env-port', `import { vitePreviewPlaywrightConfig } from '../../test-utils/playwright-vite-preview.mjs';\nconst port = Number(process.env.CUSTOM_E2E_PORT || 4500);\nexport default vitePreviewPlaywrightConfig({ port });\n`],
+    ['const-port', `import { vitePreviewPlaywrightConfig } from '../../test-utils/playwright-vite-preview.mjs';\nconst PREVIEW_PORT = 4501;\nexport default vitePreviewPlaywrightConfig({ port: PREVIEW_PORT });\n`],
+    ['inline-port', `import { vitePreviewPlaywrightConfig } from '../../test-utils/playwright-vite-preview.mjs';\nexport default vitePreviewPlaywrightConfig({ port: 4502 });\n`],
+  ]) {
+    await mkdir(join(root, 'apps', id), { recursive: true });
+    await writeFile(join(root, 'apps', id, 'playwright.config.js'), content);
+  }
+  const result = await newApp(root, ['port-probe']);
+  assert.equal(result.code, 0, result.stderr);
+  const generated = (await import(pathToFileURL(join(root, 'apps', 'port-probe', 'playwright.config.js')).href)).default;
+  assert.equal(new URL(generated.webServer.url).port, '4503');
 });

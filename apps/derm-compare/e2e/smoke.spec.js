@@ -80,4 +80,4 @@ for (const failure of ["download", "corrupt image"]) {
   });
 }
 
-exampleFailureAndCancelTests(examples[0], { path: './', includeFailureLoop: false, fileInfoSelector: null });
+exampleFailureAndCancelTests(examples[0], { path: './', includeFailureLoop: false, fileInfoSelector: ['#fixedInfo', '#movingInfo'] });
