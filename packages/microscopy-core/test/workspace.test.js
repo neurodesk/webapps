@@ -5,6 +5,7 @@ import {
   createAtomicUndo,
   createNiivueController,
   createParamForm,
+  mountMicroscopyWorkspace,
   runWorker,
   syncFileSlot,
   syncInputFiles,
@@ -26,9 +27,17 @@ beforeEach(() => {
       <input id="normalize" type="checkbox" checked />
       <select id="mode"><option value="2d" selected>2D</option><option value="3d">3D</option></select>
     </div></section>
+    <div id="viewer"></div>
+    <div id="resultList"></div>
     <div id="emptyState"></div>
     <span id="location"></span>
-    <footer id="status"><button id="statusUndo" type="button">Undo</button></footer>
+    <footer id="status">
+      <span id="statusText"></span>
+      <progress id="progress" value="0" max="1"></progress>
+      <span id="elapsed"></span>
+      <button id="cancelButton" type="button" hidden disabled>Cancel</button>
+      <button id="statusUndo" type="button">Undo</button>
+    </footer>
   </body></html>`);
   prevWindow = globalThis.window;
   prevDocument = globalThis.document;
@@ -230,5 +239,54 @@ describe('@neurodesk/microscopy-core/workspace', () => {
     abortController.abort();
     await assert.rejects(() => abortedPromise, { name: 'AbortError' });
     assert.equal(workerRef.terminated, true);
+  });
+
+  it('honors explicit cancellable: false in begin() and evaluates lazy result file getters only once on download', async () => {
+    const downloads = [];
+    const onDocClick = (event) => {
+      if (event.target?.tagName === 'A' && event.target.hasAttribute('download')) {
+        downloads.push(event.target.download);
+        event.preventDefault();
+      }
+    };
+    document.addEventListener('click', onDocClick);
+    try {
+      const shell = mountMicroscopyWorkspace({
+        workspace: {},
+        app: { title: 'Test App' },
+        resultsOptions: {},
+      });
+      const cancelButton = document.getElementById('cancelButton');
+
+      const nonCancellable = shell.begin('Fetching example…', undefined, { kind: 'loading', cancellable: false });
+      assert.equal(cancelButton.hidden, true);
+      assert.equal(cancelButton.disabled, true);
+      shell.finish(nonCancellable);
+
+      const defaultCancellable = shell.begin('Running…');
+      assert.equal(cancelButton.hidden, false);
+      assert.equal(cancelButton.disabled, false);
+      shell.finish(defaultCancellable);
+      assert.equal(cancelButton.hidden, true);
+      assert.equal(cancelButton.disabled, true);
+
+      let getterCalls = 0;
+      shell.results.render({
+        registered: {
+          description: 'Registered movie',
+          filename: 'movie_registered.tif',
+          get file() {
+            getterCalls += 1;
+            return new File([new Uint8Array([1, 2, 3, 4])], 'movie_registered.tif', { type: 'image/tiff' });
+          },
+        },
+      });
+      assert.equal(getterCalls, 0);
+      shell.results.querySelector('.nd-download-btn').click();
+      assert.equal(getterCalls, 1);
+      assert.deepEqual(downloads, ['movie_registered.tif']);
+    } finally {
+      document.removeEventListener('click', onDocClick);
+    }
   });
 });

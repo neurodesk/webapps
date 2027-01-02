@@ -571,7 +571,8 @@ export function mountMicroscopyWorkspace({
     if (element) {
       results = createResultList({
         onDownload: (_stage, entry) => {
-          if (entry?.file) downloadFile(entry.file);
+          const file = entry?.file;
+          if (file) downloadFile(file);
         },
         ...resultsOptions,
         element,
@@ -590,7 +591,7 @@ export function mountMicroscopyWorkspace({
 
   function begin(message, signal, {
     kind = 'running',
-    cancellable = false,
+    cancellable = undefined,
     allowInputReplacement = false,
     channel = dualChannel ? 'technical' : defaultStatusChannel,
     busyMessage = 'Wait for the current operation to finish, or cancel it.',
@@ -603,8 +604,7 @@ export function mountMicroscopyWorkspace({
     if (kind === 'loading') loading = controller;
     else running = controller;
     setBusy(true, { kind, allowInputReplacement });
-    progress.begin(message);
-    if (cancellable) progress.setCancellable(true);
+    progress.begin(message, cancellable === undefined ? undefined : { cancellable: Boolean(cancellable) });
     status(message, false, channel);
     return {
       controller,
