@@ -230,7 +230,7 @@ export function computeHilbertEnvelope(x) {
     re[k] *= 2;
     im[k] *= 2;
   }
-  for (let k = half + 1; k < n; k += 1) {
+  for (let k = n % 2 === 0 ? half + 1 : half; k < n; k += 1) {
     re[k] = 0;
     im[k] = 0;
   }

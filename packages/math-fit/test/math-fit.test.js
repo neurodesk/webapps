@@ -250,6 +250,67 @@ test('FFT (unscaled/scaled/nD + Hilbert envelope), Butterworth zero-phase IIR fi
   const env = computeHilbertEnvelope(cosSig);
   for (let k = 16; k < 112; k += 1) assert.ok(Math.abs(env[k] - 1) < 1e-10);
 
+  // Odd-length Hilbert envelope regression (n = 1, 5, 101): verify all negative-frequency bins
+  // starting at (n + 1) / 2 are zeroed, matching the direct DFT analytic-signal definition.
+  function directHilbertEnvelope(sig) {
+    const N = sig.length;
+    const Xre = new Float64Array(N);
+    const Xim = new Float64Array(N);
+    for (let k = 0; k < N; k += 1) {
+      for (let m = 0; m < N; m += 1) {
+        const angle = (-2 * Math.PI * k * m) / N;
+        Xre[k] += sig[m] * Math.cos(angle);
+        Xim[k] += sig[m] * Math.sin(angle);
+      }
+    }
+    const h = new Float64Array(N);
+    if (N > 0) h[0] = 1;
+    if (N % 2 === 0 && N > 0) {
+      h[N / 2] = 1;
+      for (let k = 1; k < N / 2; k += 1) h[k] = 2;
+    } else {
+      for (let k = 1; k < (N + 1) / 2; k += 1) h[k] = 2;
+    }
+    const out = new Float64Array(N);
+    for (let m = 0; m < N; m += 1) {
+      let re = 0;
+      let im = 0;
+      for (let k = 0; k < N; k += 1) {
+        const angle = (2 * Math.PI * k * m) / N;
+        const hr = Xre[k] * h[k];
+        const hi = Xim[k] * h[k];
+        re += hr * Math.cos(angle) - hi * Math.sin(angle);
+        im += hr * Math.sin(angle) + hi * Math.cos(angle);
+      }
+      out[m] = Math.hypot(re / N, im / N);
+    }
+    return out;
+  }
+
+  // n = 1
+  const env1 = computeHilbertEnvelope(Float64Array.from([-3.5]));
+  assert.equal(env1.length, 1);
+  assert.ok(Math.abs(env1[0] - 3.5) < 1e-12);
+
+  // n = 5 and n = 101: general odd-length signals vs direct DFT analytic signal
+  for (const oddN of [5, 101]) {
+    const oddSig = Float64Array.from({ length: oddN }, (_, m) =>
+      0.3 + Math.cos((2 * Math.PI * ((oddN - 1) / 2) * m) / oddN) + 0.4 * Math.sin((2 * Math.PI * 1 * m) / oddN));
+    const got = computeHilbertEnvelope(oddSig);
+    const expected = directHilbertEnvelope(oddSig);
+    for (let m = 0; m < oddN; m += 1) {
+      assert.ok(Math.abs(got[m] - expected[m]) < 1e-11, `n=${oddN} m=${m}: ${got[m]} vs ${expected[m]}`);
+    }
+
+    // Pure cosine at highest positive frequency (n - 1) / 2 must have unit envelope everywhere
+    const pureCos = Float64Array.from({ length: oddN }, (_, m) =>
+      Math.cos((2 * Math.PI * ((oddN - 1) / 2) * m) / oddN));
+    const pureEnv = computeHilbertEnvelope(pureCos);
+    for (let m = 0; m < oddN; m += 1) {
+      assert.ok(Math.abs(pureEnv[m] - 1) < 1e-11, `pure cosine n=${oddN} m=${m}: ${pureEnv[m]}`);
+    }
+  }
+
   // Zero-phase Butterworth bandpass keeps 10 Hz, attenuates 80 Hz at fs = 256 Hz
   const fs = 256;
   const sig = Float64Array.from({ length: 1024 }, (_, k) =>
