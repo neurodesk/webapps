@@ -4,16 +4,19 @@ import wasmModuleURL from 'onnxruntime-web/ort-wasm-simd-threaded.asyncify.mjs?u
 import { readVolume } from '@neurodesk/synthsr';
 import { runSynthstrip } from '@neurodesk/synthstrip';
 import { createBrowserSession as createStripSession } from '@neurodesk/synthstrip/browser';
-import { fetchModel } from '@neurodesk/webapp-components/worker';
+import { createOrtWorkerRuntime, fetchModel } from '@neurodesk/webapp-components/worker';
 import { MAX_INPUT_VOXELS, runFolds, toNetworkResolution } from '@neurodesk/white-matter-lesions';
 import { FLAMES_FOLDS, SYNTHSTRIP } from '@neurodesk/white-matter-lesions/assets';
 import { lesionResults } from '@neurodesk/white-matter-lesions/results';
 
-ort.env.wasm.wasmPaths = { wasm: wasmURL, mjs: wasmModuleURL };
-ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(8, navigator.hardwareConcurrency || 1) : 1;
-
 const progress = (value, message) => self.postMessage({ type: 'progress', value, message });
 const log = (message) => self.postMessage({ type: 'log', message });
+
+const ortRuntime = createOrtWorkerRuntime(ort, {
+  wasmPaths: { wasm: wasmURL, mjs: wasmModuleURL },
+  maxThreads: 8,
+  onLog: log,
+});
 
 async function download(asset, label, from, to) {
   progress(from, `Downloading ${label}…`);
@@ -36,7 +39,7 @@ async function brainMask(volume) {
 
 async function segment(folds, backend, volume, brainMask) {
   progress(0.3, 'Preparing FLAMeS…');
-  log(`FLAMeS, ${folds.length === 1 ? 'fold 0' : `${folds.length} folds`}, on ${backend === 'webgpu' ? 'WebGPU' : `WebAssembly, ${ort.env.wasm.numThreads} threads`}`);
+  log(`FLAMeS, ${folds.length === 1 ? 'fold 0' : `${folds.length} folds`}, on ${backend === 'webgpu' ? 'WebGPU' : `WebAssembly, ${ortRuntime.threads} threads`}`);
   return runFolds({
     volume,
     brainMask,
@@ -60,6 +63,7 @@ self.onmessage = async ({ data: job }) => {
       { skullStripped: job.skullStripped },
     );
     if (resampledFrom) log(`Resampled the FLAIR from ${resampledFrom.join(' × ')} to ${volume.dims.join(' × ')} voxels, FLAMeS's 1 × 0.9 × 0.9 mm grid`);
+    await ortRuntime.configure();
     let mask = nonzero;
     if (job.skullStripped) {
       progress(0.2, 'Using nonzero voxels as the brain');
@@ -68,16 +72,11 @@ self.onmessage = async ({ data: job }) => {
     }
     const folds = FLAMES_FOLDS.slice(0, job.folds);
     const started = performance.now();
-    let backend = job.backend;
-    let result;
-    try {
-      result = await segment(folds, backend, volume, mask);
-    } catch (error) {
-      if (backend !== 'webgpu') throw error;
-      log(`WebGPU failed (${error.message}); continuing on the CPU`);
-      backend = 'wasm';
-      result = await segment(folds, backend, volume, mask);
-    }
+    const { result, backend } = await ortRuntime.runWithFallback(
+      job.backend,
+      (ep) => segment(folds, ep, volume, mask),
+      { onFallback: (error) => log(`WebGPU failed (${error.message}); continuing on the CPU`) },
+    );
     const { probability, windows, resampledShape } = result;
     const outputs = lesionResults(volume, probability, { resampled: Boolean(resampledFrom) });
     self.postMessage({

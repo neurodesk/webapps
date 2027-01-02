@@ -1,5 +1,5 @@
 import * as ort from '../wasm/ort.webgpu.bundle.min.mjs';
-import { createWorkerEmitter, fetchModel as fetchModelAsset, getOptimalWasmThreads, installWorkerRouter } from '../vendor/webapp-components/src/worker/index.js';
+import { configureOrtWasm, createWorkerEmitter, fetchModel as fetchModelAsset, installWorkerRouter, probeWebGpuAdapter } from '../vendor/webapp-components/src/worker/index.js';
 import { createMuscleMapPipeline } from '../vendor/musclemap/src/pipeline.js';
 import './asset-integrity.js';
 import '../nifti-js/index.js';
@@ -82,15 +82,13 @@ installWorkerRouter({
   scope: self,
   handle: async ({ type, data }) => {
     if (type === 'init') {
-      ort.env.wasm.numThreads = getOptimalWasmThreads();
       ort.env.wasm.wasmPaths = '../wasm/';
-      try {
-        webgpuAvailable = !!(await globalThis.navigator?.gpu?.requestAdapter());
-      } catch {
-        webgpuAvailable = false;
-      }
+      const probeUrl = new URL('nested-worker-probe.js', new URL(ort.env.wasm.wasmPaths, self.location?.href || import.meta.url));
+      await configureOrtWasm(ort, { maxThreads: null, probeUrl, onLog: postLog });
+      const gpuProbe = await probeWebGpuAdapter();
+      webgpuAvailable = gpuProbe.available;
       postLog(webgpuAvailable ? 'WebGPU available - will use GPU acceleration'
-        : `Using WASM backend (WebGPU not available, ${ort.env.wasm.numThreads} threads)`);
+        : `Using WASM backend (${gpuProbe.reason}, ${ort.env.wasm.numThreads} threads)`);
       workerMessages.initialized({ webgpuAvailable });
       return;
     }

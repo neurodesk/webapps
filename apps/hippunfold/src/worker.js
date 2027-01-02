@@ -2,7 +2,7 @@ import { inflateGzip } from "@neurodesk/webapp-components/file-io/nifti";
 import * as ort from "onnxruntime-web/webgpu";
 import ortWasmUrl from "onnxruntime-web/ort-wasm-simd-threaded.asyncify.wasm?url";
 import ortMjsUrl from "onnxruntime-web/ort-wasm-simd-threaded.asyncify.mjs?url";
-import { fetchModel } from "@neurodesk/webapp-components/worker";
+import { createOrtWorkerRuntime, fetchModel } from "@neurodesk/webapp-components/worker";
 import { createN4 } from "@neurodesk/n4";
 import n4ModuleUrl from "@neurodesk/n4/module?url";
 import n4WasmUrl from "@neurodesk/n4/wasm?url";
@@ -27,13 +27,14 @@ import ants2dModuleUrl from "@neurodesk/hippunfold/ants2d-module?url";
 import ants2dWasmUrl from "@neurodesk/hippunfold/ants2d-wasm?url";
 import manifestJson from "../../../models/hippunfold.manifest.json";
 
-ort.env.wasm.wasmPaths = { wasm: ortWasmUrl, mjs: ortMjsUrl };
-ort.env.wasm.numThreads = self.crossOriginIsolated
-  ? Math.min(8, navigator.hardwareConcurrency || 1)
-  : 1;
-
 const progress = (value, message) => self.postMessage({ type: "progress", value, message });
 const log = (message) => self.postMessage({ type: "log", message });
+
+const ortRuntime = createOrtWorkerRuntime(ort, {
+  wasmPaths: { wasm: ortWasmUrl, mjs: ortMjsUrl },
+  maxThreads: 8,
+  onLog: log,
+});
 
 const manifestMap = indexManifestAssets(manifestJson);
 let kernelsPromise = null;
@@ -54,6 +55,7 @@ async function getKernels() {
   if (!kernelsPromise) {
     kernelsPromise = (async () => {
       progress(0.01, "Initializing WebAssembly kernels…");
+      await ortRuntime.configure();
       const [
         n4Bin, nrBin, hmcBin, lnBin, ants2dBin, hippBin,
         createN4Module, createNiftyRegModule, createHmcModule, createLayNiiModule, createAnts2DModule,

@@ -2,7 +2,7 @@ import * as ort from "onnxruntime-web/webgpu";
 import ortWasmUrl from "onnxruntime-web/ort-wasm-simd-threaded.asyncify.wasm?url";
 import ortMjsUrl from "onnxruntime-web/ort-wasm-simd-threaded.asyncify.mjs?url";
 import { zipSync } from "fflate";
-import { fetchModel } from "@neurodesk/webapp-components/worker";
+import { createOrtWorkerRuntime, fetchModel } from "@neurodesk/webapp-components/worker";
 import {
   buildSubsetLabelVolume,
   computeCsdPeaksFromDwi,
@@ -16,13 +16,15 @@ import {
 } from "@neurodesk/tractseg";
 import manifestJson from "../../../models/tractseg.manifest.json";
 
-ort.env.wasm.wasmPaths = { wasm: ortWasmUrl, mjs: ortMjsUrl };
-ort.env.wasm.numThreads = self.crossOriginIsolated
-  ? Math.min(8, navigator.hardwareConcurrency || 1)
-  : 1;
-
 const progress = (value, message) => self.postMessage({ type: "progress", value, message });
 const log = (message) => self.postMessage({ type: "log", message });
+
+const ortRuntime = createOrtWorkerRuntime(ort, {
+  wasmPaths: { wasm: ortWasmUrl, mjs: ortMjsUrl },
+  maxThreads: 8,
+  probeExplicitWebGpu: true,
+  onLog: log,
+});
 
 const assetByKey = Object.fromEntries((manifestJson.assets || []).map((a) => [a.key, a]));
 let cachedSession = null;
@@ -77,32 +79,6 @@ async function releaseCachedSession() {
   cachedSessionKey = null;
 }
 
-async function createSessionForProviders(entry, modelBytes, providers, signal) {
-  let session = null;
-  let backendUsed = null;
-  let lastErr = null;
-  for (const ep of providers) {
-    signal?.throwIfAborted();
-    try {
-      progress(0.12, `Initializing ONNX Runtime (${ep.toUpperCase()})…`);
-      session = await ort.InferenceSession.create(modelBytes, {
-        executionProviders: [ep],
-        graphOptimizationLevel: "all",
-      });
-      backendUsed = ep;
-      log(`ONNX Runtime session initialized on ${ep.toUpperCase()}`);
-      break;
-    } catch (err) {
-      lastErr = err;
-      log(`ONNX backend ${ep} unavailable (${err?.message || err}); trying fallback…`);
-    }
-  }
-  if (!session) {
-    throw lastErr || new Error("Failed to initialize ONNX Runtime session.");
-  }
-  return { session, backendUsed };
-}
-
 async function getSession(task, requestedBackend, signal, { forceWasm = false } = {}) {
   const assetKey = task === "endings_segmentation" ? "model:endings" : "model:bundles";
   const entry = assetByKey[assetKey];
@@ -120,18 +96,20 @@ async function getSession(task, requestedBackend, signal, { forceWasm = false } 
   const modelBytes = await fetchModelBytes(entry, signal);
   signal?.throwIfAborted();
 
-  const tryProviders = [];
-  const hasWebGpu = typeof navigator !== "undefined" && Boolean(navigator.gpu);
-  if (effectiveBackend === "wasm") {
-    tryProviders.push("wasm");
-  } else {
-    // Both "auto" and "webgpu" prefer WebGPU when available and fall back to WASM CPU
-    if (hasWebGpu) tryProviders.push("webgpu");
-    tryProviders.push("wasm");
-  }
-
-  const created = await createSessionForProviders(entry, modelBytes, tryProviders, signal);
-  cachedSession = { ...created, modelBytes };
+  // Both "auto" and "webgpu" prefer hardware WebGPU when available and fall back to WASM CPU.
+  const chosenBackend = await ortRuntime.selectBackend(effectiveBackend, { signal });
+  progress(0.12, `Initializing ONNX Runtime (${chosenBackend.toUpperCase()})…`);
+  const { session, backend: backendUsed } = await ortRuntime.createSession(modelBytes, {
+    executionProviders: [chosenBackend],
+    fallbackToWasm: true,
+    signal,
+    onFallback: (err) => {
+      log(`ONNX backend ${chosenBackend} unavailable (${err?.message || err}); trying fallback…`);
+      progress(0.12, "Initializing ONNX Runtime (WASM)…");
+    },
+  });
+  log(`ONNX Runtime session initialized on ${backendUsed.toUpperCase()}`);
+  cachedSession = { session, backendUsed, modelBytes };
   cachedSessionKey = cacheKey;
   return { ...cachedSession, entry };
 }
@@ -365,6 +343,7 @@ self.onmessage = async ({ data: job }) => {
       if (runErr?.name === "AbortError" || signal.aborted) throw runErr;
       // Fallback to WASM if WebGPU failed during execution (e.g. first-inference GPU error)
       if (sessionInfo.backendUsed === "webgpu" && options.backend !== "wasm") {
+        ortRuntime.markWebGpuFailed();
         log(`WebGPU execution failed (${runErr?.message || runErr}); falling back to WASM CPU…`);
         sessionInfo = await getSession(validatedOpts.task, "wasm", signal, { forceWasm: true });
         signal.throwIfAborted();

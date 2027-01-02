@@ -56,6 +56,7 @@ on:
       - 'packages/hmc/src/node-runtime.js'
       - 'packages/components/src/file-io/NiftiUtils.js'
       - 'packages/components/src/volume/mean.js'
+      - 'packages/components/src/worker/workerPool.js'
       - 'models/sdc.manifest.json'
       - 'exes/dwi/sdc/**'
   schedule:

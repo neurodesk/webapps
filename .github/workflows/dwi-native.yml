@@ -98,6 +98,7 @@ jobs:
       workflow: dwi-native
       shared_paths: |
         packages/components/package.json
+        packages/components/src/worker/**
         packages/runtime-support/package.json
         packages/node-drivers/package.json
         packages/node-drivers/src/mindgrab.js

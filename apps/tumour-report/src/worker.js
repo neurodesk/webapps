@@ -12,7 +12,7 @@ import wasmModuleURL from "onnxruntime-web/ort-wasm-simd-threaded.asyncify.mjs?u
 import initGreedy, * as greedyApi from "@neurodesk/greedy/wasm-single";
 import { gunzip } from "@neurodesk/greedy";
 import { readNiftiVolumeAsync } from "@neurodesk/webapp-components/file-io/nifti-volume";
-import { fetchModel } from "@neurodesk/webapp-components/worker";
+import { createOrtWorkerRuntime, fetchModel } from "@neurodesk/webapp-components/worker";
 import {
   extractBrainMask,
   segmentTumour,
@@ -27,9 +27,6 @@ import { computeMniRads, normalizeToMniWithGreedy, parseBcbTractsPack } from "@n
 import { assetById } from "@neurodesk/tumour-report/models";
 import { buildReport } from "@neurodesk/tumour-report/results";
 
-ort.env.wasm.wasmPaths = { wasm: wasmURL, mjs: wasmModuleURL };
-ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(8, navigator.hardwareConcurrency || 1) : 1;
-
 // Peak FP32 Concat tensor inside MRI_TumorCore (160^3 x 32 channels) is 500 MiB.
 const MIN_WEBGPU_STORAGE_BYTES = 536870912;
 
@@ -38,24 +35,12 @@ let greedyReady = null;
 const progress = (value, message) => self.postMessage({ type: "progress", value, message });
 const log = (message) => self.postMessage({ type: "log", message });
 
-async function selectBackend(requested) {
-  if (requested === "wasm") return "wasm";
-  const adapter = await navigator.gpu?.requestAdapter().catch(() => null);
-  if (!adapter) {
-    log("No WebGPU adapter; running on WebAssembly CPU");
-    return "wasm";
-  }
-  if (adapter.info?.isFallbackAdapter) {
-    log(`WebGPU offers only a software adapter (${adapter.info.description || adapter.info.vendor || "fallback"}); running on WebAssembly CPU`);
-    return "wasm";
-  }
-  const maxStorage = adapter.limits?.maxStorageBufferBindingSize ?? 0;
-  if (maxStorage < MIN_WEBGPU_STORAGE_BYTES) {
-    log(`WebGPU maxStorageBufferBindingSize (${Math.round(maxStorage / (1024 * 1024))} MiB) is below 512 MiB; running on WebAssembly CPU`);
-    return "wasm";
-  }
-  return "webgpu";
-}
+const ortRuntime = createOrtWorkerRuntime(ort, {
+  wasmPaths: { wasm: wasmURL, mjs: wasmModuleURL },
+  maxThreads: 8,
+  minStorageBufferBindingSize: MIN_WEBGPU_STORAGE_BYTES,
+  onLog: log,
+});
 
 async function fetchAssetBytes(id, progressRange, label) {
   const asset = assetById(id);
@@ -124,7 +109,7 @@ async function runSegmentationWithFallback({ volume, skullStripped, backend, onP
   downloadedModels.push({ id: tumourFetched.asset.id, file: tumourFetched.asset.filename, sha256: tumourFetched.asset.sha256 });
 
   const execute = async (provider) => {
-    log(`Running Raidionics v1.3 on ${provider === "webgpu" ? "WebGPU" : `WebAssembly (${ort.env.wasm.numThreads} threads)`}`);
+    log(`Running Raidionics v1.3 on ${provider === "webgpu" ? "WebGPU" : `WebAssembly (${ortRuntime.threads} threads)`}`);
     let tumourSession = null;
     try {
       return await segmentTumour({
@@ -158,16 +143,11 @@ async function runSegmentationWithFallback({ volume, skullStripped, backend, onP
     }
   };
 
-  let usedBackend = backend;
-  let seg;
-  try {
-    seg = await execute(usedBackend);
-  } catch (error) {
-    if (usedBackend !== "webgpu") throw error;
-    log(`WebGPU failed (${error.message}); retrying on WebAssembly CPU`);
-    usedBackend = "wasm";
-    seg = await execute("wasm");
-  }
+  const { result: seg, backend: usedBackend } = await ortRuntime.runWithFallback(
+    backend,
+    execute,
+    { onFallback: (error) => log(`WebGPU failed (${error.message}); retrying on WebAssembly CPU`) },
+  );
   return { seg, backend: usedBackend, models: downloadedModels };
 }
 
@@ -216,7 +196,7 @@ self.onmessage = async ({ data: job }) => {
     validateVolume(volume, "T1c");
     log(`Loaded T1c ${job.t1cFile.name} (${volume.dims.join(" × ")})`);
 
-    const requestedBackend = await selectBackend(job.backend || "auto");
+    const requestedBackend = await ortRuntime.selectBackend(job.backend || "auto");
     let usedBackend = requestedBackend;
     let brainMask = null;
     let tumourMask = null;
@@ -244,18 +224,14 @@ self.onmessage = async ({ data: job }) => {
         const fetched = await fetchAssetBytes("mri-brain", [0.08, 0.24], "Downloading brain model…");
         models.push({ id: fetched.asset.id, file: fetched.asset.filename, sha256: fetched.asset.sha256 });
         progress(0.28, "Segmenting brain mask for MNI registration…");
-        try {
-          const out = await runBrainMaskOnly(volume, fetched.bytes, usedBackend);
-          brainMask = out.brainMask;
-          warnings.push(...out.warnings);
-        } catch (error) {
-          if (usedBackend !== "webgpu") throw error;
-          log(`WebGPU failed (${error.message}); retrying brain extraction on WebAssembly CPU`);
-          usedBackend = "wasm";
-          const out = await runBrainMaskOnly(volume, fetched.bytes, "wasm");
-          brainMask = out.brainMask;
-          warnings.push(...out.warnings);
-        }
+        const { result: out, backend: brainBackend } = await ortRuntime.runWithFallback(
+          usedBackend,
+          (ep) => runBrainMaskOnly(volume, fetched.bytes, ep),
+          { onFallback: (error) => log(`WebGPU failed (${error.message}); retrying brain extraction on WebAssembly CPU`) },
+        );
+        usedBackend = brainBackend;
+        brainMask = out.brainMask;
+        warnings.push(...out.warnings);
       }
     } else {
       const segResult = await runSegmentationWithFallback({

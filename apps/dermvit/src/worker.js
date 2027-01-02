@@ -5,7 +5,7 @@
 import * as ort from "onnxruntime-web/webgpu";
 import wasmURL from "onnxruntime-web/ort-wasm-simd-threaded.asyncify.wasm?url";
 import wasmModuleURL from "onnxruntime-web/ort-wasm-simd-threaded.asyncify.mjs?url";
-import { fetchModel } from "@neurodesk/webapp-components/worker";
+import { createOrtWorkerRuntime, fetchModel } from "@neurodesk/webapp-components/worker";
 import {
   MODEL,
   OCCLUSION_GRID,
@@ -23,16 +23,18 @@ import {
 } from "@neurodesk/dermvit/core/vit";
 import { encodeSaliencyPng } from "./outputs.js";
 
-ort.env.wasm.wasmPaths = { wasm: wasmURL, mjs: wasmModuleURL };
-ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(8, navigator.hardwareConcurrency || 1) : 1;
-
 let cachedModelBytes = null;
 let cachedSession = null;
 let cachedBackend = null;
-let cachedAutoBackend = null;
 
 const progress = (value, message) => self.postMessage({ type: "progress", value, message });
 const log = (message) => self.postMessage({ type: "log", message });
+
+const ortRuntime = createOrtWorkerRuntime(ort, {
+  wasmPaths: { wasm: wasmURL, mjs: wasmModuleURL },
+  maxThreads: 8,
+  onLog: log,
+});
 
 async function ensureModelBytes(reportProgress) {
   if (cachedModelBytes) return cachedModelBytes;
@@ -54,17 +56,8 @@ async function ensureModelBytes(reportProgress) {
   return cachedModelBytes;
 }
 
-async function hasWebGpu() {
-  if (!navigator.gpu) return false;
-  try {
-    const adapter = await navigator.gpu.requestAdapter();
-    return Boolean(adapter);
-  } catch {
-    return false;
-  }
-}
-
 async function ensureSession(backend, reportProgress, initProgress = 0.52) {
+  await ortRuntime.configure();
   if (cachedSession && cachedBackend === backend) return cachedSession;
   if (cachedSession) {
     try {
@@ -77,9 +70,9 @@ async function ensureSession(backend, reportProgress, initProgress = 0.52) {
   }
   const bytes = await ensureModelBytes(reportProgress);
   reportProgress(initProgress, `Initializing ${backend === "webgpu" ? "WebGPU" : "WebAssembly"} session…`);
-  const session = await ort.InferenceSession.create(bytes, {
+  const { session } = await ortRuntime.createSession(bytes, {
     executionProviders: [backend],
-    graphOptimizationLevel: "all",
+    fallbackToWasm: false,
   });
   cachedSession = session;
   cachedBackend = backend;
@@ -107,37 +100,24 @@ async function runForward(session, tensor) {
 }
 
 async function runWithBackendFallback(requestedBackend, tensor, reportProgress) {
-  let target = requestedBackend;
-  if (target === "auto") {
-    if (cachedAutoBackend) {
-      target = cachedAutoBackend;
-    } else {
-      target = (await hasWebGpu()) ? "webgpu" : "wasm";
-      if (target === "wasm") {
-        cachedAutoBackend = "wasm";
-      }
-    }
-  }
-
-  try {
-    const session = await ensureSession(target, reportProgress, 0.52);
-    reportProgress(0.6, "Running Vision Transformer inference…");
-    const logits = await runForward(session, tensor);
-    if (requestedBackend === "auto") {
-      cachedAutoBackend = target;
-    }
-    return { session, backend: target, logits };
-  } catch (error) {
-    if (requestedBackend !== "auto" || target !== "webgpu") {
-      throw error;
-    }
-    log(`WebGPU unavailable or unsupported for quantized ViT (${error.message}); falling back to WebAssembly`);
-    cachedAutoBackend = "wasm";
-    const session = await ensureSession("wasm", reportProgress, 0.55);
-    reportProgress(0.6, "Running Vision Transformer inference…");
-    const logits = await runForward(session, tensor);
-    return { session, backend: "wasm", logits };
-  }
+  let attempt = 0;
+  const { result, backend } = await ortRuntime.runWithFallback(
+    requestedBackend,
+    async (target) => {
+      const initProgress = attempt++ === 0 ? 0.52 : 0.55;
+      const session = await ensureSession(target, reportProgress, initProgress);
+      reportProgress(0.6, "Running Vision Transformer inference…");
+      const logits = await runForward(session, tensor);
+      return { session, logits };
+    },
+    {
+      fallbackToWasm: requestedBackend === "auto",
+      onFallback: (error) => {
+        log(`WebGPU unavailable or unsupported for quantized ViT (${error.message}); falling back to WebAssembly`);
+      },
+    },
+  );
+  return { session: result.session, backend, logits: result.logits };
 }
 
 async function handleClassify({ id, rgba, width, height, backend, colorConstancy, computeSaliency }) {
@@ -164,8 +144,8 @@ async function handleClassify({ id, rgba, width, height, backend, colorConstancy
     reportProgress,
   );
   const summary = summarizePredictions(logits, MODEL.classes);
-  const ortVersion = ort.env.versions?.web ?? "";
-  const threads = actualBackend === "wasm" ? ort.env.wasm.numThreads : 1;
+  const ortVersion = ortRuntime.version;
+  const threads = actualBackend === "wasm" ? ortRuntime.threads : 1;
 
   let saliency = null;
   let saliencyMap = null;

@@ -1,4 +1,5 @@
 import { inflateGzip } from '@neurodesk/webapp-components/file-io/nifti';
+import { configureOrtWasm } from '@neurodesk/webapp-components/worker/ort';
 import { reconstructBrowser } from './workflow.js';
 import { browserConfig } from './config.js';
 import { createOnnxLearnedStep } from './registration/onnx.js';
@@ -17,13 +18,15 @@ self.onmessage = async ({ data }) => {
     if (!runtime) {
       if (!data.runtime?.wasmBaseUrl) throw new Error('Learned preprocessing requires the ONNX browser runtime assets.');
       runtime = await import('onnxruntime-web/webgpu');
-      runtime.env.wasm.numThreads = 1;
-      runtime.env.wasm.wasmPaths = data.runtime.wasmBaseUrl;
       const response = await fetch(new URL('ort-wasm-simd-threaded.asyncify.wasm.gz', data.runtime.wasmBaseUrl));
       if (!response.ok) throw new Error(`ONNX runtime download failed (${response.status}).`);
       const bytes = new Uint8Array(await response.arrayBuffer());
       // Hosts may set Content-Encoding: gzip, which fetch decodes automatically.
-      runtime.env.wasm.wasmBinary = (await inflateGzip(bytes)).buffer;
+      await configureOrtWasm(runtime, {
+        wasmPaths: data.runtime.wasmBaseUrl,
+        maxThreads: 1,
+        wasmBinary: (await inflateGzip(bytes)).buffer,
+      });
     }
     return runtime;
   };

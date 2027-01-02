@@ -18,8 +18,16 @@ async function run({ urls, inputs }) {
     mindgrabLog.push(backend);
     return mask;
   };
-  const runtime = browserRuntime({ ...urls, mindgrab });
-  self.postMessage({ progress: { stage: "log", line: `ONNX Runtime Web on ${runtime.ort.env.wasm.numThreads} thread(s)` } });
+  const runtime = browserRuntime({
+    ...urls,
+    ort: {
+      ...urls.ort,
+      onLog: (line) => self.postMessage({ progress: { stage: "log", line } }),
+    },
+    mindgrab,
+  });
+  const { threads } = await runtime.configureOrt();
+  self.postMessage({ progress: { stage: "log", line: `ONNX Runtime Web on ${threads} thread(s)` } });
   const result = await correctSynb0({ ...inputs, runtime, onProgress: (event) => self.postMessage({ progress: event }) });
 
   // QC: the mean b0 before and after.

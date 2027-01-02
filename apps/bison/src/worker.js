@@ -6,7 +6,7 @@
 //        | { type: 'result', mode, files, volumes, timings, memory } | { type: 'error', message }
 import ortWasmUrl from "onnxruntime-web/ort-wasm-simd-threaded.wasm?url";
 import { modeFor, runBison } from "@neurodesk/bison";
-import { createBrowserDrivers, loadBrowserAssets } from "@neurodesk/bison/browser";
+import { configureOrtAsync, createBrowserDrivers, loadBrowserAssets } from "@neurodesk/bison/browser";
 import { DOWNLOAD_SHARE, classifyFraction, stageFraction } from "./config.js";
 
 const runtimeUrl = (path) => new URL(`${import.meta.env.BASE_URL}bison-runtime/${path}`, self.location.origin).href;
@@ -36,6 +36,7 @@ async function run({ t1, flair, t1Name }) {
     onProgress: (message, fraction) => progress(message || "Downloading the BISON model files", DOWNLOAD_SHARE * fraction),
   });
   const drivers = createBrowserDrivers({ runtime: RUNTIME, onLog: log });
+  await configureOrtAsync(RUNTIME.ort, drivers.ort, { onLog: log });
   log(`ONNX Runtime Web on ${drivers.ort.env.wasm.numThreads} thread(s); ${self.crossOriginIsolated ? "cross-origin isolated" : "not cross-origin isolated"}`);
   const result = await runBison({ t1, flair, t1Name }, drivers, assets, {
     onProgress: (message) => progress(message, stageFraction(message)),

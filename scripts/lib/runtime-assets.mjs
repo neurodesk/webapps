@@ -159,10 +159,13 @@ async function rewriteFile(file, runtimeRoot, app, relativePath) {
         }
         return null;
       };
-      for (const match of stripped.matchAll(/(?<!function\s+)\bresolveWasmThreads\s*\(/g)) {
+      for (const match of stripped.matchAll(/(?<!function\s+)\b(resolveWasmThreads|configureOrtWasm|createOrtWorkerRuntime)\s*\(/g)) {
+        const fnName = match[1];
+        const targetArgIndex = fnName === 'resolveWasmThreads' ? 0 : 1;
         let depth = 1;
         let index = match.index + match[0].length;
-        let firstArgEnd = -1;
+        const args = [];
+        let argStart = index;
         let brace = 0;
         let bracket = 0;
         while (index < stripped.length && depth > 0) {
@@ -173,20 +176,23 @@ async function rewriteFile(file, runtimeRoot, app, relativePath) {
               index += stripped[index] === '\\' ? 2 : 1;
             }
           } else if (ch === '(') depth += 1;
-          else if (ch === ')') depth -= 1;
-          else if (ch === '{') brace += 1;
+          else if (ch === ')') {
+            depth -= 1;
+            if (depth === 0) args.push(stripped.slice(argStart, index).trim());
+          } else if (ch === '{') brace += 1;
           else if (ch === '}') brace -= 1;
           else if (ch === '[') bracket += 1;
           else if (ch === ']') bracket -= 1;
-          else if (ch === ',' && depth === 1 && brace === 0 && bracket === 0 && firstArgEnd === -1) {
-            firstArgEnd = index;
+          else if (ch === ',' && depth === 1 && brace === 0 && bracket === 0) {
+            args.push(stripped.slice(argStart, index).trim());
+            argStart = index + 1;
           }
           index += 1;
         }
-        const firstArg = stripped.slice(match.index + match[0].length, firstArgEnd === -1 ? index - 1 : firstArgEnd).trim();
-        const probeProp = findTopLevelProbeValue(firstArg);
+        const optionsArg = args[targetArgIndex] ?? '';
+        const probeProp = findTopLevelProbeValue(optionsArg);
         if (!probeProp || probeProp.expr === 'undefined' || probeProp.expr === 'null') {
-          throw new Error(`${app.id}: resolveWasmThreads() must pass an app-scoped probeUrl; defaulting to import.meta.url resolves under /_runtime/ outside the COI service-worker scope`);
+          throw new Error(`${app.id}: ${fnName}() must pass an app-scoped probeUrl; defaulting to import.meta.url resolves under /_runtime/ outside the COI service-worker scope`);
         }
         const literalString = probeProp.expr.match(/^(['"])([^'"]+)\1$/);
         if (literalString) checkProbeLiteral(literalString[2]);

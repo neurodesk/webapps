@@ -6,17 +6,20 @@ import { createBrowserSession as createStripSession } from "@neurodesk/synthstri
 import { loadSynthseg, runSynthseg } from "@neurodesk/synthseg";
 import { createBrowserSession as createSynthsegSession } from "@neurodesk/synthseg/browser";
 import synthsegWasmURL from "@neurodesk/synthseg/wasm?url";
-import { fetchModel } from "@neurodesk/webapp-components/worker";
+import { createOrtWorkerRuntime, createWorkerRpcClient, fetchModel } from "@neurodesk/webapp-components/worker";
 import { runLstAi } from "@neurodesk/lst-ai";
 import { LST_ATLAS, modelsForMode, SYNTHSEG, SYNTHSTRIP } from "@neurodesk/lst-ai/assets";
 import { runModelInBrowser } from "@neurodesk/lst-ai/browser";
 import { buildLstResults } from "@neurodesk/lst-ai/results";
 
-ort.env.wasm.wasmPaths = { wasm: wasmURL, mjs: wasmModuleURL };
-ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(8, navigator.hardwareConcurrency || 1) : 1;
-
 const progress = (value, message) => self.postMessage({ type: "progress", value, message });
 const log = (message, channel = "technical") => self.postMessage({ type: "log", message, channel });
+
+const ortRuntime = createOrtWorkerRuntime(ort, {
+  wasmPaths: { wasm: wasmURL, mjs: wasmModuleURL },
+  maxThreads: 8,
+  onLog: (message) => log(message, "technical"),
+});
 
 async function download(asset, label, from, to) {
   progress(from, `Downloading ${label}…`);
@@ -28,36 +31,27 @@ async function download(asset, label, from, to) {
 function createGreedyWorkerClient(baseUrl) {
   const workerUrl = new URL("lst-ai-runtime/greedy/src/worker.js", baseUrl);
   const wasmUrl = new URL("lst-ai-runtime/greedy/wasm-single/greedy_rs_wasm_bg.wasm", baseUrl).href;
-  const sub = new Worker(workerUrl, { type: "module" });
-  let nextId = 1;
-  const pending = new Map();
-  sub.onmessage = ({ data }) => {
-    const entry = pending.get(data.id);
-    if (!entry) return;
-    pending.delete(data.id);
-    if (data.error) entry.reject(new Error(data.error));
-    else entry.resolve(data.result);
-  };
-  sub.onerror = (event) => {
-    const err = new Error(event.message || "Greedy worker failed");
-    for (const entry of pending.values()) entry.reject(err);
-    pending.clear();
-  };
-  const call = (method, args) => new Promise((resolve, reject) => {
-    const id = nextId++;
-    pending.set(id, { resolve, reject });
-    sub.postMessage({ id, method, wasm: wasmUrl, ...args });
+  const client = createWorkerRpcClient({
+    createWorker: () => new Worker(workerUrl, { type: "module" }),
+    errorMessage: "Greedy worker failed",
+    startId: 1,
   });
+  const call = async (method, args) => {
+    const reply = await client.request({ method, wasm: wasmUrl, ...args });
+    if (reply.error) throw new Error(reply.error);
+    return reply.result;
+  };
   return {
     rigid: (args) => call("rigid", args),
     resliceAffine: (args) => call("resliceAffine", args),
     resliceChain: (args) => call("resliceChain", args),
-    dispose: () => sub.terminate(),
+    dispose: () => client.dispose(),
   };
 }
 
 self.onmessage = async ({ data: job }) => {
   try {
+    await ortRuntime.configure();
     const [t1Buffer, flairBuffer] = await Promise.all([
       job.t1File.arrayBuffer(),
       job.flairFile.arrayBuffer(),

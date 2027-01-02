@@ -4,21 +4,24 @@ import * as ort from "onnxruntime-web/webgpu";
 import wasmURL from "onnxruntime-web/ort-wasm-simd-threaded.asyncify.wasm?url";
 import wasmModuleURL from "onnxruntime-web/ort-wasm-simd-threaded.asyncify.mjs?url";
 import { decodeNiftiBuffer, parseNiftiVolume } from "@neurodesk/webapp-components/file-io/nifti";
-import { fetchModel } from "@neurodesk/webapp-components/worker";
+import { createOrtWorkerRuntime, fetchModel } from "@neurodesk/webapp-components/worker";
 import { CPU_OUTPUT_PATCH, WEBGPU_OUTPUT_PATCH, checkHounsfieldUnits, segmentHeadCt } from "@neurodesk/blastct";
 import { DEFAULT_MODEL_ID, modelById } from "@neurodesk/blastct/models";
 
-ort.env.wasm.wasmPaths = { wasm: wasmURL, mjs: wasmModuleURL };
-ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(8, navigator.hardwareConcurrency || 1) : 1;
-
 const progress = (value, message) => self.postMessage({ type: "progress", value, message });
 const log = (message) => self.postMessage({ type: "log", message });
+
+const ortRuntime = createOrtWorkerRuntime(ort, {
+  wasmPaths: { wasm: wasmURL, mjs: wasmModuleURL },
+  maxThreads: 8,
+  onLog: log,
+});
 
 const DOWNLOAD = 0.1;
 
 async function runInference({ parsed, model, bytes, backend }) {
   const maxOutputPatch = backend === "webgpu" ? WEBGPU_OUTPUT_PATCH : CPU_OUTPUT_PATCH;
-  log(`BLAST-CT ${model.id} on ${backend === "webgpu" ? "WebGPU (125³ patches)" : `WebAssembly, ${ort.env.wasm.numThreads} threads (155³ patches)`}`);
+  log(`BLAST-CT ${model.id} on ${backend === "webgpu" ? "WebGPU (125³ patches)" : `WebAssembly, ${ortRuntime.threads} threads (155³ patches)`}`);
   const session = await ort.InferenceSession.create(bytes, {
     executionProviders: [backend],
     graphOptimizationLevel: "all",
@@ -47,19 +50,6 @@ async function runInference({ parsed, model, bytes, backend }) {
   }
 }
 
-async function gpuBackend() {
-  const adapter = await navigator.gpu?.requestAdapter().catch(() => null);
-  if (!adapter) {
-    log("No WebGPU adapter; running on the CPU");
-    return "wasm";
-  }
-  if (adapter.info?.isFallbackAdapter) {
-    log(`WebGPU offers only a software adapter (${adapter.info.description || adapter.info.vendor || "fallback"}); running on the CPU`);
-    return "wasm";
-  }
-  return "webgpu";
-}
-
 self.onmessage = async ({ data: job }) => {
   try {
     const model = modelById(job.modelId || DEFAULT_MODEL_ID);
@@ -80,16 +70,11 @@ self.onmessage = async ({ data: job }) => {
       onProgress: ({ fraction }) => progress(DOWNLOAD * (fraction || 0), "Downloading the BLAST-CT model…"),
     });
     const started = performance.now();
-    let backend = job.backend === "auto" ? await gpuBackend() : "wasm";
-    let result;
-    try {
-      result = await runInference({ parsed, model, bytes, backend });
-    } catch (error) {
-      if (backend !== "webgpu") throw error;
-      log(`WebGPU failed (${error.message}); continuing on the CPU`);
-      backend = "wasm";
-      result = await runInference({ parsed, model, bytes, backend });
-    }
+    const { result, backend } = await ortRuntime.runWithFallback(
+      job.backend === "auto" ? "auto" : "wasm",
+      (ep) => runInference({ parsed, model, bytes, backend: ep }),
+      { onFallback: (error) => log(`WebGPU failed (${error.message}); continuing on the CPU`) },
+    );
     const { headerBytes } = parsed;
     self.postMessage(
       {

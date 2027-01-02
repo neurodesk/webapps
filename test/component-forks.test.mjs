@@ -32,6 +32,8 @@ async function collectFiles(directory) {
   for (const entry of await readdir(directory, { withFileTypes: true })) {
     if (entry.isDirectory()) {
       if (SKIP_DIRECTORIES.has(entry.name)) continue;
+      // Generated per-app runtime output (gitignored `apps/*/web/wasm/`).
+      if (entry.name === 'wasm' && directory.endsWith('/web')) continue;
       files.push(...await collectFiles(join(directory, entry.name)));
     } else if (entry.name.endsWith('.js')) {
       files.push(join(directory, entry.name));

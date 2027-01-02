@@ -1,5 +1,5 @@
 import * as ort from '../wasm/ort.webgpu.bundle.min.mjs';
-import { createWorkerEmitter, fetchModel, getOptimalWasmThreads, installWorkerRouter } from '../vendor/webapp-components/src/worker/index.js';
+import { configureOrtWasm, createWorkerEmitter, fetchModel, installWorkerRouter, probeWebGpuAdapter } from '../vendor/webapp-components/src/worker/index.js';
 import { runInference } from '../vendor/seedseg/src/pipeline.js';
 import runtime from '../vendor/seedseg/browser-runtime.manifest.json' with { type: 'json' };
 import { runWithFallback } from '../vendor/seedseg/src/session.js';
@@ -36,8 +36,9 @@ installWorkerRouter({
   getServices: loadDependencies,
   handle: async ({ type, data }) => {
     if (type === 'init') {
-      ort.env.wasm.numThreads = Math.min(4, getOptimalWasmThreads());
       ort.env.wasm.wasmPaths = new URL('../wasm/', self.location.href).href;
+      const probeUrl = new URL('nested-worker-probe.js', ort.env.wasm.wasmPaths);
+      await configureOrtWasm(ort, { maxThreads: 4, probeUrl, onLog: (message) => messages.log(message) });
       qsm = await import(new URL('../wasm/qsm_wasm.js', import.meta.url).href);
       await qsm.default({ module_or_path: new URL('../wasm/qsm_wasm_bg.wasm', import.meta.url) });
       messages.initialized();
@@ -53,11 +54,10 @@ installWorkerRouter({
         ort.env.wasm.wasmBinary = new Uint8Array(bytes);
       }
       if (!['auto', 'wasm'].includes(settings.backend ?? 'auto')) throw new Error('Backend must be auto or wasm.');
-      const adapter = settings.backend === 'wasm' ? null : await navigator.gpu?.requestAdapter().catch(() => null);
       // Software WebGPU takes minutes per patch even on the cropped PROSTATEx scan.
-      const software = adapter?.info?.isFallbackAdapter ?? adapter?.isFallbackAdapter;
-      let backend = adapter && !software ? 'webgpu' : 'wasm';
-      if (software) messages.log('Using WebAssembly for inference on a software graphics adapter.');
+      const gpuProbe = settings.backend === 'wasm' ? { available: false, software: false } : await probeWebGpuAdapter();
+      let backend = gpuProbe.available ? 'webgpu' : 'wasm';
+      if (gpuProbe.software) messages.log('Using WebAssembly for inference on a software graphics adapter.');
       const result = await runInference(data.inputData, {
         ...settings,
         Tensor: ort.Tensor,

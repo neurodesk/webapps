@@ -1,4 +1,4 @@
-import { cp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 const destination = resolve('web/vendor/musclemap/src');
 await rm(destination, { recursive: true, force: true });
@@ -11,3 +11,5 @@ for (const name of await readdir(destination)) {
     .replaceAll("'@neurodesk/webapp-components/volume'", "'../../../vendor/webapp-components/src/volume/index.js'");
   await writeFile(path, source);
 }
+await mkdir(resolve('web/wasm'), { recursive: true });
+await cp('../../packages/components/src/worker/nested-worker-probe.js', resolve('web/wasm/nested-worker-probe.js'));

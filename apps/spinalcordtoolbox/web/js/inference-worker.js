@@ -9,7 +9,7 @@
  */
 
 import * as ort from '../wasm/ort.webgpu.bundle.min.mjs';
-import { createWorkerEmitter, fetchModel as fetchModelAsset, getOptimalWasmThreads, installWorkerRouter } from '../vendor/webapp-components/src/worker/index.js';
+import { configureOrtWasm, createWorkerEmitter, fetchModel as fetchModelAsset, installWorkerRouter } from '../vendor/webapp-components/src/worker/index.js';
 import { prepareInput, segmentPrepared } from '../vendor/spinalcordtoolbox/src/segment.js';
 
 let nifti;
@@ -202,8 +202,9 @@ installWorkerRouter({
     case 'init':
       try {
         self._appVersion = message.version || '';
-        ort.env.wasm.numThreads = getOptimalWasmThreads();
         ort.env.wasm.wasmPaths = '../wasm/';
+        const probeUrl = new URL('nested-worker-probe.js', new URL(ort.env.wasm.wasmPaths, self.location?.href || location.href));
+        await configureOrtWasm(ort, { maxThreads: null, probeUrl, onLog: postLog });
 
         postLog(`Using WASM backend (${ort.env.wasm.numThreads} threads)`);
 

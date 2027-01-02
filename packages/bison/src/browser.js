@@ -23,7 +23,7 @@
 // }
 import createBundledNiimath from '@niivue/niimath/niimath.js';
 import * as ort from 'onnxruntime-web/wasm';
-import { getOptimalWasmThreads } from '@neurodesk/webapp-components/worker';
+import { configureOrtWasm, getOptimalWasmThreads } from '@neurodesk/webapp-components/worker';
 
 export { loadBrowserAssets } from './browser-assets.js';
 
@@ -261,7 +261,25 @@ export function configureOrt(entry = {}, ortModule = ort) {
   if (entry.mjs) paths.mjs = String(entry.mjs);
   if (Object.keys(paths).length) ortModule.env.wasm.wasmPaths = paths;
   // Threads need a cross-origin isolated page; without it ONNX Runtime runs on one.
-  ortModule.env.wasm.numThreads = entry.numThreads ?? Math.min(MAX_ORT_THREADS, getOptimalWasmThreads());
+  ortModule.env.wasm.numThreads = entry.numThreads ?? getOptimalWasmThreads({ maxThreads: MAX_ORT_THREADS });
+  return ortModule;
+}
+
+/**
+ * Probes nested module workers before enabling multi-threaded ONNX Runtime WASM so
+ * embedded browsers that reject nested workers fall back cleanly to 1 thread.
+ */
+export async function configureOrtAsync(entry = {}, ortModule = ort, { onLog, probe, probeUrl } = {}) {
+  const paths = {};
+  if (entry.wasm) paths.wasm = String(entry.wasm);
+  if (entry.mjs) paths.mjs = String(entry.mjs);
+  await configureOrtWasm(ortModule, {
+    wasmPaths: Object.keys(paths).length ? paths : undefined,
+    maxThreads: entry.numThreads ?? MAX_ORT_THREADS,
+    probeUrl,
+    probe,
+    onLog,
+  });
   return ortModule;
 }
 

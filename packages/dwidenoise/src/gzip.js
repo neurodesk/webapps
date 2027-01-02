@@ -2,6 +2,8 @@
 // free and a cancel stops the compression.
 // The worker's messages: in { type: "gzip", buffer } (the buffer is transferred), out { data }
 // (the gzip bytes, transferred) or { error }.
+import { runWorkerTask } from "@neurodesk/webapp-components/worker/task";
+
 const GZIP_SLICE = 1 << 24;
 
 /** Compresses `buffer` from 16 MB slices of it, so no second uncompressed copy is made. */
@@ -40,19 +42,16 @@ export function gzipWorkerHandler(post) {
  * not copied, so it is detached here afterwards. A cancel stops the worker.
  */
 export function gzipInWorker(buffer, { signal, spawn }) {
-  const worker = spawn();
-  return new Promise((resolve, reject) => {
-    const finish = (error, data) => {
-      signal?.removeEventListener("abort", abort);
-      worker.terminate();
-      if (error) reject(error);
-      else resolve(data);
-    };
-    const abort = () => finish(signal.reason ?? new DOMException("Denoising cancelled", "AbortError"));
-    if (signal?.aborted) return abort();
-    signal?.addEventListener("abort", abort, { once: true });
-    worker.onerror = (event) => finish(new Error(event.message || "The compression worker failed."));
-    worker.onmessage = ({ data: message }) => finish(message.error ? new Error(message.error) : null, message.data);
-    worker.postMessage({ type: "gzip", buffer }, [buffer]);
+  return runWorkerTask({
+    createWorker: spawn,
+    message: { type: "gzip", buffer },
+    transfer: [buffer],
+    signal,
+    abortMessage: "Denoising cancelled",
+    errorMessage: "The compression worker failed.",
+    selectResult: (message) => {
+      if (message.error) throw new Error(message.error);
+      return message.data;
+    },
   });
 }

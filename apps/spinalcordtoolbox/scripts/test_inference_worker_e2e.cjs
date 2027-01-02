@@ -50,6 +50,7 @@ async function loadSharedWorkerBindings(modelDirectory = DEFAULT_MODEL_DIRECTORY
     createWorkerEmitter: worker.createWorkerEmitter,
     // The worker's model fetch reads a local copy; the worker still verifies its size and SHA-256.
     fetchModelAsset: (asset, options) => worker.fetchModel(asset, { ...options, fetch: makeFetchShim(modelDirectory) }),
+    configureOrtWasm: worker.configureOrtWasm,
     getOptimalWasmThreads: worker.getOptimalWasmThreads,
     installWorkerRouter: worker.installWorkerRouter,
     prepareInput: segment.prepareInput,

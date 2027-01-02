@@ -4,15 +4,18 @@
 import * as ort from "onnxruntime-web/webgpu";
 import wasmURL from "onnxruntime-web/ort-wasm-simd-threaded.asyncify.wasm?url";
 import wasmModuleURL from "onnxruntime-web/ort-wasm-simd-threaded.asyncify.mjs?url";
-import { fetchModel } from "@neurodesk/webapp-components/worker";
+import { createOrtWorkerRuntime, fetchModel } from "@neurodesk/webapp-components/worker";
 import { resolveModel } from "./config.js";
 import { segment2D, segment3D } from "./cellpose.js";
 
-ort.env.wasm.wasmPaths = { wasm: wasmURL, mjs: wasmModuleURL };
-ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(8, navigator.hardwareConcurrency || 1) : 1;
-
 const progress = (value, message) => self.postMessage({ type: "progress", value, message });
 const log = (message) => self.postMessage({ type: "log", message });
+
+const ortRuntime = createOrtWorkerRuntime(ort, {
+  wasmPaths: { wasm: wasmURL, mjs: wasmModuleURL },
+  maxThreads: 8,
+  onLog: log,
+});
 
 self.onmessage = async ({ data: job }) => {
   try {
@@ -23,8 +26,11 @@ self.onmessage = async ({ data: job }) => {
       onProgress: ({ fraction }) => progress(0.12 * (fraction || 0), `Downloading Cellpose ${spec.name} · ${Math.floor(100 * (fraction || 0))} %`),
     });
     log(`Model ${spec.name} ready in ${((performance.now() - fetched) / 1000).toFixed(1)} s`);
-    const session = await ort.InferenceSession.create(model, { executionProviders: ["wasm"], graphOptimizationLevel: "all" });
-    log(`ONNX Runtime ${ort.env.versions?.web ?? ""} on WebAssembly, ${ort.env.wasm.numThreads} threads`);
+    const { session, threads } = await ortRuntime.createSession(model, {
+      executionProviders: ["wasm"],
+      fallbackToWasm: false,
+    });
+    log(`ONNX Runtime ${ortRuntime.version} on WebAssembly, ${threads} threads`);
     const started = performance.now();
     let result;
     try {

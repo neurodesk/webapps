@@ -23,3 +23,9 @@ for (const name of ['DicompareController.js', 'dicompare-worker.js']) {
   await cp(join(dicompareSource, 'embed', name), join(dicompareDestination, name));
 }
 await cp(join(dicompareSource, 'schemas/SeedSeg_Prostate_T1w_v1.0.json'), join(dicompareDestination, 'SeedSeg_Prostate_T1w_v1.0.json'));
+const wasmDestination = fileURLToPath(new URL('../web/wasm/', import.meta.url));
+await mkdir(wasmDestination, { recursive: true });
+await cp(
+  fileURLToPath(new URL('../../../packages/components/src/worker/nested-worker-probe.js', import.meta.url)),
+  join(wasmDestination, 'nested-worker-probe.js'),
+);

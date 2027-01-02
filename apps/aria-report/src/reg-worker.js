@@ -8,13 +8,16 @@ import { gunzip, registerAffineGreedy, registerRigidGreedy, resliceAffineGreedy 
 import { readVolume, writeVolume } from '@neurodesk/synthsr';
 import { runSynthstrip } from '@neurodesk/synthstrip';
 import { createBrowserSession as createStripSession } from '@neurodesk/synthstrip/browser';
-import { fetchModel } from '@neurodesk/webapp-components/worker';
+import { createOrtWorkerRuntime, fetchModel } from '@neurodesk/webapp-components/worker';
 import { mniAtlasAssets, SYNTHSTRIP } from '@neurodesk/aria-report/assets';
 import { invertAffine4 } from '@neurodesk/tumour-report/preprocess';
 import { parseGreedyMatrix } from '@neurodesk/aria-report/location';
 
-ort.env.wasm.wasmPaths = { wasm: wasmURL, mjs: wasmModuleURL };
-ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 1) : 1;
+const ortRuntime = createOrtWorkerRuntime(ort, {
+  wasmPaths: { wasm: wasmURL, mjs: wasmModuleURL },
+  maxThreads: 4,
+  onLog: (message) => self.postMessage({ type: 'log', message }),
+});
 
 let greedyReady = null;
 let synthstripBytes = null;
@@ -39,6 +42,7 @@ async function fetchAsset(asset, label) {
 self.onmessage = async ({ data: req }) => {
   try {
     if (req.op === 'synthstrip') {
+      await ortRuntime.configure();
       const { volume, label = 'scan' } = req;
       const result = await runSynthstrip({
         volume,

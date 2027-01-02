@@ -1,7 +1,7 @@
 // Stages the browser half of the package into the static SCT app, which has no
 // bundler: web/vendor/spinalcordtoolbox/src/ (generated, git-ignored), with the
 // workspace specifiers rewritten to the app's vendored webapp-components copy.
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 
 const BROWSER_SOURCES = ['segment.js', 'inference-pipeline.js', 'lesion-analysis.js', 'totalspineseg.js'];
@@ -25,4 +25,10 @@ for (const name of BROWSER_SOURCES) {
   if (/from '@neurodesk\//.test(source)) throw new Error(`${name} imports a workspace package the browser cannot resolve`);
   await writeFile(new URL(name, destination), source);
 }
+const wasmDestination = new URL('apps/spinalcordtoolbox/web/wasm/', root);
+await mkdir(wasmDestination, { recursive: true });
+await copyFile(
+  new URL('packages/components/src/worker/nested-worker-probe.js', root),
+  new URL('nested-worker-probe.js', wasmDestination),
+);
 console.log(`Staged shared SCT segmentation: ${fileURLToPath(destination)}`);

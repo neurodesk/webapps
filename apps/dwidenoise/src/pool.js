@@ -2,9 +2,10 @@
 // Workers, and the shared gzip on a worker that loads no WebAssembly.
 import { denoiseSeries as denoiseShared } from "@neurodesk/dwidenoise/pool";
 import { gzipInWorker as gzipShared } from "@neurodesk/dwidenoise/gzip";
+import { defaultWorkerCount } from "@neurodesk/webapp-components/worker/pool";
 
 export function workerCount(hardware = globalThis.navigator?.hardwareConcurrency ?? 2) {
-  return Math.max(1, Math.min(4, hardware - 1));
+  return defaultWorkerCount({ maxWorkers: 4, hardwareConcurrency: hardware });
 }
 
 const spawn = () => new Worker(new URL("./worker.js", import.meta.url), { type: "module" });

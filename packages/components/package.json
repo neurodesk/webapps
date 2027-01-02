@@ -89,6 +89,9 @@
       "default": "./src/fft/index.js"
     },
     "./worker": "./src/worker/index.js",
+    "./worker/ort": "./src/worker/ortRuntime.js",
+    "./worker/task": "./src/worker/workerTask.js",
+    "./worker/pool": "./src/worker/workerPool.js",
     "./qsm": "./src/qsm/index.js",
     "./styles/base.css": "./src/styles/base.css",
     "./styles/inference-workspace.css": "./src/styles/inference-workspace.css",
