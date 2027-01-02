@@ -2888,39 +2888,39 @@
         {
           "kind": "cli",
           "platform": "linux-x64",
-          "version": "0.7.20261230",
-          "url": "https://github.com/neurodesk/webapps/releases/download/synthsr-v0.7.20261230/synthsr-0.7.20261230-linux-x64.tar.gz",
-          "sha256": "96e148c85c2e04c22aad4b0404d296dca19ea8e8f93b0fc94df42a8a4f19ddf1",
-          "bytes": 63584487,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/synthsr-v0.7.20261230/synthsr-0.7.20261230-linux-x64.tar.gz.validation.txt",
+          "version": "0.7.20270101",
+          "url": "https://github.com/neurodesk/webapps/releases/download/synthsr-v0.7.20270101/synthsr-0.7.20270101-linux-x64.tar.gz",
+          "sha256": "d1c87a049dddcec7614bf5fc117354d93ec70814712861639f45a37039a8aa97",
+          "bytes": 63584305,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/synthsr-v0.7.20270101/synthsr-0.7.20270101-linux-x64.tar.gz.validation.txt",
           "modelsIncluded": true,
           "scanner": {
             "displayName": "SynthSR",
-            "descriptorSha256": "54916f68253e1e419c56eae234b52d5e3fa644ce23eabd83e244c5c513139c6a"
+            "descriptorSha256": "bc42eaf7e4e5d5b3bc63383bba52537638b9beb385c124c2481fd9b625aa15b8"
           }
         },
         {
           "kind": "cli",
           "platform": "macos-arm64",
-          "version": "0.7.20261230",
-          "url": "https://github.com/neurodesk/webapps/releases/download/synthsr-v0.7.20261230/synthsr-0.7.20261230-macos-arm64.pkg",
-          "sha256": "276c99d637823b13b50c3c2e710b832325abda19be71143962f38e484a8bd16b",
-          "bytes": 60672884,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/synthsr-v0.7.20261230/synthsr-0.7.20261230-macos-arm64.pkg.validation.txt",
+          "version": "0.7.20270101",
+          "url": "https://github.com/neurodesk/webapps/releases/download/synthsr-v0.7.20270101/synthsr-0.7.20270101-macos-arm64.pkg",
+          "sha256": "b52d15f0d9d0e3fd2fa1b66447f60ff9138877087bf3f784b9263b5e84780161",
+          "bytes": 60673204,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/synthsr-v0.7.20270101/synthsr-0.7.20270101-macos-arm64.pkg.validation.txt",
           "modelsIncluded": true
         },
         {
           "kind": "cli",
           "platform": "windows-x64",
-          "version": "0.7.20261230",
-          "url": "https://github.com/neurodesk/webapps/releases/download/synthsr-v0.7.20261230/synthsr-0.7.20261230-windows-x64.zip",
-          "sha256": "16eaefe7babf97e6b669e47852f5de729a55e5b2030d61053cb35a7da013b033",
-          "bytes": 58234706,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/synthsr-v0.7.20261230/synthsr-0.7.20261230-windows-x64.zip.validation.txt",
+          "version": "0.7.20270101",
+          "url": "https://github.com/neurodesk/webapps/releases/download/synthsr-v0.7.20270101/synthsr-0.7.20270101-windows-x64.zip",
+          "sha256": "5fc30f05fe7ecc68f241759b917600f486df682be533091cd3e877db35f69ed3",
+          "bytes": 58234534,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/synthsr-v0.7.20270101/synthsr-0.7.20270101-windows-x64.zip.validation.txt",
           "modelsIncluded": true,
           "scanner": {
             "displayName": "SynthSR",
-            "descriptorSha256": "b0fb9303e811701b81b9d730de8c6c6fabc50fe3f5bd1a8d5be750bfda7e4baf"
+            "descriptorSha256": "af44ba71ae9247a600bbf2efc527bf5851d43be81f2dbd679ec3547a8667f478"
           }
         }
       ],
