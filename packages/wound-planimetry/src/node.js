@@ -12,7 +12,7 @@ import { calibrationFromRuler, measurePlanimetry } from "./core/planimetry.js";
 import { classifyRyb } from "./core/ryb.js";
 import { segmentWound } from "./core/segment.js";
 import { buildProvenance, encodeMaskPng, encodeRybOverlayPng, outputStem, planimetryCsv } from "./outputs.js";
-import { readRasterImageFile } from "./raster.js";
+import { readRasterImageFile } from "@neurodesk/dermatology-core/raster";
 
 function parseStrictNumber(raw, label) {
   if (typeof raw === "number") {

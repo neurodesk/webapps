@@ -1,5 +1,6 @@
 // DOM-independent app and model configuration. Kept pure so it can be unit-tested
 // under Node without a browser (see test/config.test.js).
+import { buildProvenance as buildCoreProvenance } from "@neurodesk/dermatology-core/outputs";
 import manifest from "../model.manifest.json" with { type: "json" };
 import packageJson from "../package.json" with { type: "json" };
 
@@ -69,7 +70,7 @@ export function buildProvenance({
   result,
   seconds,
 }) {
-  return {
+  return buildCoreProvenance({
     app: APP.id,
     version: APP.version,
     researchOnly: true,
@@ -143,5 +144,5 @@ export function buildProvenance({
           exportOpacity: result.saliency.exportOpacity,
         }
       : null,
-  };
+  });
 }

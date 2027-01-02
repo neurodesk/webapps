@@ -153,15 +153,19 @@ test("the remote container's version, image and digest agree in every file that 
   assert.equal(entry.version, HISTO2MRI_VERSION, "registry/neurocontainers.json containers.histo2mri.version");
   assert.equal(entry.digest, digest, "registry/neurocontainers.json containers.histo2mri.digest");
 
+  const sharedSpec = JSON.parse(readText("apps/histo2mri/src/remote-spec.json"));
+  assert.equal(sharedSpec.image, HISTO2MRI_IMAGE, "apps/histo2mri/src/remote-spec.json image");
+  assert.equal(sharedSpec.version, HISTO2MRI_VERSION, "apps/histo2mri/src/remote-spec.json version");
+
   const rust = readText("exes/compute-server/src/tools/histo2mri/mod.rs");
-  assert.equal(rust.match(/pub const IMAGE: &str =\s*"([^"]+)"/)?.[1], HISTO2MRI_IMAGE, "exes/compute-server/src/tools/histo2mri/mod.rs IMAGE");
-  assert.equal(rust.match(/pub const VERSION: &str = "([^"]+)"/)?.[1], HISTO2MRI_VERSION, "exes/compute-server/src/tools/histo2mri/mod.rs VERSION");
+  assert.ok(rust.includes('include!(concat!(env!("OUT_DIR"), "/histo2mri_spec.rs"));'), "exes/compute-server/src/tools/histo2mri/mod.rs must include generated histo2mri_spec.rs");
+  assert.ok(rust.includes("remote-spec.json"), "exes/compute-server/src/tools/histo2mri/mod.rs must embed apps/histo2mri/src/remote-spec.json");
+  assert.deepEqual(imageRefs(rust), [], "exes/compute-server/src/tools/histo2mri/mod.rs must not duplicate hardcoded container digests");
 
   // Each file names the one pinned image, and no other version or digest of it.
   for (const relPath of [
-    "apps/histo2mri/src/remote-spec.js",
+    "apps/histo2mri/src/remote-spec.json",
     "registry/neurocontainers.json",
-    "exes/compute-server/src/tools/histo2mri/mod.rs",
     "docs/architecture/remote-compute-protocol.md",
     "exes/compute-server/README.md",
   ]) {

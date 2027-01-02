@@ -1,0 +1,65 @@
+{
+  "schemaVersion": 1,
+  "primary": "https://webapps.neurodesk.org",
+  "catalogs": [
+    {
+      "id": "neuro",
+      "origin": "https://webapps.neurodesk.org"
+    },
+    {
+      "id": "msk",
+      "origin": "https://mskapps.sciget.org"
+    },
+    {
+      "id": "microscopy",
+      "origin": "https://microscopyapps.sciget.org"
+    },
+    {
+      "id": "preclinical",
+      "origin": "https://preclinicalapps.sciget.org"
+    },
+    {
+      "id": "dermatology",
+      "origin": "https://dermatologyapps.sciget.org"
+    },
+    {
+      "id": "dental",
+      "origin": "https://dentalapps.sciget.org"
+    },
+    {
+      "id": "genomics",
+      "origin": "https://genomicsapps.sciget.org"
+    },
+    {
+      "id": "datascience",
+      "origin": "https://datascienceapps.sciget.org"
+    },
+    {
+      "id": "omop",
+      "origin": "https://omopapps.sciget.org"
+    }
+  ],
+  "origins": [
+    "https://webapps.neurodesk.org",
+    "https://mskapps.sciget.org",
+    "https://microscopyapps.sciget.org",
+    "https://preclinicalapps.sciget.org",
+    "https://dermatologyapps.sciget.org",
+    "https://dentalapps.sciget.org",
+    "https://genomicsapps.sciget.org",
+    "https://datascienceapps.sciget.org",
+    "https://omopapps.sciget.org"
+  ],
+  "computeOrigins": [
+    "https://webapps.neurodesk.org",
+    "https://mskapps.sciget.org",
+    "https://microscopyapps.sciget.org",
+    "https://preclinicalapps.sciget.org",
+    "https://dermatologyapps.sciget.org",
+    "https://dentalapps.sciget.org",
+    "https://genomicsapps.sciget.org",
+    "https://datascienceapps.sciget.org",
+    "https://omopapps.sciget.org",
+    "https://neurodesk.github.io"
+  ]
+}

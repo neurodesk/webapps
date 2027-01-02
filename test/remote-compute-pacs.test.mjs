@@ -7,14 +7,13 @@
 //   2. The compiled Rust `neurodesk-compute` binary when COMPUTE_SERVER_BINARY
 //      is set (exercised by `exes/compute-server/scripts/conformance.sh`!).
 import assert from 'node:assert/strict';
-import { execFileSync, spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmdirSync, rmSync } from 'node:fs';
 import { createServer as createHttpServer } from 'node:http';
-import { createServer as createNetServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
 import { startReferenceServer } from '../test-utils/compute-reference-server.mjs';
+import { startSimulatedComputeServer } from '../test-utils/compute-server-harness.mjs';
 import { MemoryPacsBackend } from '../test-utils/pacs-reference.mjs';
 import {
   SOP_MR_IMAGE_STORAGE,
@@ -44,29 +43,6 @@ test('transfer watch retries a lost final snapshot but respects revoked access',
   assert.deepEqual((await client.dicomWatchTransfer('example')).objects, [{ slot: 1 }]);
   await assert.rejects(client.dicomWatchTransfer('example'), err => err.status === 403);
 });
-
-function freePort() {
-  return new Promise((resolvePort, reject) => {
-    const s = createNetServer();
-    s.listen(0, '127.0.0.1', () => {
-      const { port } = s.address();
-      s.close(() => resolvePort(port));
-    });
-    s.on('error', reject);
-  });
-}
-
-async function waitForServer(url, timeoutMs = 15_000) {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    try {
-      const res = await fetch(`${url}/api/v1/info`);
-      if (res.ok) return;
-    } catch { /* retry */ }
-    await new Promise(r => setTimeout(r, 80));
-  }
-  throw new Error(`compute server at ${url} did not start`);
-}
 
 function wildcardMatch(pattern, value) {
   const p = String(pattern || '').trim().toLowerCase();
@@ -779,83 +755,38 @@ registerConformanceSuite('Node reference server (DICOMweb)', async (dwUrl, revis
 const RUST_BINARY = process.env.COMPUTE_SERVER_BINARY ? resolve(process.env.COMPUTE_SERVER_BINARY) : null;
 if (RUST_BINARY) {
   registerConformanceSuite('Rust neurodesk-compute binary (DICOMweb + operator.sock)', async (dwUrl, revision) => {
-    const workDir = mkdtempSync(join(tmpdir(), 'nd-pacs-rust-conf-'));
-    const dataDir = join(workDir, 'data');
-    const cfgPath = join(workDir, 'pacs.json');
-    const writeCfg = rev => writeFileSync(cfgPath, JSON.stringify(makeDicomWebPacsConfig(dwUrl, { revision: rev }), null, 2));
-    writeCfg(revision);
-    const port = await freePort();
-    const baseUrl = `http://127.0.0.1:${port}`;
-    const child = spawn(RUST_BINARY, [
-      'serve',
-      '--runner', 'simulate',
-      '--insecure-http',
-      '--listen', `127.0.0.1:${port}`,
-      '--data-dir', dataDir,
-      '--token', PAIRING_CODE,
-      '--pacs-config', cfgPath,
-    ], { stdio: 'pipe' });
-    let stderr = '';
-    child.stderr.on('data', chunk => { stderr += chunk.toString(); });
-    await waitForServer(baseUrl);
-    const runCli = args => {
-      try {
-        return execFileSync(RUST_BINARY, args, { encoding: 'utf8' });
-      } catch (err) {
-        throw new Error(`CLI ${args.join(' ')} failed: ${err.stderr || err.message}\n--- server stderr ---\n${stderr}`);
-      }
-    };
+    const srv = await startSimulatedComputeServer({
+      binary: RUST_BINARY,
+      token: PAIRING_CODE,
+      pacs: makeDicomWebPacsConfig(dwUrl, { revision }),
+    });
     return {
-      baseUrl,
-      dataDir,
+      baseUrl: srv.origin,
+      dataDir: srv.dataDir,
       pendingFile: 'state.pending',
       async grantOwner({ owner, principal, patientIds }) {
-        const args = [
-          'pacs', 'grant',
-          '--data-dir', dataDir,
-          '--pacs-config', cfgPath,
-          '--owner', owner,
-          '--principal', principal,
-          '--node', 'lab',
-          '--operations', 'search,retrieve,store',
-          '--output-families', 'derivedMR',
-        ];
-        for (const p of patientIds) args.push('--patient-id', p);
-        runCli(args);
+        srv.pacsCli.grantOwner({
+          owner,
+          principal,
+          nodeId: 'lab',
+          operations: ['search', 'retrieve', 'store'],
+          outputFamilies: ['derivedMR'],
+          patientIds,
+        });
       },
       async revokeOwner(owner, operator) {
-        runCli(['pacs', 'revoke-owner', '--data-dir', dataDir, '--pacs-config', cfgPath, '--owner', owner, '--operator', operator]);
+        srv.pacsCli.revokeOwner(owner, operator);
       },
       async recordSlotEvidence(transferId, slot, status, operator, note) {
-        runCli([
-          'pacs', 'record-slot-evidence',
-          '--data-dir', dataDir,
-          '--pacs-config', cfgPath,
-          '--transfer-id', transferId,
-          '--slot', String(slot),
-          '--status', status,
-          '--operator', operator,
-          '--note', note,
-        ]);
+        srv.pacsCli.recordSlotEvidence(transferId, slot, status, operator, note);
       },
       async updateProfileRevision(newRev) {
-        writeCfg(newRev);
+        srv.writePacsConfig(makeDicomWebPacsConfig(dwUrl, { revision: newRev }));
       },
       async authorizeRevision(transferId, operator, note) {
-        runCli([
-          'pacs', 'authorize-revision',
-          '--data-dir', dataDir,
-          '--pacs-config', cfgPath,
-          '--transfer-id', transferId,
-          '--operator', operator,
-          '--reviewed-destination', note,
-        ]);
+        srv.pacsCli.authorizeRevision(transferId, operator, note);
       },
-      async close() {
-        child.kill('SIGTERM');
-        await new Promise(r => child.once('exit', r));
-        rmSync(workDir, { recursive: true, force: true });
-      },
+      close: () => srv.close(),
     };
   });
 }

@@ -53,6 +53,7 @@ jobs:
       shared_paths: |
         packages/components/package.json
         packages/components/src/file-io/**
+        packages/dermatology-core/**
 
   portable:
     needs: gate

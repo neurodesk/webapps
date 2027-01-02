@@ -61,7 +61,8 @@ test('archive contains frontend at its production base and honest runtime manife
     assert.match(install, /--retain 24h/);
     assert.match(install, /clinical use, .*--tls-cert .*openssl x509 .*-fingerprint -sha256 .*Continue only if they match/s);
     assert.match(install, /Local network access/);
-    assert.match(install, /--allow-origin https:\/\/microscopyapps\.sciget\.org/);
+    assert.match(install, /microscopyapps\.sciget\.org/);
+    assert.match(install, /--allow-origin/);
     assert.doesNotMatch(install, /Cryo-EM/, 'this archive has no cryo-EM page');
     assert.match(install, /"Process with" to the option that starts with "Remote"/);
     const nesvor = await readFile(new URL('../apps/nesvor/index.html', import.meta.url), 'utf8');
@@ -72,9 +73,37 @@ test('archive contains frontend at its production base and honest runtime manife
 
 test('packaging fails when a production asset or module dependency is missing', async () => {
   const fixtureData = await fixture();
+  const nextOut = async name => {
+    const dir = join(fixtureData.directory, name);
+    await mkdir(dir, { recursive: true });
+    return dir;
+  };
   try {
     await rm(join(fixtureData.frontend, 'assets/dependency.js'));
-    await assert.rejects(packageComputeServer({ ...fixtureData, version: '0.1.20260921' }), /Missing packaged frontend dependencies/);
+    await assert.rejects(
+      packageComputeServer({ ...fixtureData, out: await nextOut('out-missing'), version: '0.1.20260921' }),
+      /nesvor\/assets\/app\.js -> \.\/dependency\.js/,
+    );
+
+    const cases = [
+      ['minified named import', 'import{a}from"./gone-named.js";', './gone-named.js'],
+      ['minified side-effect import', 'import"./gone-side.js";', './gone-side.js'],
+      ['minified re-export', 'export{a}from"./gone-reexport.js";', './gone-reexport.js'],
+      ['worker self.location URL', 'new URL("./gone.wasm",self.location.href);', './gone.wasm'],
+    ];
+    for (let i = 0; i < cases.length; i += 1) {
+      const [label, snippet, expectedRef] = cases[i];
+      await writeFile(join(fixtureData.frontend, 'assets/app.js'), `${snippet}\n`);
+      await assert.rejects(
+        packageComputeServer({ ...fixtureData, out: await nextOut(`out-case-${i}`), version: '0.1.20260921' }),
+        new RegExp(`nesvor/assets/app\\.js -> ${expectedRef.replaceAll('.', '\\.')}`),
+        `${label} must fail packaging when target is absent`,
+      );
+    }
+
+    await writeFile(join(fixtureData.frontend, 'assets/app.js'), 'const dir = new URL("../assets/", import.meta.url);\nexport default dir;\n');
+    const ok = await packageComputeServer({ ...fixtureData, out: await nextOut('out-dir-ok'), version: '0.1.20260921' });
+    assert.ok(ok.archive);
   } finally { await rm(fixtureData.directory, { recursive: true, force: true }); }
 });
 
@@ -101,7 +130,7 @@ test('archive serves the cryo-em app marked as the server’s own page, keeping 
     assert.deepEqual(catalog.apps['cryo-em'].computeServer, { runner: 'slurm' });
     const install = await readFile(join(bundle, 'INSTALL.md'), 'utf8');
     assert.match(install, /neurodesk-compute cryo-em/);
-    assert.match(install, /--allow-origin https:\/\/microscopyapps\.sciget\.org/);
+    assert.match(install, /https:\/\/microscopyapps\.sciget\.org/);
   } finally { await rm(fixtureData.directory, { recursive: true, force: true }); }
 });
 

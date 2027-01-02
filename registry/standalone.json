@@ -2020,42 +2020,42 @@
         {
           "kind": "cli",
           "platform": "linux-x64",
-          "version": "1.5.20261230",
-          "url": "https://github.com/neurodesk/webapps/releases/download/musclemap-v1.5.20261230/musclemap-1.5.20261230-linux-x64.tar.gz",
-          "sha256": "dd8f61bcb85494335a98c73bec2a9d621871875473c3328bb796fc395686aa14",
-          "bytes": 648766293,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/musclemap-v1.5.20261230/musclemap-1.5.20261230-linux-x64.tar.gz.validation.txt",
+          "version": "1.5.20270101",
+          "url": "https://github.com/neurodesk/webapps/releases/download/musclemap-v1.5.20270101/musclemap-1.5.20270101-linux-x64.tar.gz",
+          "sha256": "98c94815d58242500c76b746a6c041e6c9e2dc1623b3971bddf9f054107bffa5",
+          "bytes": 648783922,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/musclemap-v1.5.20270101/musclemap-1.5.20270101-linux-x64.tar.gz.validation.txt",
           "modelsIncluded": true,
-          "command": "tar -xzf musclemap-1.5.20261230-linux-x64.tar.gz\n./musclemap-1.5.20261230-linux-x64/musclemap image.nii.gz results",
+          "command": "tar -xzf musclemap-1.5.20270101-linux-x64.tar.gz\n./musclemap-1.5.20270101-linux-x64/musclemap image.nii.gz results",
           "scanner": {
             "displayName": "MuscleMap",
-            "descriptorSha256": "81933676e2f9528ae900b4a414172c1937fbb935959e8a579f4a4cab41c7ea33"
+            "descriptorSha256": "6acc6e18a060782c268be2ddf71402e2ea9fa4d0512f66b852cf06a11b022b7c"
           }
         },
         {
           "kind": "cli",
           "platform": "macos-arm64",
-          "version": "1.5.20261230",
-          "url": "https://github.com/neurodesk/webapps/releases/download/musclemap-v1.5.20261230/musclemap-1.5.20261230-macos-arm64.pkg",
-          "sha256": "9d1d6bf84f1a5078f85a351498fe5d3db0a8964c9bcdc34beda24e8b82e76afe",
-          "bytes": 650378206,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/musclemap-v1.5.20261230/musclemap-1.5.20261230-macos-arm64.pkg.validation.txt",
+          "version": "1.5.20270101",
+          "url": "https://github.com/neurodesk/webapps/releases/download/musclemap-v1.5.20270101/musclemap-1.5.20270101-macos-arm64.pkg",
+          "sha256": "3857f5b10b7ff6d231d06babc573538e608d034b2a868a0aaa540a65744c9e36",
+          "bytes": 650401188,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/musclemap-v1.5.20270101/musclemap-1.5.20270101-macos-arm64.pkg.validation.txt",
           "modelsIncluded": true,
-          "command": "sudo installer -pkg musclemap-1.5.20261230-macos-arm64.pkg -target /\nmusclemap self-check\nmusclemap image.nii.gz results"
+          "command": "sudo installer -pkg musclemap-1.5.20270101-macos-arm64.pkg -target /\nmusclemap self-check\nmusclemap image.nii.gz results"
         },
         {
           "kind": "cli",
           "platform": "windows-x64",
-          "version": "1.5.20261230",
-          "url": "https://github.com/neurodesk/webapps/releases/download/musclemap-v1.5.20261230/musclemap-1.5.20261230-windows-x64.zip",
-          "sha256": "77510962e6c5a1f4fb78b296fc5b2e496972125f4118c153e7fe301197d2e880",
-          "bytes": 651093494,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/musclemap-v1.5.20261230/musclemap-1.5.20261230-windows-x64.zip.validation.txt",
+          "version": "1.5.20270101",
+          "url": "https://github.com/neurodesk/webapps/releases/download/musclemap-v1.5.20270101/musclemap-1.5.20270101-windows-x64.zip",
+          "sha256": "c986a68f4aa7f6ba226ec778081acde8e940681254859b129939d553d78a21f7",
+          "bytes": 651120384,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/musclemap-v1.5.20270101/musclemap-1.5.20270101-windows-x64.zip.validation.txt",
           "modelsIncluded": true,
-          "command": "Expand-Archive -Path .\\musclemap-1.5.20261230-windows-x64.zip -DestinationPath .\n.\\musclemap-1.5.20261230-windows-x64\\musclemap.exe image.nii.gz results",
+          "command": "Expand-Archive -Path .\\musclemap-1.5.20270101-windows-x64.zip -DestinationPath .\n.\\musclemap-1.5.20270101-windows-x64\\musclemap.exe image.nii.gz results",
           "scanner": {
             "displayName": "MuscleMap",
-            "descriptorSha256": "e9b284a98b8a41f6e97c5a40b09f8b3daeb7015762e6a6f85445fce774034765"
+            "descriptorSha256": "1835fe8294f5d6d89971f571fe1cf2d77b394ca5fbfa5bbdeddf2093ac7fae75"
           }
         }
       ],
@@ -5524,42 +5524,42 @@
         {
           "kind": "cli",
           "platform": "linux-x64",
-          "version": "0.2.20261230",
-          "url": "https://github.com/neurodesk/webapps/releases/download/totalsegmentator-v0.2.20261230/totalsegmentator-0.2.20261230-linux-x64.tar.gz",
-          "sha256": "25c871637bbc6556dc496fa66d9128089355a268c42cd244953d4c730838f120",
-          "bytes": 648736694,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/totalsegmentator-v0.2.20261230/totalsegmentator-0.2.20261230-linux-x64.tar.gz.validation.txt",
+          "version": "0.2.20270101",
+          "url": "https://github.com/neurodesk/webapps/releases/download/totalsegmentator-v0.2.20270101/totalsegmentator-0.2.20270101-linux-x64.tar.gz",
+          "sha256": "ed166d068274eedd3e2dca11ff0d2d4dd4cfbade634f72f44b6ec5d55f286c3d",
+          "bytes": 648761622,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/totalsegmentator-v0.2.20270101/totalsegmentator-0.2.20270101-linux-x64.tar.gz.validation.txt",
           "modelsIncluded": true,
-          "command": "tar -xzf totalsegmentator-0.2.20261230-linux-x64.tar.gz\n./totalsegmentator-0.2.20261230-linux-x64/totalsegmentator scan.nii.gz out",
+          "command": "tar -xzf totalsegmentator-0.2.20270101-linux-x64.tar.gz\n./totalsegmentator-0.2.20270101-linux-x64/totalsegmentator scan.nii.gz out",
           "scanner": {
             "displayName": "TotalSegmentator",
-            "descriptorSha256": "389724df813d0553e5a524ec41f304609d88cfc112e9c5536d76c7d63346abe8"
+            "descriptorSha256": "7567f3d2d98216b185749040570385d96992323d762e304ea573fb31ca89fc50"
           }
         },
         {
           "kind": "cli",
           "platform": "macos-arm64",
-          "version": "0.2.20261230",
-          "url": "https://github.com/neurodesk/webapps/releases/download/totalsegmentator-v0.2.20261230/totalsegmentator-0.2.20261230-macos-arm64.pkg",
-          "sha256": "5c13ab7b07fa84e2348916fb7c7ba845e2b904abf6895c5c75f2a7647aa3df20",
-          "bytes": 650354486,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/totalsegmentator-v0.2.20261230/totalsegmentator-0.2.20261230-macos-arm64.pkg.validation.txt",
+          "version": "0.2.20270101",
+          "url": "https://github.com/neurodesk/webapps/releases/download/totalsegmentator-v0.2.20270101/totalsegmentator-0.2.20270101-macos-arm64.pkg",
+          "sha256": "54cb37a7660131286878e060aa2e77b7a19b8831d828adac3646e1dc4a140a85",
+          "bytes": 650378403,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/totalsegmentator-v0.2.20270101/totalsegmentator-0.2.20270101-macos-arm64.pkg.validation.txt",
           "modelsIncluded": true,
-          "command": "sudo installer -pkg totalsegmentator-0.2.20261230-macos-arm64.pkg -target /\ntotalsegmentator self-check\ntotalsegmentator scan.nii.gz out"
+          "command": "sudo installer -pkg totalsegmentator-0.2.20270101-macos-arm64.pkg -target /\ntotalsegmentator self-check\ntotalsegmentator scan.nii.gz out"
         },
         {
           "kind": "cli",
           "platform": "windows-x64",
-          "version": "0.2.20261230",
-          "url": "https://github.com/neurodesk/webapps/releases/download/totalsegmentator-v0.2.20261230/totalsegmentator-0.2.20261230-windows-x64.zip",
-          "sha256": "292cdfba8c753b6c42feeb7206269c975652173fffd5729dde31492287eef03a",
-          "bytes": 651110206,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/totalsegmentator-v0.2.20261230/totalsegmentator-0.2.20261230-windows-x64.zip.validation.txt",
+          "version": "0.2.20270101",
+          "url": "https://github.com/neurodesk/webapps/releases/download/totalsegmentator-v0.2.20270101/totalsegmentator-0.2.20270101-windows-x64.zip",
+          "sha256": "52e9c2b5577458e761349fd3f777af3acf1c18c7ae6a5c1a58c6c4b03075075f",
+          "bytes": 651137157,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/totalsegmentator-v0.2.20270101/totalsegmentator-0.2.20270101-windows-x64.zip.validation.txt",
           "modelsIncluded": true,
-          "command": "Expand-Archive -Path .\\totalsegmentator-0.2.20261230-windows-x64.zip -DestinationPath .\n.\\totalsegmentator-0.2.20261230-windows-x64\\totalsegmentator.exe scan.nii.gz out",
+          "command": "Expand-Archive -Path .\\totalsegmentator-0.2.20270101-windows-x64.zip -DestinationPath .\n.\\totalsegmentator-0.2.20270101-windows-x64\\totalsegmentator.exe scan.nii.gz out",
           "scanner": {
             "displayName": "TotalSegmentator",
-            "descriptorSha256": "2c03797849bfb91a4e9699a991c47585c976b07bf06348ff1953674cd4bc609d"
+            "descriptorSha256": "20e1ea0f92104b1e2e70d9b4a3bdcd23003f830245ff74c4327ca9de4ce2ff16"
           }
         }
       ],
@@ -9183,6 +9183,13 @@
           "apptainerName": "glmsingle_1.2.0_20261112"
         }
       ]
+    },
+    "dicom-validator": {
+      "desktop": true,
+      "profile": "interactive",
+      "assets": [],
+      "downloads": [],
+      "containers": []
     }
   },
   "scanners": {

@@ -3,6 +3,16 @@
 // reference -> pure contrast gate -> spatial prominence score -> Otsu +
 // sensitivity bias -> border-aware 3x3 morphological closing & guarded
 // opening -> transparency-aware hole filling -> component selection.
+import {
+  dilate3x3,
+  erode3x3 as sharedErode3x3,
+  fillHoles as sharedFillHoles,
+  morphClose3x3 as sharedMorphClose3x3,
+  morphOpen3x3 as sharedMorphOpen3x3,
+  otsuThresholdUnit,
+} from "@neurodesk/dermatology-core/colorimetry";
+
+export { dilate3x3 };
 
 const MIN_CONTRAST_PEAK = 0.15;
 const MIN_CONTRAST_SEPARATION = 0.12;
@@ -292,48 +302,7 @@ export function estimateBorderLab(L, a, b, width, height, opaque = null) {
  * @returns {number} threshold in [0, 1]
  */
 export function otsuThreshold(values, opaque = null) {
-  const bins = 256;
-  const hist = new Uint32Array(bins);
-  const len = values.length;
-  let n = 0;
-
-  for (let i = 0; i < len; i++) {
-    if (opaque && !opaque[i]) continue;
-    const bin = clamp(Math.floor(values[i] * 255 + 0.5), 0, 255);
-    hist[bin]++;
-    n++;
-  }
-  if (n === 0) return 0.5;
-
-  let totalSum = 0;
-  for (let i = 0; i < bins; i++) totalSum += i * hist[i];
-
-  let sumB = 0;
-  let wB = 0;
-  let maxVariance = -1;
-  let bestStart = 128;
-  let bestEnd = 128;
-
-  for (let i = 0; i < bins - 1; i++) {
-    wB += hist[i];
-    if (wB === 0) continue;
-    const wF = n - wB;
-    if (wF === 0) break;
-    sumB += i * hist[i];
-    const mB = sumB / wB;
-    const mF = (totalSum - sumB) / wF;
-    const diff = mB - mF;
-    const variance = wB * wF * diff * diff;
-    if (variance > maxVariance * (1 + 1e-12)) {
-      maxVariance = variance;
-      bestStart = i;
-      bestEnd = i;
-    } else if (maxVariance > 0 && variance >= maxVariance * (1 - 1e-12)) {
-      bestEnd = i;
-    }
-  }
-  if (maxVariance <= 0) return 1;
-  return (0.5 * (bestStart + bestEnd) + 0.5) / 255;
+  return otsuThresholdUnit(values, opaque, { midpointTieBreak: true });
 }
 
 function computeSeparation(values, mask, threshold) {
@@ -509,70 +478,13 @@ export function woundProminenceMap(
   return buildProminenceScore(colors, width, height, skinLab, bgInfo, seed, normalizeSeed(seed, width, height) !== null);
 }
 
-/** 3x3 binary dilation (never expands into transparent pixels). */
-export function dilate3x3(mask, width, height, opaque = null) {
-  const out = new Uint8Array(width * height);
-  for (let y = 0; y < height; y++) {
-    const y0 = Math.max(0, y - 1);
-    const y1 = Math.min(height - 1, y + 1);
-    const row = y * width;
-    for (let x = 0; x < width; x++) {
-      const idx = row + x;
-      if (opaque && !opaque[idx]) continue;
-      if (mask[idx]) {
-        out[idx] = 1;
-        continue;
-      }
-      const x0 = Math.max(0, x - 1);
-      const x1 = Math.min(width - 1, x + 1);
-      let hit = 0;
-      for (let ny = y0; ny <= y1 && !hit; ny++) {
-        const nRow = ny * width;
-        for (let nx = x0; nx <= x1; nx++) {
-          if (mask[nRow + nx]) {
-            hit = 1;
-            break;
-          }
-        }
-      }
-      out[idx] = hit;
-    }
-  }
-  return out;
-}
-
 /**
  * Border-aware 3x3 binary erosion: out-of-bounds and transparent neighbours are
  * clamped/ignored rather than treated as 0, so foreground masks touching the
  * image frame are never clipped.
  */
 export function erode3x3(mask, width, height, opaque = null) {
-  const out = new Uint8Array(width * height);
-  for (let y = 0; y < height; y++) {
-    const y0 = Math.max(0, y - 1);
-    const y1 = Math.min(height - 1, y + 1);
-    const row = y * width;
-    for (let x = 0; x < width; x++) {
-      const idx = row + x;
-      if (!mask[idx] || (opaque && !opaque[idx])) continue;
-      const x0 = Math.max(0, x - 1);
-      const x1 = Math.min(width - 1, x + 1);
-      let allSet = 1;
-      for (let ny = y0; ny <= y1 && allSet; ny++) {
-        const nRow = ny * width;
-        for (let nx = x0; nx <= x1; nx++) {
-          const nIdx = nRow + nx;
-          if (opaque && !opaque[nIdx]) continue;
-          if (!mask[nIdx]) {
-            allSet = 0;
-            break;
-          }
-        }
-      }
-      out[idx] = allSet;
-    }
-  }
-  return out;
+  return sharedErode3x3(mask, width, height, { restrictMask: opaque, borderMode: "ignore-masked" });
 }
 
 /**
@@ -583,40 +495,19 @@ export function erode3x3(mask, width, height, opaque = null) {
  * fused onto the image frame.
  */
 export function morphClose3x3(mask, width, height, opaque = null) {
-  const dilated = dilate3x3(mask, width, height, opaque);
-  const out = new Uint8Array(width * height);
-  for (let y = 0; y < height; y++) {
-    const onYBorder = y === 0 || y === height - 1;
-    const y0 = Math.max(0, y - 1);
-    const y1 = Math.min(height - 1, y + 1);
-    const row = y * width;
-    for (let x = 0; x < width; x++) {
-      const idx = row + x;
-      if (!dilated[idx] || (opaque && !opaque[idx])) continue;
-      if ((onYBorder || x === 0 || x === width - 1) && !mask[idx]) continue;
-      const x0 = Math.max(0, x - 1);
-      const x1 = Math.min(width - 1, x + 1);
-      let allSet = 1;
-      for (let ny = y0; ny <= y1 && allSet; ny++) {
-        const nRow = ny * width;
-        for (let nx = x0; nx <= x1; nx++) {
-          const nIdx = nRow + nx;
-          if (opaque && !opaque[nIdx]) continue;
-          if (!dilated[nIdx]) {
-            allSet = 0;
-            break;
-          }
-        }
-      }
-      out[idx] = allSet;
-    }
-  }
-  return out;
+  return sharedMorphClose3x3(mask, width, height, {
+    restrictMask: opaque,
+    borderMode: "ignore-masked",
+    preserveBorderBackground: true,
+  });
 }
 
 /** 3x3 morphological opening (erode then dilate). */
 export function morphOpen3x3(mask, width, height, opaque = null) {
-  return dilate3x3(erode3x3(mask, width, height, opaque), width, height, opaque);
+  return sharedMorphOpen3x3(mask, width, height, {
+    restrictMask: opaque,
+    borderMode: "ignore-masked",
+  });
 }
 
 /**
@@ -624,48 +515,7 @@ export function morphOpen3x3(mask, width, height, opaque = null) {
  * border or to any transparent pixel.
  */
 export function fillHoles(mask, width, height, opaque = null) {
-  const count = width * height;
-  const visited = new Uint8Array(count);
-  const queue = new Int32Array(count);
-  let head = 0;
-  let tail = 0;
-
-  const enqueue = (idx) => {
-    if (!visited[idx] && (!mask[idx] || (opaque && !opaque[idx]))) {
-      visited[idx] = 1;
-      queue[tail++] = idx;
-    }
-  };
-
-  for (let x = 0; x < width; x++) {
-    enqueue(x);
-    enqueue((height - 1) * width + x);
-  }
-  for (let y = 1; y < height - 1; y++) {
-    enqueue(y * width);
-    enqueue(y * width + (width - 1));
-  }
-  if (opaque) {
-    for (let i = 0; i < count; i++) {
-      if (!opaque[i]) enqueue(i);
-    }
-  }
-
-  while (head < tail) {
-    const idx = queue[head++];
-    const x = idx % width;
-    const y = (idx - x) / width;
-    if (x > 0) enqueue(idx - 1);
-    if (x + 1 < width) enqueue(idx + 1);
-    if (y > 0) enqueue(idx - width);
-    if (y + 1 < height) enqueue(idx + width);
-  }
-
-  const out = new Uint8Array(count);
-  for (let i = 0; i < count; i++) {
-    if (!visited[i] && (!opaque || opaque[i])) out[i] = 1;
-  }
-  return out;
+  return sharedFillHoles(mask, width, height, { validMask: opaque, seedInvalid: true });
 }
 
 /**

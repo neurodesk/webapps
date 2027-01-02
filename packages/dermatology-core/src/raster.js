@@ -7,6 +7,7 @@ import { InputTooLargeError, MAX_INPUT_BYTES } from "@neurodesk/webapp-component
 import { probeRasterImage } from "@neurodesk/webapp-components/file-io/raster-image";
 import jpeg from "jpeg-js";
 import { PNG } from "pngjs";
+import { linearToSrgb, srgbToLinear } from "./colorimetry.js";
 
 const NON_SRGB_PROFILE_RE =
   /\b(p3|display\s*p3|dci[- ]?p3|adobe\s*rgb|adobe\s*1998|prophoto|romm|rec\.?\s*2020|bt\.?\s*2020|wide\s*gamut|cmyk|linear|scrgb|aces|apple\s*rgb|colormatch|eci\s*rgb|smpte)\b/i;
@@ -45,18 +46,6 @@ function pngCrc32(view, start, end) {
     c = PNG_CRC_TABLE[(c ^ view[i]) & 0xff] ^ (c >>> 8);
   }
   return (c ^ 0xffffffff) >>> 0;
-}
-
-function linearToSrgb(linear) {
-  if (linear <= 0) return 0;
-  if (linear >= 1) return 1;
-  return linear <= 0.0031308 ? 12.92 * linear : 1.055 * Math.pow(linear, 1 / 2.4) - 0.055;
-}
-
-function srgbToLinear(u) {
-  if (u <= 0) return 0;
-  if (u >= 1) return 1;
-  return u <= 0.04045 ? u / 12.92 : Math.pow((u + 0.055) / 1.055, 2.4);
 }
 
 function readUint16BE(view, offset) {
@@ -200,7 +189,9 @@ function parseIccTags(profile) {
         const len = readUint32BE(profile, tagOffset + 8);
         const start = tagOffset + 12;
         const stop = Math.min(profile.length, start + Math.min(len, tagSize - 12));
-        tags.description = asciiSlice(profile, start, stop).replace(/\0+$/, "").trim();
+        let descEnd = stop;
+        while (descEnd > start && profile[descEnd - 1] === 0) descEnd -= 1;
+        tags.description = asciiSlice(profile, start, descEnd).trim();
       } else if (type === "mluc" && tagOffset + 28 <= profile.length) {
         const recordCount = readUint32BE(profile, tagOffset + 8);
         if (recordCount >= 1) {
@@ -244,7 +235,8 @@ function matchesPrimary(actual, expected) {
   );
 }
 
-function validateIccProfile(profile, chunkName, name) {
+/** Validate an embedded ICC color profile, accepting only genuine sRGB RGB or GRAY profiles. */
+export function validateIccProfile(profile, chunkName = "", name = "image") {
   if (profile.length < 132 || asciiSlice(profile, 36, 40) !== "acsp") {
     throw new Error(`${name}: embedded ICC profile is truncated or invalid.`);
   }
@@ -290,7 +282,8 @@ function validateIccProfile(profile, chunkName, name) {
   return label;
 }
 
-function inspectPngColorChunks(view, name) {
+/** Walk PNG chunks, verify CRCs, and validate sRGB / gAMA / cHRM / iCCP color metadata. */
+export function inspectPngColorChunks(view, name = "image") {
   let pos = 8;
   let hasSrgb = false;
   let gamma = null;
@@ -393,7 +386,8 @@ function applyGamma16ToSrgb8(data16, rgba, fileGamma) {
   }
 }
 
-function parseExifOrientation(payload) {
+/** Parse EXIF Orientation tag (1..8) from a JPEG APP1 Exif payload. */
+export function parseExifOrientation(payload) {
   if (payload.length < 14) return 1;
   const tiff = payload.subarray(6);
   const byteOrder = asciiSlice(tiff, 0, 2);
@@ -426,7 +420,8 @@ function parseExifOrientation(payload) {
   return 1;
 }
 
-function inspectJpegMetadata(view, name) {
+/** Inspect JPEG APP1 EXIF orientation and APP2 ICC_PROFILE segments. */
+export function inspectJpegMetadata(view, name = "image") {
   let pos = 2;
   let exifOrientation = 1;
   let iccExpected = 0;
@@ -490,7 +485,8 @@ function inspectJpegMetadata(view, name) {
   return { exifOrientation, iccLabel };
 }
 
-function applyExifOrientation(rgba, width, height, orientation) {
+/** Rotate/flip an RGBA buffer according to EXIF Orientation (1..8). */
+export function applyExifOrientation(rgba, width, height, orientation) {
   if (orientation <= 1 || orientation > 8) {
     return { width, height, rgba };
   }

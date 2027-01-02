@@ -1,34 +1,37 @@
 // Build, validate and expand resolved `scanner.json` run descriptors derived from
 // apps/<id>/automation.json + portable release metadata.
+// Schema constants live in scripts/lib/scanner-descriptor-schema.json so JS and Python stay in lockstep.
 // Uses only Node built-ins so both release tooling and standalone checks can import it.
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 
-export const SCANNER_DESCRIPTOR_SCHEMA_VERSION = 1;
+export const SCANNER_DESCRIPTOR_SCHEMA = JSON.parse(
+  readFileSync(new URL('./scanner-descriptor-schema.json', import.meta.url), 'utf8'),
+);
 
-const SAFE_ID = /^[a-z][a-z0-9-]*$/;
-const SAFE_FIELD = /^[a-z][a-zA-Z0-9_-]*$/;
-const SAFE_REL_PATH = /^(?![/\\])(?!.*(?:^|\/)\.\.(?:\/|$))[A-Za-z0-9._/-]+$/;
+export const SCANNER_DESCRIPTOR_SCHEMA_VERSION = SCANNER_DESCRIPTOR_SCHEMA.schemaVersion;
+
+const SAFE_ID = new RegExp(SCANNER_DESCRIPTOR_SCHEMA.patterns.safeId);
+const SAFE_FIELD = new RegExp(SCANNER_DESCRIPTOR_SCHEMA.patterns.safeField);
+const VERSION_RE = new RegExp(SCANNER_DESCRIPTOR_SCHEMA.patterns.version);
+const SAFE_REL_PATH = new RegExp(SCANNER_DESCRIPTOR_SCHEMA.patterns.safeRelPath);
 const PLACEHOLDER_RE = /\{([^{}]+)\}/g;
-const VALID_PLACEHOLDER = /^(?:input:[a-z][a-zA-Z0-9_-]*|output_dir|output_file|report|opt:[a-z][a-zA-Z0-9_-]*|threads)$/;
-const VALID_ENCODINGS = new Set(['intensity-image', 'label-map', 'quantitative-map', 'dwi-4d', 'qc-report']);
-const VALID_GRID_MODES = new Set(['source-slices', 'nifti-grid', 'none']);
-const VALID_GRID_CHECKS = new Set(['exact-input', 'none']);
-const VALID_LAYOUTS = new Set(['single-top-dir', 'flat']);
-const VALID_CAPABILITIES = new Set([
-  'input.3d-nifti',
-  'input.4d-dwi',
-  'input.bval',
-  'input.bvec',
-  'input.json-sidecar',
-  'output.nifti-grid',
-  'output.qc-report',
-]);
+const VALID_PLACEHOLDER = new RegExp(SCANNER_DESCRIPTOR_SCHEMA.patterns.validPlaceholder);
+const REPORT_FLAG_RE = new RegExp(SCANNER_DESCRIPTOR_SCHEMA.patterns.reportFlag);
+const ALLOWED_TOP_LEVEL_KEYS = new Set(SCANNER_DESCRIPTOR_SCHEMA.allowedTopLevelKeys);
+const VALID_TARGETS = new Set(SCANNER_DESCRIPTOR_SCHEMA.targets);
+const VALID_LAYOUTS = new Set(SCANNER_DESCRIPTOR_SCHEMA.archiveLayouts);
+const VALID_OPTION_TYPES = new Set(SCANNER_DESCRIPTOR_SCHEMA.optionTypes);
+const VALID_ENCODINGS = new Set(SCANNER_DESCRIPTOR_SCHEMA.encodings);
+const VALID_GRID_MODES = new Set(SCANNER_DESCRIPTOR_SCHEMA.gridModes);
+const VALID_GRID_CHECKS = new Set(SCANNER_DESCRIPTOR_SCHEMA.gridChecks);
+const VALID_CAPABILITIES = new Set(SCANNER_DESCRIPTOR_SCHEMA.capabilities);
+const DEFAULTS = SCANNER_DESCRIPTOR_SCHEMA.defaults;
 
 function assertSafeArgToken(token, where, inputRoles, optionNames) {
   if (typeof token !== 'string' || !token.length) {
     throw new Error(`${where}: argv token must be a non-empty string`);
   }
-  // Check for unbalanced braces or disallowed placeholder names.
   let stripped = token;
   for (const match of token.matchAll(PLACEHOLDER_RE)) {
     const key = match[1];
@@ -49,12 +52,6 @@ function assertSafeArgToken(token, where, inputRoles, optionNames) {
   }
 }
 
-const ALLOWED_TOP_LEVEL_KEYS = new Set([
-  'schemaVersion', 'app', 'operation', 'version', 'target', 'executable',
-  'archiveLayout', 'displayName', 'description', 'notices', 'selfCheck',
-  'invocation', 'inputs', 'options', 'outputs',
-]);
-
 export function validateScannerDescriptor(descriptor) {
   if (!descriptor || typeof descriptor !== 'object' || Array.isArray(descriptor)) {
     throw new Error('scanner.json: must be a JSON object');
@@ -68,8 +65,8 @@ export function validateScannerDescriptor(descriptor) {
     throw new Error(`scanner.json: unsupported schemaVersion ${descriptor.schemaVersion}`);
   }
   if (!SAFE_ID.test(descriptor.app || '')) throw new Error(`scanner.json: invalid app id ${descriptor.app}`);
-  if (!/^\d+\.\d+\.\d+$/.test(descriptor.version || '')) throw new Error(`scanner.json: invalid version ${descriptor.version}`);
-  if (!['linux-x64', 'windows-x64', 'macos-arm64'].includes(descriptor.target)) {
+  if (!VERSION_RE.test(descriptor.version || '')) throw new Error(`scanner.json: invalid version ${descriptor.version}`);
+  if (!VALID_TARGETS.has(descriptor.target)) {
     throw new Error(`scanner.json: unsupported target ${descriptor.target}`);
   }
   if (!SAFE_REL_PATH.test(descriptor.executable || '') || descriptor.executable.includes('\\')) {
@@ -114,7 +111,7 @@ export function validateScannerDescriptor(descriptor) {
     if (!SAFE_FIELD.test(opt?.name || '')) throw new Error(`scanner.json: invalid option name ${opt?.name}`);
     if (optionNames.has(opt.name)) throw new Error(`scanner.json: duplicate option ${opt.name}`);
     optionNames.add(opt.name);
-    if (!['string', 'number', 'integer', 'boolean'].includes(opt.type)) {
+    if (!VALID_OPTION_TYPES.has(opt.type)) {
       throw new Error(`scanner.json: option ${opt.name} has unsupported type ${opt.type}`);
     }
   }
@@ -123,6 +120,7 @@ export function validateScannerDescriptor(descriptor) {
     throw new Error('scanner.json: outputs must be non-empty');
   }
   const outputRoles = new Set();
+  const maxSeriesLen = SCANNER_DESCRIPTOR_SCHEMA.maxSeriesDescriptionLength;
   for (const out of descriptor.outputs) {
     if (!SAFE_FIELD.test(out?.role || '')) throw new Error(`scanner.json: invalid output role ${out?.role}`);
     if (outputRoles.has(out.role)) throw new Error(`scanner.json: duplicate output role ${out.role}`);
@@ -130,8 +128,8 @@ export function validateScannerDescriptor(descriptor) {
     if (!VALID_ENCODINGS.has(out.encoding)) throw new Error(`scanner.json: invalid output encoding ${out.encoding}`);
     if (!VALID_GRID_MODES.has(out.gridMode)) throw new Error(`scanner.json: invalid gridMode ${out.gridMode}`);
     if (!VALID_GRID_CHECKS.has(out.gridCheck)) throw new Error(`scanner.json: invalid gridCheck ${out.gridCheck}`);
-    if (typeof out.seriesDescription !== 'string' || !out.seriesDescription.trim() || out.seriesDescription.length > 64) {
-      throw new Error(`scanner.json: output ${out.role} requires seriesDescription (1..64 chars)`);
+    if (typeof out.seriesDescription !== 'string' || !out.seriesDescription.trim() || out.seriesDescription.length > maxSeriesLen) {
+      throw new Error(`scanner.json: output ${out.role} requires seriesDescription (1..${maxSeriesLen} chars)`);
     }
     if (typeof out.derivationDescription !== 'string' || !out.derivationDescription.trim()) {
       throw new Error(`scanner.json: output ${out.role} requires derivationDescription`);
@@ -170,13 +168,14 @@ export function validateScannerDescriptor(descriptor) {
       }
     }
   }
-  if (!Number.isSafeInteger(inv.timeoutSecs) || inv.timeoutSecs <= 0 || inv.timeoutSecs > 86400) {
-    throw new Error('scanner.json: invocation.timeoutSecs must be in 1..86400');
+  const maxTimeout = SCANNER_DESCRIPTOR_SCHEMA.maxTimeoutSecs;
+  if (!Number.isSafeInteger(inv.timeoutSecs) || inv.timeoutSecs <= 0 || inv.timeoutSecs > maxTimeout) {
+    throw new Error(`scanner.json: invocation.timeoutSecs must be in 1..${maxTimeout}`);
   }
   if (!Array.isArray(inv.capabilities) || !inv.capabilities.every((cap) => VALID_CAPABILITIES.has(cap))) {
     throw new Error('scanner.json: invalid invocation.capabilities');
   }
-  if (typeof inv.reportFlag !== 'string' || !/^--[a-z][a-z0-9-]*$/.test(inv.reportFlag)) {
+  if (typeof inv.reportFlag !== 'string' || !REPORT_FLAG_RE.test(inv.reportFlag)) {
     throw new Error('scanner.json: invalid invocation.reportFlag');
   }
   return descriptor;
@@ -204,8 +203,8 @@ export function buildScannerDescriptor({
   version,
   target,
   executable,
-  archiveLayout = 'single-top-dir',
-  notices = ['LICENSE', 'NOTICE'],
+  archiveLayout = DEFAULTS.archiveLayout,
+  notices = [...DEFAULTS.notices],
 }) {
   const resolved = resolveScannerOperation(contract);
   if (!resolved) {
@@ -223,12 +222,12 @@ export function buildScannerDescriptor({
     return {
       role: entry.role,
       kind,
-      required: entry.required ?? true,
+      required: entry.required ?? DEFAULTS.required,
       type: inputType,
       formats: def.formats ?? ['nifti'],
       description: def.description,
-      allowEnhancedMr: entry.allowEnhancedMr ?? true,
-      minContrasts: entry.minContrasts ?? 1,
+      allowEnhancedMr: entry.allowEnhancedMr ?? DEFAULTS.allowEnhancedMr,
+      minContrasts: entry.minContrasts ?? DEFAULTS.minContrasts,
       ...(entry.modalityHint ? { modalityHint: entry.modalityHint } : {}),
     };
   });
@@ -263,12 +262,12 @@ export function buildScannerDescriptor({
       ...(out.imageType ? { imageType: out.imageType } : {}),
       derivationDescription: out.derivationDescription,
       ...(out.ucumUnit ? { ucumUnit: out.ucumUnit } : {}),
-      gridMode: out.gridMode ?? 'source-slices',
-      gridCheck: out.gridCheck ?? 'exact-input',
-      minInBoundsPercent: out.minInBoundsPercent ?? 50,
-      requireNonzeroVoxels: out.requireNonzeroVoxels ?? true,
-      allowEmptyMask: out.allowEmptyMask ?? false,
-      required: out.required ?? true,
+      gridMode: out.gridMode ?? DEFAULTS.gridMode,
+      gridCheck: out.gridCheck ?? DEFAULTS.gridCheck,
+      minInBoundsPercent: out.minInBoundsPercent ?? DEFAULTS.minInBoundsPercent,
+      requireNonzeroVoxels: out.requireNonzeroVoxels ?? DEFAULTS.requireNonzeroVoxels,
+      allowEmptyMask: out.allowEmptyMask ?? DEFAULTS.allowEmptyMask,
+      required: out.required ?? DEFAULTS.required,
     };
   });
 
@@ -291,9 +290,9 @@ export function buildScannerDescriptor({
       args: [...s.invocation.args],
       ...(s.invocation.optionalArgs ? { optionalArgs: s.invocation.optionalArgs } : {}),
       ...(s.invocation.optionArgs ? { optionArgs: s.invocation.optionArgs } : {}),
-      timeoutSecs: s.invocation.timeoutSecs ?? 1800,
-      capabilities: s.invocation.capabilities ?? ['input.3d-nifti'],
-      reportFlag: s.invocation.reportFlag ?? '--report',
+      timeoutSecs: s.invocation.timeoutSecs ?? DEFAULTS.timeoutSecs,
+      capabilities: s.invocation.capabilities ?? [...DEFAULTS.capabilities],
+      reportFlag: s.invocation.reportFlag ?? DEFAULTS.reportFlag,
     },
     inputs,
     options,

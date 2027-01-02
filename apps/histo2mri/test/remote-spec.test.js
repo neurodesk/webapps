@@ -144,11 +144,13 @@ test("progress follows histo2mri's console lines and never needs state", () => {
 });
 
 test("the container pin agrees with the Rust server, the registry and the protocol document", () => {
+  const shared = JSON.parse(readText("apps/histo2mri/src/remote-spec.json"));
+  assert.equal(shared.image, HISTO2MRI_IMAGE);
+  assert.equal(shared.version, HISTO2MRI_VERSION);
+  assert.deepEqual(shared.steps, HISTO2MRI_STEPS);
   const rust = readText("exes/compute-server/src/tools/histo2mri/mod.rs");
-  assert.equal(rust.match(/pub const IMAGE: &str =\s*"([^"]+)"/)[1], HISTO2MRI_IMAGE);
-  assert.equal(rust.match(/pub const VERSION: &str = "([^"]+)"/)[1], HISTO2MRI_VERSION);
-  const steps = [...rust.slice(rust.indexOf("pub const STEPS")).matchAll(/^\s+"([^"]+)",$/gm)].slice(0, 19).map((m) => m[1]);
-  assert.deepEqual(steps, HISTO2MRI_STEPS);
+  assert.ok(rust.includes('include!(concat!(env!("OUT_DIR"), "/histo2mri_spec.rs"));'));
+  assert.ok(rust.includes("remote-spec.json"));
   const entry = JSON.parse(readText("registry/neurocontainers.json")).containers.histo2mri;
   assert.equal(entry.image, HISTO2MRI_IMAGE);
   assert.equal(entry.version, HISTO2MRI_VERSION);

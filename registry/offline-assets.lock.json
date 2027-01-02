@@ -14754,6 +14754,17 @@
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f10b201f346a87fdd76ec91b4976e128fc8add7a/glmsingle/ds000102-flanker-slab/sub-01_task-flanker_run-2_bold.nii.gz",
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f10b201f346a87fdd76ec91b4976e128fc8add7a/glmsingle/ds000102-flanker-slab/sub-01_task-flanker_run-1_events.tsv",
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f10b201f346a87fdd76ec91b4976e128fc8add7a/glmsingle/ds000102-flanker-slab/sub-01_task-flanker_run-2_events.tsv"
+    ],
+    "dicom-validator": [
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/dicomview/xa60-multiseries-dicom/s02_scout_0001.dcm",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/dicomview/xa60-multiseries-dicom/s05_t1w_0001.dcm",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/dicomview/xa60-multiseries-dicom/s09_fmap_ap_0001.dcm",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/dicomview/xa60-multiseries-dicom/s10_fmap_pa_0001.dcm",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/dicomview/xa60-multiseries-dicom/s12_bold_0001.dcm",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/dicomview/xa60-multiseries-dicom/s12_bold_0002.dcm",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/dicomview/xa60-multiseries-dicom/README.md",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/dicomview/xa60-multiseries-dicom/LICENSE",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/dicomview/xa60-multiseries-dicom/NOTICE.txt"
     ]
   }
 }

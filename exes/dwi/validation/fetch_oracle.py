@@ -18,78 +18,36 @@ test variables as NAME=VALUE lines (for "$GITHUB_ENV"):
 Progress goes to stderr. Needs Python 3.10+ and no other packages.
 """
 
-import gzip
-import hashlib
 import json
 import os
-import shutil
+from pathlib import Path
 import sys
-import time
-import urllib.request
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-MANIFEST = os.path.join(HERE, "oracle.manifest.json")
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[2]
+sys.path.insert(0, str(ROOT / "scripts/lib"))
+import fetch_hf_manifest
 
-
-def log(message):
-    print(message, file=sys.stderr, flush=True)
-
-
-def sha256(path):
-    h = hashlib.sha256()
-    with open(path, "rb") as f:
-        for block in iter(lambda: f.read(1 << 22), b""):
-            h.update(block)
-    return h.hexdigest()
-
-
-def verified(path, entry):
-    return (
-        os.path.isfile(path)
-        and os.path.getsize(path) == entry["bytes"]
-        and sha256(path) == entry["sha256"]
-    )
+MANIFEST = HERE / "oracle.manifest.json"
+log = fetch_hf_manifest.stderr_log
+sha256 = fetch_hf_manifest.sha256_file
+verified = fetch_hf_manifest.is_verified
 
 
 def download(url, path, entry):
-    if verified(path, entry):
+    if not fetch_hf_manifest.download_verified(url, path, entry, attempts=5, log=log):
         log(f"  cached, sha256 matches: {path}")
-        return
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    for attempt in range(1, 6):
-        try:
-            with (
-                urllib.request.urlopen(url, timeout=120) as r,
-                open(path + ".part", "wb") as f,
-            ):
-                shutil.copyfileobj(r, f, 1 << 22)
-            os.replace(path + ".part", path)
-            break
-        except OSError as e:
-            if attempt == 5:
-                raise
-            log(f"  retrying ({e})")
-            time.sleep(5 * attempt)
-    if not verified(path, entry):
-        sys.exit(f"{url}: size or sha256 does not match the manifest")
 
 
 def gunzip(src, entry, dest):
-    out = os.path.join(dest, entry["path"])
-    if not verified(out, entry):
-        with gzip.open(src) as g, open(out + ".part", "wb") as f:
-            shutil.copyfileobj(g, f, 1 << 22)
-        os.replace(out + ".part", out)
-        if not verified(out, entry):
-            sys.exit(f"{out}: gunzipped size or sha256 does not match the manifest")
+    fetch_hf_manifest.gunzip_verified(src, os.path.join(dest, entry["path"]), entry)
 
 
 def main(dest):
-    with open(MANIFEST) as f:
-        m = json.load(f)
+    m = json.loads(MANIFEST.read_text(encoding="utf-8"))
     dest = os.path.abspath(dest)
     for e in m["files"]:
-        url = f"https://huggingface.co/datasets/{m['repository']}/resolve/{e['revision']}/{e['path']}"
+        url = fetch_hf_manifest.hf_resolve_url(m["repository"], e["revision"], e["path"])
         local = os.path.join(dest, e["path"])
         log(f"{e['path']} ({e['bytes'] / 1e6:.1f} MB)")
         download(url, local, e)

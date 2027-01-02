@@ -1,4 +1,5 @@
 // Canvas layer builders and HTML report renderer for Dermoscope ABCD.
+import { buildTable } from "@neurodesk/dermatology-core/display";
 import { DERMOSCOPIC_COLORS } from "@neurodesk/dermoscope/core/color";
 
 /** Build RGBA pixels showing the lesion mask tint and crisp contour boundary. */
@@ -116,36 +117,7 @@ export function drawMorphometryGuides(ctx, run, view, ratio, tokens) {
 }
 
 function makeTable(doc, caption, header, rows, { numeric = [] } = {}) {
-  const wrapper = doc.createElement("div");
-  wrapper.className = "nd-table-scroll";
-  const table = doc.createElement("table");
-  table.className = "nd-data-table";
-  const cap = doc.createElement("caption");
-  cap.textContent = caption;
-  const thead = doc.createElement("thead");
-  const headRow = doc.createElement("tr");
-  for (const label of header) {
-    const th = doc.createElement("th");
-    th.scope = "col";
-    th.textContent = label;
-    headRow.append(th);
-  }
-  thead.append(headRow);
-  const tbody = doc.createElement("tbody");
-  for (const { cells, flag } of rows) {
-    const tr = doc.createElement("tr");
-    if (flag) tr.dataset.flag = flag;
-    cells.forEach((text, index) => {
-      const td = doc.createElement("td");
-      if (numeric.includes(index)) td.className = "nd-numeric";
-      td.textContent = text;
-      tr.append(td);
-    });
-    tbody.append(tr);
-  }
-  table.append(cap, thead, tbody);
-  wrapper.append(table);
-  return wrapper;
+  return buildTable(caption, header, rows, { doc, numericCols: numeric });
 }
 
 /** Build an SVG polar diagram of the 8 border-sector weighted Lab radial contrast values. */
