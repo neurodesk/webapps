@@ -169,6 +169,24 @@ export async function writeAtomically(
   }
 }
 
+function trimEndDotsAndSpace(value) {
+  let end = value.length;
+  while (end > 0 && (value[end - 1] === '.' || /\s/.test(value[end - 1]))) end -= 1;
+  return end === value.length ? value : value.slice(0, end);
+}
+
+function trimEdgeStemChars(value) {
+  let start = 0;
+  while (start < value.length && (value[start] === '.' || value[start] === '_' || /\s/.test(value[start]))) {
+    start += 1;
+  }
+  let end = value.length;
+  while (end > start && (value[end - 1] === '.' || /\s/.test(value[end - 1]))) {
+    end -= 1;
+  }
+  return value.slice(start, end);
+}
+
 /**
  * Sanitizes an input filename or identifier into a portable single-segment output filename
  * stem safe across Linux, macOS, and Windows filesystems.
@@ -181,28 +199,29 @@ export function safeOutputStem(fileName, stripRegex, fallback = 'output', maxLen
     const code = stripped.charCodeAt(i);
     asciiSafe += code < 0x20 || code === 0x7f ? '_' : stripped[i];
   }
-  let cleaned = asciiSafe
-    .replace(/[<>:"/\\|?*]+/g, '_')
-    .replace(/_+/g, '_')
-    .replace(/^[.\s_]+|[.\s]+$/g, '');
+  let cleaned = trimEdgeStemChars(
+    asciiSafe
+      .replace(/[<>:"/\\|?*]+/g, '_')
+      .replace(/_+/g, '_'),
+  );
   if (cleaned.length > maxLength) {
-    cleaned = cleaned.slice(0, maxLength).replace(/[.\s]+$/g, '');
+    cleaned = trimEndDotsAndSpace(cleaned.slice(0, maxLength));
   }
   if (!cleaned) return fallback;
   const firstDot = cleaned.indexOf('.');
   const baseRaw = firstDot === -1 ? cleaned : cleaned.slice(0, firstDot);
-  const baseTrimmed = baseRaw.replace(/\s+$/g, '');
+  const baseTrimmed = baseRaw.trimEnd();
   if (WINDOWS_RESERVED_NAME.test(baseTrimmed)) {
     const rest = firstDot === -1 ? '' : cleaned.slice(firstDot);
     cleaned = `${baseTrimmed}_out${rest}`;
   }
   if (cleaned.length > maxLength) {
-    cleaned = cleaned.slice(0, maxLength).replace(/[.\s]+$/g, '');
+    cleaned = trimEndDotsAndSpace(cleaned.slice(0, maxLength));
   }
   const postDot = cleaned.indexOf('.');
-  const postBase = (postDot === -1 ? cleaned : cleaned.slice(0, postDot)).replace(/\s+$/g, '');
+  const postBase = (postDot === -1 ? cleaned : cleaned.slice(0, postDot)).trimEnd();
   if (!cleaned || WINDOWS_RESERVED_NAME.test(postBase)) {
-    const safePrefix = `_${baseTrimmed || fallback}`.slice(0, Math.max(1, maxLength)).replace(/[.\s]+$/g, '');
+    const safePrefix = trimEndDotsAndSpace(`_${baseTrimmed || fallback}`.slice(0, Math.max(1, maxLength)));
     cleaned = safePrefix || '_';
   }
   return cleaned;

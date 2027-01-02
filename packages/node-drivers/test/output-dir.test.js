@@ -476,6 +476,8 @@ test('assertNewOutput, writeAtomically, safeOutputStem, and readBoundedInputFile
   assert.equal(safeOutputStem('CON.gb', /\.gb$/i, 'fallback'), 'CON_out');
   assert.equal(safeOutputStem('...vcf', /\.vcf$/i, 'fallback'), 'fallback');
   assert.equal(safeOutputStem('aux.r1.fastq', /\.fastq$/i, 'fallback'), 'aux_out.r1');
+  assert.equal(safeOutputStem(`${'\t'.repeat(20_000)}sample${' .'.repeat(20_000)}`, null, 'fallback'), 'sample');
+  assert.equal(safeOutputStem(`sample${' '.repeat(20_000)}.txt`, null, 'fallback', 10), 'sample');
 
   const inputFile = join(existing, 'file.bin');
   const readRes = await readBoundedInputFile(inputFile, { maxBytes: 100 });
