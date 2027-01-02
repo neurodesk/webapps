@@ -1523,7 +1523,7 @@ test("the easter egg's input table holds every file its job reads", async () => 
   // The job's commands. A new one needs its inputs in EASTER_EGG_INPUTS before this list changes.
   const steps = ci.jobs[EASTER_EGG_JOB].steps;
   const actions = steps.map(step => step.uses).filter(uses => uses?.startsWith('./'));
-  assert.deepEqual(actions, ['./.github/actions/setup-playwright']);
+  assert.deepEqual(actions, ['./.github/actions/restore-pnpm-store', './.github/actions/setup-playwright']);
   for (const action of [...actions, './.github/actions/setup-apt']) {
     assert.ok(EASTER_EGG_INPUTS.includes(action.slice(2) + '/'), action);
   }

@@ -623,7 +623,8 @@ test('the gate answers drafts, dispatches and calls from native.yml without a ch
   const checkout = rest.find((step) => step.uses?.startsWith('actions/checkout@'));
   assert.equal(checkout.with['fetch-depth'], 0);
   assert.equal(checkout.with['persist-credentials'], false);
-  for (const step of rest) if (step.uses) assert.match(step.uses, /^[\w-]+\/[\w-]+@[0-9a-f]{40}$/);
+  // The one local action pins its own external action (test/workflow-action-runtimes.test.mjs).
+  for (const step of rest) if (step.uses && step.uses !== './.github/actions/restore-pnpm-store') assert.match(step.uses, /^[\w-]+\/[\w-]+@[0-9a-f]{40}$/);
   const decideStep = rest.find((step) => step.id === 'decide');
   assert.match(decideStep.run, /node scripts\/workflow-gate\.mjs --workflow "\$WORKFLOW" --base "\$BASE_SHA" --head "\$HEAD_SHA"/);
   assert.match(decideStep.run, /"\$EVENT_NAME" = schedule \]; then\n\s+node scripts\/workflow-gate\.mjs --workflow "\$WORKFLOW" --sweep --head "\$HEAD_SHA"/);
