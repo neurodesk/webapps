@@ -1,3 +1,3 @@
-import { omopBrowserConfig } from '../../test-utils/omop-workflow.mjs';
+import { appPreviewPlaywrightConfig } from '../../test-utils/playwright-vite-preview.mjs';
 
-export default omopBrowserConfig('omop-phenotype-eval', 4884);
+export default appPreviewPlaywrightConfig('omop-phenotype-eval', 4884);

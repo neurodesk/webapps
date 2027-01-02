@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import YAML from 'yaml';
+import { testTempDirSync } from '../test-utils/temp-dir.mjs';
 
 const REPO_ROOT = fileURLToPath(new URL('../', import.meta.url));
 const REPAIR_SCRIPT = join(REPO_ROOT, '.github/actions/setup-apt/repair-ubuntu-sources.sh');
@@ -18,8 +18,7 @@ function makeFakeRoot(t, {
   keyring = true,
   chromeLists = false,
 } = {}) {
-  const root = mkdtempSync(join(tmpdir(), 'setup-apt-test-'));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const root = testTempDirSync(t, 'setup-apt-test-');
   mkdirSync(join(root, 'etc/apt/sources.list.d'), { recursive: true });
   mkdirSync(join(root, 'etc/apt/apt.conf.d'), { recursive: true });
   mkdirSync(join(root, 'usr/share/keyrings'), { recursive: true });

@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
 import { stageN4Runtime } from '../scripts/stage-nesvor-runtime.mjs';
+import { testTempDir } from '../test-utils/temp-dir.mjs';
 
 function makeRecord(file, content) {
   const bytes = Buffer.from(content);
@@ -25,8 +25,7 @@ function makeManifest(records) {
 }
 
 async function makeTempDirs(t) {
-  const scratch = await mkdtemp(join(tmpdir(), 'stage-nesvor-runtime-'));
-  t.after(() => rm(scratch, { recursive: true, force: true }));
+  const scratch = await testTempDir(t, 'stage-nesvor-runtime-');
   return {
     scratch,
     outputDir: join(scratch, 'public/n4'),

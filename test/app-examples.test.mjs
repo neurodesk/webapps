@@ -1,7 +1,6 @@
 import uploadOnly from '../registry/upload-only.json' with { type: 'json' };
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
 import { exampleMenuOrder } from '../packages/components/src/elements/example-order.js';
@@ -13,6 +12,7 @@ import { penguinResults, studyResults } from '../test-utils/public-tables.mjs';
 import { loadAppsRegistry, repoRoot } from '../scripts/lib/apps-registry.mjs';
 import { loadAppExamples, exampleAssets } from '../scripts/lib/app-examples.mjs';
 import { modelManifestAssets } from '../scripts/lib/model-assets.mjs';
+import { testTempDir } from '../test-utils/temp-dir.mjs';
 
 const example = {
   id: 't1', label: 'T1-weighted head MRI',
@@ -22,8 +22,7 @@ const example = {
 };
 
 test('new apps cannot omit examples or browser coverage', async t => {
-  const root = await mkdtemp(join(tmpdir(), 'app-examples-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  const root = await testTempDir(t, 'app-examples-');
   const app = { id: 'future-app', ci: { browser_test: true } };
   await mkdir(join(root, 'apps/future-app'), { recursive: true });
   const path = join(root, 'apps/future-app/examples.json');
@@ -48,8 +47,7 @@ test('new apps cannot omit examples or browser coverage', async t => {
 });
 
 test('rotations name concrete cases and declare their first complete bundle', async t => {
-  const root = await mkdtemp(join(tmpdir(), 'example-rotation-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  const root = await testTempDir(t, 'example-rotation-');
   const app = { id: 'future-app', ci: { browser_test: true } };
   await mkdir(join(root, 'apps/future-app'), { recursive: true });
   const path = join(root, 'apps/future-app/examples.json');
@@ -101,8 +99,7 @@ test('every model manifest asset is available in the locked offline inventory', 
 
 
 test('existing apps cannot omit examples through a legacy exemption', async t => {
-  const root = await mkdtemp(join(tmpdir(), 'app-examples-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  const root = await testTempDir(t, 'app-examples-');
   await assert.rejects(loadAppExamples({ id: 'musclemap', ci: { browser_test: true } }, root), /provide examples.json/);
 });
 
@@ -284,8 +281,7 @@ test('publisher examples stay out of disconnected pickers and have two integrity
 });
 
 test('direct publisher files pin their licence, original bytes and input role', async t => {
-  const root = await mkdtemp(join(tmpdir(), 'direct-examples-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  const root = await testTempDir(t, 'direct-examples-');
   for (const id of ['nesvor']) {
     const app = { id, ci: { browser_test: true } };
     const [item] = await loadAppExamples(app);
@@ -400,8 +396,7 @@ test('menus cannot include simulations and upload-only fixtures stay out of publ
 });
 
 test('an upload-only app still requires its manifest, CI coverage and removal of stale exceptions', async t => {
-  const root = await mkdtemp(join(tmpdir(), 'upload-only-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  const root = await testTempDir(t, 'upload-only-');
   // Verify empty manifest rejection when no upload-only exception applies.
   const regularApp = { id: 'plasmid-verify', ci: { browser_test: true } };
   const regularDir = join(root, 'apps', regularApp.id);

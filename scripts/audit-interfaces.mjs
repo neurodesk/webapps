@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { chromium, expect } from '@playwright/test';
+import { expect } from '@playwright/test';
 import { loadAppsRegistry, repoRoot } from './lib/apps-registry.mjs';
+import { launchChromium } from '../test-utils/browser-launch.mjs';
 import { verifyUploadPicker } from '../test-utils/upload-only.mjs';
 import { exampleMenuOrder } from '../packages/components/src/elements/example-order.js';
 import { loadAppExamples } from './lib/app-examples.mjs';
@@ -21,7 +22,7 @@ if (cacheDirectory) console.log(`Example source: checksum-verified-cache (${cach
 const deadlineMs = Number(process.env.AUDIT_DEADLINE_MS ?? 420_000);
 const cacheFiles = new Map();
 const site = await serveSite(join(repoRoot, 'dist'), { files: cacheFiles });
-const browser = await chromium.launch({ args: ['--enable-webgl', '--use-gl=angle', '--use-angle=swiftshader'] });
+const browser = await launchChromium({ webgl: true });
 const output = process.env.INTERFACE_ARTIFACTS;
 if (output) await mkdir(output, { recursive: true });
 const results = [];
@@ -103,14 +104,10 @@ try {
         expect(response.status()).toBe(200);
         await expect(page.locator('.nd-app-bar:visible').first()).toBeVisible();
         // The workspace is the first screen: no start page, landing overlay or welcome modal.
-        const startScreens = await page.locator('.start-page:visible, #startPage:visible, #landingPage:visible, #welcomeLater:visible').count();
+        const startScreens = await page.locator('.start-page:visible, #startPage:visible, #landingPage:visible, #enterAppButton:visible, #landingLaunch:visible, #welcomeLater:visible').count();
         if (startScreens) result.failures.push('A start page or welcome modal covers the workspace; open straight into the workflow and move its copy to About');
-        const enter = page.locator('#enterAppButton:visible, #landingLaunch:visible').first();
-        if (await enter.count()) await enter.click();
         const workspace = page.getByRole('link', { name: 'Open Workspace', exact: true });
         if (await workspace.isVisible()) await workspace.click();
-        const welcome = page.locator('#welcomeLater');
-        if (await welcome.isVisible()) await welcome.click();
         // Allow the shell observer and disclosure transitions to settle after entry.
         await page.waitForTimeout(300);
         const bar = page.locator('.nd-app-bar:visible');

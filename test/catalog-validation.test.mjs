@@ -1,19 +1,18 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
 import { stubCommand } from '../test-utils/stub-command.mjs';
+import { testTempDir } from '../test-utils/temp-dir.mjs';
 
 const workflow = parse(await readFile(new URL('../.github/workflows/catalog-validation.yml', import.meta.url), 'utf8'));
 const validator = fileURLToPath(new URL('../scripts/validate-catalog-commit.sh', import.meta.url));
 
 async function fixture(t) {
-  const root = await mkdtemp(join(tmpdir(), 'catalog-validation-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  const root = await testTempDir(t, 'catalog-validation-');
   const cwd = join(root, 'work');
   const remote = join(root, 'webapps.git');
   await mkdir(join(cwd, 'registry'), { recursive: true });

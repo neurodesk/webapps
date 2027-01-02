@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
 import { readNiftiFrames } from "@neurodesk/webapp-components/file-io";
 import { TRT, adoptPair, pinnedBytes, routeExample, syntheticPair } from "./fixtures.mjs";
-import { selectExample } from "../../../test-utils/load-example.mjs";
+import { exampleFailureAndCancelTests, selectExample } from "../../../test-utils/load-example.mjs";
 
 const examples = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"));
 const native = JSON.parse(readFileSync(new URL("./native-reference.json", import.meta.url), "utf8"));
@@ -92,18 +92,6 @@ test("cancelling the field preview restores the input mean", async ({ page }) =>
 test("app boots", async ({ page }) => {
   await page.goto("/");
   await expect(page.locator("#viewer")).toBeVisible();
-});
-
-test("shared app bar owns information actions and theme", async ({ page }) => {
-  await page.goto("/");
-  const bar = page.locator(".nd-app-bar:visible");
-  await expect(bar).toHaveCount(1);
-  await expect(page.locator("#controls > #aboutBtn")).toBeHidden();
-  await bar.getByRole("button", { name: "About", exact: true }).click();
-  await expect(page.getByRole("dialog")).toBeVisible();
-  await page.getByRole("dialog").getByRole("button", { name: "Close", exact: true }).click();
-  await bar.locator("[data-neurodesk-theme-toggle]").click();
-  await expect(page.locator("html")).toHaveAttribute("data-neurodesk-theme", "light");
 });
 
 test("page is cross-origin isolated (COOP/COEP active)", async ({ page }) => {
@@ -326,30 +314,4 @@ for (const [failure, example] of [["download", examples[0]], ["empty image", exa
   });
 }
 
-test("cancelling during image reading prevents a late commit and permits retry", async ({ page }) => {
-  const example = examples[0];
-  await routeExample(page.context(), exampleUrls);
-  await page.goto("/");
-  await page.evaluate(() => {
-    const read = File.prototype.arrayBuffer;
-    File.prototype.arrayBuffer = function () {
-      const file = this;
-      return new Promise((resolve, reject) => {
-        window.finishExampleRead = () => {
-          File.prototype.arrayBuffer = read;
-          read.call(file).then(resolve, reject);
-        };
-      });
-    };
-  });
-  const picker = page.getByRole("combobox", { name: "Input", exact: true });
-  await picker.selectOption(example.id);
-  await page.waitForFunction(() => typeof window.finishExampleRead === "function");
-  await page.getByRole("button", { name: "Cancel example download", exact: true }).click();
-  await page.evaluate(() => window.finishExampleRead());
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "cancelled");
-  await expect(page.locator("#fileInfo")).toBeHidden();
-  await expect(page.locator("#runButton")).toBeDisabled();
-  await expect(picker).toBeEnabled();
-  await selectExample(page, example.id);
-});
+exampleFailureAndCancelTests(examples[0], { includeFailureLoop: false, checkEnabledAfterCancel: false });

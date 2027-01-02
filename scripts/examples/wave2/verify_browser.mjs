@@ -165,12 +165,8 @@ async function verifyBundle(browser, origin, bundleDir) {
 
   try {
     await page.goto(`${origin}/${appId}/`, { waitUntil: 'domcontentloaded', timeout: 45000 });
-    const enter = page.locator('#enterAppButton:visible, #landingLaunch:visible').first();
-    if (await enter.count()) await enter.click().catch(() => {});
     const workspace = page.getByRole('link', { name: 'Open Workspace', exact: true });
     if (await workspace.isVisible().catch(() => false)) await workspace.click().catch(() => {});
-    const welcome = page.locator('#welcomeLater');
-    if (await welcome.isVisible().catch(() => false)) await welcome.click().catch(() => {});
 
     const selector = page.getByRole('combobox', { name: 'Input', exact: true });
     const hasSelector = await selector.isVisible({ timeout: 10000 }).catch(() => false);

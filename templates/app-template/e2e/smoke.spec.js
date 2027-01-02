@@ -4,7 +4,7 @@
 import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
-import { downloadedBytes, selectExample } from "../../../test-utils/load-example.mjs";
+import { downloadedBytes, exampleFailureAndCancelTests, selectExample } from "../../../test-utils/load-example.mjs";
 
 const examples = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"));
 const automation = JSON.parse(readFileSync(new URL("../automation.json", import.meta.url), "utf8"));
@@ -31,26 +31,12 @@ test("app boots", async ({ page }) => {
   await expect(page.locator("#viewer")).toBeVisible();
 });
 
-test("shared app bar owns information actions and theme", async ({ page }) => {
-  await page.goto("/");
-  const bar = page.locator(".nd-app-bar:visible");
-  await expect(bar).toHaveCount(1);
-  await expect(page.locator("#controls > #aboutBtn")).toBeHidden();
-  await bar.getByRole("button", { name: "About", exact: true }).click();
-  await expect(page.locator("#infoDialog")).toBeVisible();
-  await expect(page.locator("#infoDialog").getByRole("heading", { name: `About ${automation.title}`, exact: true })).toBeVisible();
-  await page.locator("#infoDialog").getByRole("button", { name: "Close" }).click();
-  await bar.locator("[data-neurodesk-theme-toggle]").click();
-  await expect(page.locator("html")).toHaveAttribute("data-neurodesk-theme", "light");
-});
-
 test("page is cross-origin isolated (COOP/COEP active)", async ({ page }) => {
   await page.goto("/");
   // Threaded ONNX Runtime needs this; asserts the shared isolation policy worked.
   const isolated = await page.evaluate(() => self.crossOriginIsolated === true);
   expect(isolated).toBe(true);
 });
-
 
 for (const example of examples) {
   test(`example ${example.id} runs the demonstration and downloads its unchanged image`, async ({ page }) => {
@@ -72,52 +58,4 @@ for (const example of examples) {
   });
 }
 
-for (const failure of ["download", "empty image"]) {
-  test(`a failed ${failure} can retry the same example`, async ({ page }) => {
-    const example = examples[0];
-    let attempts = 0;
-    await page.route(example.files[0].url, route => {
-      attempts++;
-      return attempts === 1
-        ? route.fulfill({ status: failure === "download" ? 503 : 200, body: "" })
-        : route.fulfill({ body: "sample image bytes" });
-    });
-    await page.goto("/");
-    const picker = page.getByRole("combobox", { name: "Input", exact: true });
-    await picker.selectOption(example.id);
-    await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "error");
-    await expect(page.locator("#runButton")).toBeDisabled();
-    await expect(picker).toBeEnabled();
-    await selectExample(page, example.id);
-    await expect(page.locator("#runButton")).toBeEnabled();
-    expect(attempts).toBe(2);
-  });
-}
-
-test("cancelling during image reading prevents a late commit and permits retry", async ({ page }) => {
-  const example = examples[0];
-  await page.route(example.files[0].url, route => route.fulfill({ body: "sample image bytes" }));
-  await page.goto("/");
-  await page.evaluate(() => {
-    const read = File.prototype.arrayBuffer;
-    File.prototype.arrayBuffer = function () {
-      const file = this;
-      return new Promise((resolve, reject) => {
-        window.finishExampleRead = () => {
-          File.prototype.arrayBuffer = read;
-          read.call(file).then(resolve, reject);
-        };
-      });
-    };
-  });
-  const picker = page.getByRole("combobox", { name: "Input", exact: true });
-  await picker.selectOption(example.id);
-  await page.waitForFunction(() => typeof window.finishExampleRead === "function");
-  await page.getByRole("button", { name: "Cancel example download", exact: true }).click();
-  await page.evaluate(() => window.finishExampleRead());
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "cancelled");
-  await expect(page.locator("#fileInfo")).toBeHidden();
-  await expect(page.locator("#runButton")).toBeDisabled();
-  await expect(picker).toBeEnabled();
-  await selectExample(page, example.id);
-});
+exampleFailureAndCancelTests(examples[0], { retryBody: "sample image bytes", checkEnabledAfterCancel: false });

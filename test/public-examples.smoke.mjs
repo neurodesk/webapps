@@ -1,7 +1,8 @@
 // Verify the published manifest, process the real case and inspect actual downloads.
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { chromium, expect } from '@playwright/test';
+import { expect } from '@playwright/test';
+import { launchChromium } from '../test-utils/browser-launch.mjs';
 import { readNifti } from '../packages/components/src/file-io/NiftiUtils.js';
 import { exampleMenuOrder } from '../packages/components/src/elements/example-order.js';
 import { loadAppExamples } from '../scripts/lib/app-examples.mjs';
@@ -31,7 +32,7 @@ const selected = smokeApps(apps).apps.filter(app => covered.has(app.id));
 assert.ok(selected.length, 'No real example checks for this catalogue.');
 const server = process.env.BASE_URL ? null : await serveSite(siteDir);
 const base = (process.env.BASE_URL || server.origin).replace(/\/$/, '') + '/';
-const browser = await chromium.launch(gpuBrowser.launchOptions);
+const browser = await launchChromium(gpuBrowser.launchOptions);
 // The table apps share the same pinned Pyodide runtime and wheels. Give them
 // a normal browser cache while keeping each analysis in a fresh page.
 const tables = await browser.newContext();

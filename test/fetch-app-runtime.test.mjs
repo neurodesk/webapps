@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { cp, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { cp, mkdir, readFile, readdir, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import test from 'node:test';
+import { testTempDir } from '../test-utils/temp-dir.mjs';
 
 const run = promisify(execFile);
 const repo = new URL('../', import.meta.url);
@@ -13,8 +13,7 @@ const bytes = 'complete pinned runtime';
 const sha256 = createHash('sha256').update(bytes).digest('hex');
 
 async function fixture(t, fetchSource) {
-  const root = await mkdtemp(join(tmpdir(), 'runtime-staging-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  const root = await testTempDir(t, 'runtime-staging-');
   await mkdir(join(root, 'scripts'));
   await mkdir(join(root, 'runtime-assets'));
   const destination = join(root, 'public/wasm');

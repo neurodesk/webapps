@@ -1,3 +1,3 @@
-import { tableBrowserConfig } from '../../test-utils/table-workflow.mjs';
+import { appPreviewPlaywrightConfig } from '../../test-utils/playwright-vite-preview.mjs';
 
-export default tableBrowserConfig('nearest-neighbours', 4844);
+export default appPreviewPlaywrightConfig('nearest-neighbours', 4844);

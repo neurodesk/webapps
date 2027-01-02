@@ -5,7 +5,7 @@
 import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
-import { selectExample } from "../../../test-utils/load-example.mjs";
+import { exampleFailureAndCancelTests, selectExample } from "../../../test-utils/load-example.mjs";
 
 const examples = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"));
 const automation = JSON.parse(readFileSync(new URL("../automation.json", import.meta.url), "utf8"));
@@ -96,34 +96,7 @@ for (const failure of ["download", "empty image"]) {
   });
 }
 
-test("cancelling during image reading prevents a late commit and permits retry", async ({ page }) => {
-  test.setTimeout(90_000);
-  const example = examples[0];
-  await page.goto("/");
-  await page.evaluate(() => {
-    const read = File.prototype.arrayBuffer;
-    File.prototype.arrayBuffer = function () {
-      const file = this;
-      return new Promise((resolve, reject) => {
-        window.finishExampleRead = () => {
-          File.prototype.arrayBuffer = read;
-          read.call(file).then(resolve, reject);
-        };
-      });
-    };
-  });
-  const picker = page.getByRole("combobox", { name: "Input", exact: true });
-  await picker.selectOption(example.id);
-  await page.waitForFunction(() => typeof window.finishExampleRead === "function", undefined, { timeout: 60_000 });
-  await page.getByRole("button", { name: "Cancel example download", exact: true }).click();
-  await page.evaluate(() => window.finishExampleRead());
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "cancelled");
-  await expect(page.locator("#fileInfo")).toBeHidden();
-  await expect(page.locator("#runButton")).toBeDisabled();
-  await expect(picker).toBeEnabled();
-  await selectExample(page, example.id);
-  await expect(page.locator("#runButton")).toBeEnabled({ timeout: 60_000 });
-});
+exampleFailureAndCancelTests(examples[0], { includeFailureLoop: false });
 
 test("invalid threshold rejects before launching worker and footer cancel settles an active worker", async ({ page }) => {
   test.setTimeout(90_000);

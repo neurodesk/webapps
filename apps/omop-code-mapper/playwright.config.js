@@ -1,3 +1,3 @@
-import { omopBrowserConfig } from '../../test-utils/omop-workflow.mjs';
+import { appPreviewPlaywrightConfig } from '../../test-utils/playwright-vite-preview.mjs';
 
-export default omopBrowserConfig('omop-code-mapper', 4867);
+export default appPreviewPlaywrightConfig('omop-code-mapper', 4867);

@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { createServer } from 'node:http';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -9,6 +8,8 @@ import { fileURLToPath } from 'node:url';
 import { chromium, expect } from '@playwright/test';
 import { build } from 'esbuild';
 import { writeRuntimeCacheManifest } from '../scripts/lib/runtime-cache.mjs';
+import { chromiumLaunchOptions } from '../test-utils/browser-launch.mjs';
+import { serveSite, siteContentType } from '../test-utils/serve-site.mjs';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const scratch = await mkdtemp(join(tmpdir(), 'neurodesk-resource-cache-'));
@@ -61,58 +62,66 @@ worker.onmessage = event => self.postMessage(event.data);
 worker.onerror = event => self.postMessage({ error: event.message });
 self.onmessage = () => worker.postMessage(null);
 `;
-const server = createServer(async (request, response) => {
-  const pathname = new URL(request.url, 'http://127.0.0.1').pathname;
-  response.setHeader('Cache-Control', 'no-store');
-  response.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
-  const send = (body, type) => {
-    response.writeHead(200, { 'Content-Type': type, 'Content-Length': Buffer.byteLength(body) });
-    response.end(body);
-  };
-  if (pathname === '/') return send('<!doctype html><title>Resource cache regression</title>', 'text/html');
-  if (pathname === '/fetchModel.js') return send(loaderSource, 'text/javascript');
-  if (pathname === '/example-selector.js') return send(selectorSource, 'text/javascript');
-  if (pathname.startsWith('/runtime/')) {
-    try {
-      const relative = pathname.slice('/runtime/'.length) || 'index.html';
-      if (relative.includes('..')) return response.writeHead(400).end();
-      if (relative === 'index.html' && deployOnRuntimeNavigation) {
-        const deploy = deployOnRuntimeNavigation;
-        deployOnRuntimeNavigation = null;
-        await deploy();
+const site = await serveSite(runtimeDist, {
+  mountPrefix: '/runtime',
+  isolationHeaders: false,
+  async onRequest(_request, response, url) {
+    const { pathname } = url;
+    response.setHeader('Cache-Control', 'no-store');
+    response.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+    const send = (body, type) => {
+      response.writeHead(200, { 'Content-Type': type, 'Content-Length': Buffer.byteLength(body) });
+      response.end(body);
+      return true;
+    };
+    if (pathname === '/') return send('<!doctype html><title>Resource cache regression</title>', 'text/html');
+    if (pathname === '/fetchModel.js') return send(loaderSource, 'text/javascript');
+    if (pathname === '/example-selector.js') return send(selectorSource, 'text/javascript');
+    if (pathname.startsWith('/runtime/')) {
+      try {
+        const relative = pathname.slice('/runtime/'.length) || 'index.html';
+        if (relative.includes('..')) {
+          response.writeHead(400).end();
+          return true;
+        }
+        if (relative === 'index.html' && deployOnRuntimeNavigation) {
+          const deploy = deployOnRuntimeNavigation;
+          deployOnRuntimeNavigation = null;
+          await deploy();
+        }
+        const body = await readFile(join(runtimeDist, relative));
+        if (relative === 'assets/engine.wasm' && cacheRuntimeHttp) response.setHeader('Cache-Control', 'public, max-age=31536000');
+        if (relative.startsWith('assets/')) transferred.set(pathname, (transferred.get(pathname) || 0) + body.length);
+        return send(body, siteContentType(relative));
+      } catch {
+        response.writeHead(404).end();
+        return true;
       }
-      const body = await readFile(join(runtimeDist, relative));
-      if (relative === 'assets/engine.wasm' && cacheRuntimeHttp) response.setHeader('Cache-Control', 'public, max-age=31536000');
-      if (relative.startsWith('assets/')) transferred.set(pathname, (transferred.get(pathname) || 0) + body.length);
-      const type = relative.endsWith('.js') ? 'text/javascript' : relative.endsWith('.json') ? 'application/json' : relative.endsWith('.html') ? 'text/html' : relative.endsWith('.wasm') ? 'application/wasm' : 'application/octet-stream';
-      return send(body, type);
-    } catch {
-      return response.writeHead(404).end();
     }
-  }
-  const bytes = resources.get(pathname);
-  if (!bytes) return response.writeHead(404).end();
-  response.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': bytes.length });
-  if (pathname === '/models/cancel.onnx') {
-    response.write(bytes.subarray(0, 8));
-    transferred.set(pathname, (transferred.get(pathname) || 0) + 8);
-    slowResponses.add(response);
-    response.once('close', () => slowResponses.delete(response));
-    return;
-  }
-  const body = pathname === '/models/broken.onnx' ? bytes.subarray(0, 8) : bytes;
-  transferred.set(pathname, (transferred.get(pathname) || 0) + body.length);
-  response.end(body);
+    const bytes = resources.get(pathname);
+    if (!bytes) {
+      response.writeHead(404).end();
+      return true;
+    }
+    response.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': bytes.length });
+    if (pathname === '/models/cancel.onnx') {
+      response.write(bytes.subarray(0, 8));
+      transferred.set(pathname, (transferred.get(pathname) || 0) + 8);
+      slowResponses.add(response);
+      response.once('close', () => slowResponses.delete(response));
+      return true;
+    }
+    const body = pathname === '/models/broken.onnx' ? bytes.subarray(0, 8) : bytes;
+    transferred.set(pathname, (transferred.get(pathname) || 0) + body.length);
+    response.end(body);
+    return true;
+  },
 });
 let context;
-await new Promise((resolve, reject) => {
-  server.once('error', reject);
-  server.listen(0, '127.0.0.1', resolve);
-});
-const origin = `http://127.0.0.1:${server.address().port}`;
+const { origin } = site;
 const bytesTransferred = () => [...transferred.values()].reduce((sum, value) => sum + value, 0);
 async function openProfile(path = '/') {
-  context = await chromium.launchPersistentContext(profile, { headless: true });
+  context = await chromium.launchPersistentContext(profile, chromiumLaunchOptions());
   const page = context.pages()[0] || await context.newPage();
   await page.goto(`${origin}${path}`);
   return page;
@@ -351,7 +360,6 @@ try {
 } finally {
   await context?.close();
   for (const response of slowResponses) response.destroy();
-  server.closeAllConnections();
-  await new Promise(resolve => server.close(resolve));
+  await site.close();
   await rm(scratch, { recursive: true, force: true });
 }

@@ -1,16 +1,15 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 import YAML from 'yaml';
 import { formatReport, scanTestQuality } from '../scripts/lib/test-quality.mjs';
 import { repoRoot } from '../scripts/lib/apps-registry.mjs';
+import { testTempDir } from '../test-utils/temp-dir.mjs';
 
 async function fixtureRepo(t, files) {
-  const root = await mkdtemp(join(tmpdir(), 'test-quality-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  const root = await testTempDir(t, 'test-quality-');
   execFileSync('git', ['init', '--quiet', root]);
   for (const [rel, content] of Object.entries(files)) {
     const full = join(root, rel);

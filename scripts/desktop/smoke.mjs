@@ -113,9 +113,6 @@ async function runSingleApp(app) {
         }
         modelDownloadTested = true;
       }
-      const enter = page.locator('#enterAppButton:visible, #landingLaunch:visible');
-      if (await enter.count()) await enter.first().click();
-      if (await page.locator('#welcomeLater:visible').count()) await page.locator('#welcomeLater').click();
       await clickStandalone(page);
       await page.locator('#neurodeskStandaloneDialog').waitFor({ state: 'visible' });
       await page.screenshot({ path: join(report, `${app.id}.png`) });

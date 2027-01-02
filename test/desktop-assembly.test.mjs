@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
-import { cp, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { cp, mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { JSDOM } from 'jsdom';
@@ -21,6 +20,7 @@ import { execFile, execFileSync } from 'node:child_process';
 import { promisify } from 'node:util';
 import { fileHash, verifyBundle } from '../packages/desktop/src/bundle.js';
 import { startOfflineServer } from '../packages/desktop/src/server.js';
+import { testTempDir } from '../test-utils/temp-dir.mjs';
 
 const registry = await loadAppsRegistry();
 const standalone = await loadStandalone(registry);
@@ -34,8 +34,7 @@ async function put(root, path, text) {
 
 // An all-app dist, one pinned asset per app and a cache holding them, without downloading anything.
 async function fixture(t) {
-  const root = await mkdtemp(join(tmpdir(), 'desktop-assemble-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  const root = await testTempDir(t, 'desktop-assemble-');
   const dist = join(root, 'dist');
   for (const name of SHARED_ROOT_FILES) await put(dist, SHARED_ROOT_DIRECTORIES.has(name) ? `${name}/keep.txt` : name, name === 'LICENSE' ? 'MIT License\n' : '');
   for (const path of ['app-theme.css', 'fonts']) await cp(join(repoRoot, 'site', path), join(dist, path), { recursive: true });
@@ -325,8 +324,7 @@ async function releaseFixture(root, catalog, modelSources) {
 }
 
 test('publication requires every desktop and offline model shard with complete and distinct results', async t => {
-  const root = await mkdtemp(join(tmpdir(), 'desktop-publish-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  const root = await testTempDir(t, 'desktop-publish-');
   const sources = JSON.parse(await readFile(join(repoRoot, 'registry/offline-assets.sources.json'), 'utf8'));
   const { artifacts, prepare } = await releaseFixture(root, findCatalog(registry, 'neuro'), sources);
   prepare();
@@ -539,8 +537,7 @@ function runPublishScript(artifacts, catalogId, { apiUrl, revision, extra = [] }
 }
 
 test('publish.mjs keeps an already published same-day suite only when --keep-existing is passed', async t => {
-  const root = await mkdtemp(join(tmpdir(), 'desktop-publish-existing-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  const root = await testTempDir(t, 'desktop-publish-existing-');
   const catalog = findCatalog(registry, 'omop');
   const { artifacts, desktopVersion } = await releaseFixture(root, catalog, null);
   const tag = `${catalog.desktop.release}-v${desktopVersion}`;
@@ -576,8 +573,7 @@ test('publish.mjs keeps an already published same-day suite only when --keep-exi
 });
 
 test('publish.mjs ignores a leftover draft with same-size different-bytes assets and publishes a fresh verified draft', async t => {
-  const root = await mkdtemp(join(tmpdir(), 'desktop-publish-leftover-draft-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  const root = await testTempDir(t, 'desktop-publish-leftover-draft-');
   const catalog = findCatalog(registry, 'omop');
   const { artifacts, desktopVersion } = await releaseFixture(root, catalog, null);
   const tag = `${catalog.desktop.release}-v${desktopVersion}`;
@@ -641,8 +637,7 @@ test('publish.mjs ignores a leftover draft with same-size different-bytes assets
 });
 
 test('publish.mjs keeps a published suite even when a leftover draft exists for the same tag, with no mutating request', async t => {
-  const root = await mkdtemp(join(tmpdir(), 'desktop-publish-published-and-draft-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  const root = await testTempDir(t, 'desktop-publish-published-and-draft-');
   const catalog = findCatalog(registry, 'omop');
   const { artifacts, desktopVersion } = await releaseFixture(root, catalog, null);
   const tag = `${catalog.desktop.release}-v${desktopVersion}`;
@@ -681,8 +676,7 @@ test('publish.mjs keeps a published suite even when a leftover draft exists for 
 });
 
 test('publish.mjs retries transient HTTP 500 uploads up to five attempts without deleting any uploaded asset', async t => {
-  const root = await mkdtemp(join(tmpdir(), 'desktop-publish-retry-500-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  const root = await testTempDir(t, 'desktop-publish-retry-500-');
   const catalog = findCatalog(registry, 'omop');
   const { artifacts, desktopVersion } = await releaseFixture(root, catalog, null);
   const tag = `${catalog.desktop.release}-v${desktopVersion}`;

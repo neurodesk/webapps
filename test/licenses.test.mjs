@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { access, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { access, mkdir, readFile, readdir, stat, writeFile } from 'node:fs/promises';
 import { join, relative, sep } from 'node:path';
 import test from 'node:test';
 import { promisify } from 'node:util';
 import { findApp, loadAppsRegistry, repoRoot } from '../scripts/lib/apps-registry.mjs';
 import { COPYLEFT_LICENSE_IDS, NODE_ONLY_NPM_EXEMPTIONS, resolveAppLicenseFiles, stageAppLicenses } from '../scripts/lib/license-staging.mjs';
+import { testTempDir } from '../test-utils/temp-dir.mjs';
 
 const execFileAsync = promisify(execFile);
 
@@ -523,8 +523,7 @@ test('LICENSES.md accurately inventories every non-MIT app, workspace package, a
 
 test('stageAppLicenses stages exact file trees and bytes for representative apps', async (t) => {
   const registry = await loadAppsRegistry();
-  const tempRoot = await mkdtemp(join(tmpdir(), 'neurodesk-license-stage-'));
-  t.after(() => rm(tempRoot, { recursive: true, force: true }));
+  const tempRoot = await testTempDir(t, 'neurodesk-license-stage-');
 
   const componentsLicenses = {
     'licenses/fflate/LICENSE': 'packages/components/node_modules/fflate/LICENSE',
@@ -732,8 +731,7 @@ test('stageAppLicenses stages exact file trees and bytes for representative apps
 });
 
 test('scripts/stage-app-licenses.mjs CLI stages licenses into --out', async (t) => {
-  const outDir = await mkdtemp(join(tmpdir(), 'neurodesk-stage-cli-'));
-  t.after(() => rm(outDir, { recursive: true, force: true }));
+  const outDir = await testTempDir(t, 'neurodesk-stage-cli-');
   const { stdout } = await execFileAsync(
     process.execPath,
     [join(repoRoot, 'scripts/stage-app-licenses.mjs'), '--app', 'easy-mp2rage', '--out', outDir],
@@ -754,8 +752,7 @@ test('scripts/stage-app-licenses.mjs CLI stages licenses into --out', async (t) 
 });
 
 test('resolveAppLicenseFiles fails closed on missing non-MIT license, missing required npm notice, and conflicts', async (t) => {
-  const fakeRoot = await mkdtemp(join(tmpdir(), 'neurodesk-license-fail-'));
-  t.after(() => rm(fakeRoot, { recursive: true, force: true }));
+  const fakeRoot = await testTempDir(t, 'neurodesk-license-fail-');
   await writeFile(join(fakeRoot, 'LICENSE'), 'MIT License\n');
 
   await assert.rejects(
@@ -802,8 +799,7 @@ test('resolveAppLicenseFiles fails closed on missing non-MIT license, missing re
   }
 
   // Transitive external dependency inside a reached workspace package with no LICENSE must fail closed.
-  const transitiveRoot = await mkdtemp(join(tmpdir(), 'neurodesk-license-transitive-'));
-  t.after(() => rm(transitiveRoot, { recursive: true, force: true }));
+  const transitiveRoot = await testTempDir(t, 'neurodesk-license-transitive-');
   await mkdir(join(transitiveRoot, 'apps', 'transitive-missing'), { recursive: true });
   await mkdir(join(transitiveRoot, 'packages', 'transitive-helper'), { recursive: true });
   await writeFile(join(transitiveRoot, 'apps', 'transitive-missing', 'LICENSE'), 'MIT License\n');
@@ -822,8 +818,7 @@ test('resolveAppLicenseFiles fails closed on missing non-MIT license, missing re
 
   // Same-version byte conflict across two workspace copies must fail closed even when one copy
   // matches a different primary version's bytes.
-  const sameVerRoot = await mkdtemp(join(tmpdir(), 'neurodesk-license-same-ver-'));
-  t.after(() => rm(sameVerRoot, { recursive: true, force: true }));
+  const sameVerRoot = await testTempDir(t, 'neurodesk-license-same-ver-');
   await mkdir(join(sameVerRoot, 'apps', 'same-ver', 'node_modules', 'shared-dep'), { recursive: true });
   await mkdir(join(sameVerRoot, 'packages', 'ws-a', 'node_modules', 'shared-dep'), { recursive: true });
   await mkdir(join(sameVerRoot, 'packages', 'ws-b', 'node_modules', 'shared-dep'), { recursive: true });
@@ -851,8 +846,7 @@ test('resolveAppLicenseFiles fails closed on missing non-MIT license, missing re
 
   // Identical generated inline fallback and file license plus an extra NOTICE must merge cleanly in
   // both occurrence orders (generated-first and file-first).
-  const fallbackOrderRoot = await mkdtemp(join(tmpdir(), 'neurodesk-license-fallback-order-'));
-  t.after(() => rm(fallbackOrderRoot, { recursive: true, force: true }));
+  const fallbackOrderRoot = await testTempDir(t, 'neurodesk-license-fallback-order-');
   await mkdir(join(fallbackOrderRoot, 'apps', 'gen-first', 'node_modules', '@niivue', 'niivue'), { recursive: true });
   await mkdir(join(fallbackOrderRoot, 'apps', 'file-first', 'node_modules', '@niivue', 'niivue'), { recursive: true });
   await mkdir(join(fallbackOrderRoot, 'packages', 'ws-file', 'node_modules', '@niivue', 'niivue'), { recursive: true });
@@ -890,8 +884,7 @@ test('resolveAppLicenseFiles fails closed on missing non-MIT license, missing re
   }
 
   // Conflicting @niivue/meica versions must fail closed.
-  const meicaConflictRoot = await mkdtemp(join(tmpdir(), 'neurodesk-license-meica-conflict-'));
-  t.after(() => rm(meicaConflictRoot, { recursive: true, force: true }));
+  const meicaConflictRoot = await testTempDir(t, 'neurodesk-license-meica-conflict-');
   await mkdir(join(meicaConflictRoot, 'apps', 'meica-conflict', 'node_modules', '@niivue', 'meica'), { recursive: true });
   await mkdir(join(meicaConflictRoot, 'packages', 'ws-meica', 'node_modules', '@niivue', 'meica'), { recursive: true });
   await writeFile(join(meicaConflictRoot, 'apps', 'meica-conflict', 'LICENSE'), 'LGPL\n');

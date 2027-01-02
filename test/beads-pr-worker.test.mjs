@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -30,6 +29,7 @@ import {
   validateWorkerChangedFiles,
   verifyRegeneratedLockfile,
 } from '../scripts/lib/beads-pr-worker.mjs';
+import { testTempDirSync } from '../test-utils/temp-dir.mjs';
 
 const GIT_IDENTITY = {
   GIT_AUTHOR_NAME: 'Test Runner',
@@ -461,8 +461,7 @@ test('validatePackageJsonDiff enforces strict dependency allowlist and blocks sc
 });
 
 test('verifyRegeneratedLockfile enforces byte-for-byte lockfile regeneration from base + PR package.json', (t) => {
-  const scratch = mkdtempSync(join(tmpdir(), 'beads-lockfile-'));
-  t.after(() => rmSync(scratch, { recursive: true, force: true }));
+  const scratch = testTempDirSync(t, 'beads-lockfile-');
 
   git(['init'], scratch);
   git(['config', 'user.name', 'Test Runner'], scratch);
@@ -513,8 +512,7 @@ test('verifyRegeneratedLockfile enforces byte-for-byte lockfile regeneration fro
 });
 
 test('recordVerifiedBeadDraftPr enforces immutable selection, live open status, scope, and deterministic note; closeViolatingPullRequest comments and closes', async (t) => {
-  const scratch = mkdtempSync(join(tmpdir(), 'beads-pr-worker-'));
-  t.after(() => rmSync(scratch, { recursive: true, force: true }));
+  const scratch = testTempDirSync(t, 'beads-pr-worker-');
 
   const bare = join(scratch, 'origin.git');
   const work = join(scratch, 'work');

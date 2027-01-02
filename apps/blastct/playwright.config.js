@@ -1,23 +1,10 @@
-import { defineConfig } from "@playwright/test";
-import { withBrowserBuild } from "../../test-utils/playwright-build.mjs";
-import { e2eTier } from "../../test-utils/e2e-tier.mjs";
+import { vitePreviewPlaywrightConfig } from '../../test-utils/playwright-vite-preview.mjs';
 
-export default defineConfig({
-  ...e2eTier,
-  testDir: "./e2e",
-  timeout: 240_000,
-  retries: process.env.CI ? 1 : 0,
+export default vitePreviewPlaywrightConfig({
+  port: 4505,
+  host: '127.0.0.1',
+  webgl: true,
+  timeout: 240000,
   workers: 1,
-  use: {
-    baseURL: "http://127.0.0.1:4173",
-    headless: true,
-    serviceWorkers: "block",
-    launchOptions: { args: ["--enable-webgl", "--use-gl=angle", "--use-angle=swiftshader"] },
-  },
-  webServer: {
-    command: withBrowserBuild("pnpm preview --port 4173 --strictPort"),
-    url: "http://127.0.0.1:4173",
-    reuseExistingServer: !process.env.CI,
-    timeout: 120_000,
-  },
+  use: { serviceWorkers: 'block' },
 });

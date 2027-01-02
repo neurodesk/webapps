@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { readFile, readdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -14,6 +14,7 @@ import { DISPATCHER, budgetedDecision, calledWorkflows, certainOwnStart, decideW
 import { loadConservativeWorkspaceGraph } from '../scripts/lib/workspace-graph.mjs';
 import { syncDriverPathsInSource } from '../scripts/sync-native-driver-paths.mjs';
 import { isolatePortableApps } from '../scripts/isolate-portable-apps.mjs';
+import { testTempDirSync } from '../test-utils/temp-dir.mjs';
 
 // The pull request gate skips a native suite only when no changed file can
 // reach it. A wrong skip hides a regression until main; a wrong run only costs
@@ -853,8 +854,7 @@ test('mixed native workflows mark UI-only app PR edits as appOnly so portable ar
 });
 
 test('isolatePortableApps keeps workspace manifests, local file/link deps and declared app paths and deletes undeclared files', async (t) => {
-  const scratch = mkdtempSync(join(tmpdir(), 'isolate-portable-'));
-  t.after(() => rmSync(scratch, { recursive: true, force: true }));
+  const scratch = testTempDirSync(t, 'isolate-portable-');
   const write = (rel, text = 'x') => {
     mkdirSync(join(scratch, rel, '..'), { recursive: true });
     writeFileSync(join(scratch, rel), text);

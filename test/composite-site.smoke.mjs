@@ -1,97 +1,26 @@
 #!/usr/bin/env node
-import { createReadStream } from 'node:fs';
-import { readFile, stat } from 'node:fs/promises';
-import { createServer } from 'node:http';
-import { extname, join, normalize } from 'node:path';
-import { chromium } from '@playwright/test';
+import { join } from 'node:path';
 import { findCatalog, loadAppsRegistry, primaryCatalog, repoRoot } from '../scripts/lib/apps-registry.mjs';
 import { smokeApps } from '../scripts/lib/smoke-apps.mjs';
 import { verifyMuscleMapFullPipeline } from './musclemap-full-pipeline-smoke.mjs';
 import { verifyDicompareRoutes } from '../test-utils/dicompare-routes.mjs';
 import { verifyMuscleMapThreads } from './multithreaded-ort-smoke.mjs';
+import { launchChromium } from '../test-utils/browser-launch.mjs';
+import { serveSite } from '../test-utils/serve-site.mjs';
 
 const dist = join(repoRoot, 'dist');
 const registry = await loadAppsRegistry();
 const skipScientificWorkflows = process.env.SMOKE_SKIP_SCIENTIFIC === '1';
 // The landing page and catalogue checks always run; SMOKE_APPS narrows the per-app ones.
 const { apps: appsUnderTest } = smokeApps(registry.apps);
-const mimeTypes = new Map([
-  ['.css', 'text/css; charset=utf-8'],
-  ['.html', 'text/html; charset=utf-8'],
-  ['.js', 'text/javascript; charset=utf-8'],
-  ['.json', 'application/json; charset=utf-8'],
-  ['.mjs', 'text/javascript; charset=utf-8'],
-  ['.svg', 'image/svg+xml'],
-  ['.wasm', 'application/wasm'],
-]);
-
-function resolveRequest(pathname) {
-  const decoded = decodeURIComponent(pathname);
-  const relative = normalize(decoded).replace(/^[/\\]+/, '');
-  if (relative.startsWith('..')) return null;
-  return join(dist, relative);
-}
-
-const server = createServer(async (request, response) => {
-  try {
-    const url = new URL(request.url, 'http://127.0.0.1');
-    if (url.pathname === '/qsm-nav.js') {
-      // QSMbly deliberately selects a local ecosystem-bar script on localhost.
-      // Production uses qsmxt.github.io; this fixture keeps the composite smoke
-      // focused on the deployed subpath without requiring that external script.
-      const body = '/* QSM ecosystem navigation smoke fixture */';
-      response.writeHead(200, {
-        'content-length': Buffer.byteLength(body),
-        'content-type': 'text/javascript; charset=utf-8',
-      }).end(body);
-      return;
-    }
-    let path = resolveRequest(url.pathname);
-    if (!path) {
-      response.writeHead(400).end('Bad request');
-      return;
-    }
-
-    let metadata;
-    try {
-      metadata = await stat(path);
-    } catch {
-      response.writeHead(404, { 'content-type': 'text/html; charset=utf-8' })
-        .end(await readFile(join(dist, '404.html')));
-      return;
-    }
-
-    if (metadata.isDirectory()) {
-      if (!url.pathname.endsWith('/')) {
-        response.writeHead(308, { location: `${url.pathname}/${url.search}` }).end();
-        return;
-      }
-      path = join(path, 'index.html');
-      metadata = await stat(path);
-    }
-
-    response.writeHead(200, {
-      'content-length': metadata.size,
-      'content-type': mimeTypes.get(extname(path)) ?? 'application/octet-stream',
-      // Dicompare's Pages route checks must acquire isolation from its worker.
-      ...(url.pathname.startsWith('/dicompare/') ? {} : {
-        'cross-origin-embedder-policy': 'credentialless',
-        'cross-origin-opener-policy': 'same-origin',
-      }),
-      'x-content-type-options': 'nosniff',
-    });
-    if (request.method === 'HEAD') response.end();
-    else createReadStream(path).pipe(response);
-  } catch (error) {
-    response.writeHead(500).end(error.message);
-  }
+// Dicompare's Pages route checks must acquire isolation from its worker.
+const site = await serveSite(dist, {
+  notFoundFile: join(dist, '404.html'),
+  skipIsolationPaths: ['/dicompare/'],
 });
-
-await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-const address = server.address();
-const origin = `http://127.0.0.1:${address.port}`;
+const { origin } = site;
 // Clear navigator.webdriver so the GA4 checks run; Google requests are stubbed below.
-const browser = await chromium.launch({ headless: true, args: ['--disable-blink-features=AutomationControlled'] });
+const browser = await launchChromium({ args: ['--disable-blink-features=AutomationControlled'] });
 const failures = [];
 
 try {
@@ -468,8 +397,7 @@ try {
   }
 } finally {
   await browser.close();
-  server.closeAllConnections();
-  await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+  await site.close();
 }
 
 if (failures.length) throw new Error(`Composite-site smoke failures:\n- ${failures.join('\n- ')}`);

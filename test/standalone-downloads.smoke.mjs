@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { chromium, expect } from '@playwright/test';
+import { expect } from '@playwright/test';
+import { launchChromium } from '../test-utils/browser-launch.mjs';
 import { realpathSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -54,12 +55,8 @@ async function verifyApp(browser, app, { base, catalog, suiteReleases }) {
     await waitForStableIsolation(page);
     const bar = page.locator('.nd-app-bar:visible').first();
     await expect(bar, `${app.id}: the app bar (.nd-app-bar) must appear within ${STARTUP_TIMEOUT / 1000} s`).toBeVisible({ timeout: STARTUP_TIMEOUT });
-    const enter = page.locator('#enterAppButton:visible, #landingLaunch:visible').first();
-    if (await enter.count()) await enter.click();
     const workspace = page.getByRole('link', { name: 'Open Workspace', exact: true });
     if (await workspace.isVisible()) await workspace.click();
-    const welcome = page.locator('#welcomeLater');
-    if (await welcome.isVisible()) await welcome.click();
     await expect(bar.getByRole('link', { name: /lightNIIng/i })).toHaveCount(0);
     let releaseStyles;
     let stylesheetRequest;
@@ -156,7 +153,7 @@ async function main() {
   const suiteReleases = (await loadAppsRegistry()).site.catalogs.map(entry => entry.desktop.release);
   const server = process.env.BASE_URL ? null : await serveSite(siteDir);
   const base = `${(process.env.BASE_URL || server.origin).replace(/\/$/, '')}/`;
-  const browser = await chromium.launch({ headless: true });
+  const browser = await launchChromium();
   try {
     for (const app of apps) {
       for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {

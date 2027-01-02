@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { mkdtemp, readFile, readdir, stat, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readFile, readdir, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import test from 'node:test';
 import { promisify } from 'node:util';
 import YAML from 'yaml';
+import { withTempDir } from '../test-utils/temp-dir.mjs';
 import { ALERT_MARKER } from '../scripts/lib/notarization-alert.mjs';
 import {
   CUTOVER, LOOKBACK_MS, REPORTER_WORKFLOW, listCreated, reportWorkflowRuns, runTick, workflowFacts,
@@ -172,10 +172,11 @@ test('the notarizing workflows and the workflows with a job that continues on er
 });
 
 test('a .yaml workflow file counts like a .yml one', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'workflow-facts-'));
-  await writeFile(join(directory, 'release.yaml'), 'on:\n  release:\njobs:\n  build:\n    continue-on-error: true\n    steps:\n      - run: xcrun notarytool submit\n');
-  assert.deepEqual(await workflowFacts(pathToFileURL(`${directory}/`)), {
-    notarizing: ['.github/workflows/release.yaml'], continuesOnError: ['.github/workflows/release.yaml'],
+  await withTempDir('workflow-facts-', async (directory) => {
+    await writeFile(join(directory, 'release.yaml'), 'on:\n  release:\njobs:\n  build:\n    continue-on-error: true\n    steps:\n      - run: xcrun notarytool submit\n');
+    assert.deepEqual(await workflowFacts(pathToFileURL(`${directory}/`)), {
+      notarizing: ['.github/workflows/release.yaml'], continuesOnError: ['.github/workflows/release.yaml'],
+    });
   });
 });
 
@@ -258,16 +259,17 @@ test('a failed notarizing run of an event its current workflow file does not dec
 test('a notarization failure is alerted when its workflow file was renamed after the run', async () => {
   // The reviewer's replay: greedy-native.yml became greedy-native.yaml, and the new workflow's
   // listing returns the failed run with its historical path.
-  const directory = await mkdtemp(join(tmpdir(), 'renamed-'));
-  await writeFile(join(directory, 'greedy-native.yaml'), 'name: greedy-native\non:\n  workflow_dispatch:\njobs:\n  build:\n    steps:\n      - run: xcrun notarytool submit\n');
-  const failed = attempt({ id: 500, name: 'greedy-native', path: GREEDY, listed_under: `${GREEDY.replace(/\.yml$/, '.yaml')}`, event: 'workflow_dispatch', head_branch: 'greedy-v1' });
-  const client = github({
-    runs: [failed],
-    jobs: { '500:1': [{ id: 51, name: 'mac', conclusion: 'failure', labels: ['macos-15'] }] },
-    logs: { 51: AGREEMENT },
+  await withTempDir('renamed-', async (directory) => {
+    await writeFile(join(directory, 'greedy-native.yaml'), 'name: greedy-native\non:\n  workflow_dispatch:\njobs:\n  build:\n    steps:\n      - run: xcrun notarytool submit\n');
+    const failed = attempt({ id: 500, name: 'greedy-native', path: GREEDY, listed_under: `${GREEDY.replace(/\.yml$/, '.yaml')}`, event: 'workflow_dispatch', head_branch: 'greedy-v1' });
+    const client = github({
+      runs: [failed],
+      jobs: { '500:1': [{ id: 51, name: 'mac', conclusion: 'failure', labels: ['macos-15'] }] },
+      logs: { 51: AGREEMENT },
+    });
+    await tick(client, at(7), { workflows: pathToFileURL(`${directory}/`) });
+    assert.deepEqual(reported(client), ['notarization 500:1']);
   });
-  await tick(client, at(7), { workflows: pathToFileURL(`${directory}/`) });
-  assert.deepEqual(reported(client), ['notarization 500:1']);
 });
 
 test('a rerun that starts while a tick runs leaves the failed attempt reported', async () => {
@@ -457,15 +459,16 @@ test('a report that fails is recorded without stopping the others, and a dry run
 test('a dry run of the command writes no step summary', async () => {
   // Every API answer is empty: no runs and no issues.
   const stub = `data:text/javascript,${encodeURIComponent("globalThis.fetch = async url => new Response(JSON.stringify(/\\/runs\\?/.test(String(url)) ? { total_count: 0, workflow_runs: [] } : []), { status: 200 });")}`;
-  const directory = await mkdtemp(join(tmpdir(), 'workflow-reports-'));
-  const run = (summary, ...args) => promisify(execFile)(process.execPath, ['--import', stub, new URL('../scripts/report-workflow-failures.mjs', import.meta.url).pathname, ...args], {
-    env: { ...process.env, GH_TOKEN: 'test', GITHUB_REPOSITORY: repository, DEFAULT_BRANCH: 'main', GITHUB_STEP_SUMMARY: join(directory, summary) },
+  await withTempDir('workflow-reports-', async (directory) => {
+    const run = (summary, ...args) => promisify(execFile)(process.execPath, ['--import', stub, new URL('../scripts/report-workflow-failures.mjs', import.meta.url).pathname, ...args], {
+      env: { ...process.env, GH_TOKEN: 'test', GITHUB_REPOSITORY: repository, DEFAULT_BRANCH: 'main', GITHUB_STEP_SUMMARY: join(directory, summary) },
+    });
+    const { stdout } = await run('dry.md', '--dry-run');
+    assert.match(stdout, /\(dry run\): 0 runs listed/);
+    await assert.rejects(stat(join(directory, 'dry.md')), { code: 'ENOENT' });
+    await run('tick.md');
+    assert.match(await readFile(join(directory, 'tick.md'), 'utf8'), /0 runs listed/);
   });
-  const { stdout } = await run('dry.md', '--dry-run');
-  assert.match(stdout, /\(dry run\): 0 runs listed/);
-  await assert.rejects(stat(join(directory, 'dry.md')), { code: 'ENOENT' });
-  await run('tick.md');
-  assert.match(await readFile(join(directory, 'tick.md'), 'utf8'), /0 runs listed/);
 });
 
 test('a clean passing scheduled run auto-closes its open workflow issue, stays quiet on repeat ticks, respects manual reopen, and reopens on a later failure', async () => {

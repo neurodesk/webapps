@@ -1,10 +1,9 @@
 import { join } from 'node:path';
-import { realpathSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { setTimeout as wait } from 'node:timers/promises';
-import { fileURLToPath } from 'node:url';
-import { deflateSync } from 'node:zlib';
-import { chromium, expect as baseExpect } from '@playwright/test';
+import { crc32, deflateSync } from 'node:zlib';
+import { expect as baseExpect } from '@playwright/test';
+import { isEntrypoint, launchChromium } from '../test-utils/browser-launch.mjs';
 import { navigateDeployed } from '../test-utils/deployed-navigation.mjs';
 import { serveSite } from '../test-utils/serve-site.mjs';
 import { siteUnderTest } from '../test-utils/site-catalog.mjs';
@@ -57,20 +56,12 @@ function niftiUpload(name, dims) {
 }
 
 function syntheticPng(name = 'lesion.png', width = 64, height = 64) {
-  const crcTable = new Uint32Array(256);
-  for (let n = 0; n < 256; n++) {
-    let c = n;
-    for (let k = 0; k < 8; k++) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
-    crcTable[n] = c >>> 0;
-  }
   const chunk = (type, data) => {
     const typeBuf = Buffer.from(type, 'ascii');
     const len = Buffer.alloc(4);
     len.writeUInt32BE(data.length, 0);
-    let crc = 0xffffffff;
-    for (const byte of Buffer.concat([typeBuf, data])) crc = crcTable[(crc ^ byte) & 0xff] ^ (crc >>> 8);
     const crcBuf = Buffer.alloc(4);
-    crcBuf.writeUInt32BE((crc ^ 0xffffffff) >>> 0, 0);
+    crcBuf.writeUInt32BE(crc32(Buffer.concat([typeBuf, data])), 0);
     return Buffer.concat([len, typeBuf, data, crcBuf]);
   };
   const ihdr = Buffer.alloc(13);
@@ -293,14 +284,10 @@ async function runSingleUploadAttempt(browser, { id, app, selector, verify, opti
     if (transientFailures.length) {
       throw new Error(`Transient deployed asset failure: ${transientFailures.join(', ')}`);
     }
-    const enter = page.locator('#enterAppButton:visible, #landingLaunch:visible');
-    if (await enter.count()) await enter.first().click();
     await expect(page.locator(selector)).toBeEnabled();
     await page.locator(selector).setInputFiles(options.files ? options.files() : dicomSeries({ extension: '.IMA' }));
     await verify(page);
     if (process.env.UPLOAD_ARTIFACTS) {
-      const welcome = page.locator('#welcomeLater');
-      if (await welcome.isVisible()) await welcome.click();
       await page.screenshot({ path: join(process.env.UPLOAD_ARTIFACTS, `${id}-loaded.png`), fullPage: true });
       await page.locator('[data-neurodesk-theme-toggle]:visible').first().click();
       await page.screenshot({ path: join(process.env.UPLOAD_ARTIFACTS, `${id}-loaded-alternate-theme.png`), fullPage: true });
@@ -323,15 +310,16 @@ async function runSingleUploadAttempt(browser, { id, app, selector, verify, opti
   }
 }
 
-async function main() {
+export async function runImageUploads({ origin, browser, smokeAppsEnv = process.env.SMOKE_APPS } = {}) {
   const { registry, apps, siteDir } = await siteUnderTest();
-  const selection = smokeApps(registry.apps);
+  const selection = smokeApps(registry.apps, smokeAppsEnv);
   let checked = 0;
-  const site = process.env.BASE_URL ? null : await serveSite(siteDir, { isolationHeaders: false });
-  const baseURL = (process.env.BASE_URL || site.origin).replace(/\/+$/, '');
+  const ownedSite = (process.env.BASE_URL || origin) ? null : await serveSite(siteDir, { isolationHeaders: false });
+  const baseURL = (process.env.BASE_URL || origin || ownedSite.origin).replace(/\/+$/, '');
   const baseOrigin = new URL(baseURL).origin;
   const maxAttempts = process.env.BASE_URL ? 2 : 1;
-  const browser = await chromium.launch({ args: ['--enable-webgl', '--use-gl=angle', '--use-angle=swiftshader'] });
+  const ownedBrowser = browser ? null : await launchChromium({ webgl: true });
+  const activeBrowser = browser ?? ownedBrowser;
   const failures = [];
   if (process.env.UPLOAD_ARTIFACTS) await mkdir(process.env.UPLOAD_ARTIFACTS, { recursive: true });
   try {
@@ -343,7 +331,7 @@ async function main() {
       const app = findApp(registry, id);
       try {
         await runUploadCheckWithRetry(
-          () => runSingleUploadAttempt(browser, { id, app, selector, verify, options, baseURL, baseOrigin }),
+          () => runSingleUploadAttempt(activeBrowser, { id, app, selector, verify, options, baseURL, baseOrigin }),
           {
             maxAttempts,
             onRetry: (attempt, limit, error) => {
@@ -361,22 +349,13 @@ async function main() {
       }
     }
   } finally {
-    await browser.close();
-    await site?.close();
+    await ownedBrowser?.close();
+    await ownedSite?.close();
   }
-  if (failures.length) process.exitCode = 1;
+  if (failures.length) throw new Error(`Image upload failures:\n${failures.join('\n')}`);
   requireChecked(checked, selection, 'Image uploads');
 }
 
-function isEntrypoint(metaUrl) {
-  if (!process.argv[1]) return false;
-  try {
-    return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(metaUrl));
-  } catch {
-    return false;
-  }
-}
-
 if (isEntrypoint(import.meta.url)) {
-  await main();
+  await runImageUploads();
 }

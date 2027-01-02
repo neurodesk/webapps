@@ -1,20 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { gzipSync } from 'node:zlib';
 import { inspectScientificImage } from '../scripts/lib/scientific-output-checks.mjs';
+import { syntheticNifti } from '../test-utils/nifti-fixture.mjs';
 
 function nifti(data, frames = 1) {
-  const bytes = new Uint8Array(352 + data.length * 4);
-  const view = new DataView(bytes.buffer);
-  view.setInt32(0, 348, true);
-  [frames > 1 ? 4 : 3, 2, 2, 2, frames, 1, 1, 1].forEach((size, index) => view.setInt16(40 + index * 2, size, true));
-  view.setInt16(70, 16, true);
-  view.setInt16(72, 32, true);
-  for (const offset of [80, 84, 88, 112]) view.setFloat32(offset, 1, true);
-  view.setFloat32(108, 352, true);
-  bytes.set([110, 43, 49, 0], 344);
-  data.forEach((value, index) => view.setFloat32(352 + index * 4, value, true));
-  return gzipSync(bytes);
+  return syntheticNifti({ dims: [2, 2, 2, frames], spacing: [1, 1, 1], data });
 }
 
 test('scientific output verification accepts 3D images and full 4D diffusion series', async () => {

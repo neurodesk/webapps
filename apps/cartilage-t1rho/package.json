@@ -7,7 +7,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build && node ../../scripts/theme-app-dist.mjs --app cartilage-t1rho",
-    "preview": "vite preview --port 4173 --strictPort",
+    "preview": "vite preview",
     "test": "pnpm --filter @neurodesk/cartilage-t1rho test && node --test test/*.test.js",
     "test:e2e": "playwright test",
     "lint": "node ../../scripts/lint.mjs --workspace"

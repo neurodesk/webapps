@@ -16,7 +16,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chromium } from '@playwright/test';
+import { launchChromium } from '../test-utils/browser-launch.mjs';
 import { startTwoOrthancPair } from '../test-utils/orthanc-harness.mjs';
 import { parseDicom } from '../test-utils/pacs-dicom.mjs';
 import { ComputeClient } from '../packages/components/src/compute/client.js';
@@ -351,7 +351,7 @@ test('Stage 3: Orthanc 25.6.3 + Stone Web Viewer destination qualification (DIMS
 
     // 6. Verify delivered T1 map renders in REAL Orthanc Stone Web Viewer in Chromium (ZERO security flags)!
     const derivedSeriesNumber = parseDicom(serialized.slots[0].bytes).seriesNumber;
-    browser = await chromium.launch({ headless: true });
+    browser = await launchChromium();
     const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
     const pageErrors = [];
     page.on('pageerror', err => pageErrors.push(err.message));

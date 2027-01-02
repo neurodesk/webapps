@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
-import { cp, mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { cp, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
 import { pathToFileURL } from 'node:url';
@@ -10,10 +9,10 @@ import { repoRoot } from '../scripts/lib/apps-registry.mjs';
 import { injectCompositeTheme } from '../scripts/lib/composite-theme.mjs';
 import { buildShellAssets, minifyRuntimeComponents } from '../scripts/lib/shell-assets.mjs';
 import { COMPUTE_SHELL_COMPONENTS, SHELL_COMPONENTS, SHELL_ENTRIES, stageStandaloneAssets } from '../scripts/lib/standalone.mjs';
+import { testTempDir } from '../test-utils/temp-dir.mjs';
 
 test('split shell entries and minified runtime modules keep the same public API', async t => {
-  const dist = await mkdtemp(join(tmpdir(), 'neurodesk-components-'));
-  t.after(() => rm(dist, { recursive: true, force: true }));
+  const dist = await testTempDir(t, 'neurodesk-components-');
   const runtime = join(dist, '_runtime/webapp-components/fixture/src');
   const modules = [...SHELL_COMPONENTS, ...COMPUTE_SHELL_COMPONENTS];
   for (const name of modules) {
@@ -34,8 +33,7 @@ test('split shell entries and minified runtime modules keep the same public API'
 });
 
 async function packagedShell(t) {
-  const dist = await mkdtemp(join(tmpdir(), 'neurodesk-shell-'));
-  t.after(() => rm(dist, { recursive: true, force: true }));
+  const dist = await testTempDir(t, 'neurodesk-shell-');
   const site = join(repoRoot, 'site');
   await buildShellAssets(dist, {
     themeFile: join(site, 'app-theme.css'),
@@ -144,8 +142,7 @@ test('packaged shell ignores workspace churn but refits changes to versions, hea
 });
 
 test('adds the shared theme to a standalone app distribution', async (t) => {
-  const root = await mkdtemp(join(tmpdir(), 'neurodesk-app-theme-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  const root = await testTempDir(t, 'neurodesk-app-theme-');
 
   const distDir = join(root, 'dist');
   const themeFile = join(root, 'theme.css');
@@ -215,8 +212,7 @@ test('adds the shared theme to a standalone app distribution', async (t) => {
 });
 
 test('keeps an app-provided favicon and does not copy the site mark', async (t) => {
-  const root = await mkdtemp(join(tmpdir(), 'neurodesk-app-theme-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  const root = await testTempDir(t, 'neurodesk-app-theme-');
 
   const distDir = join(root, 'dist');
   await mkdir(distDir);

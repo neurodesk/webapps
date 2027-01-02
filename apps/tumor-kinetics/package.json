@@ -7,7 +7,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build && node ../../scripts/theme-app-dist.mjs --app tumor-kinetics",
-    "preview": "vite preview --host 127.0.0.1 --port 4173",
+    "preview": "vite preview",
     "lint": "node ../../scripts/lint.mjs --workspace",
     "test": "pnpm --filter @neurodesk/tumor-kinetics test && node --test test/*.test.mjs",
     "test:e2e": "playwright test"

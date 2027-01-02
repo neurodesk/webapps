@@ -2,12 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { createServer as createHttpServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startReferenceServer } from '../test-utils/compute-reference-server.mjs';
 import { findComputeBinary, startSimulatedComputeServer } from '../test-utils/compute-server-harness.mjs';
+import { startMockDicomWebServer } from '../test-utils/dicomweb-mock-server.mjs';
 import { parseDicom as parseIndependentDicom } from '../test-utils/pacs-dicom.mjs';
 import { ComputeClient, hasDicomCapability } from '../packages/components/src/compute/client.js';
 import {
@@ -608,162 +608,8 @@ test('Stage 2 Easy-MP2RAGE workflow: retrieve UNI+INV2+SA2RAGE, compute T1, expo
   }
 });
 
-function extractMultipartFirstPart(contentType, bodyBuf) {
-  const m = String(contentType || '').match(/boundary=(?:"([^"]+)"|([^;\s]+))/i);
-  if (!m) return bodyBuf;
-  const delim = Buffer.from(`--${m[1] || m[2]}`);
-  let pos = bodyBuf.indexOf(delim);
-  while (pos >= 0) {
-    pos += delim.length;
-    if (bodyBuf.subarray(pos, pos + 2).equals(Buffer.from('--'))) break;
-    if (bodyBuf[pos] === 0x0d && bodyBuf[pos + 1] === 0x0a) pos += 2;
-    else if (bodyBuf[pos] === 0x0a) pos += 1;
-    let sep = bodyBuf.indexOf(Buffer.from('\r\n\r\n'), pos);
-    let sepLen = 4;
-    if (sep < 0) {
-      sep = bodyBuf.indexOf(Buffer.from('\n\n'), pos);
-      sepLen = 2;
-    }
-    if (sep < 0) break;
-    const partStart = sep + sepLen;
-    const next = bodyBuf.indexOf(delim, partStart);
-    if (next < 0) break;
-    let partEnd = next;
-    if (partEnd >= 2 && bodyBuf[partEnd - 2] === 0x0d && bodyBuf[partEnd - 1] === 0x0a) partEnd -= 2;
-    else if (partEnd >= 1 && bodyBuf[partEnd - 1] === 0x0a) partEnd -= 1;
-    const part = bodyBuf.subarray(partStart, partEnd);
-    if (part.length > 0) return Buffer.from(part);
-    pos = next;
-  }
-  return bodyBuf;
-}
-
-async function startInProcessDicomWebPacs() {
-  const instances = new Map(); // sopUid -> { bytes, parsed }
-  const server = createHttpServer(async (req, res) => {
-    const url = new URL(req.url, 'http://127.0.0.1');
-    const path = url.pathname;
-    const q = url.searchParams;
-
-    if (req.method === 'GET' && path === '/studies') {
-      const studies = new Map();
-      for (const { parsed } of instances.values()) {
-        if (q.get('PatientID') && q.get('PatientID') !== parsed.patientId) continue;
-        if (q.get('StudyInstanceUID') && q.get('StudyInstanceUID') !== parsed.studyInstanceUid) continue;
-        if (!studies.has(parsed.studyInstanceUid)) {
-          studies.set(parsed.studyInstanceUid, {
-            '0020000D': { vr: 'UI', Value: [parsed.studyInstanceUid] },
-            '00100020': { vr: 'LO', Value: [parsed.patientId] },
-            '00100021': { vr: 'LO', Value: [parsed.issuerOfPatientId] },
-            '00100010': { vr: 'PN', Value: [{ Alphabetic: parsed.originalAttributes.patientName }] },
-            '00100030': { vr: 'DA', Value: [parsed.originalAttributes.patientBirthDate] },
-            '00100040': { vr: 'CS', Value: [parsed.originalAttributes.patientSex] },
-            '00080050': { vr: 'SH', Value: [parsed.originalAttributes.accessionNumber] },
-            '00080020': { vr: 'DA', Value: [parsed.studyDate] },
-            '00081030': { vr: 'LO', Value: [parsed.studyDescription] },
-          });
-        }
-      }
-      res.writeHead(200, { 'Content-Type': 'application/dicom+json' });
-      res.end(JSON.stringify([...studies.values()]));
-      return;
-    }
-
-    const seriesMatch = path.match(/^\/studies\/([^/]+)\/series$/);
-    if (req.method === 'GET' && seriesMatch) {
-      const studyUid = decodeURIComponent(seriesMatch[1]);
-      const series = new Map();
-      for (const { parsed } of instances.values()) {
-        if (parsed.studyInstanceUid !== studyUid) continue;
-        if (!series.has(parsed.seriesInstanceUid)) {
-          series.set(parsed.seriesInstanceUid, {
-            '0020000E': { vr: 'UI', Value: [parsed.seriesInstanceUid] },
-            '00080060': { vr: 'CS', Value: [parsed.modality] },
-            '0008103E': { vr: 'LO', Value: [parsed.seriesDescription] },
-            '00200011': { vr: 'IS', Value: [parsed.seriesNumber ?? 1] },
-            '00201209': { vr: 'IS', Value: [0] },
-          });
-        }
-        series.get(parsed.seriesInstanceUid)['00201209'].Value[0] += 1;
-      }
-      res.writeHead(200, { 'Content-Type': 'application/dicom+json' });
-      res.end(JSON.stringify([...series.values()]));
-      return;
-    }
-
-    const instMatch = path.match(/^\/studies\/([^/]+)\/series\/([^/]+)\/instances$/);
-    if (req.method === 'GET' && instMatch) {
-      const studyUid = decodeURIComponent(instMatch[1]);
-      const seriesUid = decodeURIComponent(instMatch[2]);
-      const filterSop = q.get('SOPInstanceUID');
-      const items = [];
-      for (const { parsed } of instances.values()) {
-        if (parsed.studyInstanceUid !== studyUid || parsed.seriesInstanceUid !== seriesUid) continue;
-        if (filterSop && parsed.sopInstanceUid !== filterSop) continue;
-        items.push({ '00080018': { vr: 'UI', Value: [parsed.sopInstanceUid] } });
-      }
-      res.writeHead(200, { 'Content-Type': 'application/dicom+json' });
-      res.end(JSON.stringify(items));
-      return;
-    }
-
-    const wadoMatch = path.match(/^\/studies\/([^/]+)\/series\/([^/]+)\/instances\/([^/]+)$/);
-    if (req.method === 'GET' && wadoMatch) {
-      const sopUid = decodeURIComponent(wadoMatch[3]);
-      const rec = instances.get(sopUid);
-      if (!rec) {
-        res.writeHead(404);
-        res.end();
-        return;
-      }
-      const boundary = 'nd-dicomweb-boundary';
-      const head = Buffer.from(`--${boundary}\r\nContent-Type: application/dicom\r\n\r\n`);
-      const tail = Buffer.from(`\r\n--${boundary}--\r\n`);
-      res.writeHead(200, { 'Content-Type': `multipart/related; type="application/dicom"; boundary=${boundary}` });
-      res.end(Buffer.concat([head, rec.bytes, tail]));
-      return;
-    }
-
-    if (req.method === 'POST' && path === '/studies') {
-      const chunks = [];
-      for await (const c of req) chunks.push(c);
-      const raw = extractMultipartFirstPart(req.headers['content-type'], Buffer.concat(chunks));
-      const parsed = parseDicomInstance(raw);
-      instances.set(parsed.sopInstanceUid, { bytes: Buffer.from(raw), parsed });
-      res.writeHead(200, { 'Content-Type': 'application/dicom+json' });
-      res.end(JSON.stringify({
-        '00081199': {
-          vr: 'SQ',
-          Value: [{
-            '00081150': { vr: 'UI', Value: [parsed.sopClassUid] },
-            '00081155': { vr: 'UI', Value: [parsed.sopInstanceUid] },
-          }],
-        },
-      }));
-      return;
-    }
-
-    res.writeHead(404);
-    res.end();
-  });
-
-  await new Promise(r => server.listen(0, '127.0.0.1', r));
-  const { port } = server.address();
-  return {
-    url: `http://127.0.0.1:${port}`,
-    insertInstance(buf) {
-      const parsed = parseDicomInstance(buf);
-      instances.set(parsed.sopInstanceUid, { bytes: Buffer.from(buf), parsed });
-    },
-    listSeriesInstances(seriesUid) {
-      return [...instances.values()]
-        .filter(rec => rec.parsed.seriesInstanceUid === seriesUid)
-        .map(rec => new Uint8Array(rec.bytes));
-    },
-    close() {
-      return new Promise(r => server.close(() => r()));
-    },
-  };
+function startInProcessDicomWebPacs() {
+  return startMockDicomWebServer({ parseDicom: parseDicomInstance });
 }
 
 // Optional: run the exact same Stage 2 Easy-MP2RAGE workflow against the compiled Rust binary when present!

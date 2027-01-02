@@ -1,11 +1,13 @@
-import { withBrowserBuild } from '../../test-utils/playwright-build.mjs';
-import { defineConfig } from '@playwright/test';
+import { vitePreviewPlaywrightConfig } from '../../test-utils/playwright-vite-preview.mjs';
 import { gpuBrowser } from '../../test-utils/hardware-gpu.mjs';
-export default defineConfig({
-  testDir:'./e2e', timeout:300000, workers:1,
-  webServer:{
-    command: withBrowserBuild('node node_modules/vite/bin/vite.js preview --host 127.0.0.1 --port 4174 --strictPort', 'node node_modules/vite/bin/vite.js build && node ../../scripts/theme-app-dist.mjs --app synthsr'),
-    url:'http://127.0.0.1:4174/synthsr/',reuseExistingServer:!process.env.CI,
-  },
-  use:{baseURL:'http://127.0.0.1:4174/synthsr/',...gpuBrowser,screenshot:'only-on-failure'},
+
+export default vitePreviewPlaywrightConfig({
+  port: 4174,
+  host: '127.0.0.1',
+  basePath: '/synthsr/',
+  previewCommand: 'node node_modules/vite/bin/vite.js preview --host 127.0.0.1 --port 4174 --strictPort',
+  buildCommand: 'node node_modules/vite/bin/vite.js build && node ../../scripts/theme-app-dist.mjs --app synthsr',
+  timeout: 300_000,
+  workers: 1,
+  use: { ...gpuBrowser, screenshot: 'only-on-failure' },
 });

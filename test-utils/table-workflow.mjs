@@ -1,15 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { vitePreviewPlaywrightConfig } from './playwright-vite-preview.mjs';
-import { selectExample } from './load-example.mjs';
-
-export function tableBrowserConfig(id, port) {
-  return vitePreviewPlaywrightConfig({
-    host: '127.0.0.1', port, basePath: '/' + id + '/',
-    use: { serviceWorkers: 'block' }, timeout: 90_000,
-  });
-}
+import { exampleRetryTest, selectExample } from './load-example.mjs';
 
 const tableDownload = '#resultList [data-stage="table"] .nd-download-btn';
 const upload = {
@@ -82,32 +74,7 @@ export function tableWorkflowTests(example, { expected, rows, plot, selectColumn
     await expect(page.locator(tableDownload)).toHaveCount(0);
   });
 
-  test('example download can be cancelled, fail and retry', async ({ page }) => {
-    const url = example.files[0].url;
-    await page.goto('./');
-    const picker = page.locator('select[data-neurodesk-example]');
-    const control = page.locator('nd-example-selector');
-    let release;
-    const held = new Promise(resolve => { release = resolve; });
-    await page.route(url, async route => {
-      await held;
-      await route.abort();
-    });
-    const request = page.waitForRequest(url);
-    await picker.selectOption(example.id);
-    await request;
-    await page.locator('#cancelButton').click();
-    release();
-    await expect(control).toHaveAttribute('data-example-state', 'cancelled');
-    await expect(page.locator('#runButton')).toBeDisabled();
-    await page.unroute(url);
-    await page.route(url, route => route.fulfill({ status: 404, headers: { 'access-control-allow-origin': '*' } }));
-    await picker.selectOption(example.id);
-    await expect(control).toHaveAttribute('data-example-state', 'error');
-    await page.unroute(url);
-    await selectExample(page, example.id);
-    await expect(page.locator('#runButton')).toBeEnabled();
-  });
+  exampleRetryTest(example, { title: 'example download can be cancelled, fail and retry' });
 
   test('offline workflow gives expected values and a bad replacement clears output', async ({ page }) => {
     await page.goto('./');

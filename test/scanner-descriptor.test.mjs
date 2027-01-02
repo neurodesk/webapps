@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash, createPublicKey } from 'node:crypto';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import test from 'node:test';
-import { deflateRawSync, gzipSync } from 'node:zlib';
+import { gzipSync } from 'node:zlib';
 import { METHODS } from '../packages/deface/src/pipeline.js';
+import { makeZip as makeSharedZip } from '../test-utils/zip-fixture.mjs';
+import { testTempDir } from '../test-utils/temp-dir.mjs';
 import { loadAppContract } from '../scripts/lib/app-automation.mjs';
 import { repoRoot } from '../scripts/lib/apps-registry.mjs';
 import {
@@ -340,8 +341,7 @@ test('scanner-catalog.json binds all published scanner apps and verifies Ed25519
 });
 
 test('n4 CLI driven via scanner.json writes a valid --report JSON on a real NIfTI phantom', async (t) => {
-  const scratch = await mkdtemp(join(tmpdir(), 'scanner-n4-report-'));
-  t.after(() => rm(scratch, { recursive: true, force: true }));
+  const scratch = await testTempDir(t, 'scanner-n4-report-');
   const { createNiftiFromData, createNiftiHeaderFromVolume } = await import('../packages/components/src/file-io/NiftiUtils.js');
   const n = 16;
   const data = new Float32Array(n ** 3);
@@ -413,47 +413,11 @@ function makeTarGz(entries) {
 }
 
 function makeZip(entries) {
-  const localParts = [];
-  const cdParts = [];
-  let offset = 0;
-  for (const [name, content] of entries) {
-    const nameBuf = Buffer.from(name, 'utf8');
-    const raw = Buffer.isBuffer(content) ? content : Buffer.from(content, 'utf8');
-    const comp = deflateRawSync(raw);
-    const lfh = Buffer.alloc(30);
-    lfh.writeUInt32LE(0x04034b50, 0);
-    lfh.writeUInt16LE(20, 4);
-    lfh.writeUInt16LE(8, 8);
-    lfh.writeUInt32LE(comp.length, 18);
-    lfh.writeUInt32LE(raw.length, 22);
-    lfh.writeUInt16LE(nameBuf.length, 26);
-    localParts.push(lfh, nameBuf, comp);
-
-    const cd = Buffer.alloc(46);
-    cd.writeUInt32LE(0x02014b50, 0);
-    cd.writeUInt16LE(20, 4);
-    cd.writeUInt16LE(20, 6);
-    cd.writeUInt16LE(8, 10);
-    cd.writeUInt32LE(comp.length, 20);
-    cd.writeUInt32LE(raw.length, 24);
-    cd.writeUInt16LE(nameBuf.length, 28);
-    cd.writeUInt32LE(offset, 42);
-    cdParts.push(cd, nameBuf);
-    offset += lfh.length + nameBuf.length + comp.length;
-  }
-  const cdBuf = Buffer.concat(cdParts);
-  const eocd = Buffer.alloc(22);
-  eocd.writeUInt32LE(0x06054b50, 0);
-  eocd.writeUInt16LE(entries.length, 8);
-  eocd.writeUInt16LE(entries.length, 10);
-  eocd.writeUInt32LE(cdBuf.length, 12);
-  eocd.writeUInt32LE(offset, 16);
-  return Buffer.concat([...localParts, cdBuf, eocd]);
+  return makeSharedZip(entries, { compress: true });
 }
 
 test('buildScannerCatalog --verify-archives reads embedded scanner.json and skips archives without one', async (t) => {
-  const scratch = await mkdtemp(join(tmpdir(), 'scanner-catalog-verify-test-'));
-  t.after(() => rm(scratch, { recursive: true, force: true }));
+  const scratch = await testTempDir(t, 'scanner-catalog-verify-test-');
 
   const n4Contract = await loadAppContract({ id: 'n4' }, '0.7.20261219');
   const linuxDesc = buildScannerDescriptor({

@@ -1,17 +1,8 @@
-import { withBrowserBuild } from '../../test-utils/playwright-build.mjs';
-import { defineConfig } from "@playwright/test";
+import { vitePreviewPlaywrightConfig } from '../../test-utils/playwright-vite-preview.mjs';
 
-// Serve the BUILT output so the shared preview headers and worker/wasm asset
-// paths are exercised — not just the dev server.
-export default defineConfig({
-  testDir: "./e2e",
-  webServer: {
-    command: withBrowserBuild("pnpm preview --host 127.0.0.1 --port 4173 --strictPort"),
-    url: "http://localhost:4173",
-    reuseExistingServer: !process.env.CI,
-  },
+export default vitePreviewPlaywrightConfig({
+  port: 4534,
   use: {
-    baseURL: "http://localhost:4173",
-    launchOptions: { args: process.platform === "linux" ? ["--use-angle=swiftshader", "--use-vulkan=swiftshader", "--enable-features=Vulkan", "--disable-vulkan-surface"] : [] },
+    launchOptions: { args: process.platform === 'linux' ? ['--use-angle=swiftshader', '--use-vulkan=swiftshader', '--enable-features=Vulkan', '--disable-vulkan-surface'] : [] },
   },
 });

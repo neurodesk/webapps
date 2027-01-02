@@ -2,14 +2,14 @@
 // with a service worker between the page and the network:
 //   node test/external-requests.smoke.mjs
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
-import { chromium } from '@playwright/test';
+import { launchChromium } from '../test-utils/browser-launch.mjs';
 import { refuseOtherHostWebSockets, trackExternalRequests } from '../scripts/lib/external-requests.mjs';
 import { startDeadline, trackPendingRequests } from '../scripts/lib/pending-requests.mjs';
 import { serveSite } from '../test-utils/serve-site.mjs';
+import { testTempDir } from '../test-utils/temp-dir.mjs';
 
 const host = 'https://examples.invalid';
 // The worker fetches what the page asks of another host, then never answers the page,
@@ -36,13 +36,12 @@ const document = `<!doctype html>
 </script>`;
 
 async function controlledPage(t) {
-  const directory = await mkdtemp(join(tmpdir(), 'external-requests-'));
-  t.after(() => rm(directory, { recursive: true, force: true }));
+  const directory = await testTempDir(t, 'external-requests-');
   await writeFile(join(directory, 'index.html'), document);
   await writeFile(join(directory, 'worker.js'), worker);
   const site = await serveSite(directory);
   t.after(site.close);
-  const browser = await chromium.launch();
+  const browser = await launchChromium();
   t.after(() => browser.close());
   const context = await browser.newContext();
   const pending = trackPendingRequests(context);

@@ -1,17 +1,16 @@
 import { execFileSync } from 'node:child_process';
 import { htmlEntries, publishedSourceEntries, sourceCoverage, validateLiteralEntries, validateProjectExclusions } from '../scripts/lib/unused-code-config.mjs';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { test } from 'node:test';
 import { getPackages } from '@manypkg/get-packages';
 import config from '../knip.config.mjs';
 import { compareUnusedBaseline, findingKey, ratchetedFindings, runReport, summarize } from '../scripts/report-unused-code.mjs';
+import { testTempDirSync } from '../test-utils/temp-dir.mjs';
 
 function fixture(t) {
-  const directory = mkdtempSync(join(tmpdir(), 'unused-code-'));
-  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const directory = testTempDirSync(t, 'unused-code-');
   writeFileSync(join(directory, 'package.json'), JSON.stringify({ name: 'canary', private: true, type: 'module' }));
   writeFileSync(join(directory, 'knip.json'), JSON.stringify({ entry: ['index.js'], project: ['*.js'], include: ['files', 'exports', 'types', 'duplicates', 'dependencies', 'devDependencies'], includeEntryExports: true }));
   writeFileSync(join(directory, 'index.js'), "import { live } from './helper.js'; console.log(live);\n");

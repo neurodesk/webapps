@@ -146,7 +146,7 @@ test('every deterministic interface check runs before optional agent checks', ()
   assert.deepEqual(interactions.strategy.matrix.target, ['desktop', 'phone']);
   assert.deepEqual(interactions.strategy.matrix.shard, [1, 2, 3, 4, 5, 6]);
   assert.equal(interactions.steps.find((step) => step.run?.includes('pnpm test:e2e:agent'))['timeout-minutes'], 210);
-  for (const command of ['pnpm audit:interfaces', 'pnpm test:interface-workflows', 'pnpm test:image-uploads', 'pnpm test:mobile']) {
+  for (const command of ['pnpm audit:interfaces', 'pnpm test:site-mobile']) {
     assert.equal(SITE_CHECKS.filter((id) => commands(ci.jobs[id]).includes(command)).length, 1, command);
   }
   // Processing workflows make live model calls: like interactions, they start only after every check passed.
@@ -171,12 +171,36 @@ const SITE_COMMANDS = {
   'site-runtime': ['pnpm test:resource-cache', 'pnpm test:runtime-startup'],
   'site-audit': ['node scripts/fetch-example-cache.mjs "$EXAMPLE_ASSET_CACHE" --prune', 'node test/external-requests.smoke.mjs', 'pnpm audit:interfaces'],
   'site-e2e': ['pnpm test:smoke', 'pnpm test:e2e:types', 'pnpm test:e2e:catalog'],
-  'site-mobile': ['pnpm test:interface-workflows', 'pnpm test:image-uploads', 'pnpm test:mobile'],
+  'site-mobile': ['pnpm test:site-mobile'],
   'site-webmcp-interaction': ['node test/webmcp-interaction.smoke.mjs'],
-  'site-catalog': ['pnpm --filter @neurodesk/webapp-components test:elements:browser', 'pnpm --filter @neurodesk/webapp-components test:showcase:browser', 'pnpm --filter @neurodesk/webapp-components test:handoff:browser', 'node test/automation-catalog.smoke.mjs', 'node test/webmcp.smoke.mjs', 'node test/webmcp-examination.smoke.mjs', 'pnpm test:app-handoff'],
+  'site-catalog': ['pnpm test:site-catalog'],
 };
 // The checks that cover one page per app: SMOKE_APPS narrows them on pull requests and pushes.
-const SCOPED = ['pnpm test:runtime-startup', 'pnpm audit:interfaces', 'pnpm test:smoke', 'pnpm test:e2e:catalog', 'pnpm test:interface-workflows', 'pnpm test:mobile', 'node test/webmcp.smoke.mjs', 'node test/webmcp-interaction.smoke.mjs'];
+const SCOPED = ['pnpm test:runtime-startup', 'pnpm audit:interfaces', 'pnpm test:smoke', 'pnpm test:e2e:catalog', 'pnpm test:site-mobile', 'pnpm test:site-catalog', 'node test/webmcp-interaction.smoke.mjs'];
+
+test('shared site-mobile and site-catalog runners invoke every consolidated site check', async () => {
+  const { SITE_MOBILE_CHECKS } = await import('../scripts/run-site-mobile.mjs');
+  assert.deepEqual(
+    SITE_MOBILE_CHECKS.map((check) => check.id),
+    ['interface-workflows', 'image-uploads', 'mobile-layout'],
+  );
+  for (const check of SITE_MOBILE_CHECKS) {
+    assert.equal(typeof check.run, 'function', `site-mobile check ${check.id} has a runnable handler`);
+  }
+  const siteMobile = await readFile(new URL('../scripts/run-site-mobile.mjs', import.meta.url), 'utf8');
+  assert.match(siteMobile, /for\s*\(\s*const\s+check\s+of\s+SITE_MOBILE_CHECKS\s*\)[\s\S]*?await\s+check\.run\(/);
+
+  const { SITE_CATALOG_CHECKS } = await import('../scripts/run-site-catalog.mjs');
+  assert.deepEqual(
+    SITE_CATALOG_CHECKS.map((check) => check.id),
+    ['elements', 'showcase', 'handoff-browser', 'automation-catalog', 'webmcp', 'webmcp-examination', 'app-handoff', 'local-mounts'],
+  );
+  for (const check of SITE_CATALOG_CHECKS) {
+    assert.equal(typeof check.run, 'function', `site-catalog check ${check.id} has a runnable handler`);
+  }
+  const siteCatalog = await readFile(new URL('../scripts/run-site-catalog.mjs', import.meta.url), 'utf8');
+  assert.match(siteCatalog, /for\s*\(\s*const\s+check\s+of\s+SITE_CATALOG_CHECKS\s*\)[\s\S]*?await\s+check\.run\(/);
+});
 
 test('the site is built once and every site check runs in one job that tests that build', () => {
   const site = ci.jobs['composite-site'];

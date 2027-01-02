@@ -1,14 +1,13 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, readdir, readFile, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
 import { parse as parseYaml } from 'yaml';
 import { compareFindings, dependencyFindings, dependencyGraph, validateRuntimeContracts } from '@neurodesk/dependency-quality';
+import { testTempDir } from '../test-utils/temp-dir.mjs';
 
 async function checkFixture(t, files, manifests = new Map(), runtimeContracts = [], setup = async () => {}) {
-  const root = await mkdtemp(join(tmpdir(), 'dependency-canary-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  const root = await testTempDir(t, 'dependency-canary-');
   for (const [path, source] of Object.entries(files)) {
     await mkdir(join(root, path, '..'), { recursive: true });
     await writeFile(join(root, path), source);
@@ -409,8 +408,7 @@ test('a staged ignored file cannot make an exact resolution contract dead', asyn
 
 test('empty production inventories and missing inventory sources abort analysis', async (t) => {
   await assert.rejects(checkFixture(t, { 'packages/example/test/check.js': leaf }), /no production sources/);
-  const root = await mkdtemp(join(tmpdir(), 'dependency-inventory-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  const root = await testTempDir(t, 'dependency-inventory-');
   await assert.rejects(dependencyGraph(root, ['packages/example/src/missing.js']), /omitted inventory|Could not open|no such file|ENOENT/i);
 });
 
@@ -440,8 +438,7 @@ test('inline type imports retain runtime side effects for verbatimModuleSyntax',
 });
 
 test('source and asset inventory resolution is stable through a symlinked checkout', async (t) => {
-  const scratch = await mkdtemp(join(tmpdir(), 'dependency-checkout-'));
-  t.after(() => rm(scratch, { recursive: true, force: true }));
+  const scratch = await testTempDir(t, 'dependency-checkout-');
   const root = join(scratch, 'real');
   await mkdir(join(root, 'apps/example/src'), { recursive: true });
   await writeFile(join(root, 'apps/example/src/main.js'), "import './worker.js';\nimport './settings.json';\nnew URL('./model.wasm', import.meta.url);\n");

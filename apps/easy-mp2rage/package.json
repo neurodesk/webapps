@@ -9,7 +9,7 @@
     "dev": "python3 -m http.server 8080 --bind 127.0.0.1 --directory dist",
     "prebuild": "bash tools/stage_core.sh && pnpm runtime-support",
     "build": "node ../../scripts/build-static.mjs && node ../../scripts/theme-app-dist.mjs --app easy-mp2rage",
-    "lint": "node ../../scripts/check-app-js.mjs web",
+    "lint": "node ../../scripts/lint.mjs --workspace",
     "pretest": "bash tools/stage_core.sh && pnpm runtime-support",
     "runtime-support": "node ../../scripts/vendor-runtime-support.mjs",
     "test": "cargo test --release && node web/test/bids_test.mjs && node web/test/e2e_node.mjs && node --test web/test/examples_test.mjs web/test/input-preview_test.mjs web/test/orientation_test.mjs web/test/run-state_test.mjs",

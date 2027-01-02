@@ -31,6 +31,8 @@
     "test:public-examples": "node test/public-examples.smoke.mjs && node test/analysis-handoffs.smoke.mjs",
     "test:image-uploads": "node test/image-upload.smoke.mjs",
     "test:mobile": "node test/mobile-layout.smoke.mjs",
+    "test:site-mobile": "node scripts/run-site-mobile.mjs",
+    "test:site-catalog": "node scripts/run-site-catalog.mjs",
     "test:e2e:catalog": "node scripts/run-agentic-tests.mjs",
     "test:e2e:agent": "node scripts/run-agentic-tests.mjs --mode agent",
     "test:e2e:pipeline": "node scripts/run-agentic-tests.mjs --mode pipeline",

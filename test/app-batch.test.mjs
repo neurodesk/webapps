@@ -1,18 +1,17 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { chmod, readFile, writeFile } from 'node:fs/promises';
 import { delimiter, join } from 'node:path';
 import test from 'node:test';
 import { parse } from 'yaml';
 import { repoRoot } from '../scripts/lib/apps-registry.mjs';
 import { batchResult } from '../scripts/lib/app-batch.mjs';
+import { testTempDir } from '../test-utils/temp-dir.mjs';
 
 // Runs a batch with a `pnpm` and a `node` that record each call. `broken` maps
 // `<app> <script>` to the shell command it runs instead of passing.
 async function runBatch(t, args, broken = {}) {
-  const dir = await mkdtemp(join(tmpdir(), 'app-batch-'));
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  const dir = await testTempDir(t, 'app-batch-');
   const cases = Object.entries(broken).map(([call, command]) => `  '${call}') ${command};;`).join('\n');
   await writeFile(join(dir, 'pnpm'), `#!/bin/bash
 echo "$2 $5 \${NEURODESK_E2E_PREBUILT:-fresh}" >> '${dir}/calls'

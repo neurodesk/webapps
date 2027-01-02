@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
-import { chromium } from '@playwright/test';
+import { launchChromium } from '../../../test-utils/browser-launch.mjs';
 import { serveSite } from '../../../test-utils/serve-site.mjs';
 
 // The agent's consent dialogs in Chromium, driven by the keyboard and pointer: every way of closing one
@@ -57,7 +57,7 @@ const fixture = `<!doctype html>
 const site = await serveSite(fileURLToPath(new URL('..', import.meta.url)));
 let browser;
 try {
-  browser = await chromium.launch();
+  browser = await launchChromium();
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
   page.setDefaultTimeout(10000);
   const errors = [];

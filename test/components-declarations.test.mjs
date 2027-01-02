@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { access, cp, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { access, cp, mkdir, readFile, realpath, symlink, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
-import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { promisify } from 'node:util';
 import { repoRoot } from '../scripts/lib/apps-registry.mjs';
+import { testTempDir } from '../test-utils/temp-dir.mjs';
 
 const execFileAsync = promisify(execFile);
 const components = join(repoRoot, 'packages', 'components');
@@ -16,8 +16,7 @@ const exists = path => access(path).then(() => true, () => false);
 
 test('the components\' public declarations compile with only their production dependencies installed', async t => {
   const manifest = JSON.parse(await readFile(join(components, 'package.json'), 'utf8'));
-  const root = await mkdtemp(join(tmpdir(), 'components-declarations-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  const root = await testTempDir(t, 'components-declarations-');
   const installed = join(root, 'node_modules', manifest.name);
   await mkdir(installed, { recursive: true });
   await cp(join(components, 'package.json'), join(installed, 'package.json'));

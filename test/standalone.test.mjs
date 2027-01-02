@@ -18,6 +18,7 @@ import { externalCatalog, nativeReleases, portableSpecs } from '../scripts/lib/n
 import { applyScannerReleases, compareSemverTags, importScannerRelease, loadScannerReleases, scannerEntriesByApp, scannerPlatforms } from '../scripts/lib/scanner-releases.mjs';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { testTempDir } from '../test-utils/temp-dir.mjs';
 
 test('scanner packages match pinned scanner-releases.json and render unified MRI scanner console rows', async () => {
   const registry = await loadAppsRegistry();
@@ -361,8 +362,7 @@ test('no Standalone dialog shows build or checksum instructions', async () => {
 });
 
 test('a future app cannot be silently omitted from desktop packaging', async t => {
-  const root = await mkdtemp(join(tmpdir(), 'standalone-registry-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  const root = await testTempDir(t, 'standalone-registry-');
   await mkdir(join(root, 'registry'));
   await writeFile(join(root, 'registry/standalone.json'), JSON.stringify({ schema_version: 1, apps: {} }));
   await assert.rejects(loadStandalone({ apps: [{ id: 'new-app' }] }, root), /every registered app/);
@@ -856,8 +856,7 @@ test('deployed standalone smoke expects the same compute-server heading that ope
 });
 
 test('stageStandaloneAssets copies compute shell modules only when remoteCompute or appId needs them', async t => {
-  const dir = await mkdtemp(join(tmpdir(), 'standalone-stage-'));
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  const dir = await testTempDir(t, 'standalone-stage-');
   const plain = join(dir, 'plain');
   const remote = join(dir, 'remote');
   const pacsApp = join(dir, 'pacs');

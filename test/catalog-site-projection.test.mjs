@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
-import { access, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { access, mkdir, readFile, readdir, stat, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import test from 'node:test';
 import { catalogApps, findApp, findCatalog, loadAppsRegistry, repoRoot } from '../scripts/lib/apps-registry.mjs';
@@ -11,6 +10,7 @@ import { loadNotFoundTemplate } from '../scripts/lib/not-found-page.mjs';
 import { loadStandalone } from '../scripts/lib/standalone.mjs';
 import { headersFile, isolationHeaders } from '../scripts/lib/vite-app-config.mjs';
 import { emptyAnalytics } from '../scripts/write-analytics.mjs';
+import { testTempDir } from '../test-utils/temp-dir.mjs';
 
 const full = await loadAppsRegistry();
 // dicomview (home neuro, copied to msk) and musclemap (msk) keep the fixture small.
@@ -27,8 +27,7 @@ async function put(root, path, text) {
 const page = (body) => `<!doctype html><html><head><title>x</title>${body}</head><body></body></html>`;
 
 async function fixture(t) {
-  const root = await mkdtemp(join(tmpdir(), 'catalog-sites-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  const root = await testTempDir(t, 'catalog-sites-');
   const siteDist = join(root, 'dist');
   for (const name of SHARED_ROOT_FILES) await put(siteDist, SHARED_ROOT_DIRECTORIES.has(name) ? `${name}/keep.txt` : name, name === 'LICENSE' ? 'MIT License\n' : '');
   await put(siteDist, 'analytics.json', JSON.stringify(emptyAnalytics(registry)));

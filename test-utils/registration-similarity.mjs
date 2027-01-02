@@ -11,6 +11,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { readNifti } from '../packages/components/src/file-io/NiftiUtils.js';
+import { syntheticNifti } from './nifti-fixture.mjs';
 
 /**
  * Bytes of a commit-pinned example file, verified against the offline lock and
@@ -203,24 +204,15 @@ export function resampleToGrid(moving, fixed) {
 
 /** Uncompressed float32 NIfTI-1 with the affine in the sform (and no qform). */
 export function encodeNifti({ data, dims, affine }) {
-  const header = Buffer.alloc(352);
-  header.writeInt32LE(348, 0);
-  [3, dims[0], dims[1], dims[2], 1, 1, 1, 1].forEach((value, index) => header.writeInt16LE(value, 40 + index * 2));
-  header.writeInt16LE(16, 70);
-  header.writeInt16LE(32, 72);
-  const spacing = [0, 1, 2].map((column) => Math.hypot(affine[0][column], affine[1][column], affine[2][column]));
-  [1, ...spacing, 1, 1, 1, 1].forEach((value, index) => header.writeFloatLE(value, 76 + index * 4));
-  header.writeFloatLE(352, 108);
-  header.writeFloatLE(1, 112);
-  header.writeUInt8(10, 123);
-  header.writeInt16LE(0, 252);
-  header.writeInt16LE(2, 254);
-  for (let row = 0; row < 3; row += 1) {
-    for (let column = 0; column < 4; column += 1) header.writeFloatLE(affine[row][column], 280 + row * 16 + column * 4);
-  }
-  header.write('n+1\0', 344, 'latin1');
-  const voxels = Float32Array.from(data);
-  return Buffer.concat([header, Buffer.from(voxels.buffer, voxels.byteOffset, voxels.byteLength)]);
+  return syntheticNifti({
+    dims,
+    affine,
+    data,
+    xyztUnits: 10,
+    qformCode: 0,
+    sformCode: 2,
+    gzip: false,
+  });
 }
 
 /**

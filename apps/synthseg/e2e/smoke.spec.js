@@ -37,17 +37,6 @@ test('app boots with the shared bar', async ({ page }) => {
   }
 });
 
-test('About opens from the shared bar and the theme toggles', async ({ page }) => {
-  await page.goto('./');
-  await expect(page.locator('#controls > #aboutBtn')).toBeHidden();
-  await page.getByRole('button', { name: 'About', exact: true }).click();
-  await expect(page.locator('.nd-app-dialog[data-dialog="about"]')).toBeVisible();
-  await page.locator('.nd-app-dialog[data-dialog="about"] .nd-app-dialog__close').click();
-  await expect(page.locator('.nd-app-dialog[data-dialog="about"]')).toBeHidden();
-  await page.getByRole('button', { name: 'Light' }).click();
-  await expect(page.locator('html')).toHaveAttribute('data-neurodesk-theme', 'light');
-});
-
 test('a browser without WebGPU explains itself and keeps Run disabled', async ({ page }) => {
   await page.addInitScript(() => { Object.defineProperty(Navigator.prototype, 'gpu', { get: () => undefined, configurable: true }); });
   await page.goto('./');

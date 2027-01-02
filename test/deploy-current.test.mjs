@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
@@ -17,6 +16,7 @@ import {
   validateSha,
 } from '../scripts/lib/deploy-current.mjs';
 import { stubCommand } from '../test-utils/stub-command.mjs';
+import { testTempDirSync } from '../test-utils/temp-dir.mjs';
 
 const repoRoot = fileURLToPath(new URL('..', import.meta.url));
 const SHA_P = '0'.repeat(40);
@@ -322,8 +322,7 @@ test('validators and CLI fail closed on malformed SHAs, contradictory payloads, 
   }
 
   // CLI fails closed on invalid DEPLOY_STRICT, removed/unknown flags, malformed JSON, and API errors.
-  const dir = mkdtempSync(join(tmpdir(), 'deploy-current-cli-'));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const dir = testTempDirSync(t, 'deploy-current-cli-');
   const stubEnv = stubCommand(dir, 'gh', `
     const args = process.argv.slice(2);
     if (args.length !== 2 || args[0] !== 'api') process.exit(2);

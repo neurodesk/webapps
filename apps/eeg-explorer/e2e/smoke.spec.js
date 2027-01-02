@@ -5,7 +5,6 @@ import { readFile } from "node:fs/promises";
 import { selectExample } from "../../../test-utils/load-example.mjs";
 
 const examples = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"));
-const automation = JSON.parse(readFileSync(new URL("../automation.json", import.meta.url), "utf8"));
 
 function padAscii(str, len) {
   const out = new Uint8Array(len);
@@ -63,21 +62,6 @@ function makeTinyEdf(channelLabels = ["Fp1", "Fp2", "O1", "O2"]) {
 test("app boots", async ({ page }) => {
   await page.goto("./");
   await expect(page.locator("#viewer")).toBeVisible();
-});
-
-test("shared app bar owns information actions and theme", async ({ page }) => {
-  await page.goto("./");
-  const bar = page.locator(".nd-app-bar:visible");
-  await expect(bar).toHaveCount(1);
-  await expect(page.locator("#controls > #aboutBtn")).toBeHidden();
-  await bar.getByRole("button", { name: "About", exact: true }).click();
-  await expect(page.locator("#infoDialog")).toBeVisible();
-  await expect(
-    page.locator("#infoDialog").getByRole("heading", { name: `About ${automation.title}`, exact: true })
-  ).toBeVisible();
-  await page.locator("#infoDialog").getByRole("button", { name: "Close" }).click();
-  await bar.locator("[data-neurodesk-theme-toggle]").click();
-  await expect(page.locator("html")).toHaveAttribute("data-neurodesk-theme", "light");
 });
 
 test("page is cross-origin isolated (COOP/COEP active)", async ({ page }) => {

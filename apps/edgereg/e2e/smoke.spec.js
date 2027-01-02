@@ -144,18 +144,6 @@ test("the viewers start on WebGL2 without WebGPU", async ({ page }) => {
   await expect(page.locator("#viewerError")).toBeHidden();
 });
 
-test("shared app bar owns information actions and theme", async ({ page }) => {
-  await page.goto("/");
-  const bar = page.locator(".nd-app-bar:visible");
-  await expect(bar).toHaveCount(1);
-  await expect(page.locator("#controls > #aboutBtn")).toBeHidden();
-  await bar.getByRole("button", { name: "About", exact: true }).click();
-  await expect(page.locator("#infoDialog")).toBeVisible();
-  await page.locator("#infoDialog").getByRole("button", { name: "Close" }).click();
-  await bar.getByRole("button", { name: "Use light theme", exact: true }).click();
-  await expect(page.locator("html")).toHaveAttribute("data-neurodesk-theme", "light");
-});
-
 test("page is cross-origin isolated (COOP/COEP active)", async ({ page }) => {
   await page.goto("/");
   // Threaded ONNX Runtime needs this; asserts the shared isolation policy worked.

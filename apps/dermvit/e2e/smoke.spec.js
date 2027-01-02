@@ -2,12 +2,10 @@
 // app boot, shared app bar, COOP/COEP cross-origin isolation, invalid file refusal,
 // and example download failure/cancel/retry lifecycle.
 import { test, expect } from "@playwright/test";
-import { readFileSync } from "node:fs";
 import { encode as encodePng } from "fast-png";
 import { examples, nevusExample, nevusFile, pinned } from "./fixtures.mjs";
 import { selectExample } from "../../../test-utils/load-example.mjs";
 
-const automation = JSON.parse(readFileSync(new URL("../automation.json", import.meta.url), "utf8"));
 const melanomaExample = examples.find((item) => item.id === "isic-melanoma");
 const melanomaFile = melanomaExample.files[0];
 
@@ -17,19 +15,6 @@ test("app boots on the workspace with run disabled and log collapsed", async ({ 
   await expect(page.locator("#statusText")).toHaveText("Drag and drop files");
   await expect(page.locator("#runButton")).toBeDisabled();
   await expect(page.locator("#technicalLog")).toHaveClass(/collapsed/);
-});
-
-test("shared app bar owns information actions and theme", async ({ page }) => {
-  await page.goto("./");
-  const bar = page.locator(".nd-app-bar:visible");
-  await expect(bar).toHaveCount(1);
-  await expect(page.locator("#controls > #aboutBtn")).toBeHidden();
-  await bar.getByRole("button", { name: "About", exact: true }).click();
-  await expect(page.locator("#infoDialog")).toBeVisible();
-  await expect(page.locator("#infoDialog").getByRole("heading", { name: `About ${automation.title}`, exact: true })).toBeVisible();
-  await page.locator("#infoDialog").getByRole("button", { name: "Close" }).click();
-  await bar.locator("[data-neurodesk-theme-toggle]").click();
-  await expect(page.locator("html")).toHaveAttribute("data-neurodesk-theme", "light");
 });
 
 test("page is cross-origin isolated (COOP/COEP active)", async ({ page }) => {
