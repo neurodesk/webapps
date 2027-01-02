@@ -282,7 +282,11 @@ export function dependencyFindings(modules, manifests, runtimeContracts = []) {
       if (pureModules.test(from) && to.startsWith('packages/components/src/core/')) add('core-to-ui', from, to);
       if (!dependency.typeOnly && browser.has(from) && (nodeModules.test(to) || isBuiltin(specifier) || packageName(specifier) === 'onnxruntime-node')) {
         // NIfTI decompression falls back to zlib only inside its Node branch.
-        if (!(from === 'packages/components/src/file-io/NiftiUtils.js' && specifier.replace(/^node:/, '') === 'zlib')) {
+        const isNiftiZlibFallback = (
+          from === 'packages/components/src/file-io/NiftiUtils.js'
+          || from === 'packages/nifti-io/src/nifti-utils.js'
+        ) && specifier.replace(/^node:/, '') === 'zlib';
+        if (!isNiftiZlibFallback) {
           add('browser-to-node', from, to);
         }
       }

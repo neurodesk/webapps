@@ -31,6 +31,7 @@
     "lint": "node --check src/segment.js && node --check src/node.js && node --check bin/sct-webapp.js"
   },
   "dependencies": {
+    "@neurodesk/onnx-inference": "workspace:*",
     "@neurodesk/webapp-components": "workspace:*",
     "onnxruntime-node": "1.29.0"
   }

@@ -66,6 +66,10 @@ jobs:
         pnpm-workspace.yaml
         packages/node-drivers/package.json
         packages/node-drivers/src/niimath.js
+        packages/image-ops/**
+        packages/math-fit/**
+        packages/nifti-io/**
+        packages/onnx-inference/**
 
   # Segments both pinned examples in the built web app and compares every download with
   # packages/bison/validation/browser-reference.json, the reference the archives are held to.

@@ -56,6 +56,10 @@ jobs:
         apps/elastix/package.json
       shared_paths: |
         packages/components/**
+        packages/image-ops/**
+        packages/math-fit/**
+        packages/nifti-io/**
+        packages/onnx-inference/**
 
   # Registers the pinned example through the built web app and compares each preset's downloads with
   # packages/elastix/validation/t1-mni-reference.json, the reference the archives are held to.

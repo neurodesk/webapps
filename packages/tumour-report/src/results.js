@@ -1,6 +1,6 @@
 // Output serializers, NIfTI writers, TSV/JSON report builders, and parity comparison
 // utilities for @neurodesk/tumour-report.
-import { writeNiftiVolume } from '@neurodesk/webapp-components/file-io/nifti-volume';
+import { writeNiftiVolume } from '@neurodesk/nifti-io/volume';
 
 export const REPORT_SCHEMA_VERSION = 1;
 

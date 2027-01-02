@@ -34,9 +34,9 @@
     "directory": "packages/fastprep"
   },
   "dependencies": {
+    "@neurodesk/nifti-io": "workspace:*",
     "@neurodesk/pipeline-drivers": "workspace:*",
     "@neurodesk/sdc": "workspace:*",
-    "@neurodesk/webapp-components": "workspace:*",
     "@niivue/meica": "0.1.20261021"
   }
 }

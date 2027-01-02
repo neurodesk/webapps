@@ -53,6 +53,8 @@ jobs:
         packages/components/package.json
         packages/components/src/file-io/**
         packages/components/src/volume/**
+        packages/image-ops/**
+        packages/nifti-io/**
 
   portable:
     needs: gate

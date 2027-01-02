@@ -29,5 +29,9 @@
     "README.md",
     "LICENSE",
     "NOTICE"
-  ]
+  ],
+  "dependencies": {
+    "@neurodesk/image-ops": "workspace:*",
+    "@neurodesk/nifti-io": "workspace:*"
+  }
 }

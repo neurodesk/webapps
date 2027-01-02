@@ -4,7 +4,7 @@ import { basename, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { PETPVC_UPSTREAM_VERSION, runPetpvc } from '../src/index.js';
-import { writeNiftiVolume } from '@neurodesk/webapp-components/file-io/nifti-volume';
+import { writeNiftiVolume } from '@neurodesk/nifti-io/volume';
 
 const HELP = `Usage: petpvc INPUT.nii[.gz] OUTPUT_DIR [options]
        petpvc self-check

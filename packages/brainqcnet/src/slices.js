@@ -6,7 +6,7 @@
 //                 ImageNet Normalize
 // Each step reproduces the original's arithmetic so the classifier sees the
 // same bytes (validation/README.md).
-import { decodeNiftiBuffer, readNiftiImageData } from '@neurodesk/webapp-components/file-io/nifti';
+import { decodeNiftiBuffer, readNiftiImageData } from '@neurodesk/nifti-io';
 
 export const IMG_SIZE = 224;
 export const AXES = Object.freeze(['x', 'y', 'z']);

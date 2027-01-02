@@ -26,9 +26,10 @@
   },
   "dependencies": {
     "@neurodesk/greedy": "workspace:*",
+    "@neurodesk/image-ops": "workspace:*",
+    "@neurodesk/nifti-io": "workspace:*",
     "@neurodesk/node-drivers": "workspace:*",
     "@neurodesk/synthsr": "workspace:*",
-    "@neurodesk/webapp-components": "workspace:*",
     "onnxruntime-node": "1.29.0"
   },
   "repository": {

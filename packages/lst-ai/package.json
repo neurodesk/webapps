@@ -33,6 +33,7 @@
   },
   "dependencies": {
     "@neurodesk/greedy": "workspace:*",
+    "@neurodesk/nifti-io": "workspace:*",
     "@neurodesk/runtime-support": "workspace:*",
     "@neurodesk/synthseg": "workspace:*",
     "@neurodesk/synthsr": "workspace:*",

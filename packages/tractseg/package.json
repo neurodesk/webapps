@@ -28,7 +28,8 @@
     "lint": "node --check src/index.js && node --check src/bundles.js && node --check src/preprocess.js && node --check src/postprocess.js && node --check src/csd.js && node --check src/inference.js && node --check src/nifti.js"
   },
   "dependencies": {
-    "@neurodesk/webapp-components": "workspace:*",
+    "@neurodesk/math-fit": "workspace:*",
+    "@neurodesk/nifti-io": "workspace:*",
     "fflate": "0.8.3"
   },
   "devDependencies": {

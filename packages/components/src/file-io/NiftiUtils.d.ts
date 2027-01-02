@@ -1,125 +1,50 @@
-/** Bytes a NIfTI helper accepts: an ArrayBuffer or any typed-array view of one. */
-export type NiftiBytes = ArrayBuffer | ArrayBufferView;
+export type {
+  GzipOptions,
+  InflateOptions,
+  NiftiAffine,
+  NiftiBytes,
+  NiftiFrames,
+  NiftiFromDataOptions,
+  NiftiHeader,
+  NiftiImage,
+  NiftiOutputConstructor,
+  NiftiViewConstructor,
+  NiftiVolume,
+  NiftiVoxelArray,
+} from '@neurodesk/nifti-io';
 
-/** Rows of a 4x4 voxel-to-world matrix. */
-export type NiftiAffine = Float64Array[];
-
-export type NiftiVoxelArray =
-  | Int8Array
-  | Uint8Array
-  | Int16Array
-  | Uint16Array
-  | Int32Array
-  | Uint32Array
-  | Float32Array
-  | Float64Array;
-
-export type NiftiOutputConstructor<T extends NiftiVoxelArray = NiftiVoxelArray> = new (length: number) => T;
-/** A typed array constructor called as a view: new ArrayType(buffer, byteOffset, length). */
-export type NiftiViewConstructor<T extends NiftiVoxelArray = NiftiVoxelArray> = new (
-  buffer: ArrayBuffer,
-  byteOffset: number,
-  length: number,
-) => T;
-
-export interface NiftiHeader {
-  dims: number[];
-  littleEndian: boolean;
-  nx: number;
-  ny: number;
-  nz: number;
-  pixDims: number[];
-  voxelSize: [number, number, number];
-  datatype: number;
-  bitpix: number;
-  xyztUnits: number;
-  qformCode: number;
-  sformCode: number;
-  voxOffset: number;
-  sclSlope: number;
-  sclInter: number;
-  affine: NiftiAffine;
-}
-
-export interface NiftiImage<T extends NiftiVoxelArray = Float32Array> {
-  data: T;
-  header: NiftiHeader;
-  dims: [number, number, number];
-}
-
-export interface NiftiFrames<T extends NiftiVoxelArray = Float32Array> extends NiftiImage<T> {
-  frames: number;
-}
-
-export interface NiftiVolume<T extends NiftiVoxelArray = Float32Array> {
-  imageData: T;
-  dims: [number, number, number];
-  voxelSize: number[];
-  headerBytes: ArrayBuffer;
-  affine: NiftiAffine;
-  header: NiftiHeader;
-}
-
-export interface NiftiFromDataOptions {
-  dims?: [number, number, number] | null;
-  preserveScaling?: boolean;
-  spacing?: [number, number, number];
-  calMin?: number;
-  calMax?: number | 'robust';
-  range?: 'auto';
-  clampCalMax?: boolean;
-}
-
-export function sameVoxelGrid(left: Pick<NiftiHeader, 'dims' | 'affine'>, right: Pick<NiftiHeader, 'dims' | 'affine'>): boolean;
-export function sameNiftiGrid(first: NiftiBytes, second: NiftiBytes, toleranceMm?: number): boolean;
-export function parseNiftiHeader(headerBuffer: NiftiBytes): NiftiHeader;
-export function readNiftiHeader(file: Blob): Promise<NiftiHeader>;
-export function extractAffine(view: NiftiBytes): NiftiAffine;
-export function isGzipped(data: NiftiBytes): boolean;
-export function isValidNifti1(data: NiftiBytes): boolean;
-export const MAX_INPUT_BYTES: number;
-export interface GzipOptions {
-  maxBytes?: number;
-  maxOutputBytes?: number;
-}
-export interface InflateOptions extends GzipOptions {
-  /** Limit when no usable NIfTI header or explicit maxOutputBytes is available. */
-  fallbackMaxBytes?: number;
-}
-export function inflateGzip(input: ArrayBuffer | Uint8Array, options?: InflateOptions): Promise<Uint8Array>;
-export function readGzipStream(source: ReadableStream<Uint8Array>, options?: InflateOptions): Promise<Uint8Array>;
-export function decodeNiftiBuffer(bufferLike: NiftiBytes, options?: GzipOptions): Promise<ArrayBuffer>;
-export function readNiftiHeader(file: Blob): Promise<NiftiHeader>;
-export function readNifti(bufferLike: NiftiBytes): Promise<NiftiImage>;
-export function readNifti<T extends NiftiVoxelArray>(bufferLike: NiftiBytes, OutputCtor: NiftiOutputConstructor<T>): Promise<NiftiImage<T>>;
-export function readNiftiImageData(bufferLike: NiftiBytes): NiftiImage;
-export function readNiftiImageData<T extends NiftiVoxelArray>(bufferLike: NiftiBytes, OutputCtor: NiftiOutputConstructor<T>): NiftiImage<T>;
-export function readNiftiFrames(bufferLike: NiftiBytes): NiftiFrames;
-export function readNiftiFrames<T extends NiftiVoxelArray>(bufferLike: NiftiBytes, OutputCtor: NiftiOutputConstructor<T>): NiftiFrames<T>;
-export function parseNiftiVolume(
-  bufferLike: NiftiBytes,
-  options?: { decompress?: (buffer: ArrayBuffer) => NiftiBytes; OutputCtor?: NiftiOutputConstructor },
-): NiftiVolume<NiftiVoxelArray>;
-export function extractNiftiHeader(bufferLike: NiftiBytes): ArrayBuffer;
-export function createUint8Nifti(data: ArrayLike<number>, sourceHeader: NiftiBytes, dims?: [number, number, number] | null): ArrayBuffer;
-export function createFloat32Nifti(data: ArrayLike<number>, sourceHeader: NiftiBytes, dims?: [number, number, number] | null): ArrayBuffer;
-/** One byte triplet per voxel, written as datatype 128 (RGB24). */
-export function createRgb24Nifti(rgb: Uint8Array, sourceHeader: NiftiBytes, dims?: [number, number, number] | null): ArrayBuffer;
-export function createFloat64Nifti(data: ArrayLike<number>, sourceHeader: NiftiBytes, dims?: [number, number, number] | null): ArrayBuffer;
-export function createMaskNifti(maskData: ArrayLike<number | boolean>, sourceHeader: NiftiBytes, dims?: [number, number, number] | null): ArrayBuffer;
-export function createNiftiFromData(data: NiftiVoxelArray, sourceHeader: NiftiBytes, options?: NiftiFromDataOptions): ArrayBuffer;
-/**
- * The file createNiftiFromData would write, with `data` a view of its own buffer to fill in place.
- * `finish()` sets cal_max/cal_min from the voxels and returns the buffer. Null for a big-endian
- * header or an unaligned data offset.
- */
-export function allocateNifti<T extends NiftiVoxelArray>(
-  sourceHeader: NiftiBytes,
-  ArrayType: NiftiViewConstructor<T>,
-  length: number,
-  options?: NiftiFromDataOptions,
-): { buffer: ArrayBuffer; data: T; finish(options?: NiftiFromDataOptions): ArrayBuffer } | null;
-export function createNiftiHeaderFromVolume(volume: unknown): ArrayBuffer;
-export function createNiftiFromVolume(volume: unknown): ArrayBuffer;
-/** Copy an uncompressed NIfTI-1 image without free-text fields or extensions. */
-export function clearNiftiText(bufferLike: ArrayBuffer | ArrayBufferView): Uint8Array;
+export {
+  MAX_INPUT_BYTES,
+  SHEARED_SFORM_MESSAGE,
+  allocateNifti,
+  checkOrthonormalNifti,
+  clearNiftiText,
+  createFloat32Nifti,
+  createFloat64Nifti,
+  createMaskNifti,
+  createNiftiFromData,
+  createNiftiFromVolume,
+  createNiftiHeaderFromVolume,
+  createRgb24Nifti,
+  createUint8Nifti,
+  decodeNiftiBuffer,
+  describeNiftiFile,
+  extractAffine,
+  extractNiftiHeader,
+  gzipBytes,
+  harmonizeNiftiSform,
+  inflateGzip,
+  inspectAndHarmonizeNifti,
+  isGzipped,
+  isValidNifti1,
+  parseNifti1Header,
+  parseNiftiHeader,
+  parseNiftiVolume,
+  readGzipStream,
+  readNifti,
+  readNiftiFrames,
+  readNiftiHeader,
+  readNiftiImageData,
+  sameNiftiGrid,
+  sameVoxelGrid,
+} from '@neurodesk/nifti-io';

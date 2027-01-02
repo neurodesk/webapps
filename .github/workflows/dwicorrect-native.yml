@@ -52,6 +52,7 @@ jobs:
         packages/node-drivers/package.json
         packages/node-drivers/src/mindgrab-worker.js
         packages/node-drivers/src/mindgrab.js
+        packages/nifti-io/**
       portable_app_paths: |
         apps/dwicorrect/automation.json
         apps/dwicorrect/package.json

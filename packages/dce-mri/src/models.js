@@ -3,7 +3,10 @@
 // - Tofts (Tofts et al. 1999):         Ct(t) = Ktrans * (Cp (*) exp(-kep * t))
 // - Patlak (Patlak et al. 1983):       Ct(t) = vp * Cp(t) + Ktrans * int_0^t Cp(tau) dtau
 // - iAUC (Evelhoch 1999):              Model-free initial area under tissue curve, peak, and TTP
+import { solveNnls2Gram } from '@neurodesk/math-fit/nnls';
 import { convolveAifAtFrames, integrateAifAtFrames } from './aif.js';
+
+export { solveNnls2Gram };
 
 export const MODELS = Object.freeze(['ExtendedTofts', 'Tofts', 'Patlak', 'iAUC']);
 export const DEFAULT_BASIS_COUNT = 200;
@@ -45,68 +48,7 @@ function scaledTss(y, startIdx, endIdx, invScale) {
   return tss;
 }
 
-/**
- * Exact 2-variable NNLS (`a >= 0, b >= 0`) minimizing `||a * c0 + b * c1 - y||^2`,
- * with optional upper bound `b <= bMax` (for physiological `ve = Ktrans / kep <= 1.0`).
- * Takes precomputed inner products: `g00 = c0·c0`, `g01 = c0·c1`, `g11 = c1·c1`,
- * `d0 = c0·y`, `d1 = c1·y`, `yy = y·y`.
- */
-export function solveNnls2Gram(g00, g01, g11, d0, d1, yy, bMax = Infinity) {
-  let bestA = 0.0;
-  let bestB = 0.0;
-  let bestRss = yy;
-
-  // 1. Interior unconstrained optimum (when columns are non-collinear)
-  const det = g00 * g11 - g01 * g01;
-  if (det > 1e-18 * g00 * g11) {
-    const a = (g11 * d0 - g01 * d1) / det;
-    const b = (g00 * d1 - g01 * d0) / det;
-    if (a >= 0 && b >= 0 && b <= bMax) {
-      const rss = Math.max(0.0, yy - 2.0 * (a * d0 + b * d1) + a * a * g00 + 2.0 * a * b * g01 + b * b * g11);
-      if (rss < bestRss) {
-        bestRss = rss;
-        bestA = a;
-        bestB = b;
-      }
-    }
-  }
-
-  // 2. Boundary ray a = 0, b >= 0 (clamped to bMax)
-  if (g11 > 1e-24 && d1 > 0) {
-    const b = d1 / g11;
-    const bc = b < bMax ? b : bMax;
-    const rss = Math.max(0.0, yy - 2.0 * bc * d1 + bc * bc * g11);
-    if (rss < bestRss) {
-      bestRss = rss;
-      bestA = 0.0;
-      bestB = bc;
-    }
-  }
-
-  // 3. Boundary ray b = 0, a >= 0
-  if (g00 > 1e-24 && d0 > 0) {
-    const a = d0 / g00;
-    const rss = Math.max(0.0, yy - 2.0 * a * d0 + a * a * g00);
-    if (rss < bestRss) {
-      bestRss = rss;
-      bestA = a;
-      bestB = 0.0;
-    }
-  }
-
-  // 4. Upper-bound ray b = bMax, a >= 0 (when bMax is finite)
-  if (bMax < Infinity && g00 > 1e-24) {
-    const a = Math.max(0.0, (d0 - g01 * bMax) / g00);
-    const rss = Math.max(0.0, yy - 2.0 * (a * d0 + bMax * d1) + a * a * g00 + 2.0 * a * bMax * g01 + bMax * bMax * g11);
-    if (rss < bestRss) {
-      bestRss = rss;
-      bestA = a;
-      bestB = bMax;
-    }
-  }
-
-  return { a: bestA, b: bestB, rss: bestRss };
-}
+// solveNnls2Gram is imported and re-exported from @neurodesk/math-fit/nnls above.
 
 /**
  * Precompute basis curves and Gram entries for Tofts / Extended Tofts over `[startFrame .. T - 1]`.

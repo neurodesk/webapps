@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { gunzipSync } from 'node:zlib';
-import { createNiftiFromVolume } from '@neurodesk/webapp-components/file-io/nifti';
+import { createNiftiFromVolume } from '@neurodesk/nifti-io';
 import { createMuscleMapPipeline } from '../src/pipeline.js';
 import { MODELS } from '../src/model-catalog.generated.js';
 import { metricsCsv, outputNames } from '../src/results.js';

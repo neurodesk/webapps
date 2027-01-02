@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { createNiftiFromData, createNiftiFromVolume, parseNiftiVolume, readNifti } from '@neurodesk/webapp-components/file-io/nifti';
+import { createNiftiFromData, createNiftiFromVolume, parseNiftiVolume, readNifti } from '@neurodesk/nifti-io';
 import { gunzipSync } from 'node:zlib';
 import { compareWithUpstream, UPSTREAM_GATE } from '../../../apps/musclemap/test/upstream-reference.mjs';
 import { selectModel, defaultCacheDir } from '../src/node.js';

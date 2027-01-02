@@ -55,6 +55,7 @@ jobs:
         packages/node-drivers/src/mindgrab-worker.js
         packages/node-drivers/src/mindgrab.js
         packages/node-drivers/src/output-dir.js
+        packages/nifti-io/**
 
   portable:
     needs: gate

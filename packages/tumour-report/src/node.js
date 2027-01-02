@@ -9,7 +9,7 @@ import { basename, join, resolve } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { loadGreedySingleThread } from '@neurodesk/greedy/single';
 import { claimOutputDir } from '@neurodesk/node-drivers/output-dir';
-import { readNiftiVolume } from '@neurodesk/webapp-components/file-io/nifti-volume';
+import { readNiftiVolume } from '@neurodesk/nifti-io/volume';
 import packageJson from '../package.json' with { type: 'json' };
 import { ASSETS, TUMOUR_TYPES, assetById, manifest } from './models.js';
 import { computeNativeMorphometry } from './morphometry.js';

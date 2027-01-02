@@ -45,6 +45,7 @@ jobs:
       shared_paths: |
         packages/components/package.json
         packages/components/src/file-io/**
+        packages/nifti-io/**
       portable_app_paths: |
         apps/brainqcnet/automation.json
         apps/brainqcnet/package.json

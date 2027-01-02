@@ -46,6 +46,7 @@ jobs:
       workflow: laynii-native
       shared_paths: |
         packages/components/package.json
+        packages/nifti-io/**
       portable_app_paths: |
         apps/laynii/automation.json
         apps/laynii/package.json

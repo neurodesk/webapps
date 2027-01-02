@@ -30,6 +30,8 @@
     "lint": "node --check src/*.js && node --check bin/flames.js"
   },
   "dependencies": {
+    "@neurodesk/image-ops": "workspace:*",
+    "@neurodesk/onnx-inference": "workspace:*",
     "@neurodesk/synthsr": "workspace:*",
     "@neurodesk/synthstrip": "workspace:*",
     "@neurodesk/webapp-components": "workspace:*",

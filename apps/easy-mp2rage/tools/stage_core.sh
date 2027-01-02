@@ -9,4 +9,13 @@ rm -rf web/vendor/easy-mp2rage web/wasm
 mkdir -p web/vendor/easy-mp2rage/src
 cp -R "$package/wasm" web/vendor/easy-mp2rage/wasm
 cp "$package/src/nifti.js" "$package/src/outputs.js" web/vendor/easy-mp2rage/src/
+node --input-type=module -e "
+  import { resolve } from 'node:path';
+  import { rewriteStagedAppPackage } from '../../scripts/lib/vendor-scientific-libs.mjs';
+  await rewriteStagedAppPackage({
+    repoRoot: resolve('../..'),
+    appRoot: resolve('web'),
+    destDir: resolve('web/vendor/easy-mp2rage/src'),
+  });
+"
 echo "staged @neurodesk/easy-mp2rage -> web/vendor/easy-mp2rage/"

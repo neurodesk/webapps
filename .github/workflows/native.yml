@@ -28,11 +28,15 @@ on:
       - 'packages/components/src/net/**'
       - 'packages/components/src/volume/**'
       - 'packages/genomics-core/**'
+      - 'packages/image-ops/**'
+      - 'packages/math-fit/**'
+      - 'packages/nifti-io/**'
       - 'packages/node-drivers/package.json'
       - 'packages/node-drivers/src/mindgrab-worker.js'
       - 'packages/node-drivers/src/mindgrab.js'
       - 'packages/node-drivers/src/niimath.js'
       - 'packages/node-drivers/src/output-dir.js'
+      - 'packages/onnx-inference/**'
       - 'packages/runtime-support/**'
       - 'packages/runtime-support/package.json'
       - 'packages/runtime-support/src/mindgrab/**'
@@ -68,7 +72,9 @@ jobs:
         ants-denoise-native
         ants-native
         aria-report-native
+        asl-perfusion-native
         aurora-native
+        b1-b0-mapping-native
         bison-native
         brain-extraction-native
         brain2print-native
@@ -78,10 +84,14 @@ jobs:
         browserqc-native
         calcium-imaging-native
         calmar-native
+        cardiac-cine-native
         carotid-flow-native
+        cartilage-t1rho-native
         cellpose-native
+        cest-mri-native
         compute-server-native
         coverage-qc-native
+        dce-mri-native
         deconvolution-native
         deface-native
         degibbs-native
@@ -91,25 +101,21 @@ jobs:
         dermvit-native
         dicompare-native
         disconnectome-native
+        dixon-fat-native
+        dsc-mri-native
         dwi-native
         dwi2trx-native
         dwicorrect-native
         dwidenoise-native
         easy-mp2rage-native
         edgereg-native
-        elastix-native
-        expression-de-native
-        fastq-qc-native
-        fireants-native
-        gliomoda-native
-        hippunfold-native
-        hmc-native
-        hmc-registration
       sweeps: >-
         ants-denoise-native
         ants-native
         aria-report-native
+        asl-perfusion-native
         aurora-native
+        b1-b0-mapping-native
         bison-native
         brain-extraction-native
         brain2print-native
@@ -119,10 +125,14 @@ jobs:
         browserqc-native
         calcium-imaging-native
         calmar-native
+        cardiac-cine-native
         carotid-flow-native
+        cartilage-t1rho-native
         cellpose-native
+        cest-mri-native
         compute-server-native
         coverage-qc-native
+        dce-mri-native
         deconvolution-native
         deface-native
         degibbs-native
@@ -132,20 +142,14 @@ jobs:
         dermvit-native
         dicompare-native
         disconnectome-native
+        dixon-fat-native
+        dsc-mri-native
         dwi-native
         dwi2trx-native
         dwicorrect-native
         dwidenoise-native
         easy-mp2rage-native
         edgereg-native
-        elastix-native
-        expression-de-native
-        fastq-qc-native
-        fireants-native
-        gliomoda-native
-        hippunfold-native
-        hmc-native
-        hmc-registration
 
   # Fails where ci withholds the full plan too: every call was skipped.
   full-plan-withheld:
@@ -189,10 +193,30 @@ jobs:
       id-token: write
       pull-requests: read
 
+  asl-perfusion-native:
+    needs: gate
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || (!github.event.pull_request.draft && github.event.action != 'converted_to_draft')) && needs.gate.outputs.withheld != 'true' && !(needs.gate.result == 'success' && startsWith(needs.gate.outputs.skips, '[') && endsWith(needs.gate.outputs.skips, ']') && contains(needs.gate.outputs.skips, '"asl-perfusion-native"')) }}
+    uses: ./.github/workflows/asl-perfusion-native.yml
+    permissions:
+      actions: read
+      contents: write
+      id-token: write
+      pull-requests: read
+
   aurora-native:
     needs: gate
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || (!github.event.pull_request.draft && github.event.action != 'converted_to_draft')) && needs.gate.outputs.withheld != 'true' && !(needs.gate.result == 'success' && startsWith(needs.gate.outputs.skips, '[') && endsWith(needs.gate.outputs.skips, ']') && contains(needs.gate.outputs.skips, '"aurora-native"')) }}
     uses: ./.github/workflows/aurora-native.yml
+    permissions:
+      actions: read
+      contents: write
+      id-token: write
+      pull-requests: read
+
+  b1-b0-mapping-native:
+    needs: gate
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || (!github.event.pull_request.draft && github.event.action != 'converted_to_draft')) && needs.gate.outputs.withheld != 'true' && !(needs.gate.result == 'success' && startsWith(needs.gate.outputs.skips, '[') && endsWith(needs.gate.outputs.skips, ']') && contains(needs.gate.outputs.skips, '"b1-b0-mapping-native"')) }}
+    uses: ./.github/workflows/b1-b0-mapping-native.yml
     permissions:
       actions: read
       contents: write
@@ -289,6 +313,16 @@ jobs:
       id-token: write
       pull-requests: read
 
+  cardiac-cine-native:
+    needs: gate
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || (!github.event.pull_request.draft && github.event.action != 'converted_to_draft')) && needs.gate.outputs.withheld != 'true' && !(needs.gate.result == 'success' && startsWith(needs.gate.outputs.skips, '[') && endsWith(needs.gate.outputs.skips, ']') && contains(needs.gate.outputs.skips, '"cardiac-cine-native"')) }}
+    uses: ./.github/workflows/cardiac-cine-native.yml
+    permissions:
+      actions: read
+      contents: write
+      id-token: write
+      pull-requests: read
+
   carotid-flow-native:
     needs: gate
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || (!github.event.pull_request.draft && github.event.action != 'converted_to_draft')) && needs.gate.outputs.withheld != 'true' && !(needs.gate.result == 'success' && startsWith(needs.gate.outputs.skips, '[') && endsWith(needs.gate.outputs.skips, ']') && contains(needs.gate.outputs.skips, '"carotid-flow-native"')) }}
@@ -299,10 +333,30 @@ jobs:
       id-token: write
       pull-requests: read
 
+  cartilage-t1rho-native:
+    needs: gate
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || (!github.event.pull_request.draft && github.event.action != 'converted_to_draft')) && needs.gate.outputs.withheld != 'true' && !(needs.gate.result == 'success' && startsWith(needs.gate.outputs.skips, '[') && endsWith(needs.gate.outputs.skips, ']') && contains(needs.gate.outputs.skips, '"cartilage-t1rho-native"')) }}
+    uses: ./.github/workflows/cartilage-t1rho-native.yml
+    permissions:
+      actions: read
+      contents: write
+      id-token: write
+      pull-requests: read
+
   cellpose-native:
     needs: gate
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || (!github.event.pull_request.draft && github.event.action != 'converted_to_draft')) && needs.gate.outputs.withheld != 'true' && !(needs.gate.result == 'success' && startsWith(needs.gate.outputs.skips, '[') && endsWith(needs.gate.outputs.skips, ']') && contains(needs.gate.outputs.skips, '"cellpose-native"')) }}
     uses: ./.github/workflows/cellpose-native.yml
+    permissions:
+      actions: read
+      contents: write
+      id-token: write
+      pull-requests: read
+
+  cest-mri-native:
+    needs: gate
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || (!github.event.pull_request.draft && github.event.action != 'converted_to_draft')) && needs.gate.outputs.withheld != 'true' && !(needs.gate.result == 'success' && startsWith(needs.gate.outputs.skips, '[') && endsWith(needs.gate.outputs.skips, ']') && contains(needs.gate.outputs.skips, '"cest-mri-native"')) }}
+    uses: ./.github/workflows/cest-mri-native.yml
     permissions:
       actions: read
       contents: write
@@ -322,6 +376,16 @@ jobs:
     needs: gate
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || (!github.event.pull_request.draft && github.event.action != 'converted_to_draft')) && needs.gate.outputs.withheld != 'true' && !(needs.gate.result == 'success' && startsWith(needs.gate.outputs.skips, '[') && endsWith(needs.gate.outputs.skips, ']') && contains(needs.gate.outputs.skips, '"coverage-qc-native"')) }}
     uses: ./.github/workflows/coverage-qc-native.yml
+    permissions:
+      actions: read
+      contents: write
+      id-token: write
+      pull-requests: read
+
+  dce-mri-native:
+    needs: gate
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || (!github.event.pull_request.draft && github.event.action != 'converted_to_draft')) && needs.gate.outputs.withheld != 'true' && !(needs.gate.result == 'success' && startsWith(needs.gate.outputs.skips, '[') && endsWith(needs.gate.outputs.skips, ']') && contains(needs.gate.outputs.skips, '"dce-mri-native"')) }}
+    uses: ./.github/workflows/dce-mri-native.yml
     permissions:
       actions: read
       contents: write
@@ -418,6 +482,26 @@ jobs:
       id-token: write
       pull-requests: read
 
+  dixon-fat-native:
+    needs: gate
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || (!github.event.pull_request.draft && github.event.action != 'converted_to_draft')) && needs.gate.outputs.withheld != 'true' && !(needs.gate.result == 'success' && startsWith(needs.gate.outputs.skips, '[') && endsWith(needs.gate.outputs.skips, ']') && contains(needs.gate.outputs.skips, '"dixon-fat-native"')) }}
+    uses: ./.github/workflows/dixon-fat-native.yml
+    permissions:
+      actions: read
+      contents: write
+      id-token: write
+      pull-requests: read
+
+  dsc-mri-native:
+    needs: gate
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || (!github.event.pull_request.draft && github.event.action != 'converted_to_draft')) && needs.gate.outputs.withheld != 'true' && !(needs.gate.result == 'success' && startsWith(needs.gate.outputs.skips, '[') && endsWith(needs.gate.outputs.skips, ']') && contains(needs.gate.outputs.skips, '"dsc-mri-native"')) }}
+    uses: ./.github/workflows/dsc-mri-native.yml
+    permissions:
+      actions: read
+      contents: write
+      id-token: write
+      pull-requests: read
+
   dwi-native:
     needs: gate
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || (!github.event.pull_request.draft && github.event.action != 'converted_to_draft')) && needs.gate.outputs.withheld != 'true' && !(needs.gate.result == 'success' && startsWith(needs.gate.outputs.skips, '[') && endsWith(needs.gate.outputs.skips, ']') && contains(needs.gate.outputs.skips, '"dwi-native"')) }}
@@ -475,83 +559,4 @@ jobs:
       actions: read
       contents: write
       id-token: write
-      pull-requests: read
-
-  elastix-native:
-    needs: gate
-    if: ${{ !cancelled() && (github.event_name != 'pull_request' || (!github.event.pull_request.draft && github.event.action != 'converted_to_draft')) && needs.gate.outputs.withheld != 'true' && !(needs.gate.result == 'success' && startsWith(needs.gate.outputs.skips, '[') && endsWith(needs.gate.outputs.skips, ']') && contains(needs.gate.outputs.skips, '"elastix-native"')) }}
-    uses: ./.github/workflows/elastix-native.yml
-    permissions:
-      actions: read
-      contents: write
-      id-token: write
-      pull-requests: read
-
-  expression-de-native:
-    needs: gate
-    if: ${{ !cancelled() && (github.event_name != 'pull_request' || (!github.event.pull_request.draft && github.event.action != 'converted_to_draft')) && needs.gate.outputs.withheld != 'true' && !(needs.gate.result == 'success' && startsWith(needs.gate.outputs.skips, '[') && endsWith(needs.gate.outputs.skips, ']') && contains(needs.gate.outputs.skips, '"expression-de-native"')) }}
-    uses: ./.github/workflows/expression-de-native.yml
-    permissions:
-      actions: read
-      contents: write
-      id-token: write
-      pull-requests: read
-
-  fastq-qc-native:
-    needs: gate
-    if: ${{ !cancelled() && (github.event_name != 'pull_request' || (!github.event.pull_request.draft && github.event.action != 'converted_to_draft')) && needs.gate.outputs.withheld != 'true' && !(needs.gate.result == 'success' && startsWith(needs.gate.outputs.skips, '[') && endsWith(needs.gate.outputs.skips, ']') && contains(needs.gate.outputs.skips, '"fastq-qc-native"')) }}
-    uses: ./.github/workflows/fastq-qc-native.yml
-    permissions:
-      actions: read
-      contents: write
-      id-token: write
-      pull-requests: read
-
-  fireants-native:
-    needs: gate
-    if: ${{ !cancelled() && (github.event_name != 'pull_request' || (!github.event.pull_request.draft && github.event.action != 'converted_to_draft')) && needs.gate.outputs.withheld != 'true' && !(needs.gate.result == 'success' && startsWith(needs.gate.outputs.skips, '[') && endsWith(needs.gate.outputs.skips, ']') && contains(needs.gate.outputs.skips, '"fireants-native"')) }}
-    uses: ./.github/workflows/fireants-native.yml
-    permissions:
-      actions: read
-      contents: write
-      id-token: write
-      pull-requests: read
-
-  gliomoda-native:
-    needs: gate
-    if: ${{ !cancelled() && (github.event_name != 'pull_request' || (!github.event.pull_request.draft && github.event.action != 'converted_to_draft')) && needs.gate.outputs.withheld != 'true' && !(needs.gate.result == 'success' && startsWith(needs.gate.outputs.skips, '[') && endsWith(needs.gate.outputs.skips, ']') && contains(needs.gate.outputs.skips, '"gliomoda-native"')) }}
-    uses: ./.github/workflows/gliomoda-native.yml
-    permissions:
-      actions: read
-      contents: write
-      id-token: write
-      pull-requests: read
-
-  hippunfold-native:
-    needs: gate
-    if: ${{ !cancelled() && (github.event_name != 'pull_request' || (!github.event.pull_request.draft && github.event.action != 'converted_to_draft')) && needs.gate.outputs.withheld != 'true' && !(needs.gate.result == 'success' && startsWith(needs.gate.outputs.skips, '[') && endsWith(needs.gate.outputs.skips, ']') && contains(needs.gate.outputs.skips, '"hippunfold-native"')) }}
-    uses: ./.github/workflows/hippunfold-native.yml
-    permissions:
-      actions: read
-      contents: write
-      id-token: write
-      pull-requests: read
-
-  hmc-native:
-    needs: gate
-    if: ${{ !cancelled() && (github.event_name != 'pull_request' || (!github.event.pull_request.draft && github.event.action != 'converted_to_draft')) && needs.gate.outputs.withheld != 'true' && !(needs.gate.result == 'success' && startsWith(needs.gate.outputs.skips, '[') && endsWith(needs.gate.outputs.skips, ']') && contains(needs.gate.outputs.skips, '"hmc-native"')) }}
-    uses: ./.github/workflows/hmc-native.yml
-    permissions:
-      actions: read
-      contents: write
-      id-token: write
-      pull-requests: read
-
-  hmc-registration:
-    needs: gate
-    if: ${{ !cancelled() && (github.event_name != 'pull_request' || (!github.event.pull_request.draft && github.event.action != 'converted_to_draft')) && needs.gate.outputs.withheld != 'true' && !(needs.gate.result == 'success' && startsWith(needs.gate.outputs.skips, '[') && endsWith(needs.gate.outputs.skips, ']') && contains(needs.gate.outputs.skips, '"hmc-registration"')) }}
-    uses: ./.github/workflows/hmc-registration.yml
-    permissions:
-      actions: read
-      contents: read
       pull-requests: read

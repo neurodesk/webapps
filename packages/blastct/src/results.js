@@ -1,5 +1,5 @@
 // Per-class TBI lesion volume summaries, NIfTI label export, CSV export, and parity comparison metrics for BLAST-CT.
-import { createUint8Nifti } from '@neurodesk/webapp-components/file-io/nifti';
+import { createUint8Nifti } from '@neurodesk/nifti-io';
 import { CLASSES } from './pipeline.js';
 
 const NIFTI_INTENT_LABEL = 1002;

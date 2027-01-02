@@ -1,6 +1,9 @@
 // SynthSR's spatial/intensity contract, independent of UI and inference runtime.
 // Ported from neurolabusc/py_synthsr (Apache-2.0); see NOTICE.
 import * as nifti from 'nifti-reader-js';
+import { gaussianSmooth3dReflect } from '@neurodesk/image-ops/gaussian';
+
+export { gaussianSmooth3dReflect as gaussian };
 
 const product = (dims) => dims.reduce((a, b) => a * b, 1);
 const index = (x, y, z, d) => x + d[0] * (y + d[1] * z);
@@ -72,31 +75,7 @@ export function rasAxes(affine) {
   return axes;
 }
 
-function reflect(i, n) {
-  const p = ((i % (2*n)) + 2*n) % (2*n);
-  return p < n ? p : 2*n-1-p;
-}
-
-// scipy.ndimage.gaussian_filter: separable, reflect boundaries, truncate=4.
-export function gaussian(data, dims, sigmas) {
-  let current = data;
-  for (let axis = 0; axis < 3; axis++) {
-    const sigma = sigmas[axis], radius = Math.floor(4*sigma + 0.5);
-    if (sigma < 1e-15 || radius === 0) continue;
-    const kernel = Array.from({ length: 2*radius+1 }, (_,i) => Math.exp(-0.5*((i-radius)/sigma)**2));
-    const sum = kernel.reduce((a,b) => a+b, 0);
-    const out = new Float32Array(data.length);
-    const stride = axis === 0 ? 1 : axis === 1 ? dims[0] : dims[0]*dims[1];
-    for (let z=0; z<dims[2]; z++) for (let y=0; y<dims[1]; y++) for (let x=0; x<dims[0]; x++) {
-      const pos = axis === 0 ? x : axis === 1 ? y : z, base = index(x,y,z,dims) - pos*stride;
-      let value = 0;
-      for (let k=-radius; k<=radius; k++) value += current[base+reflect(pos+k,dims[axis])*stride]*kernel[k+radius]/sum;
-      out[index(x,y,z,dims)] = value;
-    }
-    current = out;
-  }
-  return current;
-}
+// Separable reflect-boundary Gaussian filter is imported from @neurodesk/image-ops/gaussian as gaussian.
 
 export function resample1mm(volume) {
   const { data, dims, affine } = volume;
@@ -106,7 +85,7 @@ export function resample1mm(volume) {
   const starts=factors.map((f)=>-(f-1)/(2*f)), steps=factors.map((f)=>1/f);
   const shape=dims.map((d,a)=>Math.ceil(((starts[a]+steps[a]*Math.ceil(d*factors[a]))-starts[a])/steps[a]));
   if (product(shape) > 48*1024*1024) throw new Error('The 1 mm output is too large. Crop excess background before synthesis.');
-  const filtered = gaussian(data, dims, factors.map((f) => f > 1 ? 0 : 0.25/f));
+  const filtered = gaussianSmooth3dReflect(data, dims, factors.map((f) => f > 1 ? 0 : 0.25/f));
   const coords = shape.map((n,a) => Array.from({length:n}, (_,i) => Math.min(dims[a]-1, Math.max(0,starts[a]+i*((starts[a]+steps[a])-starts[a])))));
   const out = new Float32Array(product(shape));
   for (let z=0; z<shape[2]; z++) {
@@ -167,7 +146,7 @@ export function finish(prediction, prep, { sharpen = true } = {}) {
   const aligned=new Float32Array(product(d));
   for(let x=0;x<d[0];x++) for(let y=0;y<d[1];y++) for(let z=0;z<d[2];z++) aligned[index(x,y,z,d)]=prediction[((x+o[0])*p[1]+y+o[1])*p[2]+z+o[2]];
   if(sharpen) {
-    const smooth=gaussian(aligned,d,[1.5,1.5,1.5]);
+    const smooth=gaussianSmooth3dReflect(aligned,d,[1.5,1.5,1.5]);
     for(let i=0;i<aligned.length;i++) aligned[i]=2*aligned[i]-smooth[i];
   }
   const data=new Uint8Array(product(dims));

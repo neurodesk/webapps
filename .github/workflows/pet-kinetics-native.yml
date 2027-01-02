@@ -42,6 +42,8 @@ jobs:
       pull-requests: read
     with:
       workflow: pet-kinetics-native
+      shared_paths: |
+        packages/nifti-io/**
       portable_app_paths: |
         apps/pet-kinetics/automation.json
         apps/pet-kinetics/package.json

@@ -1,5 +1,5 @@
-import { createNiftiFromData, parseNiftiVolume } from '@neurodesk/webapp-components/file-io/nifti';
-import { getOrientationTransform, inverseOrient, orientToRAS } from '@neurodesk/webapp-components/volume';
+import { createNiftiFromData, parseNiftiVolume } from '@neurodesk/nifti-io';
+import { getOrientationTransform, inverseOrient, orientToRAS } from '@neurodesk/image-ops';
 import { INFERENCE_DEFAULTS, NNUNET, resolveModels, validateSelection } from './assets.js';
 import { runLegacyInference } from './legacy-pipeline.js';
 import * as P from './nnunet.js';

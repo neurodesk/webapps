@@ -47,6 +47,8 @@ jobs:
         packages/components/src/file-io/**
         packages/node-drivers/package.json
         packages/node-drivers/src/output-dir.js
+        packages/math-fit/**
+        packages/nifti-io/**
       portable_app_paths: |
         apps/limbstack/automation.json
         apps/limbstack/package.json

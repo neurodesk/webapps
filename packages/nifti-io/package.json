@@ -1,0 +1,39 @@
+{
+  "name": "@neurodesk/nifti-io",
+  "version": "0.1.0",
+  "description": "Pure, zero-DOM NIfTI-1 and NIfTI-2 reader, writer, affine/orientation, and Node CLI helpers.",
+  "type": "module",
+  "license": "MIT",
+  "files": [
+    "src"
+  ],
+  "exports": {
+    ".": {
+      "types": "./src/index.d.ts",
+      "default": "./src/index.js"
+    },
+    "./volume": {
+      "types": "./src/volume.d.ts",
+      "default": "./src/volume.js"
+    },
+    "./affine": {
+      "types": "./src/affine.d.ts",
+      "default": "./src/affine.js"
+    },
+    "./companion": {
+      "types": "./src/companion.d.ts",
+      "default": "./src/companion.js"
+    },
+    "./node": {
+      "types": "./src/node.d.ts",
+      "default": "./src/node.js"
+    }
+  },
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "lint": "node --check src/*.js"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

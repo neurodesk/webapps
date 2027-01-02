@@ -42,6 +42,9 @@ jobs:
       pull-requests: read
     with:
       workflow: dce-mri-native
+      shared_paths: |
+        packages/math-fit/**
+        packages/nifti-io/**
       portable_app_paths: |
         apps/dce-mri/automation.json
         apps/dce-mri/package.json

@@ -38,8 +38,9 @@
     "lint": "node ../../scripts/lint.mjs --workspace"
   },
   "dependencies": {
+    "@neurodesk/math-fit": "workspace:*",
+    "@neurodesk/nifti-io": "workspace:*",
     "@neurodesk/node-drivers": "workspace:*",
-    "@neurodesk/webapp-components": "workspace:*",
     "fflate": "0.8.3"
   }
 }

@@ -9,7 +9,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
-import { writeNiftiVolume } from '@neurodesk/webapp-components/file-io/nifti-volume';
+import { writeNiftiVolume } from '@neurodesk/nifti-io/volume';
 import {
   createGaussianConvolver,
   generateItkGaussianKernel,

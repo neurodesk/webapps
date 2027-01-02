@@ -16,6 +16,7 @@
     "lint": "node --check src/*.js test/*.test.js"
   },
   "dependencies": {
+    "@neurodesk/nifti-io": "workspace:*",
     "fflate": "0.8.2"
   }
 }

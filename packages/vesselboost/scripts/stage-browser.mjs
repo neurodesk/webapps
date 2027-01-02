@@ -1,40 +1,34 @@
-import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, rm } from 'node:fs/promises';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-const root = new URL('../../../', import.meta.url);
-const destination = new URL('apps/vesselboost/web/vendor/vesselboost/', root);
+import { rewriteStagedAppPackage } from '../../../scripts/lib/vendor-scientific-libs.mjs';
+
+const repoRoot = fileURLToPath(new URL('../../../', import.meta.url));
+const appRoot = join(repoRoot, 'apps', 'vesselboost', 'web');
+const destination = join(appRoot, 'vendor', 'vesselboost');
 await rm(destination, { recursive: true, force: true });
 await mkdir(destination, { recursive: true });
-await cp(new URL('../src/', import.meta.url), new URL('src/', destination), {
+await cp(new URL('../src/', import.meta.url), join(destination, 'src'), {
   recursive: true,
   filter: (path) => !path.endsWith('/node.js'),
 });
-for (const name of ['pipeline.js', 'browser-loader.js']) {
-  const path = new URL(`src/${name}`, destination);
-  const source = await readFile(path, 'utf8');
-  await writeFile(
-    path,
-    source
-      .replaceAll(
-        '@neurodesk/webapp-components/worker',
-        '../../../vendor/webapp-components/src/worker/index.js'
-      )
-      .replaceAll(
-        '@neurodesk/webapp-components/file-io/nifti',
-        '../../../vendor/webapp-components/src/file-io/NiftiUtils.js'
-      )
-      .replaceAll(
-        '@neurodesk/webapp-components/volume',
-        '../../../vendor/webapp-components/src/volume/index.js'
-      )
-  );
-}
+await rewriteStagedAppPackage({
+  repoRoot,
+  appRoot,
+  destDir: join(destination, 'src'),
+  extraSpecifiers: {
+    '@neurodesk/webapp-components/worker': 'worker/index.js',
+    '@neurodesk/webapp-components/file-io/nifti': 'file-io/NiftiUtils.js',
+    '@neurodesk/webapp-components/volume': 'volume/index.js',
+  },
+});
 await cp(
   new URL('../model.manifest.json', import.meta.url),
-  new URL('model.manifest.json', destination)
+  join(destination, 'model.manifest.json'),
 );
 await cp(
   new URL('../preprocessing/', import.meta.url),
-  new URL('apps/vesselboost/web/preprocessing-wasm/', root),
-  { recursive: true }
+  join(appRoot, 'preprocessing-wasm'),
+  { recursive: true },
 );
-console.log(`Staged shared VesselBoost pipeline: ${fileURLToPath(destination)}`);
+console.log(`Staged shared VesselBoost pipeline: ${destination}`);

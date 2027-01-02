@@ -1,4 +1,4 @@
-import { inflateGzip } from '@neurodesk/webapp-components/file-io/nifti';
+import { inflateGzip } from '@neurodesk/nifti-io';
 import { reconstructBrowser } from './workflow.js';
 import { browserConfig } from './config.js';
 import { createOnnxLearnedStep } from './registration/onnx.js';

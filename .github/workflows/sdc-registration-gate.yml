@@ -57,6 +57,8 @@ on:
       - 'packages/components/src/file-io/NiftiUtils.js'
       - 'packages/components/src/volume/mean.js'
       - 'models/sdc.manifest.json'
+      - 'packages/image-ops/**'
+      - 'packages/nifti-io/**'
       - 'exes/dwi/sdc/**'
   schedule:
     - cron: '41 2 * * *'

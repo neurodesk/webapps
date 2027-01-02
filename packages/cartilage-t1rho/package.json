@@ -20,5 +20,9 @@
   "scripts": {
     "test": "node --test test/*.test.mjs",
     "lint": "node ../../scripts/lint.mjs --workspace"
+  },
+  "dependencies": {
+    "@neurodesk/image-ops": "workspace:*",
+    "@neurodesk/nifti-io": "workspace:*"
   }
 }

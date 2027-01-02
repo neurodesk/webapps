@@ -19,6 +19,6 @@
     "test": "node --test test/*.test.js"
   },
   "dependencies": {
-    "@neurodesk/webapp-components": "workspace:*"
+    "@neurodesk/nifti-io": "workspace:*"
   }
 }

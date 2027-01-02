@@ -4,7 +4,7 @@
 // spectral edge frequency SEF95, and STFT spectrogram.
 // Reuses the shared radix-2 + Bluestein FFT from @neurodesk/webapp-components/fft.
 
-import { fft1d } from '@neurodesk/webapp-components/fft';
+import { fft1d } from '@neurodesk/math-fit/fft';
 
 export const CANONICAL_BANDS = Object.freeze([
   { id: 'delta', label: 'Delta', rangeHz: [1.0, 4.0] },

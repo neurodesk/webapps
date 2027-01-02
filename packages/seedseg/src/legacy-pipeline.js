@@ -1,5 +1,5 @@
-import { createNiftiFromData, parseNiftiVolume } from '@neurodesk/webapp-components/file-io/nifti';
-import { connectedComponents3D, cOrderToNifti, niftiToCOrder, zScoreNormalize, cropCenteredVolume, padVolumeCentered } from '@neurodesk/webapp-components/volume';
+import { createNiftiFromData, parseNiftiVolume } from '@neurodesk/nifti-io';
+import { connectedComponents3D, cOrderToNifti, niftiToCOrder, zScoreNormalize, cropCenteredVolume, padVolumeCentered } from '@neurodesk/image-ops';
 import { resolveModels, validateSelection } from './assets.js';
 
 function findPaddedDims(dims, factor) {

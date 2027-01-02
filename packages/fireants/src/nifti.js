@@ -1,5 +1,5 @@
 // NIfTI input/output preparation and affine rotation checks for FireANTs (shared by app and CLI).
-import { decodeNiftiBuffer, isGzipped } from '@neurodesk/webapp-components/file-io/nifti';
+import { decodeNiftiBuffer, isGzipped, parseNiftiVolumeHeader } from '@neurodesk/nifti-io';
 import { Matrix, SingularValueDecomposition, determinant } from 'ml-matrix';
 
 // Inter-session upright neuroimaging head tilt is rarely above 25–30°; 35° allows normal
@@ -27,6 +27,11 @@ const DATATYPE_NAMES = Object.freeze({
   2304: 'RGBA32',
 });
 
+const CFIREANTS_CONVERT_TYPES = Object.freeze({
+  1024: 'int64',
+  1280: 'uint64',
+});
+
 function toUint8(value) {
   if (value instanceof Uint8Array) return value;
   if (value instanceof ArrayBuffer) return new Uint8Array(value);
@@ -45,56 +50,29 @@ export async function inflateNifti(bufferLike, maxBytes = 512 * 1024 * 1024) {
   return new Uint8Array(decoded);
 }
 
-function parseNiftiHeader(bytes, label) {
-  if (bytes.byteLength < 348) throw new Error(`${label} is not a valid NIfTI image.`);
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  let version = 0;
-  let le = true;
-  if (view.getInt32(0, true) === 348) {
-    version = 1;
-    le = true;
-  } else if (view.getInt32(0, false) === 348) {
-    version = 1;
-    le = false;
-  } else if (bytes.byteLength >= 540 && view.getInt32(0, true) === 540) {
-    version = 2;
-    le = true;
-  } else if (bytes.byteLength >= 540 && view.getInt32(0, false) === 540) {
-    version = 2;
-    le = false;
-  } else {
+function parseNiftiHeaderForFireants(bytes, label) {
+  try {
+    const header = parseNiftiVolumeHeader(bytes);
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    return {
+      version: header.version,
+      le: header.littleEndian,
+      view,
+      dims: header.dims,
+      datatype: header.datatype,
+      voxOffset: header.voxOffset,
+      sclSlope: header.sclSlope,
+      sclInter: header.sclInter,
+    };
+  } catch (error) {
+    const msg = String(error?.message ?? '');
+    if (/single-file/i.test(msg)) {
+      const ver = /NIfTI-2/i.test(msg) ? 'NIfTI-2' : 'NIfTI-1';
+      throw new Error(`${label} is not a single-file ${ver} image.`);
+    }
     throw new Error(`${label} is not a valid NIfTI image.`);
   }
-
-  let dims;
-  let datatype;
-  let voxOffset;
-  let sclSlope;
-  let sclInter;
-  if (version === 1) {
-    const magic = String.fromCharCode(bytes[344], bytes[345], bytes[346], bytes[347]);
-    if (magic !== 'n+1\0') throw new Error(`${label} is not a single-file NIfTI-1 image.`);
-    dims = Array.from({ length: 8 }, (_, i) => view.getInt16(40 + i * 2, le));
-    datatype = view.getInt16(70, le);
-    voxOffset = view.getFloat32(108, le);
-    sclSlope = view.getFloat32(112, le);
-    sclInter = view.getFloat32(116, le);
-  } else {
-    const magic = String.fromCharCode(bytes[4], bytes[5], bytes[6], bytes[7]);
-    if (magic !== 'n+2\0') throw new Error(`${label} is not a single-file NIfTI-2 image.`);
-    datatype = view.getInt16(12, le);
-    dims = Array.from({ length: 8 }, (_, i) => Number(view.getBigInt64(16 + i * 8, le)));
-    voxOffset = Number(view.getBigInt64(168, le));
-    sclSlope = view.getFloat64(176, le);
-    sclInter = view.getFloat64(184, le);
-  }
-  return { version, le, view, dims, datatype, voxOffset, sclSlope, sclInter };
 }
-
-const CFIREANTS_CONVERT_TYPES = Object.freeze({
-  1024: 'int64',
-  1280: 'uint64',
-});
 
 function formatFillValue(value) {
   return Number.isInteger(value) ? String(value) : String(Number(value.toFixed(2)));
@@ -108,7 +86,7 @@ function formatFillValue(value) {
  */
 export async function prepareFireantsInput(bufferLike, label = 'The image') {
   const bytes = await inflateNifti(bufferLike);
-  const { version, le, view, dims, datatype, voxOffset, sclSlope, sclInter } = parseNiftiHeader(bytes, label);
+  const { version, le, view, dims, datatype, voxOffset, sclSlope, sclInter } = parseNiftiHeaderForFireants(bytes, label);
   const rank = Math.max(1, Math.min(7, dims[0]));
   let frames = 1;
   for (let d = 4; d <= rank; d += 1) frames *= Math.max(1, dims[d]);
@@ -217,11 +195,10 @@ export async function validateFireantsInput(bufferLike, label = 'The image') {
 
 /**
  * Validate the resliced NIfTI output from FireANTs before opening it in the viewer or saving it.
- * Catches all-NaN or non-finite engine results with a clear message instead of a viewer crash.
  */
 export async function validateFireantsOutput(bufferLike) {
   const bytes = await inflateNifti(bufferLike);
-  const { version, le, view, dims, datatype, voxOffset, sclSlope, sclInter } = parseNiftiHeader(bytes, 'The registered output');
+  const { version, le, view, dims, datatype, voxOffset, sclSlope, sclInter } = parseNiftiHeaderForFireants(bytes, 'The registered output');
   const type = SCALAR_TYPES[datatype];
   if (!type) return;
   const minHeader = version === 2 ? 540 : 348;
@@ -240,16 +217,12 @@ export async function validateFireantsOutput(bufferLike) {
   }
 }
 
-/**
- * Extract the last stage's NCC metric from the cfireants log (more negative is better).
- */
 export function finalNcc(log) {
   if (!log) return null;
   const values = [...String(log).matchAll(/^\s*\w+: [\d.]+s \(NCC (-?\d+(?:\.\d+)?)\)/gm)].map((match) => Number(match[1]));
   return values.length ? values.at(-1) : null;
 }
 
-/** Assess the last complete physical-space affine logged by cfireants (verbose >= 2). */
 export function assessAffine(log) {
   const lines = String(log ?? '').split(/\r?\n/);
   for (let i = lines.length - 4; i >= 0; i -= 1) {
@@ -263,8 +236,6 @@ export function assessAffine(log) {
     if (!rows.every((row) => row.slice(0, 4).every(Number.isFinite))) {
       return { rotationDeg: null, warning: 'Warning: the registration produced a non-finite affine. Check the input images and alignment.' };
     }
-    // The trace formula requires a rotation. For A = U S Vᵀ, the polar factor U Vᵀ
-    // removes both stretch and shear. A reflection has no proper polar rotation.
     const linear = rows.map((row) => row.slice(0, 3));
     const affine = new Matrix(linear);
     const svd = new SingularValueDecomposition(affine);
@@ -286,11 +257,6 @@ export function parseAffineRotationDeg(log) {
   return assessAffine(log).rotationDeg;
 }
 
-/**
- * Choose between a primary (--try-identity) run with a suspect affine and a
- * retry (--no-moments) run started from scanner identity alone. Prefers the retry when it reduces
- * the rotation angle without materially degrading similarity (NCC, where lower is better).
- */
 export function choosePlausibleRegistration(primary, retry) {
   if (!retry || retry.rotationDeg === null) return { winner: 'primary', selected: primary };
   if (primary.rotationDeg === null) return { winner: 'retry', selected: retry };
@@ -305,9 +271,6 @@ export function choosePlausibleRegistration(primary, retry) {
   return { winner: 'primary', selected: primary };
 }
 
-/**
- * Format a clear user-facing warning when the final affine rotation exceeds the plausible limit.
- */
 export function rotationWarningMessage(rotationDeg) {
   if (rotationDeg === null || !Number.isFinite(rotationDeg) || rotationDeg <= MAX_PLAUSIBLE_ROTATION_DEG) {
     return null;
@@ -315,10 +278,6 @@ export function rotationWarningMessage(rotationDeg) {
   return `Warning: affine rotation from scanner position is ${rotationDeg.toFixed(1)}° (limit ${MAX_PLAUSIBLE_ROTATION_DEG}°); the registered image is likely turned or misaligned.`;
 }
 
-/**
- * Turn a generic cfireants exit error into a message that includes the engine's last diagnostic
- * line when available.
- */
 export function describeFireantsFailure(error, logLines = []) {
   const base = error instanceof Error && error.message ? error.message : String(error || 'Unknown error');
   if (!/exited with status/i.test(base) || !logLines.length) return base;

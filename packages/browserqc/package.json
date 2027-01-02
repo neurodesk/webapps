@@ -34,7 +34,7 @@
     "@niivue/niimath": "1.4.20260928"
   },
   "devDependencies": {
-    "@neurodesk/webapp-components": "workspace:*"
+    "@neurodesk/nifti-io": "workspace:*"
   },
   "repository": {
     "type": "git",

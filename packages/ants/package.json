@@ -29,7 +29,7 @@
     "@neurodesk/registration": "workspace:*"
   },
   "devDependencies": {
-    "@neurodesk/webapp-components": "workspace:*"
+    "@neurodesk/nifti-io": "workspace:*"
   },
   "repository": {
     "type": "git",

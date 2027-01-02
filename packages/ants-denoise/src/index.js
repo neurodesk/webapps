@@ -1,4 +1,4 @@
-import { inflateGzip } from '@neurodesk/webapp-components/file-io/nifti';
+import { inflateGzip } from '@neurodesk/nifti-io';
 import { decodeCppException, inspectAndHarmonizeNifti, SHEARED_SFORM_MESSAGE } from './nifti.js';
 
 // ANTs DenoiseImage (adaptive non-local means, Manjón et al. 2010) in its own WebAssembly module.

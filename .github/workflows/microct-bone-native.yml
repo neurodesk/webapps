@@ -42,6 +42,9 @@ jobs:
       pull-requests: read
     with:
       workflow: microct-bone-native
+      shared_paths: |
+        packages/image-ops/**
+        packages/nifti-io/**
       portable_app_paths: |
         apps/microct-bone/automation.json
         apps/microct-bone/package.json

@@ -1,13 +1,14 @@
 import { gunzipSync, gzipSync } from "fflate";
 import {
+  SPATIAL_UNIT_MM,
+  affineToQuaternion,
   isGzipped,
   parseNiftiHeader,
   readNiftiFrames,
-} from "@neurodesk/webapp-components/file-io/nifti";
+} from "@neurodesk/nifti-io";
 
 const NIFTI_HEADER_SIZE = 348;
 const NIFTI_VOX_OFFSET = 352;
-const SPATIAL_UNIT_MM = { 1: 1000, 2: 1, 3: 0.001 };
 
 const DATATYPE_CODE = {
   uint8: 2,
@@ -39,87 +40,18 @@ function flattenAffineMm(rows, xyztUnits) {
   ]);
 }
 
-function mat4ToQuaternion(affine) {
-  const colNorm = (c) => Math.hypot(affine[c], affine[4 + c], affine[8 + c]);
-  const dx = colNorm(0) || 1;
-  const dy = colNorm(1) || 1;
-  const dz = colNorm(2) || 1;
-
-  let r00 = affine[0] / dx;
-  let r10 = affine[4] / dx;
-  let r20 = affine[8] / dx;
-  let r01 = affine[1] / dy;
-  let r11 = affine[5] / dy;
-  let r21 = affine[9] / dy;
-  let r02 = affine[2] / dz;
-  let r12 = affine[6] / dz;
-  let r22 = affine[10] / dz;
-
-  const det =
-    r00 * (r11 * r22 - r12 * r21) -
-    r01 * (r10 * r22 - r12 * r20) +
-    r02 * (r10 * r21 - r11 * r20);
-
-  let qfac = 1;
-  if (det < 0) {
-    qfac = -1;
-    r02 = -r02;
-    r12 = -r12;
-    r22 = -r22;
-  }
-
-  let a;
-  let b;
-  let c;
-  let d;
-  const trace = r00 + r11 + r22 + 1;
-  if (trace > 0.5) {
-    a = 0.5 * Math.sqrt(trace);
-    b = 0.25 * (r21 - r12) / a;
-    c = 0.25 * (r02 - r20) / a;
-    d = 0.25 * (r10 - r01) / a;
-  } else {
-    const xd = 1 + r00 - (r11 + r22);
-    const yd = 1 + r11 - (r00 + r22);
-    const zd = 1 + r22 - (r00 + r11);
-    if (xd > 1) {
-      b = 0.5 * Math.sqrt(xd);
-      c = 0.25 * (r01 + r10) / b;
-      d = 0.25 * (r02 + r20) / b;
-      a = 0.25 * (r21 - r12) / b;
-    } else if (yd > 1) {
-      c = 0.5 * Math.sqrt(yd);
-      b = 0.25 * (r01 + r10) / c;
-      d = 0.25 * (r12 + r21) / c;
-      a = 0.25 * (r02 - r20) / c;
-    } else {
-      d = 0.5 * Math.sqrt(Math.max(zd, 1e-12));
-      b = 0.25 * (r02 + r20) / d;
-      c = 0.25 * (r12 + r21) / d;
-      a = 0.25 * (r10 - r01) / d;
-    }
-    if (a < 0) {
-      b = -b;
-      c = -c;
-      d = -d;
-    }
-  }
-
-  return {
-    qfac,
-    pixdim: [dx, dy, dz],
-    quaternB: b,
-    quaternC: c,
-    quaternD: d,
-    qoffsetX: affine[3],
-    qoffsetY: affine[7],
-    qoffsetZ: affine[11],
-  };
+function unflattenAffine(flat) {
+  return [
+    [flat[0], flat[1], flat[2], flat[3]],
+    [flat[4], flat[5], flat[6], flat[7]],
+    [flat[8], flat[9], flat[10], flat[11]],
+    [0, 0, 0, 1],
+  ];
 }
 
 /**
  * Parse a NIfTI-1 buffer (.nii or .nii.gz) into Float32 voxel data and a 4x4 voxel->RAS affine
- * using the shared `@neurodesk/webapp-components/file-io/nifti` parser.
+ * using `@neurodesk/nifti-io`.
  */
 export function parseNiftiBuffer(input) {
   const rawBytes = input instanceof Uint8Array ? input : new Uint8Array(input);
@@ -224,7 +156,7 @@ export function writeNiftiBuffer({
   view.setInt16(70, code, true);
   view.setInt16(72, bitpix, true);
 
-  const q = mat4ToQuaternion(affine);
+  const q = affineToQuaternion(unflattenAffine(affine));
   view.setFloat32(76, q.qfac, true);
   view.setFloat32(80, q.pixdim[0], true);
   view.setFloat32(84, q.pixdim[1], true);
@@ -232,34 +164,32 @@ export function writeNiftiBuffer({
   view.setFloat32(92, nt > 1 && Number.isFinite(pixdim4) && pixdim4 > 0 ? pixdim4 : 0, true);
 
   view.setFloat32(108, NIFTI_VOX_OFFSET, true);
-  view.setFloat32(112, 1, true); // scl_slope
-  view.setFloat32(116, 0, true); // scl_inter
-  view.setUint8(123, nt > 1 && pixdim4 > 0 ? 10 : 2); // mm (+ seconds only if pixdim4 is known)
+  view.setFloat32(112, 1, true);
+  view.setFloat32(116, 0, true);
+  view.setUint8(123, nt > 1 && pixdim4 > 0 ? 10 : 2);
 
   const descEnc = new TextEncoder().encode(description.slice(0, 79));
   out.set(descEnc, 148);
 
-  view.setInt16(252, 1, true); // qform_code = scanner_anat
-  view.setInt16(254, 1, true); // sform_code = scanner_anat
-  view.setFloat32(256, q.quaternB, true);
-  view.setFloat32(260, q.quaternC, true);
-  view.setFloat32(264, q.quaternD, true);
-  view.setFloat32(268, q.qoffsetX, true);
-  view.setFloat32(272, q.qoffsetY, true);
-  view.setFloat32(276, q.qoffsetZ, true);
+  view.setInt16(252, 1, true);
+  view.setInt16(254, 1, true);
+  view.setFloat32(256, q.quatern[0], true);
+  view.setFloat32(260, q.quatern[1], true);
+  view.setFloat32(264, q.quatern[2], true);
+  view.setFloat32(268, q.qoffset[0], true);
+  view.setFloat32(272, q.qoffset[1], true);
+  view.setFloat32(276, q.qoffset[2], true);
 
-  // sform rows
-  for (let c = 0; c < 4; c++) view.setFloat32(280 + c * 4, affine[c], true);
-  for (let c = 0; c < 4; c++) view.setFloat32(296 + c * 4, affine[4 + c], true);
-  for (let c = 0; c < 4; c++) view.setFloat32(312 + c * 4, affine[8 + c], true);
+  for (let c = 0; c < 4; c += 1) view.setFloat32(280 + c * 4, affine[c], true);
+  for (let c = 0; c < 4; c += 1) view.setFloat32(296 + c * 4, affine[4 + c], true);
+  for (let c = 0; c < 4; c += 1) view.setFloat32(312 + c * 4, affine[8 + c], true);
 
-  // magic "n+1\0"
   out[344] = 0x6e;
   out[345] = 0x2b;
   out[346] = 0x31;
   out[347] = 0x00;
 
-  for (let i = 0; i < totalVoxels; i++) {
+  for (let i = 0; i < totalVoxels; i += 1) {
     const off = NIFTI_VOX_OFFSET + i * bytesPerVoxel;
     const v = data[i];
     switch (code) {

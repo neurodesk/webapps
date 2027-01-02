@@ -1,7 +1,7 @@
 // NIfTI stays in the shared JavaScript reader; Rust tests consume Float32 arrays.
 import { readFile, mkdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { decodeNiftiBuffer, readNiftiFrames } from '../../../../packages/components/src/file-io/NiftiUtils.js';
+import { decodeNiftiBuffer, readNiftiFrames } from '../../../../packages/nifti-io/src/index.js';
 const [source, destination] = process.argv.slice(2);
 if (!source || !destination) {
   throw new Error('Usage: prepare-reference.mjs SDC_REFERENCE OUTPUT_DIRECTORY');

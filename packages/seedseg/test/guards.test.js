@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { createNiftiFromVolume } from '@neurodesk/webapp-components/file-io/nifti';
+import { createNiftiFromVolume } from '@neurodesk/nifti-io';
 import { MODEL_ASSETS, resolveSettings, segment } from '../src/node.js';
 import { resolveModels as selectModels, LEGACY_MODEL_ASSETS } from '../src/assets.js';
 const resolveModels = models => selectModels(models, { pipeline: 'legacy-v1' });

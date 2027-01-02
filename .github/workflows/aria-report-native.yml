@@ -58,6 +58,10 @@ jobs:
         packages/components/src/net/**
         packages/node-drivers/package.json
         packages/node-drivers/src/output-dir.js
+        packages/image-ops/**
+        packages/math-fit/**
+        packages/nifti-io/**
+        packages/onnx-inference/**
       portable_app_paths: |
         apps/aria-report/automation.json
         apps/aria-report/package.json

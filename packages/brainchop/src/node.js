@@ -8,7 +8,7 @@ import { Worker } from 'node:worker_threads';
 import { gunzipSync } from 'node:zlib';
 import { loadMindgrabCpu } from '@neurodesk/node-drivers/mindgrab';
 import { claimOutputDir } from '@neurodesk/node-drivers/output-dir';
-import { readNiftiVolume, writeNiftiVolume } from '@neurodesk/webapp-components/file-io/nifti-volume';
+import { readNiftiVolume, writeNiftiVolume } from '@neurodesk/nifti-io/volume';
 import packageJson from '../package.json' with { type: 'json' };
 import { MODELS, TISSUE_STAGES, findModel, outputNames, stemFor, validateOptions } from './models.js';
 

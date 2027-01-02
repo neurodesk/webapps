@@ -42,7 +42,15 @@ const SHARED_TREE = /^(?:packages|exes|scripts|test|test-utils|registry|models)\
 // stays the workflow's own. Consumer workflows' generated node-drivers files
 // are also shared so a change to a driver routes through native.yml instead of
 // firing 15+ separate runs (node-drivers.yml itself owns `packages/node-drivers/**`).
-export const SHARED_PACKAGES = ['packages/components', 'packages/runtime-support', 'packages/genomics-core'];
+export const SHARED_PACKAGES = [
+  'packages/components',
+  'packages/runtime-support',
+  'packages/genomics-core',
+  'packages/nifti-io',
+  'packages/image-ops',
+  'packages/math-fit',
+  'packages/onnx-inference',
+];
 const SHARED_NODE_DRIVER = /^packages\/node-drivers\/(?:package\.json|src\/[^/*]+\.js)$/;
 const LOCKFILE = 'pnpm-lock.yaml';
 const WORKSPACE_MANIFEST = /^(?:packages|exes)\/[^/]+\/package\.json$/;

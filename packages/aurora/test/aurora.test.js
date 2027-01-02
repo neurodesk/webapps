@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { parseNiftiHeader, parseNiftiVolume } from '@neurodesk/webapp-components/file-io/nifti';
+import { parseNiftiHeader, parseNiftiVolume } from '@neurodesk/nifti-io';
 import {
   ATLAS_DIMS,
   checkLogits,

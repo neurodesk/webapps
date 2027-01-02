@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { loadSdc } from '@neurodesk/sdc';
-import { createNiftiFromVolume, decodeNiftiBuffer, readNiftiFrames, sameNiftiGrid } from '@neurodesk/webapp-components/file-io/nifti';
+import { createNiftiFromVolume, decodeNiftiBuffer, readNiftiFrames, sameNiftiGrid } from '@neurodesk/nifti-io';
 import { sdcDriver } from '../src/drivers.js';
 import { Files } from '@neurodesk/pipeline-drivers/files';
 

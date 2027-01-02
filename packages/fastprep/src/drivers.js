@@ -1,7 +1,7 @@
 // Tool drivers: each accepts exactly the command line the fastprep core emits (as in work/commands.sh) and runs it
 // on the matching browser runtime over in-memory files. Unknown options fail rather than being ignored.
 
-import { createNiftiFromData, decodeNiftiBuffer, readNiftiFrames, sameNiftiGrid } from '@neurodesk/webapp-components/file-io/nifti';
+import { createNiftiFromData, decodeNiftiBuffer, readNiftiFrames, sameNiftiGrid } from '@neurodesk/nifti-io';
 import { isReversePair } from '@neurodesk/sdc';
 import { denoiseMeica, runMeica } from '@niivue/meica';
 import { encodeFor, gunzip } from '@neurodesk/pipeline-drivers/files';

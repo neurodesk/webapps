@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { gzipSync } from 'node:zlib';
-import { createNiftiFromVolume, readNiftiImageData } from '@neurodesk/webapp-components/file-io/nifti';
+import { createNiftiFromVolume, readNiftiImageData } from '@neurodesk/nifti-io';
 import {
   alignMovingCenterIfNeeded,
   computeRegistrationOverlap,

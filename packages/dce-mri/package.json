@@ -27,5 +27,9 @@
     "README.md",
     "LICENSE",
     "NOTICE"
-  ]
+  ],
+  "dependencies": {
+    "@neurodesk/math-fit": "workspace:*",
+    "@neurodesk/nifti-io": "workspace:*"
+  }
 }

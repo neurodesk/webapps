@@ -8,14 +8,15 @@
     "dev": "vite",
     "build": "vite build && node ../../scripts/theme-app-dist.mjs --app shim-toolbox",
     "preview": "vite preview",
-    "test": "node --test test/*.test.mjs && pnpm --filter @neurodesk/shim-toolbox test",
+    "test": "node --test test/*.test.mjs",
     "test:e2e": "playwright test",
     "lint": "node ../../scripts/lint.mjs --workspace"
   },
   "dependencies": {
     "@neurodesk/b1-b0-mapping": "workspace:*",
+    "@neurodesk/image-ops": "workspace:*",
+    "@neurodesk/nifti-io": "workspace:*",
     "@neurodesk/runtime-support": "workspace:*",
-    "@neurodesk/shim-toolbox": "workspace:*",
     "@neurodesk/webapp-components": "workspace:*",
     "@niivue/niivue": "1.0.0-rc.300"
   },

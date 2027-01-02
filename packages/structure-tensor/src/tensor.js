@@ -9,6 +9,8 @@
 // both in pixels of x. Kernels and borders follow scipy.ndimage.gaussian_filter (sampled,
 // normalised kernels truncated at 4 sigma, 'reflect' borders), so scipy is an exact reference.
 
+import { eigenSym3x3 } from "@neurodesk/math-fit/eigen";
+
 export const TRUNCATE = 4;
 const DEGREES = 180 / Math.PI;
 
@@ -164,47 +166,12 @@ export function maps2d([jxx, jxy, jyy]) {
 }
 
 /**
- * Eigen-decomposition of the symmetric 3x3 [[a, b, c], [b, d, e], [c, e, f]] by cyclic Jacobi
- * rotations. Returns eigenvalues descending and the unit eigenvectors as rows of `vectors`.
+ * Eigen-decomposition of the symmetric 3x3 [[a, b, c], [b, d, e], [c, e, f]] backed by @neurodesk/math-fit/eigen.
+ * Returns eigenvalues descending and the unit eigenvectors as rows of `vectors`.
  */
 export function eigenSymmetric3(a, b, c, d, e, f) {
-  const m = [[a, b, c], [b, d, e], [c, e, f]];
-  const v = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
-  for (let sweep = 0; sweep < 50; sweep++) {
-    const off = m[0][1] * m[0][1] + m[0][2] * m[0][2] + m[1][2] * m[1][2];
-    const scale = m[0][0] * m[0][0] + m[1][1] * m[1][1] + m[2][2] * m[2][2];
-    if (off <= 1e-36 * scale || off === 0) break;
-    for (const [p, q] of [[0, 1], [0, 2], [1, 2]]) {
-      if (m[p][q] === 0) continue;
-      const theta = (m[q][q] - m[p][p]) / (2 * m[p][q]);
-      const t = Math.sign(theta || 1) / (Math.abs(theta) + Math.sqrt(theta * theta + 1));
-      const cs = 1 / Math.sqrt(t * t + 1);
-      const sn = t * cs;
-      for (let k = 0; k < 3; k++) {
-        const mkp = m[k][p];
-        const mkq = m[k][q];
-        m[k][p] = cs * mkp - sn * mkq;
-        m[k][q] = sn * mkp + cs * mkq;
-      }
-      for (let k = 0; k < 3; k++) {
-        const mpk = m[p][k];
-        const mqk = m[q][k];
-        m[p][k] = cs * mpk - sn * mqk;
-        m[q][k] = sn * mpk + cs * mqk;
-      }
-      for (let k = 0; k < 3; k++) {
-        const vkp = v[k][p];
-        const vkq = v[k][q];
-        v[k][p] = cs * vkp - sn * vkq;
-        v[k][q] = sn * vkp + cs * vkq;
-      }
-    }
-  }
-  const order = [0, 1, 2].sort((i, j) => m[j][j] - m[i][i]);
-  return {
-    values: order.map((i) => m[i][i]),
-    vectors: order.map((i) => [v[0][i], v[1][i], v[2][i]]),
-  };
+  const { values, vectors } = eigenSym3x3(a, d, f, b, c, e);
+  return { values, vectors };
 }
 
 /**

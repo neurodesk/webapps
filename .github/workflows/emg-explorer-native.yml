@@ -42,6 +42,8 @@ jobs:
       pull-requests: read
     with:
       workflow: emg-explorer-native
+      shared_paths: |
+        packages/math-fit/**
       portable_app_paths: |
         apps/emg-explorer/automation.json
         apps/emg-explorer/package.json

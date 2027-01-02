@@ -68,6 +68,10 @@ jobs:
         packages/node-drivers/package.json
         packages/node-drivers/src/mindgrab-worker.js
         packages/node-drivers/src/mindgrab.js
+        packages/image-ops/**
+        packages/math-fit/**
+        packages/nifti-io/**
+        packages/onnx-inference/**
 
   # Runs the web app's pinned example through the built web app and compares each download with
   # packages/hmc/validation/browser-reference.json, the reference the archives are held to.

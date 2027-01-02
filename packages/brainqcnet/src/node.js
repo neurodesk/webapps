@@ -7,7 +7,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { gzipSync } from 'node:zlib';
-import { decodeNiftiBuffer } from '@neurodesk/webapp-components/file-io/nifti';
+import { decodeNiftiBuffer } from '@neurodesk/nifti-io';
 import { IMG_SIZE } from './slices.js';
 import {
   DEFAULT_AREAS,

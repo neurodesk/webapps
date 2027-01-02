@@ -1,4 +1,4 @@
-import { createUint8Nifti } from '@neurodesk/webapp-components/file-io/nifti';
+import { createUint8Nifti } from '@neurodesk/nifti-io';
 
 // Upstream AURORA 2-region label convention (Buchner et al. 2022/2023, model.py):
 //   1 = peritumoral oedema (channel 0 only; `# edema` upstream)

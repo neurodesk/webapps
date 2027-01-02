@@ -5,7 +5,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import createNiimath from '@niivue/niimath/niimath.js';
 import { loadSdc } from '@neurodesk/sdc';
-import { decodeNiftiBuffer, readNiftiFrames } from '@neurodesk/webapp-components/file-io/nifti';
+import { decodeNiftiBuffer, readNiftiFrames } from '@neurodesk/nifti-io';
 import { niimathDriver, sdcDriver } from '../src/drivers.js';
 import { Files } from '@neurodesk/pipeline-drivers/files';
 

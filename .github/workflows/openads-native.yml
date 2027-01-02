@@ -51,6 +51,7 @@ jobs:
         packages/components/src/file-io/**
         packages/node-drivers/package.json
         packages/node-drivers/src/output-dir.js
+        packages/nifti-io/**
       portable_app_paths: |
         apps/openads/automation.json
         apps/openads/package.json

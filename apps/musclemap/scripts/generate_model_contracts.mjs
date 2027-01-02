@@ -10,7 +10,9 @@ const appDir = resolve(scriptDir, '..');
 const repoRoot = resolve(appDir, '..', '..');
 const sourceDir = join(appDir, 'model-sources');
 const releasePath = join(sourceDir, 'release.json');
-const generatedCatalogPath = join(appDir, 'web', 'js', 'app', 'model-catalog.generated.js');
+const webCatalogReexportPath = join(appDir, 'web', 'js', 'app', 'model-catalog.generated.js');
+const packageCatalogPath = join(repoRoot, 'packages', 'musclemap', 'src', 'model-catalog.generated.js');
+const WEB_CATALOG_REEXPORT = '// Generated MuscleMap catalog lives in @neurodesk/musclemap/catalog (single source of truth).\nexport * from \'@neurodesk/musclemap/catalog\';\n';
 const manifestPath = join(repoRoot, 'models', 'musclemap.manifest.json');
 const packagePath = join(appDir, 'package.json');
 
@@ -305,8 +307,8 @@ const models = [];
 for (const model of release.models) models.push(await loadModel(model, release));
 
 await Promise.all([
-  writeOrCheck(generatedCatalogPath, renderCatalog(release, models)),
-  writeOrCheck(join(repoRoot, 'packages/musclemap/src/model-catalog.generated.js'), renderCatalog(release, models)),
+  writeOrCheck(webCatalogReexportPath, WEB_CATALOG_REEXPORT),
+  writeOrCheck(packageCatalogPath, renderCatalog(release, models)),
   writeOrCheck(manifestPath, renderManifest(release, models))
 ]);
 

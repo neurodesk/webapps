@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createNiftiFromVolume, readNifti } from '@neurodesk/webapp-components/file-io/nifti';
+import { createNiftiFromVolume, readNifti } from '@neurodesk/nifti-io';
 import { runInference } from '../src/pipeline.js';
 import { NNUNET, resolveModels } from '../src/assets.js';
 import { runWithFallback } from '../src/session.js';

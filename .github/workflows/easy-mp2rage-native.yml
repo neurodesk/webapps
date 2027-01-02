@@ -51,6 +51,7 @@ jobs:
       workflow: easy-mp2rage-native
       shared_paths: |
         packages/components/package.json
+        packages/nifti-io/**
 
   wasm-source:
     needs: gate

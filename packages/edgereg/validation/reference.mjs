@@ -6,7 +6,7 @@ import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
-import { parseNiftiHeader, readNiftiFrames, sameNiftiGrid } from '@neurodesk/webapp-components/file-io/nifti';
+import { parseNiftiHeader, readNiftiFrames, sameNiftiGrid } from '@neurodesk/nifti-io';
 
 export const REFERENCE = new URL('./t1-mni-reference.json', import.meta.url);
 // examples.json pins the dataset revision but not file checksums, so the checks pin the bytes.

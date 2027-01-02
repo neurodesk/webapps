@@ -1,6 +1,7 @@
 // Standardized MNI-space RADS anatomical and surgical characterization on the
 // 197 x 233 x 189 1 mm ICBM 152 2009a symmetric grid, matching raidionics_rads_lib
 // (BSD-2-Clause), plus Greedy WASM MNI normalization helper.
+import { computeSquaredEdt3D } from '@neurodesk/image-ops/edt';
 import { gunzip, registerAffineGreedy, registerSvfGreedy, resliceAffineGreedy, resliceGreedy } from '@neurodesk/greedy';
 import { readVolume, writeVolume } from '@neurodesk/synthsr';
 import {
@@ -151,97 +152,10 @@ export function computeCorticalOverlap(mniMask, atlasMask, labelEntries) {
   return { byName, involved };
 }
 
-// 1D exact squared Euclidean distance transform (Felzenszwalb & Huttenlocher 2012) in O(N).
-function edt1d(f, n, spacing, out, v, z) {
-  const s2 = spacing * spacing;
-  let k = 0;
-  v[0] = 0;
-  z[0] = -Infinity;
-  z[1] = Infinity;
-  for (let q = 1; q < n; q++) {
-    const fq = f[q];
-    if (fq >= 1e20) continue;
-    let s;
-    while (true) {
-      const r = v[k];
-      const fr = f[r];
-      if (fr >= 1e20) {
-        if (k === 0) {
-          v[0] = q;
-          break;
-        }
-        k--;
-        continue;
-      }
-      s = ((fq + s2 * q * q) - (fr + s2 * r * r)) / (2 * s2 * (q - r));
-      if (s <= z[k]) {
-        k--;
-      } else {
-        k++;
-        v[k] = q;
-        z[k] = s;
-        z[k + 1] = Infinity;
-        break;
-      }
-    }
-  }
-  k = 0;
-  for (let q = 0; q < n; q++) {
-    while (z[k + 1] < q) k++;
-    const r = v[k];
-    const diff = (q - r) * spacing;
-    out[q] = diff * diff + f[r];
-  }
-}
-
 // Exact 3D squared Euclidean Distance Transform from all non-zero voxels of `mask`.
 // Returns Float32Array of squared distances in mm^2 in NIfTI Fortran order.
 export function squaredEdt3d(mask, dims, spacing = [1, 1, 1]) {
-  const [nx, ny, nz] = dims;
-  const total = nx * ny * nz;
-  const INF = 1e20;
-  const dist = new Float32Array(total);
-  for (let i = 0; i < total; i++) {
-    dist[i] = mask[i] ? 0 : INF;
-  }
-
-  const maxDim = Math.max(nx, ny, nz);
-  const f = new Float64Array(maxDim);
-  const out = new Float64Array(maxDim);
-  const v = new Int32Array(maxDim);
-  const z = new Float64Array(maxDim + 1);
-  const slice = nx * ny;
-
-  // Pass X
-  for (let iz = 0; iz < nz; iz++) {
-    const zOff = iz * slice;
-    for (let iy = 0; iy < ny; iy++) {
-      const row = zOff + iy * nx;
-      for (let ix = 0; ix < nx; ix++) f[ix] = dist[row + ix];
-      edt1d(f, nx, spacing[0], out, v, z);
-      for (let ix = 0; ix < nx; ix++) dist[row + ix] = out[ix];
-    }
-  }
-  // Pass Y
-  for (let iz = 0; iz < nz; iz++) {
-    const zOff = iz * slice;
-    for (let ix = 0; ix < nx; ix++) {
-      const col = zOff + ix;
-      for (let iy = 0; iy < ny; iy++) f[iy] = dist[col + iy * nx];
-      edt1d(f, ny, spacing[1], out, v, z);
-      for (let iy = 0; iy < ny; iy++) dist[col + iy * nx] = out[iy];
-    }
-  }
-  // Pass Z
-  for (let iy = 0; iy < ny; iy++) {
-    for (let ix = 0; ix < nx; ix++) {
-      const base = ix + iy * nx;
-      for (let iz = 0; iz < nz; iz++) f[iz] = dist[base + iz * slice];
-      edt1d(f, nz, spacing[2], out, v, z);
-      for (let iz = 0; iz < nz; iz++) dist[base + iz * slice] = out[iz];
-    }
-  }
-  return dist;
+  return computeSquaredEdt3D(mask, dims, spacing, { seedIsZero: true, float32: true, inf: 1e20 });
 }
 
 // Parse uncompressed bcb_tracts.bin (from scripts/prepare_atlases.py).

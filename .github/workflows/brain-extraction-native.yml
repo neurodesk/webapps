@@ -60,6 +60,7 @@ jobs:
         packages/node-drivers/package.json
         packages/node-drivers/src/mindgrab-worker.js
         packages/node-drivers/src/mindgrab.js
+        packages/image-ops/**
 
   wasm-source:
     needs: gate

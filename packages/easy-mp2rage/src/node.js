@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { sameVoxelGrid } from '@neurodesk/webapp-components/file-io/nifti';
+import { sameVoxelGrid } from '@neurodesk/nifti-io';
 import packageJson from '../package.json' with { type: 'json' };
 import { initSync, denoise_uni, t1map_b1, t1map_sa2rage, version } from '../wasm/mp2rage_wasm.js';
 import { readNifti, voxelGrid, writeNiftiGz } from './nifti.js';

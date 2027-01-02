@@ -46,6 +46,7 @@ jobs:
         packages/components/package.json
         packages/components/src/file-io/**
         pnpm-lock.yaml
+        packages/nifti-io/**
       portable_app_paths: |
         apps/fireants/automation.json
         apps/fireants/examples.json

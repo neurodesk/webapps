@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import * as ort from 'onnxruntime-node';
-import { decodeNiftiBuffer, parseNiftiVolume } from '@neurodesk/webapp-components/file-io/nifti';
+import { decodeNiftiBuffer, parseNiftiVolume } from '@neurodesk/nifti-io';
 import { segmentMetastasis } from '../src/pipeline.js';
 import { modelById } from '../src/models.js';
 import { compareLabels, connectedLesions, volumeRows } from '../src/results.js';

@@ -61,6 +61,10 @@ jobs:
         packages/node-drivers/src/mindgrab-worker.js
         packages/node-drivers/src/mindgrab.js
         packages/node-drivers/src/output-dir.js
+        packages/image-ops/**
+        packages/math-fit/**
+        packages/nifti-io/**
+        packages/onnx-inference/**
       portable_app_paths: |
         apps/gliomoda/automation.json
         apps/gliomoda/package.json

@@ -59,6 +59,10 @@ jobs:
         packages/node-drivers/package.json
         packages/node-drivers/src/mindgrab-worker.js
         packages/node-drivers/src/mindgrab.js
+        packages/image-ops/**
+        packages/math-fit/**
+        packages/nifti-io/**
+        packages/onnx-inference/**
 
   # Corrects the three pinned examples through the built web app, each given the command line's
   # MindGrab mask, and compares every download with packages/n4/validation/browser-reference.json,

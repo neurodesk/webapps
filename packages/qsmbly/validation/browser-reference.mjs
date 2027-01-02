@@ -14,7 +14,7 @@ import { tmpdir } from 'node:os';
 import { extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { readNifti } from '@neurodesk/webapp-components/file-io/nifti';
+import { readNifti } from '@neurodesk/nifti-io';
 import { EXAMPLE, pinnedExample } from './example.mjs';
 import { measure } from './measure.mjs';
 

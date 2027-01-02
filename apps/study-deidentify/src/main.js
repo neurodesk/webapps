@@ -39,7 +39,7 @@ import {
   runStudy,
   studyCsv,
   templateCsv,
-} from "@neurodesk/study-deidentify";
+} from "./core/index.js";
 import {
   ACTION_CONTROLS,
   APP,

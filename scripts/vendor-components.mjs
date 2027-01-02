@@ -14,6 +14,7 @@ import { fileURLToPath } from "node:url";
 import { basename, dirname, join } from "node:path";
 import { publishAppContract } from './lib/app-automation.mjs';
 import { stageNvMcp, stageOperationParameters } from './lib/operation-parameters-runtime.mjs';
+import { stageScientificLibs } from './lib/vendor-scientific-libs.mjs';
 
 const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)));
 const appDir = process.cwd();
@@ -32,6 +33,7 @@ try {
 
 await rm(join(appDir, destRoot, "vendor"), { recursive: true, force: true });
 await cp(src, dest, { recursive: true });
+await stageScientificLibs({ repoRoot, componentsSrc: dest });
 await stageOperationParameters({ repoRoot, componentsSrc: dest });
 await stageNvMcp({ repoRoot, componentsSrc: dest, appRoot: join(appDir, destRoot) });
 const appPackage = JSON.parse(await readFile(join(appDir, 'package.json'), 'utf8'));

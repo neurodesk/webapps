@@ -9,7 +9,7 @@ import { gzipSync } from 'node:zlib';
 import ZipFileStore from '@zarrita/storage/zip';
 import * as zarr from 'zarrita';
 import { defaultParameterMapNode, writeParameterFilesNode } from '@itk-wasm/elastix';
-import { createNiftiFromVolume } from '@neurodesk/webapp-components/file-io/nifti';
+import { createNiftiFromVolume } from '@neurodesk/nifti-io';
 import { ncc, readVolume } from '../../../test-utils/registration-similarity.mjs';
 import { fixedToMovingRas } from '../validation/parameter-matrix.mjs';
 import { hdf5Writable } from '../src/outputs.js';

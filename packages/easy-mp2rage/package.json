@@ -8,7 +8,7 @@
     "node": ">=22"
   },
   "dependencies": {
-    "@neurodesk/webapp-components": "workspace:*"
+    "@neurodesk/nifti-io": "workspace:*"
   },
   "bin": {
     "easy-mp2rage": "./bin/easy-mp2rage.js"

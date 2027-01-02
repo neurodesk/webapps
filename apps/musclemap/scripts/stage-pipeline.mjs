@@ -1,13 +1,22 @@
-import { cp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { resolve } from 'node:path';
-const destination = resolve('web/vendor/musclemap/src');
+import { cp, rm } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { rewriteStagedAppPackage } from '../../../scripts/lib/vendor-scientific-libs.mjs';
+
+const repoRoot = fileURLToPath(new URL('../../../', import.meta.url));
+const appRoot = resolve('web');
+const destination = join(appRoot, 'vendor', 'musclemap', 'src');
 await rm(destination, { recursive: true, force: true });
-await cp('../../packages/musclemap/src', destination, { recursive: true, filter: source => !source.endsWith('/node.js') });
-for (const name of await readdir(destination)) {
-  if (!name.endsWith('.js')) continue;
-  const path = resolve(destination, name);
-  const source = (await readFile(path, 'utf8'))
-    .replaceAll("'@neurodesk/webapp-components/file-io/nifti'", "'../../../vendor/webapp-components/src/file-io/NiftiUtils.js'")
-    .replaceAll("'@neurodesk/webapp-components/volume'", "'../../../vendor/webapp-components/src/volume/index.js'");
-  await writeFile(path, source);
-}
+await cp(join(repoRoot, 'packages', 'musclemap', 'src'), destination, {
+  recursive: true,
+  filter: (source) => !source.endsWith('/node.js'),
+});
+await rewriteStagedAppPackage({
+  repoRoot,
+  appRoot,
+  destDir: destination,
+  extraSpecifiers: {
+    '@neurodesk/webapp-components/file-io/nifti': 'file-io/NiftiUtils.js',
+    '@neurodesk/webapp-components/volume': 'volume/index.js',
+  },
+});

@@ -28,5 +28,8 @@
     "test": "node --test test/*.test.mjs",
     "test:cli": "node validation/cli-check.mjs",
     "lint": "node ../../scripts/lint.mjs --workspace"
+  },
+  "dependencies": {
+    "@neurodesk/math-fit": "workspace:*"
   }
 }

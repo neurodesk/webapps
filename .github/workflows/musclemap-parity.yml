@@ -52,6 +52,8 @@ jobs:
       shared_paths: |
         packages/components/package.json
         packages/components/src/volume/**
+        packages/image-ops/**
+        packages/nifti-io/**
 
   parity:
     needs: gate
