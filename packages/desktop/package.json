@@ -14,7 +14,7 @@
     "package": "node ../../scripts/desktop/pack.mjs"
   },
   "devDependencies": {
-    "ajv": "8.20.0",
+    "ajv": "catalog:",
     "ajv-formats": "3.0.1",
     "electron": "45.8.3",
     "electron-builder": "26.15.3"
@@ -69,6 +69,6 @@
     "@neurodesk/local-http": "workspace:*",
     "@neurodesk/webapp-components": "workspace:*",
     "@niivue/nv-mcp": "1.0.0-rc.301",
-    "zod": "^4.6.6"
+    "zod": "4.6.6"
   }
 }

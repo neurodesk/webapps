@@ -4,15 +4,15 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "pnpm --filter @neurodesk/greedy build:wasm && pnpm --filter @neurodesk/syncro build:wasm && node scripts/copy-runtime-assets.mjs && vite",
-    "build": "pnpm --filter @neurodesk/greedy build:wasm && pnpm --filter @neurodesk/syncro build:wasm && node scripts/copy-runtime-assets.mjs && vite build && node ../../scripts/theme-app-dist.mjs --app syncro",
+    "dev": "pnpm --filter @neurodesk/greedy build:wasm && pnpm --filter @neurodesk/syncro build:wasm && node ../../scripts/stage-app-assets.mjs && vite",
+    "build": "pnpm --filter @neurodesk/greedy build:wasm && pnpm --filter @neurodesk/syncro build:wasm && node ../../scripts/stage-app-assets.mjs && vite build && node ../../scripts/theme-app-dist.mjs --app syncro",
     "preview": "vite preview",
     "test": "pnpm --filter @neurodesk/greedy build:wasm && pnpm --filter @neurodesk/syncro test:core && node --test test/*.test.js",
     "test:e2e": "playwright test",
     "lint": "node --check src/main.js && node --check src/worker.js"
   },
   "dependencies": {
-    "@brainchop/core": "1.0.0",
+    "@brainchop/core": "catalog:",
     "@neurodesk/brain-extraction": "workspace:*",
     "@neurodesk/greedy": "workspace:*",
     "@neurodesk/pipeline-drivers": "workspace:*",
@@ -22,18 +22,56 @@
     "@neurodesk/synthsr": "workspace:*",
     "@neurodesk/webapp-components": "workspace:*",
     "@niivue/niimath": "1.4.20261016",
-    "@niivue/niivue": "1.0.0-rc.300",
-    "fflate": "^0.8.2",
-    "onnxruntime-web": "1.29.0"
+    "@niivue/niivue": "catalog:",
+    "fflate": "catalog:",
+    "onnxruntime-web": "catalog:"
   },
   "devDependencies": {
-    "@playwright/test": "^1.44.0",
-    "vite": "^6.3.2"
+    "@playwright/test": "catalog:",
+    "vite": "catalog:"
   },
   "license": "Apache-2.0",
   "neurodeskWebapp": {
     "static": {
       "coiServiceWorker": true
-    }
+    },
+    "stageAssets": [
+      {
+        "package": "@brainchop/core",
+        "from": "dist",
+        "to": "public/mindgrab",
+        "files": [
+          "models/mindgrab.bin",
+          "brainchop-mindgrab-gl.js",
+          "brainchop-mindgrab-gl.wasm",
+          "brainchop-mindgrab.js",
+          "brainchop-mindgrab.wasm"
+        ],
+        "rootFiles": [
+          "LICENSE"
+        ]
+      },
+      {
+        "from": "../../packages/registration/wasm",
+        "to": "public/registration",
+        "files": [
+          "syncro-registration.mjs",
+          "syncro-registration.wasm"
+        ]
+      },
+      {
+        "package": "@niivue/niimath",
+        "resolve": "niimath.js",
+        "to": "public/niimath",
+        "files": [
+          "niimath.js",
+          "niimath.wasm"
+        ]
+      },
+      {
+        "from": "../../packages/greedy/wasm",
+        "to": "public/greedy-wasm"
+      }
+    ]
   }
 }

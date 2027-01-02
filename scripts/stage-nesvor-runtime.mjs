@@ -1,18 +1,18 @@
 import { createRequire } from 'node:module';
 import { realpathSync } from 'node:fs';
 import { readFile, mkdir, copyFile, rename, rm, writeFile } from 'node:fs/promises';
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { downloadBytes } from './lib/download-bytes.mjs';
+import { sha256 } from './lib/hash.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 
 function verifyAsset(bytes, record) {
-  return bytes.length === record.bytes
-    && createHash('sha256').update(bytes).digest('hex') === record.sha256;
+  return bytes.length === record.bytes && sha256(bytes) === record.sha256;
 }
 
 async function writeFileAtomic(targetPath, bytes) {

@@ -9,10 +9,9 @@ const mindgrabPackage = runtimeRequire.resolve("@brainchop/core/package.json");
 
 // One shared owner supplies the app path, dev shell, theme, and isolation policy.
 export default neurodeskViteConfig({
-  appId: "n4",
   plugins: [mindgrabAssets({ packageJson: mindgrabPackage, models: ["mindgrab"] })],
   // The MindGrab worker always passes assetPath, so its modules load from the mindgrab/ copies.
   worker: { plugins: () => [mindgrabFromAssetPath()] },
-  build: { target: "esnext", outDir: "dist", assetsInlineLimit: 0 },
+  build: { target: "esnext" },
   optimizeDeps: { exclude: ["@brainchop/core"] },
 });

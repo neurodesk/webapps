@@ -1,5 +1,6 @@
+import { realpathSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { findApp, loadAppsRegistry, repoRoot } from './apps-registry.mjs';
 import { loadAppInformation, appInformationPayload } from './app-information.mjs';
 import { isolationFallback } from './isolation-fallback-plugin.mjs';
@@ -125,15 +126,27 @@ function mergeConfig(defaults, overrides) {
   return merged;
 }
 
-// Shared Vite config for the bundled apps. Derives `base` from the app's
-// registry `path` (apps are served below the composite site), applies the
+function inferAppId(stack = new Error().stack ?? '') {
+  const fromStack = /[/\\]apps[/\\]([a-z][a-z0-9-]*)[/\\]vite\.config\./.exec(stack);
+  if (fromStack) return fromStack[1];
+  const cwd = resolve(process.cwd());
+  if (dirname(cwd) === join(repoRoot, 'apps') || dirname(realpathSync(cwd)) === join(realpathSync(repoRoot), 'apps')) {
+    return basename(cwd);
+  }
+  throw new Error('neurodeskViteConfig requires appId when called outside apps/<id>/vite.config.*');
+}
+
+// Shared Vite config for the bundled apps. Infers `appId` from the calling
+// `apps/<id>/vite.config.*` path (or cwd), derives `base` from the app's
+// registry `path` (apps are served below the composite site), applies default
+// es2022/dist/un-inlined build settings and localhost binding, applies the
 // COOP/COEP isolation headers to the dev and preview servers, and ships the
 // `_headers` file in the bundle. `WEBAPPS_BASE_PATH` still overrides the base
 // to keep one-off preview builds portable; an explicit `base` override wins
 // over the registry default (niimath's relative `./` keeps its standalone
 // release zip hostable at any path). Everything else merges over the defaults
 // (plugins concatenate). Vite accepts the returned promise as a config export.
-export async function neurodeskViteConfig({ appId, base, ...overrides }) {
+export async function neurodeskViteConfig({ appId = inferAppId(), base, ...overrides } = {}) {
   const registry = await loadAppsRegistry();
   const app = findApp(registry, appId);
   const appPackage = JSON.parse(await readFile(join(repoRoot, 'apps', app.id, 'package.json'), 'utf8'));
@@ -154,9 +167,14 @@ export async function neurodeskViteConfig({ appId, base, ...overrides }) {
   return mergeConfig({
     base: process.env.WEBAPPS_BASE_PATH || base || `/${app.path}/`,
     worker: { format: 'es' },
-    build: { rollupOptions: { output: { manualChunks } } },
-    server: { headers: { ...isolationHeaders } },
-    preview: { headers: { ...isolationHeaders } },
+    build: {
+      target: 'es2022',
+      outDir: 'dist',
+      assetsInlineLimit: 0,
+      rollupOptions: { output: { manualChunks } },
+    },
+    server: { host: '127.0.0.1', headers: { ...isolationHeaders } },
+    preview: { host: '127.0.0.1', headers: { ...isolationHeaders } },
     plugins: [emitHeadersFile(), componentStyles(), ...fallback, {
       name: 'neurodesk-automation-contract',
       configureServer(server) {

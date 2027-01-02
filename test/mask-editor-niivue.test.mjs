@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readdir, readFile } from 'node:fs/promises';
 import test from 'node:test';
+import { parse as parseYaml } from 'yaml';
 
 // NiiVue 1.0 before rc.25 loads a drawing onto the wrong voxels of a permuted
 // image with unequal axes (niivue/mono#251). The shared drawing adapter no
@@ -31,12 +32,25 @@ async function editsMasks(app) {
   return false;
 }
 
+function resolveCatalogSpec(spec, name, workspace) {
+  if (spec === 'catalog:') return workspace.catalog?.[name];
+  if (typeof spec === 'string' && spec.startsWith('catalog:')) {
+    return workspace.catalogs?.[spec.slice('catalog:'.length)]?.[name];
+  }
+  return spec;
+}
+
 // Every NiiVue an app can load: its npm pin, the FreeBrowse viewer's, a pinned
 // script URL, or a runtime-assets download it stages.
-async function niivueVersions(app, runtimeSupport, runtimeDownloads) {
+async function niivueVersions(app, runtimeSupport, runtimeDownloads, workspace) {
   const manifest = await readJson(`apps/${app}/package.json`);
-  const versions = [manifest.dependencies?.['@niivue/niivue'], manifest.devDependencies?.['@niivue/niivue']];
-  if (manifest.neurodeskWebapp?.static?.freebrowseViewer) versions.push(runtimeSupport.dependencies['@niivue/niivue']);
+  const versions = [
+    resolveCatalogSpec(manifest.dependencies?.['@niivue/niivue'], '@niivue/niivue', workspace),
+    resolveCatalogSpec(manifest.devDependencies?.['@niivue/niivue'], '@niivue/niivue', workspace),
+  ];
+  if (manifest.neurodeskWebapp?.static?.freebrowseViewer) {
+    versions.push(resolveCatalogSpec(runtimeSupport.dependencies['@niivue/niivue'], '@niivue/niivue', workspace));
+  }
   for (const page of [`apps/${app}/index.html`, `apps/${app}/web/index.html`]) {
     for (const match of (await readText(page)).matchAll(/@niivue\/niivue@([^/"']+)\//g)) versions.push(match[1]);
   }
@@ -60,13 +74,14 @@ function loadsDrawingsCorrectly(version) {
 }
 
 test('every app that edits masks runs a NiiVue that loads drawings with the native dims', async () => {
+  const workspace = parseYaml(await readText('pnpm-workspace.yaml'));
   const runtimeSupport = await readJson('packages/runtime-support/package.json');
   const { families, downloads } = await readJson('runtime-assets/manifest.json');
   const apps = (await readdir(new URL('apps/', root), { withFileTypes: true })).filter(entry => entry.isDirectory()).map(entry => entry.name);
   const editing = [];
   for (const app of apps) {
     if (!await editsMasks(app)) continue;
-    const versions = await niivueVersions(app, runtimeSupport, [...families, ...downloads]);
+    const versions = await niivueVersions(app, runtimeSupport, [...families, ...downloads], workspace);
     assert.ok(versions.length > 0, `${app} edits masks but this test cannot find which NiiVue it loads`);
     for (const version of versions) {
       assert.ok(loadsDrawingsCorrectly(version), `${app} edits masks on @niivue/niivue ${version}; it needs 0.x or 1.0.0-rc.${FIXED_RC} or later`);

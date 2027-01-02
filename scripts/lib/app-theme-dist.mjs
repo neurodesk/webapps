@@ -7,8 +7,16 @@ import { publishAppContract, publishAppExamples } from './app-automation.mjs';
 import { writeRuntimeCacheManifest } from './runtime-cache.mjs';
 
 export async function applyAppTheme({
-  app, information, version, measurementId, distDir, themeFile, themeScriptFile, shellFile, analyticsFile, iconFile,
+  app, information, version, measurementId, distDir, themeFile, themeScriptFile, shellFile, analyticsFile, iconFile, composite = false,
 }) {
+  if (composite) {
+    // Composite assembly (scripts/build-site.mjs) overwrites index.html, builds one shared copy
+    // of the shell/theme/fonts/standalone assets at the site root, and rewrites runtime cache
+    // manifests after deduplication. Only per-app metadata needs to be staged here.
+    await publishAppContract({ app, version, distDir, includeSchema: false });
+    await publishAppExamples({ app, distDir });
+    return;
+  }
   const indexPath = join(distDir, 'index.html');
   const html = await readFile(indexPath, 'utf8');
 

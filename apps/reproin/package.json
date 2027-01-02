@@ -14,11 +14,11 @@
   },
   "dependencies": {
     "@neurodesk/webapp-components": "workspace:*",
-    "@niivue/niivue": "1.0.0-rc.300",
+    "@niivue/niivue": "catalog:",
     "@niivue/reproin": "https://github.com/rordenlab/reproin-rs/releases/download/v0.1.20261030/niivue-reproin-0.1.20261030.tgz"
   },
   "devDependencies": {
-    "@playwright/test": "^1.44.0",
-    "vite": "^6.4.6"
+    "@playwright/test": "catalog:",
+    "vite": "catalog:"
   }
 }

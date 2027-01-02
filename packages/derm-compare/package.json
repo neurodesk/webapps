@@ -37,9 +37,9 @@
     "@neurodesk/webapp-components": "workspace:*"
   },
   "devDependencies": {
-    "fast-png": "8.0.0",
-    "jpeg-js": "0.4.4",
-    "pngjs": "7.0.0"
+    "fast-png": "catalog:",
+    "jpeg-js": "catalog:",
+    "pngjs": "catalog:"
   },
   "repository": {
     "type": "git",

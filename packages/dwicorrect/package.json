@@ -29,7 +29,7 @@
     "lint": "node --check src/*.js bin/dwicorrect.js scripts/build-shoreline.mjs"
   },
   "dependencies": {
-    "@brainchop/core": "1.0.0",
+    "@brainchop/core": "catalog:",
     "@neurodesk/node-drivers": "workspace:*",
     "@neurodesk/webapp-components": "workspace:*"
   },

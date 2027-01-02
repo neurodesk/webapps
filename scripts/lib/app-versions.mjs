@@ -1,15 +1,14 @@
 // Changesets owns dependency propagation and changelogs. Apps and their linked
 // packages replace the planned semver patch with the UTC release date.
-import { execFile } from 'node:child_process';
 import { readFile, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { promisify } from 'node:util';
 import getReleasePlan from '@changesets/get-release-plan';
 import applyReleasePlan from '@changesets/apply-release-plan';
 import { read as readConfig } from '@changesets/config';
 import { getPackages } from '@manypkg/get-packages';
 import { repoRoot } from './apps-registry.mjs';
 import { EMBEDDED_VERSION_SITES } from './embedded-version-sites.mjs';
+import { listGitFilesAsync } from './repo-inventory.mjs';
 import { stringLiterals } from './string-literals.mjs';
 
 export const DATE_VERSION = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(\d{8})$/;
@@ -438,8 +437,7 @@ const PACKAGE_KEY = /[@/]/;
  * outside `<script>` is not checked, nor one whose MAJOR.MINOR is stale.
  */
 export async function unsyncedVersionLiterals(root = repoRoot) {
-  const { stdout } = await promisify(execFile)('git', ['-C', root, 'ls-files', '-z', 'apps', 'packages', 'site'], { maxBuffer: 64 * 1024 * 1024 });
-  const files = stdout.split('\0').filter(Boolean);
+  const files = await listGitFilesAsync(root, { paths: ['apps', 'packages', 'site'] });
   const seriesByDir = new Map();
   for (const file of files.filter((item) => /(?:^|\/)package\.json$/.test(item))) {
     const { version } = JSON.parse(await readFile(join(root, file), 'utf8').catch(() => '{}'));

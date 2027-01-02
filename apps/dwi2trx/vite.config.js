@@ -19,9 +19,7 @@ function niimathLicense() {
 }
 
 export default neurodeskViteConfig({
-  appId: 'dwi2trx',
   plugins: [niimathLicense()],
-  build: { target: 'es2022', outDir: 'dist', assetsInlineLimit: 0 },
   // The tensor worker always passes assetPath, so MindGrab loads its modules from brainchop/.
   worker: { plugins: () => [mindgrabFromAssetPath()] },
   // These browser runtimes load WASM or WGSL assets through native module URLs.

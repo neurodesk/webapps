@@ -13,13 +13,13 @@
   },
   "dependencies": {
     "@neurodesk/webapp-components": "workspace:*",
-    "fast-png": "8.0.0",
-    "onnxruntime-web": "1.29.0"
+    "fast-png": "catalog:",
+    "onnxruntime-web": "catalog:"
   },
   "devDependencies": {
-    "@playwright/test": "^1.44.0",
-    "geotiff": "3.0.5",
-    "vite": "^6.3.2"
+    "@playwright/test": "catalog:",
+    "geotiff": "catalog:",
+    "vite": "catalog:"
   },
   "neurodeskWebapp": {
     "static": {

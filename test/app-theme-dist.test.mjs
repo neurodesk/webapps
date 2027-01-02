@@ -8,6 +8,7 @@ import { JSDOM } from 'jsdom';
 import { applyAppTheme } from '../scripts/lib/app-theme-dist.mjs';
 import { repoRoot } from '../scripts/lib/apps-registry.mjs';
 import { injectCompositeTheme } from '../scripts/lib/composite-theme.mjs';
+import { useSharedSiteAssets } from '../scripts/lib/catalog-sites.mjs';
 import { buildShellAssets, minifyRuntimeComponents } from '../scripts/lib/shell-assets.mjs';
 import { COMPUTE_SHELL_COMPONENTS, SHELL_COMPONENTS, SHELL_ENTRIES, stageStandaloneAssets } from '../scripts/lib/standalone.mjs';
 
@@ -248,4 +249,68 @@ test('keeps an app-provided favicon and does not copy the site mark', async (t) 
   assert.doesNotMatch(html, /data-neurodesk-app-icon|coi-serviceworker|neurodesk-runtime-manifest/);
   await assert.rejects(readFile(join(distDir, 'coi-serviceworker.js')), { code: 'ENOENT' });
   await assert.rejects(readFile(join(distDir, 'neurodesk-logo.svg')), { code: 'ENOENT' });
+});
+
+test('composite mode skips standalone theming churn and produces identical hosted HTML', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'neurodesk-composite-fastpath-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+
+  const rawHtml = '<!doctype html><html lang="en"><head><title>App</title></head><body><div id="controls"></div><div id="viewer"></div><footer id="status"></footer></body></html>';
+  const standaloneDist = join(root, 'standalone');
+  const compositeDist = join(root, 'composite');
+  await mkdir(standaloneDist);
+  await mkdir(compositeDist);
+  await writeFile(join(standaloneDist, 'index.html'), rawHtml);
+  await writeFile(join(compositeDist, 'index.html'), rawHtml);
+
+  const files = {};
+  for (const name of ['theme.css', 'theme.js', 'app-shell.js', 'analytics.js', 'neurodesk-logo.svg']) {
+    files[name] = join(root, name);
+    await writeFile(files[name], `/* ${name} */`);
+  }
+  await mkdir(join(root, 'fonts'));
+
+  const app = { id: 'example-app', shell: 'imaging-workspace', title: 'Example App', description: 'An example scientific app.' };
+  const common = {
+    app,
+    version: '1.2.3',
+    measurementId: 'G-4Z9774J59Y',
+    themeFile: files['theme.css'],
+    themeScriptFile: files['theme.js'],
+    shellFile: files['app-shell.js'],
+    analyticsFile: files['analytics.js'],
+    iconFile: files['neurodesk-logo.svg'],
+  };
+
+  await applyAppTheme({ ...common, distDir: standaloneDist });
+  await applyAppTheme({ ...common, distDir: compositeDist, composite: true });
+
+  // Composite mode does not touch index.html or emit standalone shell copies.
+  assert.equal(await readFile(join(compositeDist, 'index.html'), 'utf8'), rawHtml);
+  for (const skipped of ['app-theme.css', 'theme.js', 'app-shell.js', 'analytics.js', 'standalone.json', 'automation.schema.json', 'fonts', 'shell-adapters']) {
+    await assert.rejects(readFile(join(compositeDist, skipped)), { code: 'ENOENT' }, `composite mode skips ${skipped}`);
+  }
+
+  // Hosted composite theming produces byte-identical HTML from both outputs.
+  const hostedOpts = {
+    appId: app.id,
+    shell: app.shell,
+    title: app.title,
+    description: app.description,
+    version: '1.2.3',
+    measurementId: 'G-4Z9774J59Y',
+    url: 'https://webapps.neurodesk.org/example-app/',
+    canonical: 'https://webapps.neurodesk.org/example-app/',
+    standaloneHref: './standalone.json',
+    componentsHref: './shell-adapters/components/',
+    catalogInputs: 'nifti dicom',
+  };
+  const fromStandalone = useSharedSiteAssets(injectCompositeTheme(await readFile(join(standaloneDist, 'index.html'), 'utf8'), hostedOpts));
+  const fromComposite = useSharedSiteAssets(injectCompositeTheme(await readFile(join(compositeDist, 'index.html'), 'utf8'), hostedOpts));
+  // Normalize attribute order on the app-shell tag: standalone vs composite inject the exact same attributes.
+  const normalizeAttrs = (html) => html.replace(/<script\b[^>]*\bdata-neurodesk-app-shell[^>]*>/, (tag) => {
+    const attrs = [...tag.matchAll(/\s+([\w-]+(?:="[^"]*")?)/g)].map(m => m[1]).sort();
+    return `<script ${attrs.join(' ')}>`;
+  });
+  assert.equal(normalizeAttrs(fromComposite), normalizeAttrs(fromStandalone));
 });

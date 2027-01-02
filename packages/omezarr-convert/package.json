@@ -31,14 +31,14 @@
     "@fideus-labs/fiff": "0.8.2",
     "@fideus-labs/ngff-zarr": "0.38.0",
     "@neurodesk/webapp-components": "workspace:*",
-    "fast-png": "8.0.0",
-    "fflate": "0.8.3",
-    "geotiff": "3.0.5",
-    "jpeg-js": "0.4.4",
-    "zarrita": "0.7.5"
+    "fast-png": "catalog:",
+    "fflate": "catalog:",
+    "geotiff": "catalog:",
+    "jpeg-js": "catalog:",
+    "zarrita": "catalog:"
   },
   "devDependencies": {
-    "ajv": "8.20.0"
+    "ajv": "catalog:"
   },
   "files": [
     "bin",

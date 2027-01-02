@@ -64,17 +64,17 @@
     "test:examples": "node --test scripts/test_examples.mjs"
   },
   "dependencies": {
-    "nifti-reader-js": "^0.8.0",
-    "onnxruntime-node": "^1.24.3",
+    "nifti-reader-js": "catalog:",
+    "onnxruntime-node": "catalog:",
     "@neurodesk/webapp-components": "workspace:*",
     "@neurodesk/calmar": "workspace:*",
     "@neurodesk/nii2tvx": "workspace:*"
   },
   "devDependencies": {
     "acorn": "^8.16.0",
-    "playwright": "^1.49.0",
-    "@playwright/test": "^1.44.0",
-    "jsdom": "^24.0.0"
+    "playwright": "catalog:",
+    "@playwright/test": "catalog:",
+    "jsdom": "catalog:"
   },
   "neurodeskWebapp": {
     "static": {

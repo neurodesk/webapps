@@ -21,13 +21,13 @@
     "@neurodesk/tumour-report": "workspace:*",
     "@neurodesk/webapp-components": "workspace:*",
     "@neurodesk/white-matter-lesions": "workspace:*",
-    "@niivue/niivue": "1.0.0-rc.300",
-    "onnxruntime-web": "1.29.0"
+    "@niivue/niivue": "catalog:",
+    "onnxruntime-web": "catalog:"
   },
   "devDependencies": {
-    "@playwright/test": "^1.44.0",
-    "playwright": "1.64.0",
-    "vite": "^6.3.2"
+    "@playwright/test": "catalog:",
+    "playwright": "catalog:",
+    "vite": "catalog:"
   },
   "neurodeskWebapp": {
     "static": {

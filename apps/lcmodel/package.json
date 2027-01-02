@@ -4,24 +4,43 @@
   "private": true,
   "type": "module",
   "license": "BSD-3-Clause",
+  "neurodeskWebapp": {
+    "coiServiceWorker": true,
+    "stageAssets": [
+      {
+        "package": "@brainchop/core",
+        "from": "dist",
+        "to": "public/brainchop",
+        "versioned": true,
+        "files": [
+          "worker.js",
+          "models/mindmap.bin",
+          "brainchop-mindmap-gl.js",
+          "brainchop-mindmap-gl.wasm",
+          "brainchop-mindmap.js",
+          "brainchop-mindmap.wasm"
+        ]
+      }
+    ]
+  },
   "scripts": {
-    "dev": "node scripts/copy-brainchop.mjs && vite",
-    "build": "node scripts/copy-brainchop.mjs && vite build && node ../../scripts/theme-app-dist.mjs --app lcmodel",
+    "dev": "node ../../scripts/stage-app-assets.mjs && vite",
+    "build": "node ../../scripts/stage-app-assets.mjs && vite build && node ../../scripts/theme-app-dist.mjs --app lcmodel",
     "preview": "vite preview",
     "test": "node --test test/*.test.js",
     "test:e2e": "playwright test",
     "lint": "node ../../scripts/lint.mjs --workspace"
   },
   "dependencies": {
-    "@brainchop/core": "1.0.0",
+    "@brainchop/core": "catalog:",
     "@neurodesk/lcmodel": "workspace:*",
     "@neurodesk/runtime-support": "workspace:*",
     "@neurodesk/webapp-components": "workspace:*",
-    "@niivue/niivue": "1.0.0-rc.300",
-    "fflate": "^0.8.2"
+    "@niivue/niivue": "catalog:",
+    "fflate": "catalog:"
   },
   "devDependencies": {
-    "@playwright/test": "^1.44.0",
-    "vite": "^6.4.6"
+    "@playwright/test": "catalog:",
+    "vite": "catalog:"
   }
 }

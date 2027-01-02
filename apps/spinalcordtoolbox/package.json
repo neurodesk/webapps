@@ -45,14 +45,14 @@
     "test:browser-parity": "node scripts/test_browser_analysis.mjs"
   },
   "dependencies": {
-    "onnxruntime-node": "1.29.0",
+    "onnxruntime-node": "catalog:",
     "@neurodesk/spinalcordtoolbox": "workspace:*",
     "@neurodesk/webapp-components": "workspace:*"
   },
   "devDependencies": {
-    "@playwright/test": "^1.44.0",
-    "jsdom": "^24.0.0",
-    "yaml": "2.9.0"
+    "@playwright/test": "catalog:",
+    "jsdom": "catalog:",
+    "yaml": "catalog:"
   },
   "name": "spinalcordtoolbox",
   "version": "0.10.20261230",

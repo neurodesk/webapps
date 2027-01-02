@@ -5,7 +5,7 @@
   "type": "module",
   "license": "GPL-3.0-or-later",
   "scripts": {
-    "runtime": "pnpm --filter @neurodesk/greedy build:wasm && pnpm --filter @neurodesk/fastprep build:wasm && node scripts/copy-runtime.mjs",
+    "runtime": "pnpm --filter @neurodesk/greedy build:wasm && pnpm --filter @neurodesk/fastprep build:wasm && node ../../scripts/stage-app-assets.mjs",
     "dev": "pnpm run runtime && vite --force",
     "build": "pnpm run runtime && vite build && node ../../scripts/theme-app-dist.mjs --app fastprep",
     "preview": "vite preview",
@@ -14,7 +14,7 @@
     "lint": "node ../../scripts/lint.mjs --workspace"
   },
   "dependencies": {
-    "@brainchop/core": "1.0.0",
+    "@brainchop/core": "catalog:",
     "@neurodesk/fastprep": "workspace:*",
     "@neurodesk/greedy": "workspace:*",
     "@neurodesk/runtime-support": "workspace:*",
@@ -22,16 +22,40 @@
     "@neurodesk/webapp-components": "workspace:*",
     "@niivue/meica": "0.1.20261021",
     "@niivue/niimath": "1.4.20261016",
-    "fflate": "^0.8.2",
-    "onnxruntime-web": "1.29.0",
+    "fflate": "catalog:",
+    "onnxruntime-web": "catalog:",
     "@neurodesk/sdc": "workspace:*"
   },
   "devDependencies": {
-    "@playwright/test": "^1.44.0",
+    "@playwright/test": "catalog:",
     "esbuild": "0.28.1",
-    "vite": "^6.4.6"
+    "vite": "catalog:"
   },
   "neurodeskWebapp": {
-    "coiServiceWorker": true
+    "coiServiceWorker": true,
+    "stageAssets": [
+      {
+        "from": "../../packages/greedy/wasm",
+        "to": "public/greedy-wasm"
+      },
+      {
+        "package": "@niivue/niimath",
+        "resolve": "niimath.js",
+        "to": "public/niimath",
+        "files": [
+          "niimath.js",
+          "niimath.wasm"
+        ]
+      },
+      {
+        "package": "@niivue/meica",
+        "resolve": "dist/single/meica_wasm.js",
+        "to": "public/meica/single",
+        "files": [
+          "meica_wasm.js",
+          "meica_wasm_bg.wasm"
+        ]
+      }
+    ]
   }
 }

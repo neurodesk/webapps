@@ -3,7 +3,10 @@
   "version": "0.30.0",
   "description": "Framework-free ESM components for static Neurodesk neuroimaging webapps.",
   "type": "module",
-  "sideEffects": ["*.css", "./src/worker/nested-worker-probe.js"],
+  "sideEffects": [
+    "*.css",
+    "./src/worker/nested-worker-probe.js"
+  ],
   "types": "./src/index.d.ts",
   "license": "MIT",
   "files": [
@@ -180,14 +183,14 @@
     "node": ">=22"
   },
   "dependencies": {
-    "fflate": "0.8.3",
-    "geotiff": "3.0.5",
-    "zod": "^4.6.5",
-    "zarrita": "0.7.5"
+    "fflate": "catalog:",
+    "geotiff": "catalog:",
+    "zod": "catalog:",
+    "zarrita": "catalog:"
   },
   "devDependencies": {
     "@niivue/nv-mcp": "1.0.0-rc.301",
-    "@playwright/test": "1.64.0",
-    "jsdom": "24.1.3"
+    "@playwright/test": "catalog:",
+    "jsdom": "catalog:"
   }
 }

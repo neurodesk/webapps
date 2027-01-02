@@ -1,15 +1,12 @@
 {
+  "extends": "../../tsconfig.base.json",
   "compilerOptions": {
-    "target": "ESNext",
-    "module": "ESNext",
-    "moduleResolution": "bundler",
-    "lib": ["ESNext", "DOM", "DOM.Iterable"],
-    "allowJs": true,
-    "checkJs": true,
+    "strict": false,
     "strictNullChecks": true,
-    "skipLibCheck": true,
-    "resolveJsonModule": true,
-    "noEmit": true
+    "isolatedModules": false,
+    "verbatimModuleSyntax": false,
+    "allowJs": true,
+    "checkJs": true
   },
   "include": ["src/automation"]
 }

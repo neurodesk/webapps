@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, globSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { sha256FileSync as sha256File } from './hash.mjs';
 
 export const repoRoot = fileURLToPath(new URL('../..', import.meta.url));
 export const STAMP_DIR = '.wasm-stamps';
@@ -83,10 +84,6 @@ function collectFiles(absPath, rootDir, excludedPrefixes, out) {
     if (entry.isDirectory()) collectFiles(child, rootDir, excludedPrefixes, out);
     else if (entry.isFile()) out.push(childRel);
   }
-}
-
-function sha256File(absPath) {
-  return createHash('sha256').update(readFileSync(absPath)).digest('hex');
 }
 
 function resolveRequiredOutputs(spec, root) {

@@ -3,9 +3,9 @@
 // only supplies the input fingerprint that GitHub's jobs listing lacks.
 // No previous job's files, caches, outputs or scripts are loaded.
 import { execFileSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
 import { appendFileSync, readFileSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { sha256 } from './lib/hash.mjs';
 
 // Job -> its workflow and the steps that must have passed in the draft.
 const suites = new Map([
@@ -54,7 +54,7 @@ export async function identity(event, env, tools, get, onSkip) {
   }
   return {
     job, number: pr.number, merge: env.GITHUB_SHA, repository: env.GITHUB_REPOSITORY, head: pr.head.sha, base: pr.base.sha,
-    key: createHash('sha256').update(JSON.stringify(fields)).digest('hex'),
+    key: sha256(JSON.stringify(fields)),
   };
 }
 

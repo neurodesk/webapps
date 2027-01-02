@@ -28,7 +28,7 @@
     "test:browser": "node --test validation/browser-worker.mjs"
   },
   "devDependencies": {
-    "@playwright/test": "1.64.0"
+    "@playwright/test": "catalog:"
   },
   "repository": {
     "type": "git",

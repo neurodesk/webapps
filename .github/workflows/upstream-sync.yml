@@ -57,11 +57,7 @@ jobs:
           ref: main
           fetch-depth: 0
           persist-credentials: false
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 22
-          cache: pnpm
+      - uses: ./.github/actions/setup-pnpm-node
       - run: pnpm install --frozen-lockfile
       # An App token, unlike GITHUB_TOKEN, starts CI on the pull requests it opens.
       # Mint it after pnpm install and pass it only via step env / git extraheader so it is never persisted to .git/config.

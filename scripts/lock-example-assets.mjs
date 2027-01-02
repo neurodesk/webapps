@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
-import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { loadAppsRegistry, repoRoot } from './lib/apps-registry.mjs';
+import { sha256 as sha256Hex } from './lib/hash.mjs';
 import { modelManifestAssets } from './lib/model-assets.mjs';
 import { loadTemplateCatalogue, templateAssets } from './lib/templates.mjs';
 
@@ -36,7 +36,7 @@ await Promise.all(Array.from({ length: 4 }, async () => {
     const file = pending.shift();
     let asset = lock.assets[file.url];
     if (!asset) {
-      const cachePath = join(cache, createHash('sha256').update(file.url).digest('hex'));
+      const cachePath = join(cache, sha256Hex(file.url));
       let bytes;
       let contentType = 'application/octet-stream';
       try { bytes = await readFile(cachePath); }
@@ -49,7 +49,7 @@ await Promise.all(Array.from({ length: 4 }, async () => {
         if (!bytes.length) throw new Error(`Empty example asset: ${file.url}`);
         await writeFile(cachePath, bytes);
       }
-      const sha256 = createHash('sha256').update(bytes).digest('hex');
+      const sha256 = sha256Hex(bytes);
       asset = { sha256, bytes: bytes.length, contentType, kind: file.kind, ...(file.license ? { license: file.license } : {}), dependencies: [] };
       lock.assets[file.url] = asset;
       console.log(`Locked ${file.name}: ${bytes.length} bytes`);

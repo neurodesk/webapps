@@ -32,7 +32,7 @@
   },
   "devDependencies": {
     "@neurodesk/webapp-components": "workspace:*",
-    "@playwright/test": "1.64.0"
+    "@playwright/test": "catalog:"
   },
   "repository": {
     "type": "git",

@@ -2,7 +2,6 @@ import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { neurodeskViteConfig } from '../../scripts/lib/vite-app-config.mjs';
-import { isolationFallback } from '../../scripts/lib/isolation-fallback-plugin.mjs';
 import { mindgrabFromAssetPath } from '../../scripts/lib/mindgrab-asset-path-plugin.mjs';
 
 // Resolve MindGrab through the package that pins it, not the app's own install.
@@ -38,12 +37,9 @@ function extractionAssets() {
   };
 }
 export default neurodeskViteConfig({
-  appId: 'brain-extraction',
-  plugins: [extractionAssets(), isolationFallback()],
+  plugins: [extractionAssets()],
   // The worker always passes assetPath, so MindGrab loads its modules from the mindgrab/ copies above.
   worker: { plugins: () => [mindgrabFromAssetPath()] },
   build: { target: 'esnext', assetsInlineLimit: 0 },
   optimizeDeps: { exclude: ['onnxruntime-web', '@brainchop/core'] },
-  server: { host: '127.0.0.1' },
-  preview: { host: '127.0.0.1' },
 });

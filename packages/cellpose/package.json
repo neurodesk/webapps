@@ -9,8 +9,8 @@
   },
   "dependencies": {
     "@neurodesk/webapp-components": "workspace:*",
-    "fast-png": "8.0.0",
-    "onnxruntime-node": "1.29.0"
+    "fast-png": "catalog:",
+    "onnxruntime-node": "catalog:"
   },
   "bin": {
     "cellpose": "./bin/cellpose.js"

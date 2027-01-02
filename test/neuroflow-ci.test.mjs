@@ -51,7 +51,7 @@ test('the workflow builds a fixed real upstream runtime and executes both templa
   }
   assert.ok(job.steps.some(step => (step.run ?? '').includes('node scripts/desktop/neuroflow-smoke.mjs --${{ matrix.template }}')));
   for (const step of job.steps.filter(step => step.uses)) {
-    if (step.uses === './.github/actions/setup-wasm-pack') continue;
+    if (step.uses === './.github/actions/setup-wasm-pack' || step.uses === './.github/actions/setup-pnpm-node') continue;
     assert.match(step.uses, /^[\w-]+\/[\w-]+(?:\/[\w-]+)?@[0-9a-f]{40}$/);
     if (step.uses.startsWith('actions/checkout@')) assert.equal(step.with['persist-credentials'], false);
   }

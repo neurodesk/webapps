@@ -5,7 +5,6 @@
 // (`uploaded`) asset of a published release. Uses only Node built-ins so
 // release jobs with write permissions need no npm dependencies.
 // Usage: node scripts/release-upload.mjs --tag TAG --target SHA [--title TITLE] [--notes-file FILE | --generate-notes] [--not-latest] FILE...
-import { createHash } from 'node:crypto';
 import { createReadStream, existsSync, realpathSync } from 'node:fs';
 import { appendFile, readFile, stat } from 'node:fs/promises';
 import { basename, resolve } from 'node:path';
@@ -13,6 +12,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { createSleepBudget, ghErrorSummary, isRetryableGhError, isRetryableHttpStatus } from './lib/github-release.mjs';
+import { sha256File } from './lib/hash.mjs';
 import { checkReceipt } from './lib/standalone-import.mjs';
 
 const COMMIT_SHA = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/i;
@@ -82,15 +82,11 @@ export async function hashFile(filePath) {
   const resolved = resolve(filePath);
   const info = await stat(resolved);
   if (!info.isFile()) throw new Error(`Release asset is not a regular file: ${filePath}`);
-  const hash = createHash('sha256');
-  for await (const chunk of createReadStream(resolved)) {
-    hash.update(chunk);
-  }
   return {
     path: resolved,
     name: basename(resolved),
     size: info.size,
-    sha256: hash.digest('hex'),
+    sha256: await sha256File(resolved),
   };
 }
 

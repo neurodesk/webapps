@@ -16,11 +16,11 @@
 // replacing the destination. Stale `ort*` files in --dest that are not part of
 // the request are removed so a loader-variant change cannot leave old ONNX
 // Runtime entry points behind.
-import { createHash } from 'node:crypto';
 import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { downloadBytes } from './lib/download-bytes.mjs';
+import { sha256 } from './lib/hash.mjs';
 
 const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)));
 const args = process.argv.slice(2);
@@ -59,10 +59,6 @@ for (const spec of specs) {
       version: group.version,
     });
   }
-}
-
-function sha256(buffer) {
-  return createHash('sha256').update(buffer).digest('hex');
 }
 
 async function existingChecksum(path) {

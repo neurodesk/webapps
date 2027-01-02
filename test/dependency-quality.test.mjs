@@ -51,6 +51,20 @@ test('no workspace, override or lockfile entry pins a WebGPU-default @niivue/nii
       offenders.push(`${location}: ${spec}`);
     }
   };
+  const workspace = parseYaml(await readFile(new URL('pnpm-workspace.yaml', repoRoot), 'utf8'));
+  const resolveSpec = (spec, name) => {
+    if (spec === 'catalog:') return workspace.catalog?.[name];
+    if (typeof spec === 'string' && spec.startsWith('catalog:')) return workspace.catalogs?.[spec.slice('catalog:'.length)]?.[name];
+    return spec;
+  };
+  if (workspace.catalog?.['@niivue/niivue']) {
+    checkSpec('pnpm-workspace.yaml (catalog.@niivue/niivue)', String(workspace.catalog['@niivue/niivue']));
+  }
+  for (const [catalogName, entries] of Object.entries(workspace.catalogs ?? {})) {
+    if (entries?.['@niivue/niivue']) {
+      checkSpec(`pnpm-workspace.yaml (catalogs.${catalogName}.@niivue/niivue)`, String(entries['@niivue/niivue']));
+    }
+  }
   for (const parent of ['apps', 'packages']) {
     const entries = await readdir(new URL(`${parent}/`, repoRoot), { withFileTypes: true });
     for (const entry of entries) {
@@ -58,12 +72,11 @@ test('no workspace, override or lockfile entry pins a WebGPU-default @niivue/nii
       const manifestUrl = new URL(`${parent}/${entry.name}/package.json`, repoRoot);
       const manifest = JSON.parse(await readFile(manifestUrl, 'utf8').catch(() => '{}'));
       for (const section of ['dependencies', 'devDependencies', 'peerDependencies']) {
-        const spec = manifest[section]?.['@niivue/niivue'];
-        if (spec) checkSpec(`${parent}/${entry.name}/package.json (${section})`, spec);
+        const spec = resolveSpec(manifest[section]?.['@niivue/niivue'], '@niivue/niivue');
+        if (spec) checkSpec(`${parent}/${entry.name}/package.json (${section})`, String(spec));
       }
     }
   }
-  const workspace = parseYaml(await readFile(new URL('pnpm-workspace.yaml', repoRoot), 'utf8'));
   for (const [key, spec] of Object.entries(workspace.overrides ?? {})) {
     if (key === '@niivue/niivue' || key.endsWith('>@niivue/niivue')) {
       checkSpec(`pnpm-workspace.yaml (overrides.${key})`, String(spec));

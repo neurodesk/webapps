@@ -16,12 +16,12 @@
     "@neurodesk/synthseg": "workspace:*",
     "@neurodesk/webapp-components": "workspace:*",
     "@niivue/niimath": "1.4.20260909",
-    "@niivue/niivue": "1.0.0-rc.300"
+    "@niivue/niivue": "catalog:"
   },
   "devDependencies": {
-    "@playwright/test": "^1.44.0",
-    "vite": "^6.3.2",
-    "jsdom": "24.1.3"
+    "@playwright/test": "catalog:",
+    "vite": "catalog:",
+    "jsdom": "catalog:"
   },
   "license": "Apache-2.0"
 }

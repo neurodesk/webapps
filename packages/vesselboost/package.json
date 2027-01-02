@@ -31,9 +31,9 @@
   },
   "dependencies": {
     "@neurodesk/webapp-components": "workspace:*",
-    "onnxruntime-node": "1.29.0"
+    "onnxruntime-node": "catalog:"
   },
   "devDependencies": {
-    "@playwright/test": "1.64.0"
+    "@playwright/test": "catalog:"
   }
 }

@@ -3,7 +3,9 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { createServer } from "vite";
 
-await import("../scripts/copy-runtime.mjs");
+import { stageAppAssets } from "../../../scripts/stage-app-assets.mjs";
+
+await stageAppAssets(new URL("..", import.meta.url));
 
 test("the Vite dev server exposes every FireANTs runtime asset", async () => {
   const server = await createServer({

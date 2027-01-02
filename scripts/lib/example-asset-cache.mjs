@@ -1,13 +1,12 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { createReadStream, createWriteStream } from 'node:fs';
+import { createWriteStream } from 'node:fs';
 import { mkdir, readFile, readdir, rename, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { setTimeout as timer } from 'node:timers/promises';
 import { retryDelay } from '../../packages/components/src/net/fetchWithRetry.js';
-
-const sha256 = value => createHash('sha256').update(value).digest('hex');
+import { sha256, sha256File } from './hash.mjs';
 
 export function exampleCachePath(directory, url) {
   return join(directory, sha256(url));
@@ -100,9 +99,7 @@ export async function loadVerifiedExampleCache(files, { directory, assets }) {
 async function entryMatches(path, locked) {
   const metadata = await stat(path).catch(() => null);
   if (!metadata?.isFile() || metadata.size !== locked.bytes) return false;
-  const hash = createHash('sha256');
-  await pipeline(createReadStream(path), hash);
-  return hash.digest('hex') === locked.sha256;
+  return (await sha256File(path)) === locked.sha256;
 }
 
 // The wait a response asks for in Retry-After, in ms, or null when it names none.

@@ -22,11 +22,10 @@ function niimathLicense() {
 
 // One shared owner supplies the app path, dev shell, theme, and isolation policy.
 export default neurodeskViteConfig({
-  appId: "noddi",
   plugins: [mindgrabAssets({ packageJson: mindgrabPackage, models: ["mindgrab"] }), niimathLicense()],
   // The MindGrab worker always passes assetPath, so its modules load from the mindgrab/ copies.
   worker: { plugins: () => [mindgrabFromAssetPath()] },
-  build: { target: "esnext", outDir: "dist", assetsInlineLimit: 0 },
+  build: { target: "esnext" },
   // Both load WASM through module URLs, which Vite's development prebundler cannot process.
   optimizeDeps: { exclude: ["@brainchop/core", "@niivue/niimath"] },
 });

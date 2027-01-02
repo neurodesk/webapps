@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join, relative, resolve, sep } from 'node:path';
 import parser from '@neurodesk/code-quality';
+import { listGitFiles } from './repo-inventory.mjs';
 import { upstreamAppPrefixes } from './upstream-apps.mjs';
 
 const TEST_FILE_RE = /(?:^|\/)(?:test|tests|src|js|tools|scripts)\/.*(?:\.test|_test)\.[cm]?[jt]sx?$|^test\/.*\.test\.[cm]?[jt]sx?$/;
@@ -26,10 +27,7 @@ export function normalizeTestPath(cwd, filePath) {
 
 export function discoverTestFiles(cwd) {
   const upstreamPrefixes = upstreamAppPrefixes(cwd);
-  const tracked = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], {
-    cwd,
-    encoding: 'utf8',
-  }).split('\0').filter(Boolean);
+  const tracked = listGitFiles(cwd, { includeUntracked: true });
   const files = [...new Set(tracked)]
     .filter((file) => !isSkippedPath(file, upstreamPrefixes) && existsSync(join(cwd, file)))
     .sort();

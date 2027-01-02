@@ -117,12 +117,9 @@ jobs:
           endpoint: ${{ vars.AZURE_ARTIFACT_SIGNING_ENDPOINT }}
           account: ${{ vars.AZURE_ARTIFACT_SIGNING_ACCOUNT }}
           profile: ${{ vars.AZURE_ARTIFACT_SIGNING_PROFILE }}
-      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+      - uses: ./.github/actions/setup-pnpm-node
         with:
-          node-version: 22.22.0
-          cache: ${{ github.ref == 'refs/heads/main' && 'pnpm' || '' }}
-      - uses: ./.github/actions/restore-pnpm-store
+          node-version: '22.22.0'
       - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
         with:
           components: clippy, rustfmt
@@ -232,15 +229,10 @@ jobs:
           pattern: portable-${{ needs.runners.outputs.package }}-*
           path: exes/node-cli/dist/portable
           merge-multiple: true
-      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6
-        if: inputs.sign_release
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+      - uses: ./.github/actions/setup-pnpm-node
         if: inputs.sign_release
         with:
-          node-version: 22.22.0
-          cache: ${{ github.ref == 'refs/heads/main' && 'pnpm' || '' }}
-      - uses: ./.github/actions/restore-pnpm-store
-        if: inputs.sign_release
+          node-version: '22.22.0'
       - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
         if: inputs.sign_release
       - name: Install frozen dependencies

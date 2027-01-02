@@ -42,9 +42,9 @@
     "@neurodesk/webapp-components": "workspace:*",
     "@zarrita/storage": "0.2.0",
     "@xmldom/xmldom": "0.9.12",
-    "geotiff": "3.0.5",
+    "geotiff": "catalog:",
     "itk-wasm": "1.0.0-b.201",
-    "zarrita": "0.7.5"
+    "zarrita": "catalog:"
   },
   "repository": {
     "type": "git",

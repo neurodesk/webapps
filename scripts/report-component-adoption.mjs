@@ -3,29 +3,15 @@
 // @neurodesk/webapp-components subpaths each app actually imports, plus the
 // current fork ratchet. Run after changing app imports so stalled migrations
 // and dead exports stay visible: `node scripts/report-component-adoption.mjs`.
-import { readFile, readdir, writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 import { loadAppsRegistry, repoRoot } from './lib/apps-registry.mjs';
+import { collectFiles as walkFiles, skipDirectories } from './lib/repo-inventory.mjs';
 
-const SKIP_DIRECTORIES = new Set([
-  '.git', '.tmp_model_env', '.turbo', 'coverage', 'dist', 'dist-sites', 'fixtures',
-  'legacy-ci', 'node_modules', 'test-results', 'vendor',
-]);
-const SOURCE_EXTENSIONS = new Set(['.js', '.mjs', '.ts', '.tsx', '.html']);
+const SKIP_DIRECTORIES = skipDirectories('fixtures', 'legacy-ci');
+const SOURCE_EXTENSIONS = ['.js', '.mjs', '.ts', '.tsx', '.html'];
 const IMPORT_PATTERN = /@neurodesk\/webapp-components(\/[\w./-]*)?/g;
-
-async function collectFiles(directory) {
-  const files = [];
-  for (const entry of await readdir(directory, { withFileTypes: true })) {
-    if (entry.isDirectory()) {
-      if (SKIP_DIRECTORIES.has(entry.name)) continue;
-      files.push(...await collectFiles(join(directory, entry.name)));
-    } else if (SOURCE_EXTENSIONS.has(entry.name.slice(entry.name.lastIndexOf('.')))) {
-      files.push(join(directory, entry.name));
-    }
-  }
-  return files;
-}
+const collectFiles = (directory) => walkFiles(directory, { extensions: SOURCE_EXTENSIONS, skipDirs: SKIP_DIRECTORIES });
 
 function subpathOf(specifier) {
   const suffix = specifier.replace('@neurodesk/webapp-components', '');

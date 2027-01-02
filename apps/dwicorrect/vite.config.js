@@ -10,9 +10,8 @@ const mindgrabPackage = runtimeRequire.resolve("@brainchop/core/package.json");
 // One shared owner supplies the app path, dev shell, theme, and isolation policy: the
 // threaded shoreline module needs cross-origin isolation.
 export default neurodeskViteConfig({
-  appId: "dwicorrect",
   plugins: [mindgrabAssets({ packageJson: mindgrabPackage, models: ["mindgrab"] })],
   worker: { format: "es", plugins: () => [mindgrabFromAssetPath()] },
-  build: { target: "esnext", outDir: "dist", assetsInlineLimit: 0 },
+  build: { target: "esnext" },
   optimizeDeps: { exclude: ["@brainchop/core"] },
 });

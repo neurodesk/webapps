@@ -84,12 +84,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 22
-          cache: ${{ github.ref == 'refs/heads/main' && 'pnpm' || '' }}
-      - uses: ./.github/actions/restore-pnpm-store
+      - uses: ./.github/actions/setup-pnpm-node
       - run: pnpm install --frozen-lockfile
       - name: Check catalog integration before starting app jobs
         run: pnpm check:integration
@@ -142,12 +137,7 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 22
-          cache: ${{ github.ref == 'refs/heads/main' && 'pnpm' || '' }}
-      - uses: ./.github/actions/restore-pnpm-store
+      - uses: ./.github/actions/setup-pnpm-node
       - run: pnpm install --frozen-lockfile
       - name: Check draft validation (${{ github.event.pull_request.draft && 'draft' || 'fresh' }}, ${{ github.sha }})
         id: draft
@@ -192,12 +182,7 @@ jobs:
       CI_PACKAGE_SHARD: ${{ matrix.shard }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 22
-          cache: ${{ github.ref == 'refs/heads/main' && 'pnpm' || '' }}
-      - uses: ./.github/actions/restore-pnpm-store
+      - uses: ./.github/actions/setup-pnpm-node
       - run: pnpm install --frozen-lockfile
       - name: Ensure Ubuntu apt sources and retries
         if: matrix.shard == 'general'
@@ -231,12 +216,7 @@ jobs:
       matrix: ${{ fromJSON(needs.app-plan.outputs.apps) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 22
-          cache: ${{ github.ref == 'refs/heads/main' && 'pnpm' || '' }}
-      - uses: ./.github/actions/restore-pnpm-store
+      - uses: ./.github/actions/setup-pnpm-node
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         if: matrix.rust_wasm
         with:
@@ -344,12 +324,7 @@ jobs:
       - name: List the batch
         run: 'echo "App batch: $APPS"'
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 22
-          cache: ${{ github.ref == 'refs/heads/main' && 'pnpm' || '' }}
-      - uses: ./.github/actions/restore-pnpm-store
+      - uses: ./.github/actions/setup-pnpm-node
       - run: pnpm install --frozen-lockfile
       - name: Test and build each app
         run: node scripts/test-app-batch.mjs unit $APPS
@@ -370,12 +345,7 @@ jobs:
       agent_site_ready: ${{ steps.agent-site.outputs.ready }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 22
-          cache: ${{ github.ref == 'refs/heads/main' && 'pnpm' || '' }}
-      - uses: ./.github/actions/restore-pnpm-store
+      - uses: ./.github/actions/setup-pnpm-node
       - run: pnpm install --frozen-lockfile
       - uses: ./.github/actions/build-composite
         if: github.event_name != 'push'
@@ -430,12 +400,7 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 22
-          cache: ${{ github.ref == 'refs/heads/main' && 'pnpm' || '' }}
-      - uses: ./.github/actions/restore-pnpm-store
+      - uses: ./.github/actions/setup-pnpm-node
       - run: pnpm install --frozen-lockfile
       - name: Install browser
         uses: ./.github/actions/setup-playwright
@@ -457,12 +422,7 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 22
-          cache: ${{ github.ref == 'refs/heads/main' && 'pnpm' || '' }}
-      - uses: ./.github/actions/restore-pnpm-store
+      - uses: ./.github/actions/setup-pnpm-node
       - run: pnpm install --frozen-lockfile
       - name: Install browser
         uses: ./.github/actions/setup-playwright
@@ -519,12 +479,7 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 22
-          cache: ${{ github.ref == 'refs/heads/main' && 'pnpm' || '' }}
-      - uses: ./.github/actions/restore-pnpm-store
+      - uses: ./.github/actions/setup-pnpm-node
       - run: pnpm install --frozen-lockfile
       - name: Install browser
         uses: ./.github/actions/setup-playwright
@@ -561,12 +516,7 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 22
-          cache: ${{ github.ref == 'refs/heads/main' && 'pnpm' || '' }}
-      - uses: ./.github/actions/restore-pnpm-store
+      - uses: ./.github/actions/setup-pnpm-node
       - run: pnpm install --frozen-lockfile
       - name: Install browser
         uses: ./.github/actions/setup-playwright
@@ -595,12 +545,7 @@ jobs:
       matrix: ${{ fromJSON(needs.composite-site.outputs.webmcp_shards) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 22
-          cache: ${{ github.ref == 'refs/heads/main' && 'pnpm' || '' }}
-      - uses: ./.github/actions/restore-pnpm-store
+      - uses: ./.github/actions/setup-pnpm-node
       - run: pnpm install --frozen-lockfile
       - name: Install browser
         uses: ./.github/actions/setup-playwright
@@ -622,12 +567,7 @@ jobs:
     timeout-minutes: 150
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 22
-          cache: ${{ github.ref == 'refs/heads/main' && 'pnpm' || '' }}
-      - uses: ./.github/actions/restore-pnpm-store
+      - uses: ./.github/actions/setup-pnpm-node
       - run: pnpm install --frozen-lockfile
       - name: Install browser
         uses: ./.github/actions/setup-playwright
@@ -672,12 +612,7 @@ jobs:
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 22
-          cache: ${{ github.ref == 'refs/heads/main' && 'pnpm' || '' }}
-      - uses: ./.github/actions/restore-pnpm-store
+      - uses: ./.github/actions/setup-pnpm-node
       - run: pnpm install --frozen-lockfile
       - name: Install browser
         uses: ./.github/actions/setup-playwright
@@ -749,12 +684,7 @@ jobs:
         shard: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 22
-          cache: ${{ github.ref == 'refs/heads/main' && 'pnpm' || '' }}
-      - uses: ./.github/actions/restore-pnpm-store
+      - uses: ./.github/actions/setup-pnpm-node
       - run: pnpm install --frozen-lockfile
       - name: Install browser
         uses: ./.github/actions/setup-playwright
@@ -842,12 +772,7 @@ jobs:
       matrix: ${{ fromJSON(needs.app-plan.outputs.browser_apps) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 22
-          cache: ${{ github.ref == 'refs/heads/main' && 'pnpm' || '' }}
-      - uses: ./.github/actions/restore-pnpm-store
+      - uses: ./.github/actions/setup-pnpm-node
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         if: matrix.rust_wasm
       - name: Install Greedy WebAssembly toolchain
@@ -985,12 +910,7 @@ jobs:
       - name: List the batch
         run: 'echo "App batch: $APPS"'
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 22
-          cache: ${{ github.ref == 'refs/heads/main' && 'pnpm' || '' }}
-      - uses: ./.github/actions/restore-pnpm-store
+      - uses: ./.github/actions/setup-pnpm-node
       - run: pnpm install --frozen-lockfile
       - name: Install browser
         uses: ./.github/actions/setup-playwright
@@ -1032,12 +952,7 @@ jobs:
       NEURODESK_HARDWARE_GPU_VENDOR: apple
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 22
-          cache: ${{ github.ref == 'refs/heads/main' && 'pnpm' || '' }}
-      - uses: ./.github/actions/restore-pnpm-store
+      - uses: ./.github/actions/setup-pnpm-node
       # SynthSR's full-volume reference comes from its native CLI.
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         if: matrix.rust_wasm || matrix.app == 'synthsr'
@@ -1125,12 +1040,7 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 22
-          cache: ${{ github.ref == 'refs/heads/main' && 'pnpm' || '' }}
-      - uses: ./.github/actions/restore-pnpm-store
+      - uses: ./.github/actions/setup-pnpm-node
       - run: pnpm install --frozen-lockfile
       - name: Install browser
         uses: ./.github/actions/setup-playwright

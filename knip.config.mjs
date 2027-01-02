@@ -29,9 +29,13 @@ const workspaces = {
 };
 for (const pkg of packages) {
   const directory = relative(root, pkg.dir).replaceAll('\\', '/');
+  const stagedPackages = (pkg.packageJson.neurodeskWebapp?.stageAssets ?? [])
+    .map((entry) => entry.package)
+    .filter(Boolean);
   workspaces[directory] = {
     entry: [...htmlEntries(pkg.dir, generatedHtmlScripts[directory]), ...commandEntries, ...testEntries, '*.config.{js,mjs,cjs,ts,mts,cts}'],
     project: [source, ...projectExclusions],
+    ...(stagedPackages.length ? { ignoreDependencies: [...new Set(stagedPackages)] } : {}),
   };
 }
 

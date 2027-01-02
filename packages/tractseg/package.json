@@ -29,10 +29,10 @@
   },
   "dependencies": {
     "@neurodesk/webapp-components": "workspace:*",
-    "fflate": "0.8.3"
+    "fflate": "catalog:"
   },
   "devDependencies": {
-    "onnxruntime-web": "1.29.0"
+    "onnxruntime-web": "catalog:"
   },
   "repository": {
     "type": "git",

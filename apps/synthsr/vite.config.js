@@ -2,7 +2,6 @@ import { neurodeskViteConfig } from '../../scripts/lib/vite-app-config.mjs';
 import { createReadStream, existsSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { nativeReleaseVersion, standalonePackage } from './scripts/package-plugin.mjs';
-import { isolationFallback } from '../../scripts/lib/isolation-fallback-plugin.mjs';
 
 // Large weights stay outside dist. A local asset store can serve dev/preview.
 function localModels() {
@@ -19,15 +18,14 @@ function localModels() {
   return { name: 'synthsr-local-models', configureServer: serve, configurePreviewServer: serve };
 }
 export default neurodeskViteConfig({
-  appId: 'synthsr',
   ...(process.env.SYNTHSR_ASSET_DIR ? {
     define: {
       'import.meta.env.VITE_SYNTHSR_ASSET_BASE': JSON.stringify(process.env.VITE_SYNTHSR_ASSET_BASE || '/synthsr/model-assets/'),
     },
   } : {}),
-  plugins: [localModels(), nativeReleaseVersion(), standalonePackage(), isolationFallback()],
-  server: { host: '127.0.0.1', port: 5174 },
-  preview: { host: '127.0.0.1', port: 5174 },
+  plugins: [localModels(), nativeReleaseVersion(), standalonePackage()],
+  server: { port: 5174 },
+  preview: { port: 5174 },
   build: { target: 'esnext' },
   optimizeDeps: { exclude: ['onnxruntime-web'] },
 });

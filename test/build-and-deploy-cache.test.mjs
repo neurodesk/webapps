@@ -65,7 +65,7 @@ test('root build filter keeps apps and vessel-surfer, excludes CLIs, and hashes 
   const pkg = JSON.parse(readFileSync(join(repoRoot, 'package.json'), 'utf8'));
   assert.equal(
     pkg.scripts.build,
-    'turbo run build --filter=./apps/* --filter=./site/easter-eggs/* && node scripts/build-site.mjs',
+    'WEBAPPS_COMPOSITE_BUILD=1 turbo run build --filter=./apps/* --filter=./site/easter-eggs/* && node scripts/build-site.mjs',
   );
   assert.equal(
     pkg.scripts['build:apps'],

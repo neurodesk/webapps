@@ -32,10 +32,10 @@
     }
   },
   "dependencies": {
-    "@brainchop/core": "1.0.0",
+    "@brainchop/core": "catalog:",
     "@neurodesk/webapp-components": "workspace:*",
-    "@niivue/dcm2niix": "1.4.20261029",
-    "@niivue/niivue": "1.0.0-rc.300",
+    "@niivue/dcm2niix": "catalog:",
+    "@niivue/niivue": "catalog:",
     "freebrowse": "2.6.2"
   },
   "scripts": {
@@ -44,7 +44,7 @@
     "build:freebrowse-styles": "node scripts/freebrowse-workspace-styles.mjs"
   },
   "devDependencies": {
-    "jsdom": "24.1.3",
-    "vite": "^6.3.2"
+    "jsdom": "catalog:",
+    "vite": "catalog:"
   }
 }

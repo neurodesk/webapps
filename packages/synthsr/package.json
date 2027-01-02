@@ -30,8 +30,8 @@
     "lint": "node --check src/index.js && node --check src/node.js && node --check src/wasm.js && node --check bin/synthsr.js"
   },
   "dependencies": {
-    "nifti-reader-js": "0.8.0",
-    "onnxruntime-node": "1.29.0"
+    "nifti-reader-js": "catalog:",
+    "onnxruntime-node": "catalog:"
   },
   "repository": {
     "type": "git",

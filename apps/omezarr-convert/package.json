@@ -15,12 +15,12 @@
   "dependencies": {
     "@neurodesk/omezarr-convert": "workspace:*",
     "@neurodesk/webapp-components": "workspace:*",
-    "@niivue/niivue": "1.0.0-rc.300"
+    "@niivue/niivue": "catalog:"
   },
   "devDependencies": {
-    "@playwright/test": "^1.44.0",
-    "fast-png": "8.0.0",
-    "fflate": "0.8.3",
-    "vite": "^6.4.6"
+    "@playwright/test": "catalog:",
+    "fast-png": "catalog:",
+    "fflate": "catalog:",
+    "vite": "catalog:"
   }
 }

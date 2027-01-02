@@ -17,14 +17,14 @@
   },
   "dependencies": {
     "@neurodesk/webapp-components": "workspace:*",
-    "@niivue/niivue": "1.0.0-rc.300",
+    "@niivue/niivue": "catalog:",
     "@niivue/nv-ext-em": "1.0.0-rc.300",
     "@niivue/nv-ext-tile": "1.0.0-rc.213",
-    "zarrita": "^0.7.3"
+    "zarrita": "catalog:"
   },
   "devDependencies": {
-    "@playwright/test": "^1.44.0",
-    "typescript": "^5.8.3",
-    "vite": "^6.3.2"
+    "@playwright/test": "catalog:",
+    "typescript": "catalog:",
+    "vite": "catalog:"
   }
 }

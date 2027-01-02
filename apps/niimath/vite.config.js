@@ -4,7 +4,6 @@ import { neurodeskViteConfig } from '../../scripts/lib/vite-app-config.mjs'
 // path (its legacy home was niivue.github.io/niivue-niimath); the composite
 // serves it under /niimath/ and relative URLs resolve there too.
 export default neurodeskViteConfig({
-  appId: 'niimath',
   base: './',
   root: '.',
   build: {

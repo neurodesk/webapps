@@ -5,9 +5,7 @@ import { neurodeskViteConfig } from '../../scripts/lib/vite-app-config.mjs';
 // not read a _headers file, and the e2e smoke test checks the same origin
 // isolation the dev server provides.
 export default neurodeskViteConfig({
-  appId: 'surfannotate',
   build: {
-    target: 'es2022',
     chunkSizeWarningLimit: 2048 // NiiVue is a single large chunk by design
   }
 });

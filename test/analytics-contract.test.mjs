@@ -1,22 +1,13 @@
 import assert from 'node:assert/strict';
-import { readdir, readFile } from 'node:fs/promises';
-import { extname, join } from 'node:path';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import test from 'node:test';
 import { loadAppsRegistry, repoRoot } from '../scripts/lib/apps-registry.mjs';
+import { collectFiles, skipDirectories } from '../scripts/lib/repo-inventory.mjs';
 
-const SOURCE_EXTENSIONS = new Set(['.html', '.js', '.mjs', '.cjs']);
-const SKIP_DIRECTORIES = new Set(['dist', 'dist-sites', 'legacy', 'node_modules', 'scripts', 'test', 'tests', 'tools']);
-
-async function sourceFiles(directory) {
-  const files = [];
-  for (const entry of await readdir(directory, { withFileTypes: true })) {
-    if (entry.isDirectory() && SKIP_DIRECTORIES.has(entry.name)) continue;
-    const path = join(directory, entry.name);
-    if (entry.isDirectory()) files.push(...await sourceFiles(path));
-    else if (SOURCE_EXTENSIONS.has(extname(entry.name))) files.push(path);
-  }
-  return files;
-}
+const SOURCE_EXTENSIONS = ['.html', '.js', '.mjs', '.cjs'];
+const SKIP_DIRECTORIES = skipDirectories('legacy', 'scripts', 'test', 'tests', 'tools');
+const sourceFiles = (directory) => collectFiles(directory, { extensions: SOURCE_EXTENSIONS, skipDirs: SKIP_DIRECTORIES });
 
 test('all app sources rely on the shared page-view-only analytics bootstrap', async () => {
   const registry = await loadAppsRegistry();

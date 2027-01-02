@@ -35,11 +35,11 @@
   "dependencies": {
     "@neurodesk/dermatology-core": "workspace:*",
     "@neurodesk/webapp-components": "workspace:*",
-    "onnxruntime-node": "1.29.0"
+    "onnxruntime-node": "catalog:"
   },
   "devDependencies": {
-    "fast-png": "8.0.0",
-    "pngjs": "7.0.0"
+    "fast-png": "catalog:",
+    "pngjs": "catalog:"
   },
   "repository": {
     "type": "git",

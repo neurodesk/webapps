@@ -26,12 +26,12 @@
     "test:example-workflow": "node scripts/test_example_workflow.mjs"
   },
   "dependencies": {
-    "nifti-reader-js": "^0.8.0",
+    "nifti-reader-js": "catalog:",
     "@neurodesk/webapp-components": "workspace:*",
     "@neurodesk/vesselboost": "workspace:*"
   },
   "devDependencies": {
-    "@playwright/test": "^1.44.0"
+    "@playwright/test": "catalog:"
   },
   "name": "vesselboost",
   "version": "0.7.20261230",

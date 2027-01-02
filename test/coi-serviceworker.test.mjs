@@ -14,12 +14,22 @@ const source = await readFile(
 
 test('shared runtime changes invalidate cached app builds', async () => {
   const turbo = JSON.parse(await readFile(join(repoRoot, 'turbo.json'), 'utf8'));
-  assert.ok(turbo.globalDependencies.includes('packages/runtime-support/src/**'));
+  assert.ok(turbo.globalDependencies.includes('packages/runtime-support/src/coi-serviceworker.js'));
   assert.ok(turbo.globalDependencies.includes('scripts/lib/isolation-fallback-plugin.mjs'));
   assert.ok(turbo.globalDependencies.includes('scripts/lib/runtime-support.mjs'));
   assert.ok(turbo.globalDependencies.includes('scripts/lib/runtime-cache.mjs'));
   assert.ok(turbo.globalDependencies.includes('scripts/lib/app-theme-dist.mjs'));
-  assert.ok(turbo.globalDependencies.includes('scripts/vendor-runtime-support.mjs'));
+  assert.ok(turbo.globalEnv.includes('WEBAPPS_COMPOSITE_BUILD'));
+  // Static apps do not declare @neurodesk/runtime-support in package.json, so their
+  // per-app Turbo tasks hash the static build/vendoring scripts and runtime-support sources
+  // without busting Vite apps that never use static tooling.
+  for (const app of ['calmar', 'easy-mp2rage', 'musclemap', 'qsmbly', 'seedseg', 'spinalcordtoolbox', 'vesselboost']) {
+    const inputs = turbo.tasks[`${app}#build`]?.inputs ?? [];
+    assert.ok(inputs.includes('$TURBO_ROOT$/scripts/build-static.mjs'), `${app}#build hashes build-static.mjs`);
+    assert.ok(inputs.includes('$TURBO_ROOT$/scripts/vendor-runtime-support.mjs'), `${app}#build hashes vendor-runtime-support.mjs`);
+    assert.ok(inputs.includes('$TURBO_ROOT$/packages/runtime-support/src/**'), `${app}#build hashes runtime-support/src`);
+  }
+  assert.ok(turbo.tasks['mri2vid#build']?.inputs?.includes('$TURBO_ROOT$/scripts/build-static.mjs'));
 });
 
 test('isolation fallback emits and serves the scoped worker for a relative Vite base', async () => {
