@@ -279,6 +279,7 @@ the fork ratchet in `test/component-forks.test.mjs` lists which of those are for
 | rapidtide |  | ✓ |  |  |  | ✓ |  |  |  |  |  |  | ✓ |  | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ | ✓ |  |  |  |  |  |
 | pypet2bids |  | ✓ |  |  |  | ✓ |  |  |  |  |  |  | ✓ |  |  |  |  |  |  |  |  |  | ✓ |  |  |  |  |  |  |  |  |  | ✓ | ✓ |  |  |  |  |  |
 | tractseg |  | ✓ |  |  | ✓ | ✓ |  |  |  |  |  |  | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ | ✓ |  |  |  |  | ✓ |
+| glmsingle |  | ✓ |  |  |  | ✓ |  |  |  |  |  |  | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ | ✓ |  |  |  |  |  |
 
 ## Import sites
 
@@ -1819,3 +1820,9 @@ the fork ratchet in `test/component-forks.test.mjs` lists which of those are for
   - `styles/imaging-workspace.css`: src/main.js
   - `ui`: src/main.js
   - `worker`: src/worker.js
+- **glmsingle**
+  - `automation`: src/main.js
+  - `core/mount-imaging-workspace`: src/main.js
+  - `file-io`: e2e/smoke.spec.js, src/main.js, src/pipeline.js, test/glmsingle.test.js, test/offline.mjs
+  - `styles/imaging-workspace.css`: src/main.js
+  - `ui`: src/main.js
