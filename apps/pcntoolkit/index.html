@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>PCNtoolkit — NeuroDesk</title>
+  </head>
+  <body>
+    <header id="controls">
+      <details class="nd-sidebar-section" id="inputSection" open>
+        <summary class="nd-section-title">Input data</summary>
+        <div class="nd-section-content">
+          <div id="exampleControl"></div>
+          <label class="nd-file" id="dropZone">
+            <input id="datasetInput" type="file" data-neurodesk-input="dataset" accept=".csv,.tsv" aria-label="Choose cohort CSV or TSV" />
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            <span>Choose cohort CSV or TSV</span>
+          </label>
+          <p id="fileInfo" class="nd-file-info" hidden></p>
+          <p class="nd-hint">CSV or TSV with covariates, batch effects, and brain IDPs.</p>
+
+          <details class="nd-sidebar-section" id="testFileSection">
+            <summary class="nd-section-title">Optional test table</summary>
+            <div class="nd-section-content">
+              <label class="nd-file" id="testDropZone">
+                <input id="testDatasetInput" type="file" data-neurodesk-input="dataset" accept=".csv,.tsv" aria-label="Choose separate test CSV or TSV" />
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                <span>Choose separate test CSV or TSV</span>
+              </label>
+              <p id="testFileInfo" class="nd-file-info" hidden></p>
+              <button id="clearTestButton" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" hidden>Clear test table</button>
+            </div>
+          </details>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="taskSection" open>
+        <summary class="nd-section-title">Normative model</summary>
+        <div class="nd-section-content">
+          <div class="nd-field">
+            <label for="covariateSelect">Primary covariate
+              <span class="nd-info-icon" tabindex="0" aria-label="About primary covariate">i<span class="nd-info-tooltip">Continuous covariate (e.g. age) expanded by the basis function and plotted on the centile x-axis.</span></span>
+            </label>
+            <select id="covariateSelect" disabled><option value="">Load a table</option></select>
+          </div>
+
+          <div class="nd-field">
+            <label for="subjectIdSelect">Subject ID <small>optional</small></label>
+            <select id="subjectIdSelect" disabled><option value="">Row index</option></select>
+          </div>
+
+          <div class="nd-field">
+            <label>Batch effects <small>site, sex</small>
+              <span class="nd-info-icon" tabindex="0" aria-label="About batch effects">i<span class="nd-info-tooltip">Categorical grouping columns (such as site and sex) encoded as full one-hot fixed effects regularized by the BLR prior.</span></span>
+            </label>
+            <div id="batchEffectsList" class="pcn-checklist" role="group" aria-label="Batch effect columns">
+              <p class="nd-hint">Load a table to select batch columns.</p>
+            </div>
+          </div>
+
+          <div class="nd-field">
+            <label for="responseFilter">Response IDPs <small id="responseCount">0 selected</small></label>
+            <input id="responseFilter" type="search" placeholder="Filter IDP columns…" disabled />
+            <div id="responseList" class="pcn-checklist" role="group" aria-label="Response IDP columns">
+              <p class="nd-hint">Load a table to select brain IDPs.</p>
+            </div>
+            <div class="nd-row">
+              <button id="selectDefaultIdpsBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" disabled>Defaults</button>
+              <button id="selectAllIdpsBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" disabled>All valid</button>
+              <button id="clearIdpsBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" disabled>Clear</button>
+            </div>
+          </div>
+
+          <div class="nd-field">
+            <label for="splitMode">Train / test split</label>
+            <select id="splitMode" disabled>
+              <option value="80-20" selected>Stratified 80 / 20 (seeded)</option>
+              <option value="70-30">Stratified 70 / 30 (seeded)</option>
+              <option value="insample">In-sample (100% train)</option>
+            </select>
+          </div>
+
+          <details class="nd-sidebar-section" id="advancedSettings">
+            <summary class="nd-section-title">Advanced settings</summary>
+            <div class="nd-section-content">
+              <div class="nd-field">
+                <label for="basisType">Basis function</label>
+                <select id="basisType">
+                  <option value="bspline" selected>B-spline (default)</option>
+                  <option value="polynomial">Polynomial</option>
+                  <option value="linear">Linear</option>
+                </select>
+              </div>
+              <div class="nd-row">
+                <div class="nd-field">
+                  <label for="splineDegree">Degree</label>
+                  <input id="splineDegree" type="number" min="1" max="5" step="1" value="3" />
+                </div>
+                <div class="nd-field">
+                  <label for="splineKnots">Knots</label>
+                  <input id="splineKnots" type="number" min="2" max="15" step="1" value="5" />
+                </div>
+              </div>
+              <div class="nd-field">
+                <label for="knotMethod">Knot placement</label>
+                <select id="knotMethod">
+                  <option value="uniform" selected>Uniform</option>
+                  <option value="quantile">Quantile</option>
+                </select>
+              </div>
+              <div class="nd-field">
+                <label for="warpSelect">Likelihood warp
+                  <span class="nd-info-icon" tabindex="0" aria-label="About likelihood warping">i<span class="nd-info-tooltip">SinhArcsinh (W-BLR) transforms non-Gaussian skewed or heavy-tailed IDPs into Gaussian space before fitting.</span></span>
+                </label>
+                <select id="warpSelect">
+                  <option value="none" selected>None (Gaussian BLR)</option>
+                  <option value="WarpSinhArcsinh">SinhArcsinh (W-BLR)</option>
+                </select>
+              </div>
+              <div class="nd-field">
+                <label for="optimizerSelect">Optimizer
+                  <span class="nd-info-icon" tabindex="0" aria-label="About optimizer choice">i<span class="nd-info-tooltip">L-BFGS-B follows single-threaded SciPy/PCNtoolkit v1.4.1 defaults (epsilon=0.1 finite differences). For warped models, Nelder-Mead reaches a lower training nlZ.</span></span>
+                </label>
+                <select id="optimizerSelect">
+                  <option value="l-bfgs-b" selected>L-BFGS-B (PCNtoolkit default)</option>
+                  <option value="nelder-mead">Nelder-Mead (converged)</option>
+                </select>
+              </div>
+              <div class="nd-field">
+                <label for="scalerSelect">Scaling</label>
+                <select id="scalerSelect">
+                  <option value="standardize" selected>Standardize (mean 0, SD 1)</option>
+                  <option value="minmax">Min-Max [0, 1]</option>
+                  <option value="id">None</option>
+                </select>
+              </div>
+              <div class="nd-field">
+                <label for="splitSeed">Split seed</label>
+                <input id="splitSeed" type="number" min="0" max="999999" step="1" value="42" />
+              </div>
+              <label class="nd-check"><input id="fixedEffectCheck" type="checkbox" checked /> Include batch fixed effects</label>
+              <label class="nd-check"><input id="fixedEffectSlopeCheck" type="checkbox" /> Include batch-by-covariate slope</label>
+              <label class="nd-check"><input id="excludeUnseenCheck" type="checkbox" /> Exclude unseen test batch levels</label>
+            </div>
+          </details>
+
+          <p id="modelMessage" class="nd-message" hidden></p>
+          <button id="runButton" class="nd-btn nd-btn-primary" type="button" disabled>Fit normative model</button>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="outputSection">
+        <summary class="nd-section-title">Output</summary>
+        <div class="nd-section-content">
+          <div id="resultList"></div>
+        </div>
+      </details>
+
+      <button id="aboutBtn" type="button" hidden>About</button>
+      <button id="privacyBtn" type="button" hidden>Privacy</button>
+    </header>
+
+    <main id="viewer">
+      <div class="nd-viewer-canvas-wrapper">
+        <p id="emptyState" class="nd-viewer-empty">Drop a CSV or TSV cohort table here, or choose an example.</p>
+        <section class="nd-viewer-report" id="report" aria-label="PCNtoolkit normative modelling results" hidden>
+          <div class="nd-report-controls" id="reportControls">
+            <div class="nd-field">
+              <label for="activeIdpSelect">IDP</label>
+              <select id="activeIdpSelect"></select>
+            </div>
+            <div class="nd-field" id="sliceField">
+              <label for="batchSliceSelect">Batch slice</label>
+              <select id="batchSliceSelect"></select>
+            </div>
+            <label class="nd-check" id="showAllSlicesWrap"><input id="showAllSlicesCheck" type="checkbox" /> Show all slices</label>
+            <label class="nd-check" id="outliersOnlyWrap" hidden><input id="outliersOnlyCheck" type="checkbox" /> Extreme |Z| &gt; 1.96 only</label>
+          </div>
+          <p id="reportNotes" class="nd-report-notes"></p>
+          <div id="trajectoryPanel" class="pcn-chart-wrap"></div>
+          <div id="distributionPanel" class="pcn-chart-wrap" hidden></div>
+          <div id="metricsPanel" class="nd-table-scroll" hidden></div>
+          <div id="subjectsPanel" class="nd-table-scroll" hidden></div>
+        </section>
+      </div>
+      <div class="nd-viewer-info">
+        <span id="viewerInfo" class="nd-viewer-info-primary"></span>
+      </div>
+    </main>
+
+    <footer id="status">
+      <span class="nd-status-label">Status</span>
+      <span id="statusText" class="nd-status-text" role="status" aria-live="polite">Drag and drop files</span>
+      <span id="elapsed" class="nd-status-elapsed"></span>
+      <progress id="progress" max="1" value="0" aria-label="Processing progress"></progress>
+      <button id="cancelButton" class="nd-btn-cancel" type="button" title="Cancel processing" aria-label="Cancel processing" hidden>×</button>
+    </footer>
+
+    <template id="aboutContent">
+      <p>Fit Bayesian Linear Regression (BLR) normative models to neuroimaging image-derived phenotypes (IDPs) such as cortical thickness and subcortical volumes. Computes normative centile trajectories (5th–95th), individual deviation Z-scores, and out-of-sample evaluation metrics (EXPV, Rho, SMSE, MSLL, MACE, Shapiro-Wilk W) locally in your browser.</p>
+    </template>
+    <template id="privacyContent">
+      <p>Your cohort tables and fitted normative models stay in this browser and are never uploaded. Only the optional example dataset is downloaded. Exported CSV and JSON files contain the subject identifiers and values from your input table.</p>
+    </template>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

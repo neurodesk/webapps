@@ -178,6 +178,18 @@ const stacks = new Map([
   }];
 }));
 
+const pcntoolkitDemoRevision = '4a8c71f98a8c9ce8285fe89bec6d14080691c359';
+const fcon1000 = {
+  url: 'https://raw.githubusercontent.com/predictive-clinical-neuroscience/PCNtoolkit-demo/' + pcntoolkitDemoRevision + '/data/fcon1000.csv',
+  source: 'https://github.com/predictive-clinical-neuroscience/PCNtoolkit-demo/tree/' + pcntoolkitDemoRevision,
+  license: 'PCNtoolkit-demo · GPL-3.0 project (FCON1000, Biswal et al. 2010)',
+  member: {
+    bytes: 2087292,
+    sha256: '6cff2415da82466f5b3cac197947fd30ab2891a2427adedc590fb403844c73fc',
+  },
+  unchanged: true,
+};
+
 function figure(doi, path, bytes, digest) {
   return {
     url: 'https://cdn.ncbi.nlm.nih.gov/pmc/blobs/' + path,
@@ -205,6 +217,7 @@ const radiographs = new Map([
 export function publisherSpec({ publisher, role, name }) {
   if (radiographs.has(publisher)) return radiographs.get(publisher).get(role);
   if (publisher === 'nesvor' && role === 'stacks') return stacks.get(name);
+  if (publisher === 'pcntoolkit' && role === 'dataset') return fcon1000;
   if (publisher === 'prep-checker' && role === 'preparation') return preparation;
   if (publisher === 'periapical-cbct' && role === 'baseline') return periapical;
   if (publisher === 'pa-ceph' && role === 'image') return exposure;
