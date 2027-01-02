@@ -1,36 +1,27 @@
 // CBCT-IOS Fuse: Rigid CBCT-to-optical intraoral scan registration with MPR contour QA.
 import '@neurodesk/webapp-components/styles/imaging-workspace.css';
-import { mountImagingWorkspace } from '@neurodesk/webapp-components/core/mount-imaging-workspace';
-import {
-  bindFileInputDrop,
-  bindInfoTooltips,
-  createConsole,
-  createExampleSelector,
-  createInfoDialog,
-  createResultList,
-  ProgressManager,
-} from '@neurodesk/webapp-components/ui';
+import { createConsole, createInfoDialog } from '@neurodesk/webapp-components/ui';
 import { createViewerToolbar } from '@neurodesk/webapp-components/elements/viewer-toolbar-base';
-import { downloadFile } from '@neurodesk/webapp-components/file-io/download';
-import { imageFiles, registerAppAutomation } from '@neurodesk/webapp-components/automation';
+import { imageFiles } from '@neurodesk/webapp-components/automation';
 import { readImageFiles, runDcm2niix } from '@neurodesk/runtime-support/dcm2niix-client';
 import {
-  assertNiftiFileSize,
   assertTotalInputSize,
-  computeSliceTransform,
+  buildDentalOutputs,
+  canvasToPngBytes,
   createMeshViewer,
-  decodeMeshBytes,
-  decodeNiftiVolume,
+  createMprCanvasViewer,
   encodeMeshToBinaryStl,
-  encodeRgbaToPng,
-  extractOrthoSlice,
   generateCbctIosFusePhantom,
-  selectSingleConvertedVolume,
-  sha256Hex,
-  sliceToRgba,
-  voxelToWorld,
+  populateSelect,
+  worldToOrthoPanel,
   worldToVoxel,
 } from '@neurodesk/dental-core';
+import {
+  loadCbctVolume,
+  loadMeshFile,
+  mountDentalWorkspace,
+  runInWorker,
+} from '@neurodesk/dental-core/workspace';
 import {
   APP,
   DEFAULTS,
@@ -44,64 +35,102 @@ import {
   sliceAlignedIosOnCbctPlane,
 } from './core/cbctIosFuse.js';
 import { renderFusionReport } from './display.js';
+import workerUrl from './worker.js?worker&url';
 import examples from '../examples.json';
-
-const $ = (id) => document.getElementById(id);
-
-const workspace = mountImagingWorkspace({
-  controls: '#controls',
-  viewer: '#viewer',
-  status: '#status',
-  title: APP.title,
-  subtitle: 'CBCT-to-IOS rigid fusion & QA',
-  controlsContract: { about: '#aboutBtn', privacy: '#privacyBtn' },
-});
-
-let viewMode = 'mpr';
-const toolbar = createViewerToolbar({
-  views: [
-    { active: true, id: 'mpr', label: 'MPR Overlay' },
-    { id: 'mesh', label: 'IOS 3D' },
-    { id: 'report', label: 'Report' },
-  ],
-  contrast: false,
-  window: false,
-  overlay: false,
-  colormap: false,
-  download: false,
-  screenshot: false,
-});
-toolbar.addEventListener('nd-view-change', ({ detail }) => {
-  if (detail.value === 'report' && !lastRun) return toolbar.setActive(viewMode);
-  viewMode = detail.value;
-  updateViewMode();
-});
-$('viewer').prepend(toolbar);
-
-const log = createConsole({ id: 'technicalLog', resizable: true });
-$('viewer').append(log);
-const progress = new ProgressManager();
-bindInfoTooltips(document);
-
-const info = createInfoDialog();
-$('aboutBtn').onclick = () => info.open(`About ${APP.title}`, $('aboutContent'));
-$('privacyBtn').onclick = () => info.open('Privacy', $('privacyContent'));
-
-const results = createResultList({
-  element: $('resultList'),
-  onView: (stage) => {
-    viewMode = stage === 'mesh' ? 'mesh' : stage === 'snapshot' ? 'mpr' : 'report';
-    toolbar.setActive(viewMode);
-    updateViewMode();
-  },
-  onDownload: (_stage, item) => downloadFile(item.file),
-});
 
 let cbctState = null;
 let iosState = null;
 let cbctFiducials = {};
 let iosFiducials = {};
 let pairPreset = null;
+let activeAbort = null;
+let loadSeq = 0;
+let runSeq = 0;
+
+const FORM_FIELDS = [
+  { key: 'mode', id: 'modeSelect', type: 'string' },
+  { key: 'thresholdHu', type: 'number' },
+  { key: 'trimFraction', type: 'number' },
+  { key: 'maxIterations', type: 'number' },
+];
+
+const ws = mountDentalWorkspace({
+  app: APP,
+  subtitle: 'CBCT-to-IOS rigid fusion & QA',
+  toolbar: createViewerToolbar({
+    views: [
+      { active: true, id: 'mpr', label: 'MPR Overlay' },
+      { id: 'mesh', label: 'IOS 3D' },
+      { id: 'report', label: 'Report' },
+    ],
+    contrast: false,
+    window: false,
+    overlay: false,
+    colormap: false,
+    download: false,
+    screenshot: false,
+  }),
+  log: createConsole({ id: 'technicalLog', resizable: true }),
+  info: createInfoDialog(),
+  defaultView: 'mpr',
+  reportId: 'reportView',
+  exampleControlId: 'exampleSlot',
+  resultViewForStage: (stage) => (stage === 'mesh' ? 'mesh' : stage === 'snapshot' ? 'mpr' : 'report'),
+  examples,
+  onLoadExample: async (example, { fetchFiles, assertCurrent, signal }) => {
+    ws.progress.begin(`Downloading ${example.label}...`);
+    try {
+      const files = await fetchFiles();
+      assertCurrent();
+      const cbctFile = files.find((f) => /\.nii(\.gz)?$/i.test(f.name));
+      const iosFile = files.find((f) => /\.(stl|ply|obj)$/i.test(f.name));
+      if (!cbctFile || !iosFile) {
+        throw new Error('Example bundle is missing CBCT or IOS file.');
+      }
+      await loadCbctFiles([cbctFile], { signal });
+      assertCurrent();
+      await loadIosFile(iosFile, signal);
+      assertCurrent();
+      if (example.id === 'paired-lower-arch') {
+        const matched = example.files.every(({ role, name, sha256 }) => {
+          const meta = role === 'cbct' ? cbctState?.meta : iosState?.meta;
+          return meta?.name === name && meta.sha256 === sha256;
+        });
+        if (!matched) throw new Error('The selected pair changed during loading. Check the inputs.');
+        const { parameters } = example.automation;
+        const opts = validateFusionOptions(parameters);
+        cbctFiducials = parseFiducialsParam(parameters.cbctFiducialsJson, 'cbctFiducialsJson');
+        iosFiducials = parseFiducialsParam(parameters.iosFiducialsJson, 'iosFiducialsJson');
+        pairPreset = opts;
+        ws.applyFormValues(FORM_FIELDS, opts);
+        populateFiducialSelect();
+        refreshMeshViewer();
+        mprViewer.render();
+        updateRunButton();
+        ws.logLine('Estimated surface matches initialized. Check the overlay in all planes.');
+      }
+      ws.progress.reset(`Loaded ${example.label}`);
+      ws.status(`Loaded ${example.label}`);
+    } catch (err) {
+      ws.progress.reset();
+      if (signal?.aborted || err?.name === 'AbortError') {
+        ws.status('Example download cancelled');
+        return;
+      }
+      throw err;
+    }
+  },
+  onViewChange: (viewId, { showReport }) => {
+    $('canvas').hidden = viewId !== 'mpr';
+    $('meshCanvas').hidden = viewId !== 'mesh';
+    if (viewId === 'mpr') mprViewer.render();
+    if (viewId === 'mesh') refreshMeshViewer();
+    if (showReport && ws.getRun()) renderFusionReport($('reportView'), ws.getRun().result);
+  },
+  onCancel: () => activeAbort?.abort(),
+});
+
+const { $ } = ws;
 
 function clearPairPreset() {
   if (!pairPreset) return;
@@ -113,34 +142,18 @@ function clearPairPreset() {
   }
   pairPreset = null;
 }
-let lastRun = null;
-let activeWorker = null;
-let activeWorkerCancel = null;
-let loadSeq = 0;
-let runSeq = 0;
-let lastSliceTransform = null;
-let lastSliceInfo = null;
-
-function status(message, error = false) {
-  $('statusText').textContent = message;
-  $('statusText').classList.toggle('error', error);
-  log.log(message, error ? 'error' : 'info');
-}
 
 function populateFiducialSelect() {
-  const sel = $('activeFiducial');
-  const prev = sel.value;
-  sel.replaceChildren();
-  for (const id of FIDUCIAL_IDS) {
-    const opt = document.createElement('option');
-    opt.value = id;
-    const hasC = Boolean(cbctFiducials[id]);
-    const hasS = Boolean(iosFiducials[id]);
-    const tag = hasC && hasS ? ' (paired)' : hasC ? ' (CBCT only)' : hasS ? ' (IOS only)' : '';
-    opt.textContent = `Tooth ${id} cusp${tag}`;
-    sel.append(opt);
-  }
-  if (prev && FIDUCIAL_IDS.includes(prev)) sel.value = prev;
+  populateSelect($('activeFiducial'), FIDUCIAL_IDS, {
+    getValue: (id) => id,
+    getLabel: (id) => {
+      const hasC = Boolean(cbctFiducials[id]);
+      const hasS = Boolean(iosFiducials[id]);
+      const tag = hasC && hasS ? ' (paired)' : hasC ? ' (CBCT only)' : hasS ? ' (IOS only)' : '';
+      return `Tooth ${id} cusp${tag}`;
+    },
+    preserveValue: true,
+  });
 }
 
 const meshViewer = createMeshViewer($('meshCanvas'), {
@@ -154,9 +167,10 @@ const meshViewer = createMeshViewer($('meshCanvas'), {
     ];
     populateFiducialSelect();
     refreshMeshViewer();
-    status(`Placed IOS fiducial ${id} at (${iosFiducials[id].join(', ')}) mm.`);
+    ws.status(`Placed IOS fiducial ${id} at (${iosFiducials[id].join(', ')}) mm.`);
   },
 });
+ws.onDestroy(() => meshViewer.destroy());
 
 function refreshMeshViewer() {
   if (!iosState) return;
@@ -169,7 +183,7 @@ function refreshMeshViewer() {
 }
 
 function updateRunButton() {
-  $('runBtn').disabled = !(cbctState && iosState) || Boolean(activeWorker);
+  $('runBtn').disabled = !(cbctState && iosState) || Boolean(activeAbort);
 }
 
 function updateSliceSliderBounds() {
@@ -184,141 +198,86 @@ function updateSliceSliderBounds() {
   }
 }
 
-function renderMprCanvas() {
-  const canvas = $('canvas');
-  const ctx = canvas.getContext('2d');
-  const rect = canvas.getBoundingClientRect();
-  const w = Math.max(320, Math.round(rect.width || canvas.width || 760));
-  const h = Math.max(240, Math.round(rect.height || canvas.height || 520));
-  if (canvas.width !== w || canvas.height !== h) {
-    canvas.width = w;
-    canvas.height = h;
-  }
+const mprViewer = createMprCanvasViewer($('canvas'), {
+  layout: 'single',
+  windowWidth: 3000,
+  windowCenter: 600,
+  showCrosshairs: false,
+  imageSmoothing: false,
+  syncSlicesOnPick: false,
+  minWidth: 320,
+  minHeight: 240,
+  getPanels: ({ volume, w, h }) => {
+    if (!volume) return [];
+    const plane = $('slicePlane').value;
+    const idx = Number($('sliceIndex').value) || 0;
+    const depth = volume.dims[plane === 'axial' ? 2 : plane === 'coronal' ? 1 : 0];
+    const contourLabel = ws.getRun() ? ' · Fused IOS contour overlay active' : '';
+    return [{
+      id: 'main',
+      plane,
+      sliceIndex: idx,
+      rect: { x: 0, y: 0, w, h },
+      pad: 24,
+      title: `${plane.toUpperCase()} slice ${idx + 1}/${depth}${contourLabel}`,
+    }];
+  },
+  getPanelOverlay: (ctx, { volume, plane, slice, transform, palette }) => {
+    const idx = slice.index;
+    const curSlices = { axial: idx, sagittal: idx, coronal: idx };
+    const alignedMesh = ws.getRun()?.result?.alignedIosMesh;
+    if (alignedMesh) {
+      const sliced = sliceAlignedIosOnCbctPlane(alignedMesh, volume, plane, idx);
+      ctx.save();
+      ctx.strokeStyle = palette.accent;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      for (const seg of sliced.segments) {
+        const pa = worldToOrthoPanel(volume, plane, seg.a, curSlices);
+        const pb = worldToOrthoPanel(volume, plane, seg.b, curSlices);
+        const [ax, ay] = transform.toCanvas(pa.col, pa.row);
+        const [bx, by] = transform.toCanvas(pb.col, pb.row);
+        ctx.moveTo(ax, ay);
+        ctx.lineTo(bx, by);
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
 
-  const cs = getComputedStyle(document.documentElement);
-  const bg = cs.getPropertyValue('--nd-color-viewer-bg').trim() || '#11161d';
-  const fg = cs.getPropertyValue('--nd-color-text').trim() || '#e5e7eb';
-  const accent = cs.getPropertyValue('--nd-color-primary').trim() || '#16a34a';
-
-  ctx.fillStyle = bg;
-  ctx.fillRect(0, 0, w, h);
-
-  if (!cbctState) {
-    ctx.fillStyle = fg;
+    ctx.font = '11px Inter, sans-serif';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
+    for (const [id, pt] of Object.entries(cbctFiducials)) {
+      const pr = worldToOrthoPanel(volume, plane, pt, curSlices);
+      const [cx, cy] = transform.toCanvas(pr.col, pr.row);
+      const near = pr.deltaVox <= 3.5;
+      ctx.beginPath();
+      ctx.arc(cx, cy, near ? 5 : 3, 0, Math.PI * 2);
+      ctx.fillStyle = near ? palette.accent : palette.fg;
+      ctx.fill();
+      ctx.fillStyle = palette.fg;
+      ctx.fillText(id, cx + 6, cy - 4);
+    }
+  },
+  renderEmpty: (ctx, { w, h, palette }) => {
+    ctx.fillStyle = palette.fg;
     ctx.font = '14px Inter, sans-serif';
     ctx.textAlign = 'center';
     ctx.fillText('Load a 3D CBCT volume and an IOS surface mesh.', w / 2, h / 2);
-    lastSliceTransform = null;
-    lastSliceInfo = null;
-    return;
-  }
-
-  const plane = $('slicePlane').value;
-  const idx = Number($('sliceIndex').value) || 0;
-  const slice = extractOrthoSlice(cbctState.vol, plane, idx);
-  const rgba = sliceToRgba(slice.data, slice.width, slice.height, {
-    windowWidth: 3000,
-    windowCenter: 600,
-  });
-
-  const off = document.createElement('canvas');
-  off.width = slice.width;
-  off.height = slice.height;
-  off.getContext('2d').putImageData(new ImageData(rgba, slice.width, slice.height), 0, 0);
-
-  const transform = computeSliceTransform(w, h, slice.width, slice.height, {
-    spacingX: slice.spacingX,
-    spacingY: slice.spacingY,
-    pad: 24,
-  });
-  lastSliceTransform = transform;
-  lastSliceInfo = { plane, index: idx, slice };
-
-  ctx.imageSmoothingEnabled = false;
-  ctx.drawImage(off, transform.ox, transform.oy, transform.drawW, transform.drawH);
-
-  // Project a RAS mm point onto this slice's (col, row, distSlices)
-  const projectWorldToSlice = (pt) => {
-    const vox = worldToVoxel(cbctState.vol.invAffine, pt[0], pt[1], pt[2]);
-    if (plane === 'axial') {
-      return { col: vox[0], row: slice.height - 1 - vox[1], dist: Math.abs(vox[2] - idx) };
-    }
-    if (plane === 'coronal') {
-      return { col: vox[0], row: slice.height - 1 - vox[2], dist: Math.abs(vox[1] - idx) };
-    }
-    return { col: vox[1], row: slice.height - 1 - vox[2], dist: Math.abs(vox[0] - idx) };
-  };
-
-  // Overlay fused IOS slice contour if registration has completed
-  if (lastRun?.result?.alignedIosMesh) {
-    const sliced = sliceAlignedIosOnCbctPlane(lastRun.result.alignedIosMesh, cbctState.vol, plane, idx);
-    ctx.strokeStyle = accent;
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    for (const seg of sliced.segments) {
-      const pa = projectWorldToSlice(seg.a);
-      const pb = projectWorldToSlice(seg.b);
-      const [ax, ay] = transform.toCanvas(pa.col, pa.row);
-      const [bx, by] = transform.toCanvas(pb.col, pb.row);
-      ctx.moveTo(ax, ay);
-      ctx.lineTo(bx, by);
-    }
-    ctx.stroke();
-  }
-
-  // Draw placed CBCT fiducials near current slice
-  ctx.font = '11px Inter, sans-serif';
-  ctx.textAlign = 'left';
-  for (const [id, pt] of Object.entries(cbctFiducials)) {
-    const pr = projectWorldToSlice(pt);
-    const [cx, cy] = transform.toCanvas(pr.col, pr.row);
-    const near = pr.dist <= 3.5;
-    ctx.beginPath();
-    ctx.arc(cx, cy, near ? 5 : 3, 0, Math.PI * 2);
-    ctx.fillStyle = near ? accent : fg;
-    ctx.fill();
-    ctx.fillStyle = fg;
-    ctx.fillText(id, cx + 6, cy - 4);
-  }
-
-  ctx.fillStyle = fg;
-  ctx.font = '12px Inter, sans-serif';
-  ctx.textAlign = 'left';
-  const depth = cbctState.vol.dims[plane === 'axial' ? 2 : plane === 'coronal' ? 1 : 0];
-  const contourLabel = lastRun ? ' · Fused IOS contour overlay active' : '';
-  ctx.fillText(`${plane.toUpperCase()} slice ${idx + 1}/${depth}${contourLabel}`, 12, 18);
-}
-
-function updateViewMode() {
-  $('canvas').hidden = viewMode !== 'mpr';
-  $('meshCanvas').hidden = viewMode !== 'mesh';
-  $('reportView').hidden = viewMode !== 'report';
-  if (viewMode === 'mpr') renderMprCanvas();
-  if (viewMode === 'mesh') refreshMeshViewer();
-  if (viewMode === 'report' && lastRun) renderFusionReport($('reportView'), lastRun.result);
-}
-
-$('canvas').addEventListener('click', (e) => {
-  if (!cbctState || !lastSliceTransform || !lastSliceInfo) return;
-  const rect = $('canvas').getBoundingClientRect();
-  const cx = ((e.clientX - rect.left) / Math.max(1, rect.width)) * $('canvas').width;
-  const cy = ((e.clientY - rect.top) / Math.max(1, rect.height)) * $('canvas').height;
-  const [col, row] = lastSliceTransform.toSlice(cx, cy);
-  const { plane, index, slice } = lastSliceInfo;
-  if (col < 0 || col > slice.width - 1 || row < 0 || row > slice.height - 1) return;
-
-  let vox;
-  if (plane === 'axial') vox = [col, slice.height - 1 - row, index];
-  else if (plane === 'coronal') vox = [col, index, slice.height - 1 - row];
-  else vox = [index, col, slice.height - 1 - row];
-
-  const pt = voxelToWorld(cbctState.vol.affine, vox[0], vox[1], vox[2]);
-  const id = $('activeFiducial').value || FIDUCIAL_IDS[0];
-  cbctFiducials[id] = [Number(pt[0].toFixed(2)), Number(pt[1].toFixed(2)), Number(pt[2].toFixed(2))];
-  populateFiducialSelect();
-  renderMprCanvas();
-  status(`Placed CBCT fiducial ${id} at (${cbctFiducials[id].join(', ')}) mm.`);
+  },
+  onSliceChange: (slices) => {
+    const plane = $('slicePlane').value;
+    $('sliceIndex').value = String(slices[plane]);
+  },
+  onPick: (hit) => {
+    if (!cbctState || !hit.inBounds || !hit.worldMm) return;
+    const id = $('activeFiducial').value || FIDUCIAL_IDS[0];
+    cbctFiducials[id] = hit.worldMm.map((v) => Number(v.toFixed(2)));
+    populateFiducialSelect();
+    ws.status(`Placed CBCT fiducial ${id} at (${cbctFiducials[id].join(', ')}) mm.`);
+  },
 });
+ws.onDestroy(() => mprViewer.destroy());
 
 async function tryPopulateVerifiedPhantomFiducials() {
   if (!cbctState || !iosState) return;
@@ -327,18 +286,7 @@ async function tryPopulateVerifiedPhantomFiducials() {
     cbctFiducials = structuredClone(phantom.cbctFiducials);
     iosFiducials = structuredClone(phantom.iosFiducials);
     populateFiducialSelect();
-    log.log('Verified synthetic CBCT-IOS phantom detected (SHA-256 match); loaded 4 reference cusp fiducials.');
-  }
-}
-
-function clearRunOutput() {
-  lastRun = null;
-  results.render({});
-  $('reportView').replaceChildren();
-  if (viewMode === 'report') {
-    viewMode = 'mpr';
-    toolbar.setActive(viewMode);
-    updateViewMode();
+    ws.logLine('Verified synthetic CBCT-IOS phantom detected (SHA-256 match); loaded 4 reference cusp fiducials.');
   }
 }
 
@@ -346,135 +294,57 @@ async function loadCbctFiles(files, { signal = null } = {}) {
   const list = Array.from(files || []);
   if (!list.length) return;
   const seq = ++loadSeq;
-  const isNifti = list.length === 1 && /\.nii(\.gz)?$/i.test(list[0].name);
-  let bytes;
-  let name;
-
-  let seriesWarning = null;
-  if (isNifti) {
-    assertNiftiFileSize(list[0]);
-    bytes = new Uint8Array(await list[0].arrayBuffer());
-    name = list[0].name;
-  } else {
-    status('Converting DICOM series via dcm2niix...');
-    const out = await readImageFiles(list, { signal });
-    const selected = await selectSingleConvertedVolume(out);
-    const nii = selected.file;
-    seriesWarning = selected.warning;
-    assertNiftiFileSize(nii);
-    bytes = new Uint8Array(await nii.arrayBuffer());
-    name = nii.name;
-  }
-
+  const loaded = await loadCbctVolume(list, {
+    readImageFiles,
+    signal,
+    onStatus: (m) => ws.status(m),
+  });
   if (seq !== loadSeq) return;
-  const sha256 = await sha256Hex(bytes);
-  const vol = await decodeNiftiVolume(bytes, { signal });
-  if (seq !== loadSeq) return;
-  if (seriesWarning) {
-    vol.warnings = [seriesWarning, ...(vol.warnings || [])];
-  }
+
   runSeq += 1;
-  activeWorkerCancel?.();
+  activeAbort?.abort();
   clearPairPreset();
-  cbctState = { vol, meta: { name, sha256, size: bytes.byteLength } };
-  $('emptyState').hidden = true;
+  cbctState = { vol: loaded.vol, meta: { name: loaded.meta.name, sha256: loaded.meta.sha256, size: loaded.meta.size } };
+  ws.syncCommittedFiles('cbctInput', list);
+  ws.setEmptyStateHidden(true);
   cbctFiducials = {};
-  clearRunOutput();
+  ws.clearRun({ resetView: false });
   updateSliceSliderBounds();
-  $('sliceIndex').value = String(Math.floor(vol.dims[2] / 2));
+  const midAxial = Math.floor(loaded.vol.dims[2] / 2);
+  $('sliceIndex').value = String(midAxial);
   await tryPopulateVerifiedPhantomFiducials();
   populateFiducialSelect();
   updateRunButton();
-  renderMprCanvas();
-  for (const w of vol.warnings || []) {
-    log.log(w, 'warn');
+  mprViewer.setVolume(loaded.vol, { notify: false, slices: { [$('slicePlane').value]: Number($('sliceIndex').value) || 0 } });
+  for (const w of loaded.vol.warnings || []) {
+    ws.logLine(w, 'warn');
   }
-  const warnSuffix = vol.warnings?.length ? ` · ${vol.warnings[0]}` : '';
-  status(`Loaded CBCT "${name}" (${vol.dims.join('×')} vox).${warnSuffix}`);
+  const warnSuffix = loaded.vol.warnings?.length ? ` · ${loaded.vol.warnings[0]}` : '';
+  ws.status(`Loaded CBCT "${loaded.meta.name}" (${loaded.vol.dims.join('×')} vox).${warnSuffix}`);
 }
 
-async function loadIosFile(file) {
+async function loadIosFile(file, signal = null) {
   if (!file) return;
-  const bytes = new Uint8Array(await file.arrayBuffer());
-  const sha256 = await sha256Hex(bytes);
-  const mesh = decodeMeshBytes(bytes, file.name);
+  const loaded = await loadMeshFile(file, { signal, roleLabel: 'IOS' });
   runSeq += 1;
-  activeWorkerCancel?.();
+  activeAbort?.abort();
   clearPairPreset();
-  iosState = { mesh, meta: { name: file.name, sha256, size: bytes.byteLength } };
+  iosState = {
+    mesh: loaded.mesh,
+    meta: { name: file.name, sha256: loaded.sha256, size: loaded.bytes.byteLength },
+  };
+  ws.syncCommittedFiles('iosInput', [file]);
   iosFiducials = {};
-  clearRunOutput();
+  ws.clearRun({ resetView: false });
   await tryPopulateVerifiedPhantomFiducials();
   populateFiducialSelect();
   refreshMeshViewer();
   updateRunButton();
-  status(`Loaded IOS "${file.name}" (${mesh.triangleCount.toLocaleString()} triangles).`);
+  ws.status(`Loaded IOS "${file.name}" (${loaded.mesh.triangleCount.toLocaleString()} triangles).`);
 }
 
 function readOptionsFromUi() {
-  return validateFusionOptions({
-    mode: $('modeSelect').value,
-    thresholdHu: Number($('thresholdHu').value),
-    trimFraction: Number($('trimFraction').value),
-    maxIterations: Number($('maxIterations').value),
-  });
-}
-
-function runWorkerFusion(cbctVol, iosMesh, options, signal = null) {
-  return new Promise((resolve, reject) => {
-    if (signal?.aborted) {
-      const err = new Error('Operation cancelled');
-      err.name = 'AbortError';
-      reject(err);
-      return;
-    }
-    const worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
-    activeWorker = worker;
-    updateRunButton();
-
-    const cleanup = () => {
-      signal?.removeEventListener('abort', onCancel);
-      if (activeWorker === worker) {
-        activeWorker = null;
-        activeWorkerCancel = null;
-      }
-      worker.terminate();
-      updateRunButton();
-    };
-
-    const onCancel = () => {
-      cleanup();
-      const err = new Error('Operation cancelled');
-      err.name = 'AbortError';
-      reject(err);
-    };
-    activeWorkerCancel = onCancel;
-    signal?.addEventListener('abort', onCancel, { once: true });
-    progress.begin('Fusing CBCT and IOS...');
-
-    worker.onmessage = (e) => {
-      const msg = e.data || {};
-      if (msg.type === 'progress') {
-        progress.setProgress(msg.pct, msg.message);
-      } else if (msg.type === 'done') {
-        cleanup();
-        resolve(msg.result);
-      } else if (msg.type === 'error') {
-        cleanup();
-        reject(new Error(msg.message || 'Registration failed'));
-      }
-    };
-    worker.onerror = (err) => {
-      cleanup();
-      reject(new Error(err.message || 'Worker error during CBCT-IOS registration'));
-    };
-
-    worker.postMessage({
-      cbctVol,
-      iosMesh,
-      options,
-    });
-  });
+  return validateFusionOptions(ws.readFormValues(FORM_FIELDS));
 }
 
 function parseFiducialsParam(raw, label) {
@@ -503,20 +373,34 @@ async function runFusion(overrideOptions = null, signal = null) {
   const snapCbctFids = structuredClone(cbctFiducials);
   const snapIosFids = structuredClone(iosFiducials);
 
+  const controller = new AbortController();
+  const onParentAbort = () => controller.abort(signal.reason);
+  signal?.addEventListener('abort', onParentAbort, { once: true });
+  activeAbort = controller;
+  updateRunButton();
+  ws.progress.begin('Fusing CBCT and IOS...');
+
   try {
-    const result = await runWorkerFusion(
-      snapCbct.vol,
-      snapIos.mesh,
-      { ...opts, cbctFiducials: snapCbctFids, iosFiducials: snapIosFids },
-      signal,
+    const result = await runInWorker(
+      workerUrl,
+      {
+        cbctVol: snapCbct.vol,
+        iosMesh: snapIos.mesh,
+        options: { ...opts, cbctFiducials: snapCbctFids, iosFiducials: snapIosFids },
+      },
+      {
+        signal: controller.signal,
+        includeId: false,
+        errorLabel: 'Worker error during CBCT-IOS registration',
+        onProgress: (pct, message) => ws.progress.setProgress(pct > 1 ? pct / 100 : pct, message),
+      },
     );
-    if (snapRunSeq !== runSeq || signal?.aborted) {
-      progress.reset('Fusion superseded');
+    if (snapRunSeq !== runSeq || controller.signal.aborted) {
+      ws.progress.reset('Fusion superseded');
       return null;
     }
-    lastRun = { result };
 
-    // Center the axial QA slice on the aligned IOS mesh centroid so the contour overlay is immediately visible
+    ws.setRun({ result });
     const bbox = result.alignedIosMesh.bounds;
     if (bbox) {
       const centerWorld = [
@@ -531,12 +415,8 @@ async function runFusion(overrideOptions = null, signal = null) {
       $('sliceIndex').value = String(clamped);
     }
 
-    // Re-render MPR canvas with fused IOS contour to capture QA snapshot PNG
-    renderMprCanvas();
-    const ctx = $('canvas').getContext('2d');
-    const imgData = ctx.getImageData(0, 0, $('canvas').width, $('canvas').height);
-    const qaPngBytes = encodeRgbaToPng(imgData.data, $('canvas').width, $('canvas').height);
-
+    mprViewer.setSlice($('slicePlane').value, Number($('sliceIndex').value) || 0);
+    const qaPngBytes = canvasToPngBytes($('canvas'));
     const alignedStlBytes = encodeMeshToBinaryStl(result.alignedIosMesh, 'NeuroDesk CBCT-IOS Fused Surface (RAS mm)');
     const jsonText = buildFusionReportJson(result, {
       cbct: snapCbct.meta,
@@ -544,160 +424,77 @@ async function runFusion(overrideOptions = null, signal = null) {
     });
     const csvText = buildFusionCsv(result);
 
-    const files = {
-      mesh: {
-        description: 'Aligned IOS surface in CBCT RAS (STL)',
-        file: new File([alignedStlBytes], 'aligned-ios-in-cbct.stl', { type: 'model/stl' }),
-      },
-      snapshot: {
-        description: 'CBCT-IOS contour QA overlay (PNG)',
-        file: new File([qaPngBytes], 'cbct-ios-qa-overlay.png', { type: 'image/png' }),
-      },
-      provenance: {
-        description: 'Rigid transform & QA provenance (JSON)',
-        file: new File([jsonText], 'cbct-ios-fusion-report.json', { type: 'application/json' }),
-      },
-      metrics: {
-        description: 'Registration metrics (CSV)',
-        file: new File([csvText], 'cbct-ios-fusion-metrics.csv', { type: 'text/csv' }),
-      },
-    };
+    const { files } = buildDentalOutputs([
+      { role: 'mesh', description: 'Aligned IOS surface in CBCT RAS (STL)', filename: 'aligned-ios-in-cbct.stl', kind: 'stl', content: alignedStlBytes },
+      { role: 'snapshot', description: 'CBCT-IOS contour QA overlay (PNG)', filename: 'cbct-ios-qa-overlay.png', kind: 'png', content: qaPngBytes },
+      { role: 'provenance', description: 'Rigid transform & QA provenance (JSON)', filename: 'cbct-ios-fusion-report.json', kind: 'json', content: jsonText },
+      { role: 'metrics', description: 'Registration metrics (CSV)', filename: 'cbct-ios-fusion-metrics.csv', kind: 'csv', content: csvText },
+    ]);
 
-    results.render(files);
-    $('outputSection').open = true;
-    renderFusionReport($('reportView'), result);
     const doneMsg = result.reliable
       ? `Fusion complete · Surface RMS ${result.surfaceDiscrepancy.rmsMm} mm`
       : `Fusion completed with alignment warning · Surface RMS ${result.surfaceDiscrepancy.rmsMm} mm (p95 ${result.surfaceDiscrepancy.p95Mm} mm — verify overlay or use fiducials)`;
-    progress.end(doneMsg);
-    status(doneMsg);
-    return {
-      result,
-      artifacts: Object.entries(files).map(([role, { file }]) => ({ role, file })),
-      provenance: JSON.parse(jsonText),
-    };
+
+    const pub = ws.publishRun(
+      { result },
+      {
+        files,
+        provenance: JSON.parse(jsonText),
+        renderReport: (el) => renderFusionReport(el, result),
+        statusMessage: doneMsg,
+      },
+    );
+    return { result, ...pub };
   } catch (err) {
     if (err?.name === 'AbortError') {
-      progress.reset('Fusion cancelled');
-      status('Fusion cancelled');
+      ws.progress.reset('Fusion cancelled');
+      ws.status('Fusion cancelled');
       return null;
     }
-    progress.reset('Fusion failed');
-    status(err instanceof Error ? err.message : String(err), true);
+    ws.progress.reset('Fusion failed');
+    ws.status(err instanceof Error ? err.message : String(err), true);
     throw err;
+  } finally {
+    signal?.removeEventListener('abort', onParentAbort);
+    if (activeAbort === controller) activeAbort = null;
+    updateRunButton();
   }
 }
 
-$('cbctInput').addEventListener('change', async (e) => {
-  try {
-    await loadCbctFiles(e.target.files);
-  } catch (err) {
-    status(err instanceof Error ? err.message : String(err), true);
-  }
-});
-
-$('iosInput').addEventListener('change', async (e) => {
-  try {
-    await loadIosFile(e.target.files?.[0]);
-  } catch (err) {
-    status(err instanceof Error ? err.message : String(err), true);
-  }
-});
+ws.bindFileInput('cbctInput', (files) => loadCbctFiles(files), { useInputDrop: true, cancelExample: false });
+ws.bindFileInput('iosInput', (files) => loadIosFile(files[0]), { useInputDrop: true, cancelExample: false });
 
 $('slicePlane').addEventListener('change', () => {
   updateSliceSliderBounds();
-  renderMprCanvas();
+  mprViewer.setSlice($('slicePlane').value, Number($('sliceIndex').value) || 0);
 });
-$('sliceIndex').addEventListener('input', () => renderMprCanvas());
+$('sliceIndex').addEventListener('input', () => {
+  mprViewer.setSlice($('slicePlane').value, Number($('sliceIndex').value) || 0);
+});
 
 $('clearFiducialsBtn').addEventListener('click', () => {
   cbctFiducials = {};
   iosFiducials = {};
   populateFiducialSelect();
-  renderMprCanvas();
+  mprViewer.render();
   refreshMeshViewer();
-  status('Cleared all fiducial pairs.');
+  ws.status('Cleared all fiducial pairs.');
 });
 
 $('runBtn').addEventListener('click', () => {
   runFusion().catch(() => {});
 });
 
-bindFileInputDrop($('cbctInput'), (err) => status(err.message, true));
-bindFileInputDrop($('iosInput'), (err) => status(err.message, true));
-
-const exampleSelector = createExampleSelector({
-  examples,
-  onStatus: status,
-  onLoad: async (example, { fetchFiles, assertCurrent, signal }) => {
-    progress.begin(`Downloading ${example.label}...`);
-    try {
-      const files = await fetchFiles();
-      assertCurrent();
-      const cbctFile = files.find((f) => /\.nii(\.gz)?$/i.test(f.name));
-      const iosFile = files.find((f) => /\.(stl|ply|obj)$/i.test(f.name));
-      if (!cbctFile || !iosFile) {
-        throw new Error('Example bundle is missing CBCT or IOS file.');
-      }
-      await loadCbctFiles([cbctFile], { signal });
-      assertCurrent();
-      await loadIosFile(iosFile);
-      assertCurrent();
-      if (example.id === 'paired-lower-arch') {
-        const matched = example.files.every(({ role, name, sha256 }) => {
-          const meta = role === 'cbct' ? cbctState?.meta : iosState?.meta;
-          return meta?.name === name && meta.sha256 === sha256;
-        });
-        if (!matched) throw new Error('The selected pair changed during loading. Check the inputs.');
-        const { parameters } = example.automation;
-        const opts = validateFusionOptions(parameters);
-        cbctFiducials = parseFiducialsParam(parameters.cbctFiducialsJson, 'cbctFiducialsJson');
-        iosFiducials = parseFiducialsParam(parameters.iosFiducialsJson, 'iosFiducialsJson');
-        pairPreset = opts;
-        $('modeSelect').value = opts.mode;
-        $('thresholdHu').value = String(opts.thresholdHu);
-        $('trimFraction').value = String(opts.trimFraction);
-        $('maxIterations').value = String(opts.maxIterations);
-        populateFiducialSelect();
-        refreshMeshViewer();
-        renderMprCanvas();
-        updateRunButton();
-        log.log('Estimated surface matches initialized. Check the overlay in all planes.');
-      }
-      progress.reset(`Loaded ${example.label}`);
-      status(`Loaded ${example.label}`);
-    } catch (err) {
-      progress.reset();
-      if (signal?.aborted || err?.name === 'AbortError') {
-        status('Example download cancelled');
-        return;
-      }
-      throw err;
-    }
-  },
-});
-$('exampleSlot').append(exampleSelector);
-
-$('cancelButton').onclick = () => {
-  exampleSelector.cancel();
-  activeWorkerCancel?.();
-};
-
 populateFiducialSelect();
 updateRunButton();
-renderMprCanvas();
+mprViewer.render();
 
-registerAppAutomation({
-  app: APP.id,
-  convertDicom: (files, opts) => {
-    assertTotalInputSize(files);
-    return runDcm2niix(files, opts);
-  },
-  operations: {
+ws.registerAutomation(
+  {
     fuse: async ({ inputs, inputDetails, parameters = {}, signal }) => {
       await loadCbctFiles(imageFiles(inputs, inputDetails, { image: 'cbct' }), { signal });
       const iosFiles = inputs.ios ?? [];
-      if (iosFiles.length) await loadIosFile(iosFiles[0]);
+      if (iosFiles.length) await loadIosFile(iosFiles[0], signal);
       if (parameters.cbctFiducialsJson) {
         cbctFiducials = parseFiducialsParam(parameters.cbctFiducialsJson, 'cbctFiducialsJson');
       }
@@ -711,20 +508,18 @@ registerAppAutomation({
         trimFraction: parameters.trimFraction ?? DEFAULTS.trimFraction,
         maxIterations: parameters.maxIterations ?? DEFAULTS.maxIterations,
       });
-      $('modeSelect').value = opts.mode;
-      $('thresholdHu').value = String(opts.thresholdHu);
-      $('trimFraction').value = String(opts.trimFraction);
-      $('maxIterations').value = String(opts.maxIterations);
+      ws.applyFormValues(FORM_FIELDS, opts);
       const out = await runFusion(opts, signal);
       if (!out) return { artifacts: [], provenance: { cancelled: true } };
       return { artifacts: out.artifacts, provenance: out.provenance };
     },
   },
-});
+  {
+    convertDicom: (files, opts) => {
+      assertTotalInputSize(files);
+      return runDcm2niix(files, opts);
+    },
+  },
+);
 
-window.addEventListener('pagehide', () => {
-  exampleSelector.destroy?.();
-  activeWorker?.terminate();
-});
-
-export default Object.freeze({ workspace, toolbar, log, info, results });
+export default ws.exports();

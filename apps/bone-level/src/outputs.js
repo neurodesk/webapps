@@ -3,8 +3,10 @@ import {
   DENTAL_DISCLAIMER,
   baseStem,
   buildCsv,
+  buildDentalOutputs,
   buildProvenanceReport,
 } from "@neurodesk/dental-core/report";
+import { buildLandmarkReviewRecord } from "@neurodesk/dental-core/landmarks";
 import { APP } from "./config.js";
 
 function fmtNum(value, decimals = 2) {
@@ -241,6 +243,7 @@ export function boneLevelCsv(analysis, landmarkReview = null) {
 
 /** Build structured JSON provenance report for Bone Level. */
 export function boneLevelProvenance(analysis, inputMeta = {}) {
+  const reviewRecord = buildLandmarkReviewRecord(inputMeta?.landmarkReview);
   const base = buildProvenanceReport({
     app: APP.id,
     version: APP.version,
@@ -255,16 +258,7 @@ export function boneLevelProvenance(analysis, inputMeta = {}) {
       tooth: analysis.tooth,
       sites: analysis.sites,
       summary: analysis.summary,
-      ...(inputMeta?.landmarkReview
-        ? {
-            landmarkReview: {
-              status: inputMeta.landmarkReview.status,
-              placedCount: inputMeta.landmarkReview.placedCount,
-              totalCount: inputMeta.landmarkReview.totalCount,
-              untouchedLandmarks: [...inputMeta.landmarkReview.untouchedLandmarks],
-            },
-          }
-        : {}),
+      ...(reviewRecord ? { landmarkReview: reviewRecord } : {}),
     },
     warnings: analysis.warnings,
   });
@@ -287,18 +281,11 @@ export function buildOutputFiles(analysis, inputMeta, annotatedPngBytes) {
   const csvText = boneLevelCsv(analysis, inputMeta?.landmarkReview ?? null);
   const record = boneLevelProvenance(analysis, inputMeta);
 
-  const metricsFile = new File([csvText], `${stem}_bone_level.csv`, { type: "text/csv" });
-  const annotatedFile = new File([annotatedPngBytes], `${stem}_annotated.png`, { type: "image/png" });
-  const provenanceFile = new File([`${JSON.stringify(record, null, 2)}\n`], `${stem}_provenance.json`, {
-    type: "application/json",
-  });
+  const { files } = buildDentalOutputs([
+    { role: "metrics", description: "Bone level metrics (CSV)", filename: `${stem}_bone_level.csv`, kind: "csv", content: csvText },
+    { role: "annotated", description: "Annotated radiograph (PNG)", filename: `${stem}_annotated.png`, kind: "png", content: annotatedPngBytes },
+    { role: "provenance", description: "Provenance report (JSON)", filename: `${stem}_provenance.json`, kind: "json", content: record },
+  ]);
 
-  return {
-    record,
-    files: {
-      metrics: { description: "Bone level metrics (CSV)", file: metricsFile },
-      annotated: { description: "Annotated radiograph (PNG)", file: annotatedFile },
-      provenance: { description: "Provenance report (JSON)", file: provenanceFile },
-    },
-  };
+  return { record, files };
 }

@@ -215,3 +215,125 @@ export function formatLength(px, cal, decimals = 2) {
   }
   return `${px.toFixed(1)} px`;
 }
+
+function isValidPoint(pt) {
+  return Boolean(pt && Number.isFinite(Number(pt.x)) && Number.isFinite(Number(pt.y)));
+}
+
+/**
+ * Resolve spatial calibration provenance from explicit mode, 2-point ruler,
+ * manual px/mm scale, and/or DICOM metadata while preserving anisotropic
+ * DICOM row/column aspect ratios when requested.
+ */
+export function resolveCalibration({
+  calibrationMode = 'auto',
+  pixelsPerMm = 0,
+  rulerP1 = null,
+  rulerP2 = null,
+  knownMm = 0,
+  dicomCalibration = null,
+  manualFirst = false,
+  manualScaleOverride = true,
+  preserveAnisotropic = true,
+  rulerKind = 'ruler',
+  rulerPlane = 'calibration bar plane',
+  rulerLabel = '2-point calibration ruler',
+  manualPlane = 'image plane',
+  manualNote = null,
+  uncalibratedNote = 'Uncalibrated radiograph; linear measures remain in pixels (px).',
+  rulerPlaced = true,
+  rulerUnplacedNote = null,
+  minRulerPx = 1e-6,
+} = {}) {
+  const withAniso = (calibration, opts = {}) => (
+    preserveAnisotropic
+      ? calibrationWithAnisotropicRatio({ calibration, dicomCalibration, ...opts })
+      : calibration
+  );
+
+  const tryRuler = ({ required = false } = {}) => {
+    if (!rulerPlaced) {
+      return rulerUnplacedNote ? uncalibrated(rulerUnplacedNote) : uncalibrated(uncalibratedNote);
+    }
+    const validPts = isValidPoint(rulerP1) && isValidPoint(rulerP2);
+    const pxLen = validPts
+      ? Math.hypot(Number(rulerP2.x) - Number(rulerP1.x), Number(rulerP2.y) - Number(rulerP1.y))
+      : 0;
+    const validKnown = Number.isFinite(knownMm) && knownMm > 0;
+    if (!validPts || !validKnown || pxLen <= minRulerPx) {
+      if (required) {
+        throw new RangeError('2-point ruler calibration requires two distinct endpoints and a positive reference length in mm.');
+      }
+      return null;
+    }
+    const base = calibrationFromRuler(rulerP1, rulerP2, knownMm, {
+      kind: rulerKind,
+      plane: rulerPlane,
+      label: rulerLabel,
+    });
+    return withAniso(base, { rulerP1, rulerP2, knownMm });
+  };
+
+  const tryManual = ({ required = false } = {}) => {
+    if (!Number.isFinite(pixelsPerMm) || pixelsPerMm <= 0) {
+      if (required) {
+        throw new RangeError('Manual calibration requires a positive pixelsPerMm value.');
+      }
+      return null;
+    }
+    const base = calibrationFromPixelsPerMm(pixelsPerMm, {
+      plane: manualPlane,
+      note: manualNote || `Manual scale (${pixelsPerMm} px/mm)`,
+    });
+    return withAniso(base);
+  };
+
+  if (calibrationMode === 'none') {
+    return uncalibrated(uncalibratedNote);
+  }
+  if (calibrationMode === 'ruler') {
+    return tryRuler({ required: true });
+  }
+  if (calibrationMode === 'manual') {
+    return tryManual({ required: true });
+  }
+
+  if (!manualScaleOverride && isCalibrated(dicomCalibration)) {
+    return dicomCalibration;
+  }
+
+  if (manualFirst) {
+    const manual = tryManual();
+    if (manual) return manual;
+    const ruler = tryRuler();
+    if (ruler) return ruler;
+  } else {
+    const ruler = tryRuler();
+    if (ruler) return ruler;
+    const manual = tryManual();
+    if (manual) return manual;
+  }
+
+  if (dicomCalibration && isCalibrated(dicomCalibration)) {
+    return dicomCalibration;
+  }
+  if (preserveAnisotropic && isAnisotropicCalibration(dicomCalibration)) {
+    return dicomCalibration;
+  }
+  return uncalibrated(uncalibratedNote);
+}
+
+/**
+ * Format a compact human-readable calibration badge for file info / status bars.
+ */
+export function formatCalibrationBadge(calibration, { customLabel = null, uncalibratedLabel = 'uncalibrated (px)' } = {}) {
+  if (customLabel) return customLabel;
+  if (isCalibrated(calibration)) {
+    const src = calibration.kind?.startsWith('dicom') ? 'DICOM' : calibration.kind;
+    return `${calibration.pixelsPerMm.toFixed(2)} px/mm (${src})`;
+  }
+  if (isAnisotropicCalibration(calibration)) {
+    return `anisotropic ${calibration.rowMmPerPx.toFixed(3)}×${calibration.colMmPerPx.toFixed(3)} mm/px (DICOM)`;
+  }
+  return uncalibratedLabel;
+}

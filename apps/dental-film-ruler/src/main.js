@@ -1,29 +1,23 @@
 // Dental Film Ruler: calibrated linear distance, polyline perimeter, and 3-point angle
 // measurement on 2D dental radiographs with explicit spatial calibration provenance.
 import "@neurodesk/webapp-components/styles/imaging-workspace.css";
-import "./film-ruler.css";
-import { mountImagingWorkspace } from "@neurodesk/webapp-components/core/mount-imaging-workspace";
-import {
-  createResultList,
-  createInfoDialog,
-  createConsole,
-  createExampleSelector,
-  bindInfoTooltips,
-  ProgressManager,
-} from "@neurodesk/webapp-components/ui";
+import "@neurodesk/dental-core/styles/dental-workspace.css";
+import { createConsole, createInfoDialog } from "@neurodesk/webapp-components/ui";
 import { createViewerToolbar } from "@neurodesk/webapp-components/elements/viewer-toolbar-base";
-import { downloadFile } from "@neurodesk/webapp-components/file-io/download";
-import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
 import {
+  blockCanvasInteractionWhileBusy,
   createRadiographViewer,
-  decodeRadiographBytes,
   encodeRgbaToPng,
   isCalibrated,
-  readImageFileChecked,
-  sha256Hex,
+  populateSelect,
   summarizeLandmarkReview,
   uncalibrated,
 } from "@neurodesk/dental-core";
+import {
+  loadRadiographFile,
+  makeToolbarButton,
+  mountDentalWorkspace,
+} from "@neurodesk/dental-core/workspace";
 import { APP, SettingsError, readSettings } from "./config.js";
 import {
   MAX_EXTRA_POINTS,
@@ -38,110 +32,81 @@ import {
 import { renderMeasurementReport } from "./display.js";
 import examples from "../examples.json";
 
-const $ = (id) => document.getElementById(id);
 const PHANTOM_SHA256 = "91dee92dd0ed7d515ade4c596bdeceeee1a1fba5a67c53a1de92ecd25ad0d498";
-const ADVANCED_FIELDS = new Set(["referencePlane", "manualPixelsPerMm", "magnificationFactor"]);
 
-const workspace = mountImagingWorkspace({
-  controls: "#controls",
-  viewer: "#viewer",
-  status: "#status",
-  title: APP.title,
-  subtitle: "Calibrated distances & angles on dental radiographs",
-  controlsContract: { about: "#aboutBtn", privacy: "#privacyBtn" },
-});
-
-function makeToolbarButton(id, text, title) {
-  const btn = document.createElement("button");
-  btn.id = id;
-  btn.type = "button";
-  btn.className = "nd-btn nd-btn-secondary nd-btn-sm";
-  btn.textContent = text;
-  btn.title = title;
-  btn.disabled = true;
-  return btn;
-}
-
-const zoomOutBtn = makeToolbarButton("zoomOutBtn", "Zoom −", "Zoom out");
-const zoomInBtn = makeToolbarButton("zoomInBtn", "Zoom +", "Zoom in");
-const resetViewBtn = makeToolbarButton("resetViewBtn", "Reset view", "Reset zoom and pan");
-
-const toolbar = createViewerToolbar({
-  views: [
-    { id: "viewer", label: "Radiograph", active: true },
-    { id: "report", label: "Report" },
-  ],
-  viewsLabel: "Radiograph view",
-  contrast: false,
-  window: false,
-  overlay: false,
-  colormap: false,
-  download: false,
-  screenshot: false,
-  actions: [zoomOutBtn, zoomInBtn, resetViewBtn],
-});
-$("viewer").prepend(toolbar);
-
-const log = createConsole({
-  id: "technicalLog",
-  resizable: true,
-  channels: [
-    { id: "analysis", label: "Analysis" },
-    { id: "technical", label: "Technical" },
-  ],
-});
-$("viewer").append(log);
-
-const progress = new ProgressManager();
-bindInfoTooltips(document);
-
-const info = createInfoDialog();
-$("aboutBtn").onclick = () => info.open(`About ${APP.title}`, $("aboutContent"));
-$("privacyBtn").onclick = () => info.open("Privacy", $("privacyContent"));
+const zoomOutBtn = makeToolbarButton("zoomOutBtn", "Zoom −", { title: "Zoom out", disabled: true });
+const zoomInBtn = makeToolbarButton("zoomInBtn", "Zoom +", { title: "Zoom in", disabled: true });
+const resetViewBtn = makeToolbarButton("resetViewBtn", "Reset view", { title: "Reset zoom and pan", disabled: true });
 
 // Application state
 let input = null;
 let landmarks = null;
 let placedPoints = new Set();
 let extraPoints = [];
-let run = null;
-let loading = null;
 let computing = false;
 let loadSeq = 0;
-let activeView = "viewer";
 let currentZoom = 1;
 let isSyntheticInput = false;
+let viewer = null;
 
-const isBusy = () => Boolean(loading || computing);
-
-function status(message, error = false, channel = "analysis") {
-  $("statusText").textContent = message;
-  $("statusText").classList.toggle("error", error);
-  log.log(message, error ? "error" : "info", channel);
-}
-
-function reportError(error) {
-  if (error instanceof SettingsError) {
-    if (ADVANCED_FIELDS.has(error.field)) $("advancedSettings").open = true;
-    $(error.field)?.focus();
-  }
-  status(
-    error.name === "AbortError" ? "Cancelled" : error.message,
-    error.name !== "AbortError",
-  );
-}
-
-function syncCommittedFiles(cancelPending = false) {
-  $("imageInput").dispatchEvent(
-    new CustomEvent("nd-files", {
-      bubbles: true,
-      detail: {
-        files: input ? [input.file] : [],
-        ...(cancelPending ? { cancelPending: true } : {}),
+const ws = mountDentalWorkspace({
+  app: APP,
+  subtitle: "Calibrated distances & angles on dental radiographs",
+  toolbar: createViewerToolbar({
+    views: [
+      { id: "viewer", label: "Radiograph", active: true },
+      { id: "report", label: "Report" },
+    ],
+    viewsLabel: "Radiograph view",
+    contrast: false,
+    window: false,
+    overlay: false,
+    colormap: false,
+    download: false,
+    screenshot: false,
+    actions: [zoomOutBtn, zoomInBtn, resetViewBtn],
+  }),
+  log: createConsole({
+    id: "technicalLog",
+    resizable: true,
+    channels: [
+      { id: "analysis", label: "Analysis" },
+      { id: "technical", label: "Technical" },
+    ],
+  }),
+  info: createInfoDialog(),
+  defaultView: "viewer",
+  channels: true,
+  SettingsError,
+  advancedFields: ["referencePlane", "manualPixelsPerMm", "magnificationFactor"],
+  reportEmptyMessage: "Compute measurements to view the report",
+  resultViewForStage: (stage) => (stage === "annotated" ? "viewer" : "report"),
+  examples,
+  onLoadExample: async (example, { fetchFiles, assertCurrent, signal }) => {
+    await loadFiles(
+      async (loadSignal) => {
+        const files = await fetchFiles();
+        assertCurrent();
+        loadSignal.throwIfAborted();
+        return files;
       },
-    }),
-  );
-}
+      signal,
+      {
+        message: `Loading ${example.label}…`,
+        restoreOnError: true,
+        syntheticHint: example.id === "synthetic-calibration-film",
+      },
+    );
+    assertCurrent();
+  },
+  onViewChange: (_viewId, { showReport }) => {
+    if (!showReport) viewer?.render();
+  },
+  onBusyChange: () => updateControls(),
+});
+
+const { $ } = ws;
+const isBusy = () => ws.isBusy() || computing;
 
 // ---------------------------------------------------------------------------------------------
 // Calibration preview & landmarks
@@ -207,7 +172,6 @@ function updateCalibrationBadge() {
 }
 
 function rebuildActivePointOptions(selected = "") {
-  const select = $("activePoint");
   const baseOptions = [
     { value: "", label: "Drag markers / pan view" },
     { value: "REF_1", label: "REF_1 (calibration start)" },
@@ -215,19 +179,13 @@ function rebuildActivePointOptions(selected = "") {
     { value: "P1", label: "P1 (measurement vertex 1)" },
     { value: "P2", label: "P2 (angle vertex 2)" },
     { value: "P3", label: "P3 (measurement vertex 3)" },
+    ...extraPoints.map((pt) => ({ value: pt.id, label: `${pt.id} (extra polyline point)` })),
   ];
-  for (const pt of extraPoints) {
-    baseOptions.push({ value: pt.id, label: `${pt.id} (extra polyline point)` });
-  }
-  select.replaceChildren(
-    ...baseOptions.map(({ value, label }) => {
-      const opt = document.createElement("option");
-      opt.value = value;
-      opt.textContent = label;
-      return opt;
-    }),
-  );
-  select.value = baseOptions.some((o) => o.value === selected) ? selected : "";
+  populateSelect($("activePoint"), baseOptions, {
+    getValue: (o) => o.value,
+    getLabel: (o) => o.label,
+    selectedValue: baseOptions.some((o) => o.value === selected) ? selected : "",
+  });
 }
 
 function buildViewerLandmarks(lmMap, extras, mode) {
@@ -277,7 +235,7 @@ function getViewerOverlays() {
 }
 
 function invalidateRun() {
-  if (run) clearRun();
+  if (ws.getRun()) ws.clearRun();
 }
 
 function updateLandmarkPosition(id, pt) {
@@ -302,27 +260,27 @@ function updateLandmarkPosition(id, pt) {
 // Interactive 2D radiograph viewer
 
 const canvas = $("canvas");
-const viewer = createRadiographViewer(canvas, {
+ws.onDestroy(blockCanvasInteractionWhileBusy(canvas, isBusy, { preventDefault: true }));
+
+viewer = createRadiographViewer(canvas, {
   getLandmarks: getViewerLandmarks,
   getOverlays: getViewerOverlays,
   getActiveLandmarkId: () => (isBusy() ? null : ($("activePoint").value || null)),
   onSelectLandmark: () => {
-    if (isBusy()) return;
-    updateCalibrationBadge();
+    if (!isBusy()) updateCalibrationBadge();
   },
   onMoveLandmark: (id, pt) => {
-    if (isBusy()) return;
-    updateLandmarkPosition(id, pt);
+    if (!isBusy()) updateLandmarkPosition(id, pt);
   },
   onPlacePoint: (id, pt) => {
-    if (isBusy()) return;
-    updateLandmarkPosition(id, pt);
+    if (!isBusy()) updateLandmarkPosition(id, pt);
   },
   onHover: ({ x, y, intensity }) => {
     const intensityText = Number.isFinite(intensity) ? ` · I ${Math.round(intensity)}` : "";
     $("location").textContent = `x ${x.toFixed(1)} · y ${y.toFixed(1)}${intensityText}`;
   },
 });
+ws.onDestroy(() => viewer.destroy());
 
 canvas.addEventListener("wheel", (event) => {
   if (!input) return;
@@ -348,41 +306,11 @@ resetViewBtn.addEventListener("click", () => {
   viewer.resetView();
 });
 
-function setView(viewId) {
-  activeView = viewId;
-  toolbar.setActive(viewId);
-  const showReport = viewId === "report" && Boolean(run);
-  $("report").hidden = !showReport;
-  canvas.hidden = showReport;
-  if (!showReport) viewer.render();
-}
-
-toolbar.addEventListener("nd-view-change", ({ detail }) => {
-  if (detail.value === "report" && !run) {
-    status("Compute measurements to view the report");
-    toolbar.setActive(activeView);
-    return;
-  }
-  setView(detail.value);
-});
-
-// ---------------------------------------------------------------------------------------------
-// Controls and results
-
-const results = createResultList({
-  element: $("resultList"),
-  onView: (stage) => {
-    if (!run) return;
-    if (stage === "annotated") setView("viewer");
-    else setView("report");
-  },
-  onDownload: (_stage, result) => downloadFile(result.file),
-});
-
 function updateControls() {
   const busy = isBusy();
   const hasInput = Boolean(input);
-  results.inert = busy;
+  ws.results.inert = busy;
+  ws.exampleControl?.setDisabled?.(busy);
   canvas.inert = busy;
   for (const id of [
     "imageInput",
@@ -396,41 +324,12 @@ function updateControls() {
   ]) {
     $(id).disabled = busy;
   }
-  exampleControl?.setDisabled(busy);
   $("runButton").disabled = busy || !hasInput;
   $("addPointButton").disabled = busy || !hasInput || extraPoints.length >= MAX_EXTRA_POINTS;
   $("resetPointsButton").disabled = busy || !hasInput;
   zoomInBtn.disabled = busy || !hasInput;
   zoomOutBtn.disabled = busy || !hasInput;
   resetViewBtn.disabled = busy || !hasInput;
-}
-
-function clearRun() {
-  run = null;
-  results.render();
-  $("outputSection").open = false;
-  $("report").replaceChildren();
-  setView("viewer");
-}
-
-function beginOperation(message, signal) {
-  if (isBusy()) {
-    throw new Error("Wait for the current operation to finish, or cancel it.");
-  }
-  signal?.throwIfAborted();
-  const controller = new AbortController();
-  const abort = () => controller.abort(signal.reason);
-  signal?.addEventListener("abort", abort, { once: true });
-  progress.begin(message);
-  status(message, false, "technical");
-  return { controller, release: () => signal?.removeEventListener("abort", abort) };
-}
-
-function finishOperation(operation) {
-  operation.release();
-  progress.stopTimer();
-  progress.setCancellable(false);
-  updateControls();
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -441,23 +340,24 @@ async function loadFiles(
   signal,
   { message = "Reading radiograph…", restoreOnError = false, syntheticHint = false, replaceInFlight = false } = {},
 ) {
-  if (loading && replaceInFlight) {
-    const prev = loading;
-    loading = null;
-    prev.abort();
+  if (ws.isLoading() && replaceInFlight) {
+    ws.abortLoading();
   }
   let operation;
   try {
-    operation = beginOperation(message, signal);
+    if (computing) {
+      throw new Error("Wait for the current operation to finish, or cancel it.");
+    }
+    operation = ws.beginOperation("load", message, signal);
   } catch (error) {
-    if (restoreOnError) queueMicrotask(() => syncCommittedFiles(true));
+    if (restoreOnError) {
+      await Promise.resolve();
+      ws.syncCommittedFiles("imageInput", input ? [input.file] : [], { cancelPending: true });
+    }
     throw error;
   }
   const token = ++loadSeq;
-  loading = operation.controller;
-  updateControls();
-  progress.setCancellable(true);
-  const current = operation.controller.signal;
+  const current = operation.signal;
   try {
     const files =
       typeof filesSource === "function" ? await filesSource(current) : await filesSource;
@@ -465,22 +365,13 @@ async function loadFiles(
     if (files.length !== 1) {
       throw new Error(`Choose one dental radiograph; this selection has ${files.length} files.`);
     }
-    const [file] = files;
-    if (!file.size) throw new Error(`${file.name} is empty.`);
-
-    const bytes = await readImageFileChecked(file);
-    current.throwIfAborted();
-
-    const decoded = await decodeRadiographBytes(bytes, file.name);
-    current.throwIfAborted();
-
-    const digest = PHANTOM_SHA256 ? await sha256Hex(bytes) : "";
-    current.throwIfAborted();
+    const decoded = await loadRadiographFile(files[0], { signal: current });
+    const file = decoded.file;
     const synthetic = Boolean(
       syntheticHint ||
         (file.name.toLowerCase() === "synthetic-calibration-film.png" &&
           PHANTOM_SHA256 &&
-          digest === PHANTOM_SHA256),
+          decoded.sha256 === PHANTOM_SHA256),
     );
     const hasPixelSpacing =
       Array.isArray(decoded.meta?.pixelSpacing) &&
@@ -496,11 +387,11 @@ async function loadFiles(
     const examplePreset = !synthetic
       ? examples.find(
           (item) => Boolean(item.automation?.parameters)
-            && item.files?.some((f) => f.name === file.name && f.sha256 === digest),
+            && item.files?.some((f) => f.name === file.name && f.sha256 === decoded.sha256),
         ) ?? null
       : null;
 
-    input = { file, ...decoded, examplePreset };
+    input = { ...decoded, examplePreset };
     isSyntheticInput = synthetic;
     extraPoints = [];
     landmarks = defaultLandmarksForImage(decoded.width, decoded.height, { synthetic });
@@ -549,7 +440,7 @@ async function loadFiles(
 
     $("invertGray").checked = false;
     rebuildActivePointOptions("");
-    clearRun();
+    ws.clearRun();
 
     viewer.setImage({
       width: decoded.width,
@@ -559,29 +450,27 @@ async function loadFiles(
       min: decoded.min,
       max: decoded.max,
     });
-    $("emptyState").hidden = true;
+    ws.setEmptyStateHidden(true);
     updateCalibrationBadge();
-    syncCommittedFiles(false);
+    ws.syncCommittedFiles("imageInput", [input.file]);
 
-    const fmtLabel = (decoded.meta?.format || "image").toUpperCase();
-    $("fileInfo").hidden = false;
-    $("fileInfo").textContent = `${file.name} · ${decoded.width} × ${decoded.height} · ${fmtLabel}`;
-    $("dropZone").classList.add("has-files");
-    progress.setProgress(0);
-    status(`${file.name} loaded · ready to measure`);
-    log.log(`Loaded ${file.name} (${decoded.width} × ${decoded.height}, ${fmtLabel})`, "info", "technical");
+    const fmtLabel = decoded.format.toUpperCase();
+    ws.setFileInfo("fileInfo", "dropZone", `${file.name} · ${decoded.width} × ${decoded.height} · ${fmtLabel}`);
+    ws.progress.setProgress(0);
+    ws.status(`${file.name} loaded · ready to measure`);
+    ws.logLine(`Loaded ${file.name} (${decoded.width} × ${decoded.height}, ${fmtLabel})`, "info", "technical");
   } catch (error) {
     if (token === loadSeq) {
-      progress.stopTimer(true);
-      progress.setProgress(0);
-      if (restoreOnError) syncCommittedFiles(true);
+      ws.progress.stopTimer(true);
+      ws.progress.setProgress(0);
+      if (restoreOnError) ws.syncCommittedFiles("imageInput", input ? [input.file] : [], { cancelPending: true });
     }
     throw error;
   } finally {
-    operation.release();
-    if (loading === operation.controller) {
-      loading = null;
-      finishOperation(operation);
+    if (token === loadSeq) {
+      ws.finishOperation(operation);
+    } else {
+      operation.release();
     }
   }
 }
@@ -667,10 +556,10 @@ function computeAndExport(signal, rawSettings = formValues()) {
         magnificationFactor: settings.magnificationFactor,
       });
     } catch (error) {
-      clearRun();
+      ws.clearRun();
       updateCalibrationBadge();
       viewer.render();
-      progress.reset(input ? "Ready" : "Drag and drop files");
+      ws.progress.reset(input ? "Ready" : "Drag and drop files");
       throw error;
     }
 
@@ -737,23 +626,6 @@ function computeAndExport(signal, rawSettings = formValues()) {
       annotatedPngBytes,
     });
 
-    run = {
-      measurement,
-      landmarkReview,
-      calibration,
-      settings,
-      landmarks: snapshotLandmarks,
-      extraPoints: snapshotExtraPoints,
-      snapshot: exportSnapshot,
-      record,
-      files,
-    };
-
-    renderMeasurementReport($("report"), run, input.file.name);
-    results.render(run.files);
-    $("outputSection").open = true;
-    updateCalibrationBadge();
-
     const seg12 = measurement.calibrated
       ? `${measurement.segments.p1p2.mm.toFixed(2)} mm`
       : `${measurement.segments.p1p2.px.toFixed(1)} px`;
@@ -766,21 +638,27 @@ function computeAndExport(signal, rawSettings = formValues()) {
     const done = `${landmarkReview.statusPrefix}Measured · |P1-P2| ${seg12} · |P2-P3| ${seg23} · ∠P1-P2-P3 ${ang}`;
     const effectiveMag = Number(calibration.magnificationFactor ?? 1);
 
-    log.log(
-      `${done} · calibration=${calibration.kind}${measurement.calibrated ? ` (${calibration.pixelsPerMm.toFixed(3)} px/mm, mag ×${effectiveMag.toFixed(2)})` : ""}`,
-      "info",
-      "analysis",
-    );
-    for (const warn of measurement.warnings) {
-      log.log(warn, "warning", "analysis");
-    }
-    progress.end(done);
-    status(done);
-
-    return {
-      artifacts: Object.entries(run.files).map(([role, { file }]) => ({ role, file })),
-      provenance: run.record,
+    const nextRun = {
+      measurement,
+      landmarkReview,
+      calibration,
+      settings,
+      landmarks: snapshotLandmarks,
+      extraPoints: snapshotExtraPoints,
+      snapshot: exportSnapshot,
+      record,
+      files,
     };
+    const result = ws.publishRun(nextRun, {
+      files,
+      provenance: record,
+      renderReport: (el, data) => renderMeasurementReport(el, data, input.file.name),
+      statusMessage: done,
+      analysisLog: `${done} · calibration=${calibration.kind}${measurement.calibrated ? ` (${calibration.pixelsPerMm.toFixed(3)} px/mm, mag ×${effectiveMag.toFixed(2)})` : ""}`,
+      warnings: measurement.warnings,
+    });
+    updateCalibrationBadge();
+    return result;
   } finally {
     computing = false;
     updateControls();
@@ -788,46 +666,16 @@ function computeAndExport(signal, rawSettings = formValues()) {
 }
 
 // ---------------------------------------------------------------------------------------------
-// User events, examples, and automation
+// User events and automation
 
-function importFiles(files) {
-  exampleControl.cancel();
-  return loadFiles(files, undefined, { restoreOnError: true, replaceInFlight: true }).catch(reportError);
-}
-
-$("cancelButton").onclick = () => {
-  exampleControl.cancel();
-  loading?.abort();
-};
-
-$("imageInput").addEventListener("change", (event) => {
-  const files = Array.from(event.target.files);
-  event.target.value = "";
-  if (files.length) void importFiles(Promise.resolve(files));
-});
-
-const exampleControl = createExampleSelector({
-  examples,
-  onStatus: (message, error) => status(message, error, "technical"),
-  onLoad: async (example, { fetchFiles, assertCurrent, signal }) => {
-    await loadFiles(
-      async (loadSignal) => {
-        const files = await fetchFiles();
-        assertCurrent();
-        loadSignal.throwIfAborted();
-        return files;
-      },
-      signal,
-      {
-        message: `Loading ${example.label}…`,
-        restoreOnError: true,
-        syntheticHint: example.id === "synthetic-calibration-film",
-      },
-    );
-    assertCurrent();
+ws.bindFileInput(
+  "imageInput",
+  (files) => {
+    ws.exampleControl?.cancel?.();
+    return loadFiles(files, undefined, { restoreOnError: true, replaceInFlight: true });
   },
-});
-$("exampleControl").append(exampleControl);
+  { cancelExample: false },
+);
 
 for (const id of [
   "calibrationMode",
@@ -836,16 +684,13 @@ for (const id of [
   "manualPixelsPerMm",
   "magnificationFactor",
 ]) {
-  $(id).addEventListener("input", () => {
+  const onChange = () => {
     invalidateRun();
     updateCalibrationBadge();
     viewer.render();
-  });
-  $(id).addEventListener("change", () => {
-    invalidateRun();
-    updateCalibrationBadge();
-    viewer.render();
-  });
+  };
+  $(id).addEventListener("input", onChange);
+  $(id).addEventListener("change", onChange);
 }
 
 $("activePoint").addEventListener("change", () => {
@@ -867,7 +712,7 @@ $("addPointButton").addEventListener("click", () => {
   rebuildActivePointOptions(nextId);
   updateControls();
   viewer.render();
-  status(`Added ${nextId} at (${pos.x.toFixed(0)}, ${pos.y.toFixed(0)}) px`);
+  ws.status(`Added ${nextId} at (${pos.x.toFixed(0)}, ${pos.y.toFixed(0)}) px`);
 });
 
 $("resetPointsButton").addEventListener("click", () => {
@@ -891,38 +736,29 @@ $("resetPointsButton").addEventListener("click", () => {
   updateControls();
   updateCalibrationBadge();
   viewer.render();
-  status("Reset calibration and measurement points");
+  ws.status("Reset calibration and measurement points");
 });
 
 $("runButton").addEventListener("click", () => {
   try {
     computeAndExport(undefined, formValues());
   } catch (error) {
-    reportError(error);
+    ws.reportError(error);
   }
 });
 
-registerAppAutomation({
-  app: APP.id,
-  operations: {
-    measure: async ({ inputs, parameters = {}, signal }) => {
-      await loadFiles(Promise.resolve(inputs.image), signal);
-      const explicit = Object.fromEntries(
-        Object.entries(parameters).filter(([, value]) => value !== undefined),
-      );
-      const merged = readSettings({ ...formValues(), ...explicit });
-      applyFormSettings(merged);
-      return computeAndExport(signal, merged);
-    },
+ws.registerAutomation({
+  measure: async ({ inputs, parameters = {}, signal }) => {
+    await loadFiles(Promise.resolve(inputs.image), signal);
+    const explicit = Object.fromEntries(
+      Object.entries(parameters).filter(([, value]) => value !== undefined),
+    );
+    const merged = readSettings({ ...formValues(), ...explicit });
+    applyFormSettings(merged);
+    return computeAndExport(signal, merged);
   },
-});
-
-window.addEventListener("pagehide", () => {
-  exampleControl.destroy();
-  loading?.abort();
-  viewer.destroy();
 });
 
 updateControls();
 
-export default Object.freeze({ workspace, toolbar, log, info, results, viewer });
+export default ws.exports({ viewer });

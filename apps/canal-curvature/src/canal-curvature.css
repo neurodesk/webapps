@@ -1,5 +1,0 @@
-/* Interactive pointer and touch landmark editing on the radiograph canvas. */
-.canal-curvature-canvas {
-  cursor: crosshair;
-  touch-action: none;
-}

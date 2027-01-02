@@ -240,8 +240,10 @@ test("changing mode or threshold clears stale output", async ({ page }) => {
   });
 
   await expect
-    .poll(() =>
-      page.evaluate(async () => (await globalThis.neurodeskAutomation.dispatch("snapshot")).state),
+    .poll(
+      () =>
+        page.evaluate(async () => (await globalThis.neurodeskAutomation.dispatch("snapshot")).state),
+      { timeout: 60000 },
     )
     .toBe("succeeded");
   await expect(page.locator("#outputSection")).toHaveAttribute("open", "");

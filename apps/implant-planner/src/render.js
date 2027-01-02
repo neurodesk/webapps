@@ -1,9 +1,15 @@
-// Theme-aware Canvas 2D multiplanar renderer (Axial + Perpendicular Buccal-Lingual Cross-Section)
-// and frozen-snapshot PNG export renderer for Implant Site Planner.
+// Theme-aware Canvas 2D multiplanar renderer (Axial + Perpendicular Buccal-Lingual Cross-Section),
+// interactive viewer wrapper, and frozen-snapshot PNG export renderer for Implant Site Planner,
+// built on `@neurodesk/dental-core/mprViewer`.
 import {
+  createMprCanvasViewer,
+  drawMprBadge,
+  drawMprOrientationLabels,
+  drawMprScaleBar,
   drawSliceInPanel,
-  encodeRgbaToPng,
-  resolveThemeCanvasColors,
+  layoutMprPanels,
+  renderMprSnapshotPng,
+  worldToOrthoPanel,
 } from "@neurodesk/dental-core/mprViewer";
 import {
   add3,
@@ -14,6 +20,10 @@ import {
   voxelToWorld,
   worldToVoxel,
 } from "@neurodesk/dental-core/volume3d";
+
+function clamp(v, lo, hi) {
+  return Math.max(lo, Math.min(hi, v));
+}
 
 export function projectWorldToAxial(volumeMeta, ptMm) {
   const [fi, fj, fk] = worldToVoxel(volumeMeta.invAffine, ptMm[0], ptMm[1], ptMm[2]);
@@ -61,48 +71,6 @@ function statusStrokeColor(status, palette) {
   return palette.info;
 }
 
-function drawBadge(ctx, x, y, text, bgColor, fgColor) {
-  ctx.save();
-  ctx.font = "600 11px Inter, system-ui, sans-serif";
-  const padX = 5;
-  const metrics = ctx.measureText(text);
-  const w = metrics.width + padX * 2;
-  const h = 18;
-  ctx.fillStyle = bgColor;
-  ctx.globalAlpha = 0.88;
-  ctx.fillRect(x, y - h + 4, w, h);
-  ctx.globalAlpha = 1;
-  ctx.fillStyle = fgColor;
-  ctx.fillText(text, x + padX, y);
-  ctx.restore();
-}
-
-function drawScaleBar(ctx, panelRect, pxPerMm, palette) {
-  if (!Number.isFinite(pxPerMm) || pxPerMm <= 0) return;
-  const barMm = 10;
-  const barPx = barMm * pxPerMm;
-  if (barPx < 14 || barPx > panelRect.w * 0.5) return;
-  const x1 = panelRect.x + panelRect.w - 14;
-  const x0 = x1 - barPx;
-  const y = panelRect.y + panelRect.h - 14;
-  ctx.save();
-  ctx.strokeStyle = palette.fg;
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(x0, y);
-  ctx.lineTo(x1, y);
-  ctx.moveTo(x0, y - 4);
-  ctx.lineTo(x0, y + 4);
-  ctx.moveTo(x1, y - 4);
-  ctx.lineTo(x1, y + 4);
-  ctx.stroke();
-  ctx.fillStyle = palette.fg;
-  ctx.font = "600 10px Inter, system-ui, sans-serif";
-  ctx.textAlign = "center";
-  ctx.fillText(`${barMm} mm`, (x0 + x1) * 0.5, y - 6);
-  ctx.restore();
-}
-
 function drawAxialOverlays(ctx, panelRect, transform, state, palette) {
   const { volumeMeta, axialSlice, crestMm, hazardMm, frame, pose, clearance } = state;
   ctx.save();
@@ -112,22 +80,14 @@ function drawAxialOverlays(ctx, panelRect, transform, state, palette) {
 
   // Orientation letters derived from the RAS+ affine
   const orient = deriveOrthoOrientationLabels(volumeMeta.affine, "axial");
-  ctx.fillStyle = palette.muted;
-  ctx.font = "600 11px Inter, system-ui, sans-serif";
-  ctx.textAlign = "center";
-  ctx.fillText(orient.top, panelRect.x + panelRect.w * 0.5, panelRect.y + 34);
-  ctx.fillText(orient.bottom, panelRect.x + panelRect.w * 0.5, panelRect.y + panelRect.h - 8);
-  ctx.textAlign = "left";
-  ctx.fillText(orient.left, panelRect.x + 10, panelRect.y + panelRect.h * 0.5);
-  ctx.textAlign = "right";
-  ctx.fillText(orient.right, panelRect.x + panelRect.w - 10, panelRect.y + panelRect.h * 0.5);
+  drawMprOrientationLabels(ctx, panelRect, orient, palette, { topOffset: 34, bottomOffset: 10 });
 
   // Buccal-lingual cross-section cut plane line
   if (crestMm && frame) {
     const pLing = add3(crestMm, scale3(frame.buccalDir, -16));
     const pBucc = add3(crestMm, scale3(frame.buccalDir, 16));
-    const sLing = projectWorldToAxial(volumeMeta, pLing);
-    const sBucc = projectWorldToAxial(volumeMeta, pBucc);
+    const sLing = worldToOrthoPanel(volumeMeta, "axial", pLing);
+    const sBucc = worldToOrthoPanel(volumeMeta, "axial", pBucc);
     const [cx0, cy0] = transform.toCanvas(sLing.col, sLing.row);
     const [cx1, cy1] = transform.toCanvas(sBucc.col, sBucc.row);
 
@@ -149,7 +109,7 @@ function drawAxialOverlays(ctx, panelRect, transform, state, palette) {
 
   // Virtual implant axial footprint
   if (pose) {
-    const cProj = projectWorldToAxial(volumeMeta, pose.platformMm);
+    const cProj = worldToOrthoPanel(volumeMeta, "axial", pose.platformMm);
     const [ix, iy] = transform.toCanvas(cProj.col, cProj.row);
     const rx = (pose.coronalRadiusMm / volumeMeta.spacing[0]) * transform.scaleX;
     const ry = (pose.coronalRadiusMm / volumeMeta.spacing[1]) * transform.scaleY;
@@ -168,9 +128,8 @@ function drawAxialOverlays(ctx, panelRect, transform, state, palette) {
 
   // Crest entry marker
   if (crestMm) {
-    const p = projectWorldToAxial(volumeMeta, crestMm);
+    const p = worldToOrthoPanel(volumeMeta, "axial", crestMm, { axial: axialSlice.index });
     const [x, y] = transform.toCanvas(p.col, p.row);
-    const dzSlices = Math.abs(p.sliceIndex - axialSlice.index);
     ctx.strokeStyle = palette.accent;
     ctx.lineWidth = 2;
     ctx.beginPath();
@@ -180,13 +139,18 @@ function drawAxialOverlays(ctx, panelRect, transform, state, palette) {
     ctx.moveTo(x, y - 8);
     ctx.lineTo(x, y + 8);
     ctx.stroke();
-    const label = dzSlices > 1.5 ? `Crest (Δz ${(dzSlices * volumeMeta.spacing[2]).toFixed(1)}mm)` : "Crest";
-    drawBadge(ctx, x + 9, y - 4, label, palette.bg, palette.accent);
+    const label = p.deltaVox > 1.5 ? `Crest (Δz ${p.deltaMm.toFixed(1)}mm)` : "Crest";
+    drawMprBadge(ctx, label, x + 9, y - 9, palette, {
+      align: "left",
+      bgAlpha: 0.88,
+      fgColor: palette.accent,
+      padX: 5,
+    });
   }
 
   // Hazard landmark marker
   if (hazardMm) {
-    const p = projectWorldToAxial(volumeMeta, hazardMm);
+    const p = worldToOrthoPanel(volumeMeta, "axial", hazardMm);
     const [x, y] = transform.toCanvas(p.col, p.row);
     const col = clearance?.status === "violation" ? palette.danger : palette.warn;
     ctx.strokeStyle = col;
@@ -202,10 +166,15 @@ function drawAxialOverlays(ctx, panelRect, transform, state, palette) {
     ctx.fill();
     ctx.globalAlpha = 1;
     ctx.stroke();
-    drawBadge(ctx, x + 9, y + 14, "Canal Wall / Sinus", palette.bg, col);
+    drawMprBadge(ctx, "Canal Wall / Sinus", x + 9, y + 9, palette, {
+      align: "left",
+      bgAlpha: 0.88,
+      fgColor: col,
+      padX: 5,
+    });
   }
 
-  drawScaleBar(ctx, panelRect, transform.scaleX / volumeMeta.spacing[0], palette);
+  drawMprScaleBar(ctx, panelRect, transform.scaleX / volumeMeta.spacing[0], palette, { barMm: 10 });
   ctx.restore();
 }
 
@@ -217,15 +186,13 @@ function drawCrossSectionOverlays(ctx, panelRect, transform, state, palette) {
   ctx.clip();
 
   // Orientation letters: Left = Lingual/Palatal, Right = Buccal, Top = Superior, Bottom = Inferior
-  ctx.fillStyle = palette.muted;
-  ctx.font = "600 11px Inter, system-ui, sans-serif";
-  ctx.textAlign = "left";
-  ctx.fillText("Lingual", panelRect.x + 10, panelRect.y + panelRect.h * 0.5);
-  ctx.textAlign = "right";
-  ctx.fillText("Buccal", panelRect.x + panelRect.w - 10, panelRect.y + panelRect.h * 0.5);
-  ctx.textAlign = "center";
-  ctx.fillText("Sup", panelRect.x + panelRect.w * 0.5, panelRect.y + 34);
-  ctx.fillText("Inf", panelRect.x + panelRect.w * 0.5, panelRect.y + panelRect.h - 8);
+  drawMprOrientationLabels(
+    ctx,
+    panelRect,
+    { left: "Lingual", right: "Buccal", top: "Sup", bottom: "Inf" },
+    palette,
+    { topOffset: 34, bottomOffset: 10 },
+  );
 
   const toPt = (worldMm) => {
     const proj = projectWorldToCrossSection(crossSection, worldMm);
@@ -303,7 +270,12 @@ function drawCrossSectionOverlays(ctx, panelRect, transform, state, palette) {
     ctx.beginPath();
     ctx.arc(cx, cy, 4.5, 0, Math.PI * 2);
     ctx.stroke();
-    drawBadge(ctx, cx + 8, cy - 6, "Crest", palette.bg, palette.accent);
+    drawMprBadge(ctx, "Crest", cx + 8, cy - 11, palette, {
+      align: "left",
+      bgAlpha: 0.88,
+      fgColor: palette.accent,
+      padX: 5,
+    });
   }
 
   // Hazard landmark + exact 3D clearance segment
@@ -340,199 +312,222 @@ function drawCrossSectionOverlays(ctx, panelRect, transform, state, palette) {
     const clearanceLabel = clearance
       ? `${clearance.clearanceMm.toFixed(2)} mm (${clearance.statusLabel})`
       : "Superior Canal Wall / Sinus Floor";
-    drawBadge(ctx, hx + 9, hy + 14, clearanceLabel, palette.bg, col);
+    drawMprBadge(ctx, clearanceLabel, hx + 9, hy + 9, palette, {
+      align: "left",
+      bgAlpha: 0.88,
+      fgColor: col,
+      padX: 5,
+    });
   }
 
-  drawScaleBar(ctx, panelRect, transform.scaleX / crossSection.stepMm, palette);
+  drawMprScaleBar(ctx, panelRect, transform.scaleX / crossSection.stepMm, palette, { barMm: 10 });
   ctx.restore();
 }
 
+function worldPointFromHit(hit, state) {
+  if (!state?.volumeMeta || !hit?.inBounds || !hit.slice) return null;
+  const col = clamp(hit.col, 0, hit.slice.width - 1);
+  const row = clamp(hit.row, 0, hit.slice.height - 1);
+  if (hit.id === "axial") {
+    return axialSliceToWorld(state.volumeMeta, col, row, hit.slice.index);
+  }
+  if (hit.id === "cross-section") {
+    return crossSectionSliceToWorld(hit.slice, col, row);
+  }
+  return null;
+}
+
 /**
- * Render the interactive workspace canvas in 'plan' (dual), 'cross-section', or 'axial' mode.
- * Returns panel geometry + transforms for accurate pointer hit-testing.
+ * Interactive 2-panel CBCT implant planning canvas viewer (Axial + Buccal-Lingual Cross-Section),
+ * supporting single/dual view modes, crest/hazard placement, pan/zoom/pinch, and axial wheel scrolling.
  */
-export function renderWorkspaceCanvas(canvas, state) {
-  const ctx = canvas.getContext("2d");
-  if (!ctx) return { panels: [] };
-  const palette = resolveThemeCanvasColors(canvas);
-  const w = canvas.width;
-  const h = canvas.height;
+export function createImplantPlannerViewer(
+  canvas,
+  {
+    getState,
+    getClickMode,
+    isBusy,
+    onPickWorldMm,
+    onHoverWorldMm,
+    onHoverLeave,
+    onAxialSliceChange,
+  } = {},
+) {
+  let panDrag = null;
 
-  ctx.fillStyle = palette.bg;
-  ctx.fillRect(0, 0, w, h);
+  const viewer = createMprCanvasViewer(canvas, {
+    layout: "two-col",
+    wheelMode: "slice",
+    panButtons: "shift-or-aux",
+    perPanelPan: false,
+    zoomRange: [0.5, 6],
+    showCrosshairs: false,
+    syncSlicesOnPick: false,
+    minWidth: 320,
+    minHeight: 260,
+    isBusy,
+    getPanels: ({ viewMode, w, h }) => {
+      const state = getState?.();
+      if (!state?.axialSlice || !state?.volumeMeta) return [];
 
-  if (!state.axialSlice || !state.volumeMeta) {
-    return { panels: [] };
-  }
+      const axialWorldZ = voxelToWorld(state.volumeMeta.affine, 0, 0, state.axialSlice.index)[2];
+      const axialTitle = `Axial · Z = ${axialWorldZ.toFixed(1)} mm (slice ${state.axialSlice.index + 1}/${state.volumeMeta.dims[2]})`;
+      const xsTitle = state.crestMm
+        ? `Buccal–Lingual Cross-Section · FDI #${state.toothFdi}`
+        : "Buccal–Lingual Cross-Section (place crest on Axial)";
 
-  const gap = 8;
-  const viewMode = state.viewMode || "plan";
-  const panels = [];
-
-  const axialWorldZ = voxelToWorld(state.volumeMeta.affine, 0, 0, state.axialSlice.index)[2];
-  const axialTitle = `Axial · Z = ${axialWorldZ.toFixed(1)} mm (slice ${state.axialSlice.index + 1}/${state.volumeMeta.dims[2]})`;
-  const xsTitle = state.crestMm
-    ? `Buccal–Lingual Cross-Section · FDI #${state.toothFdi}`
-    : "Buccal–Lingual Cross-Section (place crest on Axial)";
-
-  if (viewMode === "axial") {
-    const rect = { x: 0, y: 0, w, h };
-    const tr = drawSliceInPanel(ctx, state.axialSlice, rect, {
-      windowWidth: state.windowWidth,
-      windowCenter: state.windowCenter,
-      zoom: state.zoom,
-      panX: state.panX,
-      panY: state.panY,
-      title: axialTitle,
-      colors: palette,
-    });
-    drawAxialOverlays(ctx, rect, tr, state, palette);
-    panels.push({ id: "axial", rect, transform: tr });
-  } else if (viewMode === "cross-section" && state.crossSection) {
-    const rect = { x: 0, y: 0, w, h };
-    const tr = drawSliceInPanel(ctx, state.crossSection, rect, {
-      windowWidth: state.windowWidth,
-      windowCenter: state.windowCenter,
-      zoom: state.zoom,
-      panX: state.panX,
-      panY: state.panY,
-      title: xsTitle,
-      colors: palette,
-    });
-    drawCrossSectionOverlays(ctx, rect, tr, state, palette);
-    panels.push({ id: "cross-section", rect, transform: tr });
-  } else {
-    const stacked = w < 540;
-    const leftRect = stacked
-      ? { x: 0, y: 0, w, h: Math.floor((h - gap) * 0.5) }
-      : { x: 0, y: 0, w: Math.floor((w - gap) * 0.5), h };
-    const rightRect = stacked
-      ? { x: 0, y: leftRect.h + gap, w, h: h - leftRect.h - gap }
-      : { x: leftRect.w + gap, y: 0, w: w - leftRect.w - gap, h };
-
-    const trAxial = drawSliceInPanel(ctx, state.axialSlice, leftRect, {
-      windowWidth: state.windowWidth,
-      windowCenter: state.windowCenter,
-      zoom: state.zoom,
-      panX: state.panX,
-      panY: state.panY,
-      title: axialTitle,
-      colors: palette,
-    });
-    drawAxialOverlays(ctx, leftRect, trAxial, state, palette);
-    panels.push({ id: "axial", rect: leftRect, transform: trAxial });
-
-    if (state.crossSection) {
-      const trXs = drawSliceInPanel(ctx, state.crossSection, rightRect, {
-        windowWidth: state.windowWidth,
-        windowCenter: state.windowCenter,
-        zoom: state.zoom,
-        panX: state.panX,
-        panY: state.panY,
-        title: xsTitle,
-        colors: palette,
+      const axialPanel = (rect) => ({
+        id: "axial",
+        plane: "axial",
+        slice: state.axialSlice,
+        sliceIndex: state.axialSlice.index,
+        rect,
+        showCrosshair: false,
+        title: axialTitle,
+        drawOverlay: (ctx, panel) => drawAxialOverlays(ctx, panel.rect, panel.transform, state, panel.palette),
       });
-      drawCrossSectionOverlays(ctx, rightRect, trXs, state, palette);
-      panels.push({ id: "cross-section", rect: rightRect, transform: trXs });
-    } else {
-      ctx.save();
-      ctx.fillStyle = palette.bg;
-      ctx.fillRect(rightRect.x, rightRect.y, rightRect.w, rightRect.h);
-      ctx.strokeStyle = palette.border;
-      ctx.strokeRect(rightRect.x + 0.5, rightRect.y + 0.5, rightRect.w - 1, rightRect.h - 1);
-      ctx.fillStyle = palette.muted;
-      ctx.font = "500 13px Inter, system-ui, sans-serif";
-      ctx.textAlign = "center";
-      ctx.fillText(
-        "Click Axial slice to place Crest Entry point",
-        rightRect.x + rightRect.w * 0.5,
-        rightRect.y + rightRect.h * 0.5,
-      );
-      ctx.restore();
-    }
-  }
 
-  return { panels };
+      const xsPanel = (rect) =>
+        state.crossSection
+          ? {
+              id: "cross-section",
+              slice: state.crossSection,
+              rect,
+              title: xsTitle,
+              drawOverlay: (ctx, panel) =>
+                drawCrossSectionOverlays(ctx, panel.rect, panel.transform, state, panel.palette),
+            }
+          : {
+              id: "cross-section",
+              rect,
+              placeholder: {
+                title: xsTitle,
+                subtitle: "Click Axial slice to place Crest Entry point",
+              },
+            };
+
+      if (viewMode === "axial") {
+        return [axialPanel({ x: 0, y: 0, w, h })];
+      }
+      if (viewMode === "cross-section" && state.crossSection) {
+        return [xsPanel({ x: 0, y: 0, w, h })];
+      }
+      const rects = layoutMprPanels(w, h, "two-col");
+      return [axialPanel(rects.left), xsPanel(rects.right)];
+    },
+    onPointerDown: (hit, api, event) => {
+      if (event.button !== 0 || getClickMode?.() !== "pan") return false;
+      const [origX, origY] = api.getPan();
+      panDrag = { startX: hit.cx, startY: hit.cy, origX, origY };
+      return true;
+    },
+    onPointerMove: (cx, cy, _event, api) => {
+      if (!panDrag) return;
+      api.setPan(
+        panDrag.origX + (cx - panDrag.startX),
+        panDrag.origY + (cy - panDrag.startY),
+      );
+    },
+    onPointerUp: () => {
+      panDrag = null;
+    },
+    onPick: (hit) => {
+      if (getClickMode?.() === "pan") return;
+      const worldMm = worldPointFromHit(hit, getState?.());
+      if (worldMm) onPickWorldMm?.({ panelId: hit.id, worldMm });
+    },
+    onHover: (hit) => {
+      const worldMm = worldPointFromHit(hit, getState?.());
+      if (worldMm) onHoverWorldMm?.({ panelId: hit.id, worldMm });
+    },
+    onSliceChange: (nextSlices) => {
+      onAxialSliceChange?.(nextSlices.axial);
+    },
+  });
+
+  const handlePointerLeave = () => {
+    panDrag = null;
+    onHoverLeave?.();
+  };
+  canvas.addEventListener("pointerleave", handlePointerLeave);
+
+  return {
+    ...viewer,
+    destroy() {
+      canvas.removeEventListener("pointerleave", handlePointerLeave);
+      viewer.destroy();
+    },
+  };
 }
 
 /**
  * Render a frozen implant plan snapshot onto a dedicated offscreen canvas and encode as PNG bytes.
  * Never reads live mutable application state.
  */
-export function renderSnapshotPngBytes(planSnapshot, {
-  windowWidth = 2200,
-  windowCenter = 400,
-  colors = null,
-} = {}) {
-  const width = 1024;
-  const height = 560;
-  const headerH = 44;
-  const gap = 8;
+export function renderSnapshotPngBytes(
+  planSnapshot,
+  { windowWidth = 2200, windowCenter = 400, colors = null } = {},
+) {
+  return renderMprSnapshotPng(1024, 560, (ctx, { width, height, palette: themePalette }) => {
+    const palette = colors || themePalette;
+    const headerH = 44;
 
-  const canvas =
-    typeof document !== "undefined"
-      ? Object.assign(document.createElement("canvas"), { width, height })
-      : new OffscreenCanvas(width, height);
-  const ctx = canvas.getContext("2d");
-  const palette = colors || resolveThemeCanvasColors(typeof document !== "undefined" ? document.documentElement : null);
+    if (colors) {
+      ctx.fillStyle = palette.bg;
+      ctx.fillRect(0, 0, width, height);
+    }
 
-  ctx.fillStyle = palette.bg;
-  ctx.fillRect(0, 0, width, height);
+    // Header strip with frozen summary metrics
+    const { summary } = planSnapshot;
+    const clrText =
+      summary.clearanceMm !== null
+        ? `3D Wall Clearance ${summary.clearanceMm.toFixed(2)} mm (${summary.clearanceLabel || summary.clearanceStatus})`
+        : "Wall point not marked";
+    const headerLine = `Implant Plan · FDI #${summary.toothFdi} (${summary.diameterMm.toFixed(1)}×${summary.lengthMm.toFixed(1)} mm) · Ridge W(1/3/5mm): ${summary.width1Mm.toFixed(1)}/${summary.width3Mm.toFixed(1)}/${summary.width5Mm.toFixed(1)} mm · ${clrText}`;
 
-  // Header strip with frozen summary metrics
-  const { summary } = planSnapshot;
-  const clrText =
-    summary.clearanceMm !== null
-      ? `3D Wall Clearance ${summary.clearanceMm.toFixed(2)} mm (${summary.clearanceLabel || summary.clearanceStatus})`
-      : "Wall point not marked";
-  const headerLine = `Implant Plan · FDI #${summary.toothFdi} (${summary.diameterMm.toFixed(1)}×${summary.lengthMm.toFixed(1)} mm) · Ridge W(1/3/5mm): ${summary.width1Mm.toFixed(1)}/${summary.width3Mm.toFixed(1)}/${summary.width5Mm.toFixed(1)} mm · ${clrText}`;
+    ctx.fillStyle = palette.fg;
+    ctx.font = "600 13px Inter, system-ui, sans-serif";
+    ctx.fillText(headerLine, 12, 20);
+    ctx.fillStyle = palette.muted;
+    ctx.font = "400 11px Inter, system-ui, sans-serif";
+    ctx.fillText(
+      "Geometric CBCT distance to marked wall point only (scanner ±Z vertical, RAS mm STL); relative CBCT grey values; not a surgical guide.",
+      12,
+      36,
+    );
 
-  ctx.fillStyle = palette.fg;
-  ctx.font = "600 13px Inter, system-ui, sans-serif";
-  ctx.fillText(headerLine, 12, 20);
-  ctx.fillStyle = palette.muted;
-  ctx.font = "400 11px Inter, system-ui, sans-serif";
-  ctx.fillText(
-    "Geometric CBCT distance to marked wall point only (scanner ±Z vertical, RAS mm STL); relative CBCT grey values; not a surgical guide.",
-    12,
-    36,
-  );
+    const panels = layoutMprPanels(width, height - headerH, "two-col");
+    const leftRect = { ...panels.left, y: panels.left.y + headerH };
+    const rightRect = { ...panels.right, y: panels.right.y + headerH };
 
-  const panelW = Math.floor((width - gap) * 0.5);
-  const panelH = height - headerH;
-  const leftRect = { x: 0, y: headerH, w: panelW, h: panelH };
-  const rightRect = { x: panelW + gap, y: headerH, w: width - panelW - gap, h: panelH };
+    const axialZ = voxelToWorld(planSnapshot.volumeMeta.affine, 0, 0, planSnapshot.slices.axial.index)[2];
+    const state = {
+      volumeMeta: planSnapshot.volumeMeta,
+      axialSlice: planSnapshot.slices.axial,
+      crossSection: planSnapshot.slices.crossSection,
+      crestMm: planSnapshot.pose.crestMm,
+      hazardMm: planSnapshot.clearance?.hazardMm ?? null,
+      frame: planSnapshot.frame,
+      pose: planSnapshot.pose,
+      ridge: planSnapshot.ridge,
+      clearance: planSnapshot.clearance,
+      toothFdi: planSnapshot.tooth.fdi,
+    };
 
-  const axialZ = voxelToWorld(planSnapshot.volumeMeta.affine, 0, 0, planSnapshot.slices.axial.index)[2];
-  const state = {
-    volumeMeta: planSnapshot.volumeMeta,
-    axialSlice: planSnapshot.slices.axial,
-    crossSection: planSnapshot.slices.crossSection,
-    crestMm: planSnapshot.pose.crestMm,
-    hazardMm: planSnapshot.clearance?.hazardMm ?? null,
-    frame: planSnapshot.frame,
-    pose: planSnapshot.pose,
-    ridge: planSnapshot.ridge,
-    clearance: planSnapshot.clearance,
-    toothFdi: planSnapshot.tooth.fdi,
-  };
+    const trAxial = drawSliceInPanel(ctx, state.axialSlice, leftRect, {
+      windowWidth,
+      windowCenter,
+      title: `Axial · Z = ${axialZ.toFixed(1)} mm`,
+      colors: palette,
+    });
+    drawAxialOverlays(ctx, leftRect, trAxial, state, palette);
 
-  const trAxial = drawSliceInPanel(ctx, state.axialSlice, leftRect, {
-    windowWidth,
-    windowCenter,
-    title: `Axial · Z = ${axialZ.toFixed(1)} mm`,
-    colors: palette,
+    const trXs = drawSliceInPanel(ctx, state.crossSection, rightRect, {
+      windowWidth,
+      windowCenter,
+      title: `Buccal–Lingual Cross-Section · FDI #${planSnapshot.tooth.fdi}`,
+      colors: palette,
+    });
+    drawCrossSectionOverlays(ctx, rightRect, trXs, state, palette);
   });
-  drawAxialOverlays(ctx, leftRect, trAxial, state, palette);
-
-  const trXs = drawSliceInPanel(ctx, state.crossSection, rightRect, {
-    windowWidth,
-    windowCenter,
-    title: `Buccal–Lingual Cross-Section · FDI #${planSnapshot.tooth.fdi}`,
-    colors: palette,
-  });
-  drawCrossSectionOverlays(ctx, rightRect, trXs, state, palette);
-
-  const img = ctx.getImageData(0, 0, width, height);
-  return encodeRgbaToPng(img.data, width, height);
 }

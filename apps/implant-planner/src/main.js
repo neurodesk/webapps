@@ -1,29 +1,28 @@
 // Implant Site Planner: virtual dental implant placement, alveolar ridge dimensions,
 // 3D canal/sinus clearance, relative CBCT grey-value summary, and STL export in CBCT.
 import "@neurodesk/webapp-components/styles/imaging-workspace.css";
-import "./implant-planner.css";
-import { mountImagingWorkspace } from "@neurodesk/webapp-components/core/mount-imaging-workspace";
-import {
-  createResultList,
-  createInfoDialog,
-  createConsole,
-  createExampleSelector,
-  bindInfoTooltips,
-  ProgressManager,
-} from "@neurodesk/webapp-components/ui";
+import "@neurodesk/dental-core/styles/dental-workspace.css";
+import { createConsole, createInfoDialog } from "@neurodesk/webapp-components/ui";
 import { createViewerToolbar } from "@neurodesk/webapp-components/elements/viewer-toolbar-base";
-import { downloadFile } from "@neurodesk/webapp-components/file-io/download";
-import { imageFiles, registerAppAutomation } from "@neurodesk/webapp-components/automation";
+import { imageFiles } from "@neurodesk/webapp-components/automation";
 import { readImageFiles, runDcm2niix } from "@neurodesk/runtime-support/dcm2niix-client";
 import { describeTooth } from "@neurodesk/dental-core/notation";
 import {
-  assertNiftiFileSize,
   assertTotalInputSize,
   extractOrthoSlice,
   sampleVolumeWorld,
   voxelToWorld,
   worldToVoxel,
 } from "@neurodesk/dental-core/volume3d";
+import {
+  blockCanvasInteractionWhileBusy,
+  populateSelect,
+} from "@neurodesk/dental-core/landmarks";
+import {
+  loadCbctVolume,
+  mountDentalWorkspace,
+  runInWorker,
+} from "@neurodesk/dental-core/workspace";
 import workerUrl from "./worker.js?worker&url";
 import {
   APP,
@@ -45,81 +44,14 @@ import {
   extractPlanningSlices,
 } from "./core/implantPlanner.js";
 import {
-  axialSliceToWorld,
-  crossSectionSliceToWorld,
+  createImplantPlannerViewer,
   renderSnapshotPngBytes,
-  renderWorkspaceCanvas,
 } from "./render.js";
 import { renderImplantReport } from "./display.js";
 import { buildOutputFiles } from "./outputs.js";
 import examples from "../examples.json";
 
-const $ = (id) => document.getElementById(id);
-
-const ADVANCED_FIELDS = new Set([
-  "taperRatio",
-  "subcrestalDepthMm",
-  "buccolingualTiltDeg",
-  "mesiodistalTiltDeg",
-  "boneThreshold",
-  "hazardRadiusMm",
-]);
-
-const workspace = mountImagingWorkspace({
-  controls: "#controls",
-  viewer: "#viewer",
-  status: "#status",
-  title: APP.title,
-  subtitle: "CBCT virtual implant planning & 3D clearance",
-  controlsContract: { about: "#aboutBtn", privacy: "#privacyBtn" },
-});
-
-const toolbar = createViewerToolbar({
-  views: [
-    { id: "plan", label: "Plan", active: true },
-    { id: "cross-section", label: "Cross-Section" },
-    { id: "axial", label: "Axial" },
-    { id: "report", label: "Report" },
-  ],
-  viewsLabel: "CBCT planning view",
-  contrast: false,
-  window: false,
-  overlay: false,
-  colormap: false,
-  download: false,
-  screenshot: false,
-});
-$("viewer").prepend(toolbar);
-
-const log = createConsole({
-  id: "technicalLog",
-  resizable: true,
-  channels: [
-    { id: "analysis", label: "Analysis" },
-    { id: "technical", label: "Technical" },
-  ],
-});
-$("viewer").append(log);
-
-const progress = new ProgressManager();
-bindInfoTooltips(document);
-
-const info = createInfoDialog();
-$("aboutBtn").onclick = () => info.open(`About ${APP.title}`, $("aboutContent"));
-$("privacyBtn").onclick = () => info.open("Privacy", $("privacyContent"));
-
-// Populate FDI tooth selector using @neurodesk/dental-core/notation.
-const toothSelect = $("toothFdi");
-for (const optDef of PERMANENT_FDI_OPTIONS) {
-  const opt = document.createElement("option");
-  opt.value = optDef.fdi;
-  opt.textContent = optDef.label;
-  toothSelect.append(opt);
-}
-toothSelect.value = DEFAULTS.toothFdi;
-
-// Application state
-let input = null; // { file, sourceFiles, rawBytes, sha256, isReferencePhantom, volume }
+let input = null; // { file, sourceFiles, rawBytes, sha256, isReferencePhantom, isClinicalExample, examplePreset, volume }
 let crestMm = null;
 let hazardMm = null;
 let crestIsExamplePreset = false;
@@ -130,46 +62,94 @@ let previewFrame = null;
 let previewPose = null;
 let previewAxialSlice = null;
 let previewCrossSection = null;
-let renderedPanels = [];
-
-let zoom = 1;
-let panX = 0;
-let panY = 0;
-let activeView = "plan";
-let run = null;
-let loading = null;
-let running = null;
 let loadSeq = 0;
-let workerMessageId = 0;
+let runningDone = Promise.resolve();
 
-function status(message, error = false, channel = "analysis") {
-  $("statusText").textContent = message;
-  $("statusText").classList.toggle("error", error);
-  log.log(message, error ? "error" : "info", channel);
+function makeSupersededError(message = "Superseded by a newer load.") {
+  return Object.assign(new DOMException(message, "AbortError"), { superseded: true });
 }
 
-function reportError(error) {
-  if (error instanceof SettingsError) {
-    if (ADVANCED_FIELDS.has(error.field)) $("advancedSettings").open = true;
-    $(error.field)?.focus();
-  }
-  status(
-    error.name === "AbortError" ? "Cancelled" : error.message,
-    error.name !== "AbortError",
-  );
-}
-
-function syncCommittedFiles(cancelPending = false) {
-  $("imageInput").dispatchEvent(
-    new CustomEvent("nd-files", {
-      bubbles: true,
-      detail: {
-        files: input ? input.sourceFiles : [],
-        ...(cancelPending ? { cancelPending: true } : {}),
+const ws = mountDentalWorkspace({
+  app: APP,
+  subtitle: "CBCT virtual implant planning & 3D clearance",
+  toolbar: createViewerToolbar({
+    views: [
+      { id: "plan", label: "Plan", active: true },
+      { id: "cross-section", label: "Cross-Section" },
+      { id: "axial", label: "Axial" },
+      { id: "report", label: "Report" },
+    ],
+    viewsLabel: "CBCT planning view",
+    contrast: false,
+    window: false,
+    overlay: false,
+    colormap: false,
+    download: false,
+    screenshot: false,
+  }),
+  log: createConsole({
+    id: "technicalLog",
+    resizable: true,
+    channels: [
+      { id: "analysis", label: "Analysis" },
+      { id: "technical", label: "Technical" },
+    ],
+  }),
+  info: createInfoDialog(),
+  canvasId: "canvas",
+  defaultView: "plan",
+  channels: true,
+  SettingsError,
+  advancedFields: [
+    "taperRatio",
+    "subcrestalDepthMm",
+    "buccolingualTiltDeg",
+    "mesiodistalTiltDeg",
+    "boneThreshold",
+    "hazardRadiusMm",
+  ],
+  reportEmptyMessage: "Evaluate the implant plan to view the report",
+  resultViewForStage: (stage) => (stage === "annotated" ? "plan" : "report"),
+  canSwitchView: (viewId) => {
+    if (viewId === "cross-section" && input && !crestMm) {
+      ws.status("Place the alveolar crest entry point on the Axial view first");
+      return false;
+    }
+    return true;
+  },
+  examples,
+  onLoadExample: async (example, { fetchFiles, assertCurrent, signal }) => {
+    await loadFiles(
+      async (loadSignal) => {
+        const files = await fetchFiles();
+        assertCurrent();
+        loadSignal.throwIfAborted();
+        return files;
       },
-    }),
-  );
-}
+      signal,
+      {
+        message: `Loading ${example.label}…`,
+        restoreOnError: true,
+      },
+    );
+    assertCurrent();
+  },
+  onViewChange: (viewId, { showReport }) => {
+    if (!showReport) {
+      viewer?.setViewMode(viewId);
+    }
+  },
+  onBusyChange: () => updateControls(),
+});
+
+const { $ } = ws;
+
+// Populate FDI tooth selector using @neurodesk/dental-core/notation.
+populateSelect($("toothFdi"), PERMANENT_FDI_OPTIONS, {
+  getValue: (opt) => opt.fdi,
+  getLabel: (opt) => opt.label,
+  selectedValue: DEFAULTS.toothFdi,
+});
 
 function getWindowLevel() {
   const ww = Number($("windowWidth").value);
@@ -211,10 +191,13 @@ function applyToothLandmarkPolicy(toothFdi) {
 }
 
 function matchExamplePreset(name, sha256) {
-  return examples.find(
-    (item) => Boolean(item.automation?.parameters)
-      && item.files?.some((f) => f.name === name && f.sha256 === sha256),
-  ) ?? null;
+  return (
+    examples.find(
+      (item) =>
+        Boolean(item.automation?.parameters) &&
+        item.files?.some((f) => f.name === name && f.sha256 === sha256),
+    ) ?? null
+  );
 }
 
 function applyFormSettings(settings, { markAsExamplePreset = false } = {}) {
@@ -244,23 +227,6 @@ function applyFormSettings(settings, { markAsExamplePreset = false } = {}) {
   if (settings.hazardOverrideMm) {
     hazardMm = [...settings.hazardOverrideMm];
     hazardIsExamplePreset = markAsExamplePreset;
-  }
-}
-
-// ---------------------------------------------------------------------------------------------
-// Preview geometry & Canvas rendering
-
-const canvas = $("canvas");
-const canvasWrapper = canvas.parentElement;
-
-function resizeCanvasToWrapper() {
-  if (!canvasWrapper) return;
-  const rect = canvasWrapper.getBoundingClientRect();
-  const w = Math.max(320, Math.floor(rect.width));
-  const h = Math.max(260, Math.floor(rect.height));
-  if (canvas.width !== w || canvas.height !== h) {
-    canvas.width = w;
-    canvas.height = h;
   }
 }
 
@@ -341,228 +307,84 @@ function rebuildPreviewGeometry() {
   updateLocationSummary();
 }
 
-function renderViewer() {
-  if (activeView === "report") return;
-  resizeCanvasToWrapper();
-  if (!input) {
-    const ctx = canvas.getContext("2d");
-    if (ctx) ctx.clearRect(0, 0, canvas.width, canvas.height);
-    renderedPanels = [];
-    return;
-  }
-  const { windowWidth, windowCenter } = getWindowLevel();
-  const state = {
-    volumeMeta: input.volume,
-    axialSlice: previewAxialSlice,
-    crossSection: run ? run.plan.slices.crossSection : previewCrossSection,
-    crestMm,
-    hazardMm,
-    frame: run ? run.plan.frame : previewFrame,
-    pose: run ? run.plan.pose : previewPose,
-    ridge: run ? run.plan.ridge : null,
-    clearance: run ? run.plan.clearance : null,
-    toothFdi: $("toothFdi").value || DEFAULTS.toothFdi,
-    windowWidth,
-    windowCenter,
-    zoom,
-    panX,
-    panY,
-    viewMode: activeView,
-  };
-  const rendered = renderWorkspaceCanvas(canvas, state);
-  renderedPanels = rendered.panels;
-}
-
-function setView(viewId) {
-  activeView = viewId;
-  toolbar.setActive(viewId);
-  const showReport = viewId === "report" && Boolean(run);
-  $("report").hidden = !showReport;
-  canvas.hidden = showReport;
-  if (!showReport) renderViewer();
-}
-
-toolbar.addEventListener("nd-view-change", ({ detail }) => {
-  if (detail.value === "report" && !run) {
-    status("Evaluate the implant plan to view the report");
-    toolbar.setActive(activeView);
-    return;
-  }
-  if (detail.value === "cross-section" && input && !crestMm) {
-    status("Place the alveolar crest entry point on the Axial view first");
-    toolbar.setActive(activeView);
-    return;
-  }
-  setView(detail.value);
-});
-
 // ---------------------------------------------------------------------------------------------
-// Interactive canvas pointer handling (click landmark placement, pan, wheel zoom)
+// Interactive Canvas 2D multiplanar viewer
 
-let draggingPan = false;
-let dragStartX = 0;
-let dragStartY = 0;
-let dragOrigPanX = 0;
-let dragOrigPanY = 0;
+const canvas = $("canvas");
+ws.onDestroy(blockCanvasInteractionWhileBusy(canvas, ws.isBusy));
 
-function canvasCoordsFromEvent(event) {
-  const rect = canvas.getBoundingClientRect();
-  return [
-    ((event.clientX - rect.left) / Math.max(1, rect.width)) * canvas.width,
-    ((event.clientY - rect.top) / Math.max(1, rect.height)) * canvas.height,
-  ];
-}
-
-function hitTestPanel(cx, cy) {
-  for (const panel of renderedPanels) {
-    const r = panel.rect;
-    if (cx >= r.x && cx <= r.x + r.w && cy >= r.y && cy <= r.y + r.h) {
-      return panel;
+const viewer = createImplantPlannerViewer(canvas, {
+  isBusy: ws.isBusy,
+  getClickMode: () => $("clickMode").value,
+  getState: () => {
+    if (!input) return null;
+    const currentRun = ws.getRun();
+    return {
+      volumeMeta: input.volume,
+      axialSlice: previewAxialSlice,
+      crossSection: currentRun ? currentRun.plan.slices.crossSection : previewCrossSection,
+      crestMm,
+      hazardMm,
+      frame: currentRun ? currentRun.plan.frame : previewFrame,
+      pose: currentRun ? currentRun.plan.pose : previewPose,
+      ridge: currentRun ? currentRun.plan.ridge : null,
+      clearance: currentRun ? currentRun.plan.clearance : null,
+      toothFdi: $("toothFdi").value || DEFAULTS.toothFdi,
+    };
+  },
+  onPickWorldMm: ({ worldMm }) => {
+    if (ws.isBusy() || !input) return;
+    const mode = $("clickMode").value;
+    if (mode === "crest") {
+      crestMm = worldMm;
+      crestIsExamplePreset = false;
+      const vox = worldToVoxel(input.volume.invAffine, crestMm[0], crestMm[1], crestMm[2]);
+      axialSliceIndex = Math.max(0, Math.min(input.volume.dims[2] - 1, Math.round(vox[2])));
+      ws.clearStaleRun();
+      rebuildPreviewGeometry();
+      viewer.setSlice("axial", axialSliceIndex);
+      updateControls();
+      ws.status(
+        `Crest entry placed at (${crestMm[0].toFixed(1)}, ${crestMm[1].toFixed(1)}, ${crestMm[2].toFixed(1)}) mm`,
+        false,
+        "analysis",
+      );
+    } else if (mode === "hazard") {
+      hazardMm = worldMm;
+      hazardIsExamplePreset = false;
+      ws.clearStaleRun();
+      updateLocationSummary();
+      viewer.render();
+      updateControls();
+      ws.status(
+        `Superior canal wall / sinus floor placed at (${hazardMm[0].toFixed(1)}, ${hazardMm[1].toFixed(1)}, ${hazardMm[2].toFixed(1)}) mm`,
+        false,
+        "analysis",
+      );
     }
-  }
-  return null;
-}
-
-function worldPointFromPanelClick(panel, cx, cy) {
-  if (!input || !panel) return null;
-  const [col, row] = panel.transform.toSlice(cx, cy);
-  if (panel.id === "axial") {
-    const slice = previewAxialSlice;
-    if (!slice || col < 0 || row < 0 || col > slice.width - 1 || row > slice.height - 1) return null;
-    return axialSliceToWorld(input.volume, col, row, slice.index);
-  }
-  if (panel.id === "cross-section") {
-    const xs = run ? run.plan.slices.crossSection : previewCrossSection;
-    if (!xs || col < 0 || row < 0 || col > xs.width - 1 || row > xs.height - 1) return null;
-    return crossSectionSliceToWorld(xs, col, row);
-  }
-  return null;
-}
-
-canvas.addEventListener("pointerdown", (event) => {
-  if (loading || running || !input) return;
-  const [cx, cy] = canvasCoordsFromEvent(event);
-  const mode = $("clickMode").value;
-  if (mode === "pan" || event.button === 1 || event.shiftKey) {
-    draggingPan = true;
-    dragStartX = cx;
-    dragStartY = cy;
-    dragOrigPanX = panX;
-    dragOrigPanY = panY;
-    canvas.setPointerCapture?.(event.pointerId);
-    return;
-  }
-  const panel = hitTestPanel(cx, cy);
-  const worldPt = worldPointFromPanelClick(panel, cx, cy);
-  if (!worldPt) return;
-
-  if (mode === "crest") {
-    crestMm = worldPt;
-    crestIsExamplePreset = false;
-    const vox = worldToVoxel(input.volume.invAffine, crestMm[0], crestMm[1], crestMm[2]);
-    axialSliceIndex = Math.max(0, Math.min(input.volume.dims[2] - 1, Math.round(vox[2])));
-    clearStaleRun();
-    rebuildPreviewGeometry();
-    renderViewer();
-    updateControls();
-    status(
-      `Crest entry placed at (${crestMm[0].toFixed(1)}, ${crestMm[1].toFixed(1)}, ${crestMm[2].toFixed(1)}) mm`,
-      false,
-      "analysis",
-    );
-  } else if (mode === "hazard") {
-    hazardMm = worldPt;
-    hazardIsExamplePreset = false;
-    clearStaleRun();
-    updateLocationSummary();
-    renderViewer();
-    updateControls();
-    status(
-      `Superior canal wall / sinus floor placed at (${hazardMm[0].toFixed(1)}, ${hazardMm[1].toFixed(1)}, ${hazardMm[2].toFixed(1)}) mm`,
-      false,
-      "analysis",
-    );
-  }
-});
-
-canvas.addEventListener("pointermove", (event) => {
-  if (!input) return;
-  const [cx, cy] = canvasCoordsFromEvent(event);
-  if (draggingPan) {
-    panX = dragOrigPanX + (cx - dragStartX);
-    panY = dragOrigPanY + (cy - dragStartY);
-    renderViewer();
-    return;
-  }
-  const panel = hitTestPanel(cx, cy);
-  const worldPt = worldPointFromPanelClick(panel, cx, cy);
-  if (worldPt) {
-    const val = sampleVolumeWorld(input.volume, worldPt[0], worldPt[1], worldPt[2], Number.NaN);
+  },
+  onHoverWorldMm: ({ worldMm }) => {
+    if (!input) return;
+    const val = sampleVolumeWorld(input.volume, worldMm[0], worldMm[1], worldMm[2], Number.NaN);
     const valStr = Number.isFinite(val) ? ` · GV ${val.toFixed(0)}` : "";
-    $("location").textContent = `(${worldPt[0].toFixed(1)}, ${worldPt[1].toFixed(1)}, ${worldPt[2].toFixed(1)}) mm${valStr}`;
-  }
-});
-
-canvas.addEventListener("pointerup", (event) => {
-  if (draggingPan) {
-    draggingPan = false;
-    canvas.releasePointerCapture?.(event.pointerId);
-  }
-});
-
-canvas.addEventListener("pointerleave", () => {
-  draggingPan = false;
-  updateLocationSummary();
-});
-
-canvas.addEventListener(
-  "wheel",
-  (event) => {
-    if (loading || running || !input) return;
-    event.preventDefault();
-    const [cx, cy] = canvasCoordsFromEvent(event);
-    const panel = hitTestPanel(cx, cy);
-    if (event.ctrlKey || event.metaKey || panel?.id === "cross-section") {
-      const factor = event.deltaY < 0 ? 1.15 : 1 / 1.15;
-      zoom = Math.max(0.5, Math.min(6, zoom * factor));
-      renderViewer();
-    } else {
-      const step = event.deltaY < 0 ? 1 : -1;
-      axialSliceIndex = Math.max(0, Math.min(input.volume.dims[2] - 1, axialSliceIndex + step));
-      previewAxialSlice = extractOrthoSlice(input.volume, "axial", axialSliceIndex);
-      updateAxialSliceControl();
-      renderViewer();
-    }
+    $("location").textContent = `(${worldMm[0].toFixed(1)}, ${worldMm[1].toFixed(1)}, ${worldMm[2].toFixed(1)}) mm${valStr}`;
   },
-  { passive: false },
-);
-
-const resizeObserver = new ResizeObserver(() => renderViewer());
-if (canvasWrapper) resizeObserver.observe(canvasWrapper);
-
-const themeObserver = new MutationObserver(() => renderViewer());
-themeObserver.observe(document.documentElement, {
-  attributes: true,
-  attributeFilter: ["data-neurodesk-theme", "data-theme"],
+  onHoverLeave: () => updateLocationSummary(),
+  onAxialSliceChange: (nextIndex) => {
+    if (!input) return;
+    axialSliceIndex = Math.max(0, Math.min(input.volume.dims[2] - 1, nextIndex));
+    previewAxialSlice = extractOrthoSlice(input.volume, "axial", axialSliceIndex);
+    updateAxialSliceControl();
+  },
 });
+ws.onDestroy(() => viewer.destroy());
 
 // ---------------------------------------------------------------------------------------------
-// Controls, results, and operations
-
-const results = createResultList({
-  element: $("resultList"),
-  onView: (stage) => {
-    if (!run) return;
-    if (stage === "annotated") setView("plan");
-    else setView("report");
-  },
-  onDownload: (_stage, result) => downloadFile(result.file),
-});
+// Controls and landmark presets
 
 function updateControls() {
-  const busy = Boolean(loading || running);
+  const busy = ws.isBusy();
   const hasInput = Boolean(input);
-  results.inert = busy;
   for (const id of [
     "imageInput",
     "toothFdi",
@@ -587,78 +409,16 @@ function updateControls() {
   $("zoomInBtn").disabled = busy || !hasInput;
   $("zoomOutBtn").disabled = busy || !hasInput;
   $("resetViewBtn").disabled = busy || !hasInput;
-  exampleControl?.setDisabled(busy);
   $("runButton").disabled = busy || !hasInput || !crestMm;
 }
 
-function clearRun({ resetView = true } = {}) {
-  run = null;
-  results.render();
-  $("outputSection").open = false;
-  $("report").replaceChildren();
-  setView(resetView || activeView === "report" ? "plan" : activeView);
-}
-
-function clearStaleRun() {
-  if (!run) return;
-  clearRun({ resetView: false });
-}
-
-function beginOperation(message, signal) {
-  if (loading || running) {
-    throw new Error("Wait for the current operation to finish, or cancel it.");
-  }
-  signal?.throwIfAborted();
-  const controller = new AbortController();
-  const abort = () => controller.abort(signal.reason);
-  signal?.addEventListener("abort", abort, { once: true });
-  progress.begin(message);
-  status(message, false, "technical");
-  return { controller, release: () => signal?.removeEventListener("abort", abort) };
-}
-
-function finishOperation(operation, stillCurrent = true) {
-  operation.release();
-  if (stillCurrent) {
-    progress.stopTimer();
-    progress.setCancellable(false);
-    updateControls();
-  }
-}
-
-function runWorkerTask(message, transfer, { signal, onProgress } = {}) {
-  signal?.throwIfAborted();
-  return new Promise((resolve, reject) => {
-    const worker = new Worker(workerUrl, { type: "module" });
-    const id = ++workerMessageId;
-    const stop = () => {
-      signal?.removeEventListener("abort", onAbort);
-      worker.terminate();
-    };
-    const onAbort = () => {
-      stop();
-      reject(signal.reason ?? new DOMException("Cancelled", "AbortError"));
-    };
-    signal?.addEventListener("abort", onAbort, { once: true });
-    worker.onerror = (event) => {
-      stop();
-      reject(new Error(event.message || "The CBCT implant planning worker failed."));
-    };
-    worker.onmessage = ({ data }) => {
-      if (data.id !== id) return;
-      if (data.type === "progress") {
-        onProgress?.(data.value, data.message);
-        return;
-      }
-      stop();
-      if (data.type === "error") reject(new Error(data.message));
-      else resolve(data.result);
-    };
-    worker.postMessage({ id, ...message }, transfer);
-  });
-}
-
-function initializeLandmarksForVolume(isReferencePhantom, isClinicalExample, volume, examplePreset = null, resetDefaults = false) {
+function initializeLandmarksForVolume(
+  isReferencePhantom,
+  isClinicalExample,
+  volume,
+  examplePreset = null,
+  resetDefaults = false,
+) {
   if (isReferencePhantom) {
     if (resetDefaults) applyFormSettings(readSettings(DEFAULTS));
     presetToothFdi = EXAMPLE_REFERENCE.toothFdi;
@@ -672,7 +432,9 @@ function initializeLandmarksForVolume(isReferencePhantom, isClinicalExample, vol
     const vox = worldToVoxel(volume.invAffine, crestMm[0], crestMm[1], crestMm[2]);
     axialSliceIndex = Math.max(0, Math.min(volume.dims[2] - 1, Math.round(vox[2])));
   } else if (examplePreset?.automation?.parameters) {
-    const preset = readSettings(mergeAutomationParameters(DEFAULTS, examplePreset.automation.parameters));
+    const preset = readSettings(
+      mergeAutomationParameters(DEFAULTS, examplePreset.automation.parameters),
+    );
     crestMm = null;
     hazardMm = null;
     crestIsExamplePreset = false;
@@ -702,13 +464,10 @@ function initializeLandmarksForVolume(isReferencePhantom, isClinicalExample, vol
     hazardIsExamplePreset = false;
     axialSliceIndex = Math.floor(volume.dims[2] * 0.5);
   }
-  zoom = 1;
-  panX = 0;
-  panY = 0;
 }
 
 // ---------------------------------------------------------------------------------------------
-// CBCT NIfTI-1 / DICOM loading (supersedes in-flight loads via monotonic loadSeq)
+// CBCT NIfTI-1 / DICOM loading (supersedes in-flight loads/runs via monotonic loadSeq)
 
 async function loadFiles(
   filesSource,
@@ -716,26 +475,29 @@ async function loadFiles(
   { message = "Reading CBCT volume…", restoreOnError = true } = {},
 ) {
   signal?.throwIfAborted();
-  // Supersede any in-flight load or evaluation so Undo replays and new drops never fail as busy.
   const seq = ++loadSeq;
-  const superseded = new DOMException("Superseded by a newer load.", "AbortError");
-  loading?.abort(superseded);
-  running?.abort(superseded);
+  const superseded = makeSupersededError();
+  if (ws.isLoading()) {
+    ws.abortLoading(superseded);
+  }
+  if (ws.isRunning()) {
+    ws.cancelAll();
+    await runningDone;
+    signal?.throwIfAborted();
+    if (seq !== loadSeq) throw superseded;
+  }
 
-  const controller = new AbortController();
-  const onExternalAbort = () => controller.abort(signal.reason);
-  signal?.addEventListener("abort", onExternalAbort, { once: true });
-  const operation = {
-    controller,
-    release: () => signal?.removeEventListener("abort", onExternalAbort),
-  };
-
-  loading = controller;
-  progress.begin(message);
-  status(message, false, "technical");
-  updateControls();
-  progress.setCancellable(true);
-  const current = controller.signal;
+  let operation;
+  try {
+    operation = ws.beginOperation("load", message, signal);
+  } catch (error) {
+    if (restoreOnError && seq === loadSeq) {
+      await Promise.resolve();
+      ws.syncCommittedFiles("imageInput", input ? input.sourceFiles : [], { cancelPending: true });
+    }
+    throw error;
+  }
+  const current = operation.signal;
   try {
     const rawFiles =
       typeof filesSource === "function" ? await filesSource(current) : await filesSource;
@@ -743,40 +505,31 @@ async function loadFiles(
     if (seq !== loadSeq) throw superseded;
 
     const sourceFiles = Array.from(rawFiles || []);
-    if (!sourceFiles.length) {
-      throw new Error("Choose a 3D CBCT NIfTI volume (.nii/.nii.gz) or a DICOM series.");
-    }
-    assertTotalInputSize(sourceFiles);
-
-    const images = await readImageFiles(sourceFiles, { signal: current });
+    const loaded = await loadCbctVolume(sourceFiles, {
+      readImageFiles,
+      signal: current,
+      decode: false,
+      computeSha256: false,
+      onProgress: (v, msg) => ws.progress.setProgress(v, msg),
+      onLog: (msg) => ws.logLine(msg, "info", "technical"),
+      emptyMessage: "Choose a 3D CBCT NIfTI volume (.nii/.nii.gz) or a DICOM series.",
+    });
     current.throwIfAborted();
     if (seq !== loadSeq) throw superseded;
 
-    if (images.length !== 1) {
-      throw new Error(
-        `Choose one 3D CBCT NIfTI volume or one DICOM series; this selection produced ${images.length} volumes.`,
-      );
-    }
-    const [file] = images;
-    // Enforce pre-allocation byte budget BEFORE reading file bytes into memory.
-    assertNiftiFileSize(file.size);
-    const buffer = await file.arrayBuffer();
-    current.throwIfAborted();
-    if (seq !== loadSeq) throw superseded;
-
-    const rawBytes = new Uint8Array(buffer);
-    assertNiftiFileSize(rawBytes.byteLength);
-
+    const rawBytes = loaded.bytes;
     const workerCopy = rawBytes.slice();
-    const decoded = await runWorkerTask(
+    const decoded = await runInWorker(
+      workerUrl,
       { action: "decode", buffer: workerCopy.buffer },
-      [workerCopy.buffer],
       {
         signal: current,
+        transfer: [workerCopy.buffer],
+        errorLabel: "The CBCT implant planning worker failed.",
         onProgress: (value, msg) => {
           if (seq !== loadSeq) return;
-          progress.setProgress(value * 0.9, msg);
-          log.log(msg, "info", "technical");
+          ws.progress.setProgress(value * 0.9, msg);
+          ws.logLine(msg, "info", "technical");
         },
       },
     );
@@ -784,11 +537,16 @@ async function loadFiles(
     if (seq !== loadSeq) throw superseded;
 
     const hadExamplePreset = Boolean(input?.examplePreset);
-    const isReferencePhantom = matchesPinnedExample(file.name, decoded.sha256);
-    const examplePreset = !isReferencePhantom ? matchExamplePreset(file.name, decoded.sha256) : null;
-    const isClinicalExample = !isReferencePhantom && !examplePreset && matchesClinicalExample(file.name, decoded.sha256);
+    const isReferencePhantom = matchesPinnedExample(loaded.file.name, decoded.sha256);
+    const examplePreset = !isReferencePhantom
+      ? matchExamplePreset(loaded.file.name, decoded.sha256)
+      : null;
+    const isClinicalExample =
+      !isReferencePhantom &&
+      !examplePreset &&
+      matchesClinicalExample(loaded.file.name, decoded.sha256);
     input = {
-      file,
+      file: loaded.file,
       sourceFiles,
       rawBytes,
       sha256: decoded.sha256,
@@ -798,12 +556,20 @@ async function loadFiles(
       volume: decoded.volume,
     };
 
-    initializeLandmarksForVolume(isReferencePhantom, isClinicalExample, decoded.volume, examplePreset, hadExamplePreset);
-    clearRun();
+    initializeLandmarksForVolume(
+      isReferencePhantom,
+      isClinicalExample,
+      decoded.volume,
+      examplePreset,
+      hadExamplePreset,
+    );
+    ws.clearRun();
     rebuildPreviewGeometry();
-    $("emptyState").hidden = true;
-    renderViewer();
-    syncCommittedFiles(false);
+    const wl = getWindowLevel();
+    viewer.setWindowLevel({ width: wl.windowWidth, center: wl.windowCenter });
+    viewer.setVolume(decoded.volume, { slices: { axial: axialSliceIndex }, notify: false });
+    ws.setEmptyStateHidden(true);
+    ws.syncCommittedFiles("imageInput", sourceFiles);
 
     const [nx, ny, nz] = decoded.volume.dims;
     const [sx, sy, sz] = decoded.volume.spacing;
@@ -814,37 +580,37 @@ async function loadFiles(
         : isClinicalExample
           ? `Starter #${CLINICAL_EXAMPLE_REFERENCE.toothFdi} crest guide loaded`
           : "Place crest entry point";
-    $("fileInfo").hidden = false;
-    $("fileInfo").textContent = `${file.name} · ${nx}×${ny}×${nz} · ${sx.toFixed(2)}×${sy.toFixed(2)}×${sz.toFixed(2)} mm · ${refTag}`;
-    $("dropZone").classList.add("has-files");
-    progress.setProgress(0);
+    ws.setFileInfo(
+      "fileInfo",
+      "dropZone",
+      `${loaded.file.name} · ${nx}×${ny}×${nz} · ${sx.toFixed(2)}×${sy.toFixed(2)}×${sz.toFixed(2)} mm · ${refTag}`,
+    );
+    ws.progress.setProgress(0);
 
     const readyMsg = isReferencePhantom
-      ? `${file.name} loaded with reference #46 crest & superior canal wall · ready to evaluate`
+      ? `${loaded.file.name} loaded with reference #46 crest & superior canal wall · ready to evaluate`
       : examplePreset && crestMm
-        ? `${file.name} loaded with preset #${presetToothFdi} landmarks · evaluate or click Axial view to adjust`
+        ? `${loaded.file.name} loaded with preset #${presetToothFdi} landmarks · evaluate or click Axial view to adjust`
         : isClinicalExample
-          ? `${file.name} loaded with editable starter #${CLINICAL_EXAMPLE_REFERENCE.toothFdi} crest guide · evaluate or click Axial view to adjust`
-          : `${file.name} loaded · click Axial view to place alveolar crest entry point`;
-    status(readyMsg);
-    log.log(
-      `Loaded ${file.name} (${nx}×${ny}×${nz}, ${sx.toFixed(2)} mm, ${decoded.volume.affineSource}, sha256=${decoded.sha256.slice(0, 12)}…)`,
+          ? `${loaded.file.name} loaded with editable starter #${CLINICAL_EXAMPLE_REFERENCE.toothFdi} crest guide · evaluate or click Axial view to adjust`
+          : `${loaded.file.name} loaded · click Axial view to place alveolar crest entry point`;
+    ws.status(readyMsg);
+    ws.logLine(
+      `Loaded ${loaded.file.name} (${nx}×${ny}×${nz}, ${sx.toFixed(2)} mm, ${decoded.volume.affineSource}, sha256=${decoded.sha256.slice(0, 12)}…)`,
       "info",
       "technical",
     );
   } catch (error) {
-    if (seq !== loadSeq) {
-      throw error;
+    if (seq !== loadSeq) throw error;
+    ws.progress.stopTimer(true);
+    ws.progress.setProgress(0);
+    if (restoreOnError) {
+      ws.syncCommittedFiles("imageInput", input ? input.sourceFiles : [], { cancelPending: true });
     }
-    progress.stopTimer(true);
-    progress.setProgress(0);
-    if (restoreOnError) syncCommittedFiles(true);
     throw error;
   } finally {
-    if (loading === controller) {
-      loading = null;
-    }
-    finishOperation(operation, seq === loadSeq);
+    if (seq === loadSeq) ws.finishOperation(operation);
+    else operation.release();
   }
 }
 
@@ -852,7 +618,9 @@ async function loadFiles(
 // Plan evaluation in Web Worker
 
 async function evaluatePlan(signal, rawSettings = formValues(), { automated = false } = {}) {
-  if (!input) throw new Error("Load a 3D CBCT NIfTI volume or DICOM series before evaluating an implant plan.");
+  if (!input) {
+    throw new Error("Load a 3D CBCT NIfTI volume or DICOM series before evaluating an implant plan.");
+  }
   const settings = readSettings(rawSettings);
   applyToothLandmarkPolicy(settings.toothFdi);
   if (settings.crestOverrideMm) {
@@ -874,12 +642,14 @@ async function evaluatePlan(signal, rawSettings = formValues(), { automated = fa
   }
 
   const evalSeq = loadSeq;
-  const operation = beginOperation(`Evaluating implant plan on ${input.file.name}…`, signal);
-  running = operation.controller;
-  updateControls();
-  progress.setCancellable(true);
-  const current = operation.controller.signal;
-  clearRun({ resetView: false });
+  const operation = ws.beginOperation("run", `Evaluating implant plan on ${input.file.name}…`, signal);
+  let resolveRunning;
+  runningDone = new Promise((resolve) => {
+    resolveRunning = resolve;
+  });
+  const current = operation.signal;
+  ws.clearRun({ resetView: false });
+
   try {
     const started = performance.now();
     const crestSnapshot = [...crestMm];
@@ -887,7 +657,8 @@ async function evaluatePlan(signal, rawSettings = formValues(), { automated = fa
     const axialSnapshot = axialSliceIndex;
     const workerCopy = input.rawBytes.slice();
 
-    const plan = await runWorkerTask(
+    const plan = await runInWorker(
+      workerUrl,
       {
         action: "evaluate",
         buffer: workerCopy.buffer,
@@ -906,19 +677,20 @@ async function evaluatePlan(signal, rawSettings = formValues(), { automated = fa
           axialIndex: axialSnapshot,
         },
       },
-      [workerCopy.buffer],
       {
         signal: current,
+        transfer: [workerCopy.buffer],
+        errorLabel: "The CBCT implant planning worker failed.",
         onProgress: (value, msg) => {
           if (evalSeq !== loadSeq) return;
-          progress.setProgress(value * 0.9, msg);
-          log.log(msg, "info", "technical");
+          ws.progress.setProgress(value * 0.9, msg);
+          ws.logLine(msg, "info", "technical");
         },
       },
     );
     current.throwIfAborted();
     if (evalSeq !== loadSeq) {
-      throw new DOMException("Superseded by a newer input.", "AbortError");
+      throw makeSupersededError("Superseded by a newer input.");
     }
 
     const { windowWidth, windowCenter } = getWindowLevel();
@@ -930,18 +702,12 @@ async function evaluatePlan(signal, rawSettings = formValues(), { automated = fa
       annotatedPngBytes,
     });
 
-    run = { plan, record, files, csvText };
     previewFrame = plan.frame;
     previewPose = plan.pose;
     previewCrossSection = plan.slices.crossSection;
     previewAxialSlice = plan.slices.axial;
     axialSliceIndex = plan.slices.axial.index;
     updateAxialSliceControl();
-
-    renderImplantReport($("report"), run, input.file.name);
-    results.render(run.files);
-    $("outputSection").open = true;
-    renderViewer();
 
     const seconds = (performance.now() - started) / 1000;
     const { summary } = plan;
@@ -951,82 +717,68 @@ async function evaluatePlan(signal, rawSettings = formValues(), { automated = fa
         : "Wall point not marked";
     const done = `Plan ready · FDI #${summary.toothFdi} (${summary.diameterMm.toFixed(1)}×${summary.lengthMm.toFixed(1)} mm) · ${clrStr} · Ridge W3 ${summary.width3Mm.toFixed(1)} mm`;
 
-    log.log(
-      `${done} · Min walls B ${summary.minBuccalWallMm.toFixed(2)} / L ${summary.minLingualWallMm.toFixed(2)} mm`,
-      "info",
-      "analysis",
+    const pub = ws.publishRun(
+      { plan, record, files, csvText },
+      {
+        files,
+        provenance: record,
+        renderReport: (el, data) => renderImplantReport(el, data, input.file.name),
+        statusMessage: done,
+        analysisLog: `${done} · Min walls B ${summary.minBuccalWallMm.toFixed(2)} / L ${summary.minLingualWallMm.toFixed(2)} mm`,
+        technicalLog: `Evaluated plan and generated ${summary.stlTriangleCount}-triangle STL in ${seconds.toFixed(2)} s`,
+      },
     );
-    log.log(
-      `Evaluated plan and generated ${summary.stlTriangleCount}-triangle STL in ${seconds.toFixed(2)} s`,
-      "info",
-      "technical",
-    );
-    progress.end(done);
-    status(done);
 
-    return {
-      artifacts: Object.entries(run.files).map(([role, { file }]) => ({ role, file })),
-      provenance: run.record,
-    };
+    viewer.setSlice("axial", axialSliceIndex);
+
+    return pub;
   } catch (error) {
     if (evalSeq === loadSeq) {
-      run = null;
-      results.render();
-      $("outputSection").open = false;
-      progress.reset(input ? "Ready" : "Drag and drop files");
+      ws.clearRun({ resetView: false });
+      ws.progress.reset(input ? "Ready" : "Drag and drop files");
     }
     throw error;
   } finally {
-    if (running === operation.controller) {
-      running = null;
-    }
-    finishOperation(operation, evalSeq === loadSeq);
+    ws.finishOperation(operation);
+    resolveRunning();
   }
 }
 
 // ---------------------------------------------------------------------------------------------
-// User events, examples, and WebMCP automation
+// User events and WebMCP automation
 
-function importFiles(files) {
-  exampleControl.cancel();
-  const expectedSeq = loadSeq + 1;
-  return loadFiles(files, undefined, { restoreOnError: true }).catch((error) => {
-    if (expectedSeq !== loadSeq && error?.name === "AbortError") return;
-    reportError(error);
-  });
-}
-
-$("cancelButton").onclick = () => {
-  exampleControl.cancel();
-  loading?.abort();
-  running?.abort();
-};
-
-$("imageInput").addEventListener("change", (event) => {
-  const files = Array.from(event.target.files);
-  event.target.value = "";
-  if (files.length) void importFiles(Promise.resolve(files));
-});
+ws.bindFileInput(
+  "imageInput",
+  (files) => {
+    ws.exampleControl?.cancel();
+    const expectedSeq = loadSeq + 1;
+    return loadFiles(files, undefined, { restoreOnError: true }).catch((error) => {
+      if (expectedSeq !== loadSeq && error?.name === "AbortError") return;
+      ws.reportError(error);
+    });
+  },
+  { cancelExample: false },
+);
 
 function handleGeometryParamChange() {
-  clearStaleRun();
+  ws.clearStaleRun();
   if (input) {
     rebuildPreviewGeometry();
-    renderViewer();
+    viewer.render();
   }
 }
 
 function handleToothFdiChange() {
   const fdi = $("toothFdi").value;
   const cleared = applyToothLandmarkPolicy(fdi);
-  clearStaleRun();
+  ws.clearStaleRun();
   if (input) {
     rebuildPreviewGeometry();
-    renderViewer();
+    viewer.render();
     updateControls();
     if (cleared) {
       const kindLabel = input.isReferencePhantom ? "reference" : "starter";
-      status(
+      ws.status(
         `Switched to FDI #${fdi}; cleared #${presetToothFdi} ${kindLabel} landmarks — click Axial view to place crest entry`,
         false,
         "analysis",
@@ -1066,28 +818,35 @@ for (const id of [
   $(id).addEventListener("change", handleGeometryParamChange);
 }
 
+function syncWindowLevel() {
+  const wl = getWindowLevel();
+  viewer.setWindowLevel({ width: wl.windowWidth, center: wl.windowCenter });
+}
 for (const id of ["windowWidth", "windowCenter"]) {
-  $(id).addEventListener("input", () => renderViewer());
-  $(id).addEventListener("change", () => renderViewer());
+  $(id).addEventListener("input", syncWindowLevel);
+  $(id).addEventListener("change", syncWindowLevel);
 }
 
 $("axialSlice").addEventListener("input", () => {
   if (!input) return;
-  axialSliceIndex = Math.max(0, Math.min(input.volume.dims[2] - 1, Number($("axialSlice").value) || 0));
+  axialSliceIndex = Math.max(
+    0,
+    Math.min(input.volume.dims[2] - 1, Number($("axialSlice").value) || 0),
+  );
   previewAxialSlice = extractOrthoSlice(input.volume, "axial", axialSliceIndex);
   updateAxialSliceControl();
-  renderViewer();
+  viewer.setSlice("axial", axialSliceIndex);
 });
 
 $("clearHazardBtn").addEventListener("click", () => {
   if (!input || !hazardMm) return;
   hazardMm = null;
   hazardIsExamplePreset = false;
-  clearStaleRun();
+  ws.clearStaleRun();
   updateLocationSummary();
-  renderViewer();
+  viewer.render();
   updateControls();
-  status("Superior canal wall / sinus floor point cleared", false, "analysis");
+  ws.status("Superior canal wall / sinus floor point cleared", false, "analysis");
 });
 
 $("resetLandmarksBtn").addEventListener("click", () => {
@@ -1105,11 +864,12 @@ $("resetLandmarksBtn").addEventListener("click", () => {
     crestIsExamplePreset = false;
     hazardIsExamplePreset = false;
   }
-  clearStaleRun();
+  ws.clearStaleRun();
   rebuildPreviewGeometry();
-  renderViewer();
+  viewer.setSlice("axial", axialSliceIndex);
+  viewer.resetView();
   updateControls();
-  status(
+  ws.status(
     input.isReferencePhantom
       ? "Landmarks reset to synthetic #46 crest & superior canal wall positions"
       : input.examplePreset
@@ -1122,76 +882,34 @@ $("resetLandmarksBtn").addEventListener("click", () => {
   );
 });
 
-$("zoomInBtn").addEventListener("click", () => {
-  zoom = Math.min(6, zoom * 1.25);
-  renderViewer();
-});
-
-$("zoomOutBtn").addEventListener("click", () => {
-  zoom = Math.max(0.5, zoom / 1.25);
-  renderViewer();
-});
-
-$("resetViewBtn").addEventListener("click", () => {
-  zoom = 1;
-  panX = 0;
-  panY = 0;
-  renderViewer();
-});
-
-const exampleControl = createExampleSelector({
-  examples,
-  onStatus: (message, error) => status(message, error, "technical"),
-  onLoad: async (example, { fetchFiles, assertCurrent, signal }) => {
-    await loadFiles(
-      async (loadSignal) => {
-        const files = await fetchFiles();
-        assertCurrent();
-        loadSignal.throwIfAborted();
-        return files;
-      },
-      signal,
-      {
-        message: `Loading ${example.label}…`,
-        restoreOnError: true,
-      },
-    );
-    assertCurrent();
-  },
-});
-$("exampleControl").append(exampleControl);
+$("zoomInBtn").addEventListener("click", () => viewer.zoomBy(1.25));
+$("zoomOutBtn").addEventListener("click", () => viewer.zoomBy(1 / 1.25));
+$("resetViewBtn").addEventListener("click", () => viewer.resetView());
 
 $("runButton").addEventListener("click", () => {
-  void evaluatePlan(undefined, formValues()).catch(reportError);
+  void evaluatePlan(undefined, formValues()).catch(ws.reportError);
 });
 
-registerAppAutomation({
-  app: APP.id,
-  convertDicom: (files, opts) => {
-    assertTotalInputSize(files);
-    return runDcm2niix(files, opts);
-  },
-  operations: {
+ws.registerAutomation(
+  {
     plan: async ({ inputs, inputDetails, parameters, signal }) => {
       await loadFiles(Promise.resolve(imageFiles(inputs, inputDetails)), signal);
       const rawMerged = mergeAutomationParameters(formValues(), parameters);
       const settings = readSettings(rawMerged);
       applyFormSettings(settings);
       rebuildPreviewGeometry();
-      renderViewer();
+      viewer.setSlice("axial", axialSliceIndex);
       return evaluatePlan(signal, rawMerged, { automated: true });
     },
   },
-});
-
-window.addEventListener("pagehide", () => {
-  resizeObserver.disconnect();
-  themeObserver.disconnect();
-  exampleControl.destroy();
-  loading?.abort();
-  running?.abort();
-});
+  {
+    convertDicom: (files, opts) => {
+      assertTotalInputSize(files);
+      return runDcm2niix(files, opts);
+    },
+  },
+);
 
 updateControls();
 
-export default Object.freeze({ workspace, toolbar, log, info, results });
+export default ws.exports({ viewer });

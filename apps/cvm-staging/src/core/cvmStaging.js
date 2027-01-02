@@ -9,10 +9,9 @@
 // and use dimensionless % concavity and shape ratios without fabricating millimetres.
 
 import {
-  calibrationFromPixelsPerMm,
-  calibrationFromRuler,
   isCalibrated,
   pxToMm,
+  resolveCalibration as sharedResolveCalibration,
   uncalibrated,
 } from "@neurodesk/dental-core/calibration";
 import {
@@ -100,30 +99,13 @@ function validPoint(landmarks, id) {
  * Resolve spatial calibration provenance from explicit ruler, manual px/mm,
  * DICOM header metadata, or uncalibrated fallback.
  */
-export function resolveCalibration({
-  pixelsPerMm = 0,
-  rulerP1 = null,
-  rulerP2 = null,
-  knownMm = 0,
-  dicomCalibration = null,
-} = {}) {
-  if (rulerP1 && rulerP2 && Number.isFinite(knownMm) && knownMm > 0) {
-    return calibrationFromRuler(rulerP1, rulerP2, knownMm, {
-      kind: "ruler",
-      plane: "calibration bar plane",
-      label: "2-point calibration ruler",
-    });
-  }
-  if (Number.isFinite(pixelsPerMm) && pixelsPerMm > 0) {
-    return calibrationFromPixelsPerMm(pixelsPerMm, {
-      plane: "image plane",
-      note: `Manual scale (${pixelsPerMm} px/mm)`,
-    });
-  }
-  if (dicomCalibration && isCalibrated(dicomCalibration)) {
-    return dicomCalibration;
-  }
-  return uncalibrated("Uncalibrated radiograph; concavity uses % inferior chord width and lengths remain in pixels (px).");
+export function resolveCalibration(options = {}) {
+  return sharedResolveCalibration({
+    ...options,
+    preserveAnisotropic: false,
+    uncalibratedNote:
+      "Uncalibrated radiograph; concavity uses % inferior chord width and lengths remain in pixels (px).",
+  });
 }
 
 /**

@@ -1,22 +1,17 @@
 // Mandibular Canal Tracer: 3D inferior alveolar nerve canal centerline tracing,
 // orthogonal radial diameter profiling, optional root-apex clearance, and STL/NIfTI export.
 import "@neurodesk/webapp-components/styles/imaging-workspace.css";
-import "./canal-tracer.css";
-import { mountImagingWorkspace } from "@neurodesk/webapp-components/core/mount-imaging-workspace";
-import {
-  createResultList,
-  createInfoDialog,
-  createConsole,
-  createExampleSelector,
-  bindInfoTooltips,
-  ProgressManager,
-} from "@neurodesk/webapp-components/ui";
+import "@neurodesk/dental-core/styles/dental-workspace.css";
+import { createConsole, createInfoDialog } from "@neurodesk/webapp-components/ui";
 import { createViewerToolbar } from "@neurodesk/webapp-components/elements/viewer-toolbar-base";
-import { downloadFile } from "@neurodesk/webapp-components/file-io/download";
-import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
 import { readImageFiles, runDcm2niix } from "@neurodesk/runtime-support/dcm2niix-client";
-import { MAX_NIFTI_FILE_BYTES, assertNiftiFileSize } from "@neurodesk/dental-core/volume3d";
-import { sha256Hex } from "@neurodesk/dental-core/raster";
+import { assertTotalInputSize } from "@neurodesk/dental-core/volume3d";
+import { blockCanvasInteractionWhileBusy } from "@neurodesk/dental-core/landmarks";
+import {
+  loadCbctVolume,
+  mountDentalWorkspace,
+  runInWorker,
+} from "@neurodesk/dental-core/workspace";
 import workerUrl from "./worker.js?worker&url";
 import {
   APP,
@@ -32,94 +27,75 @@ import { renderCanalReport } from "./display.js";
 import { buildOutputFiles } from "./outputs.js";
 import examples from "../examples.json";
 
-const $ = (id) => document.getElementById(id);
-const ADVANCED_FIELDS = new Set(["targetIntensity", "windowWidth", "windowCenter"]);
-
-const workspace = mountImagingWorkspace({
-  controls: "#controls",
-  viewer: "#viewer",
-  status: "#status",
-  title: APP.title,
-  subtitle: "3D inferior alveolar canal tracing & STL/NIfTI export",
-  controlsContract: { about: "#aboutBtn", privacy: "#privacyBtn" },
-});
-
-const toolbar = createViewerToolbar({
-  views: [
-    { id: "mpr", label: "MPR", active: true },
-    { id: "report", label: "Report" },
-  ],
-  viewsLabel: "Canal workspace view",
-  contrast: false,
-  window: false,
-  overlay: false,
-  colormap: false,
-  download: false,
-  screenshot: false,
-});
-$("viewer").prepend(toolbar);
-
-const log = createConsole({
-  id: "technicalLog",
-  resizable: true,
-  channels: [
-    { id: "analysis", label: "Analysis" },
-    { id: "technical", label: "Technical" },
-  ],
-});
-$("viewer").append(log);
-
-const progress = new ProgressManager();
-bindInfoTooltips(document);
-
-const info = createInfoDialog();
-$("aboutBtn").onclick = () => info.open(`About ${APP.title}`, $("aboutContent"));
-$("privacyBtn").onclick = () => info.open("Privacy", $("privacyContent"));
-
-// Application state
-let input = null; // { file, sourceFiles, volume, isVerifiedPhantom, sha256 }
+let input = null;
 let seeds = { startMm: null, endMm: null, rootApexMm: null };
-let activeSide = $("side").value;
-let run = null;
-let loading = null;
-let running = null;
 let loadSeq = 0;
-let activeView = "mpr";
-let workerMessageId = 0;
 
-function status(message, error = false, channel = "analysis") {
-  $("statusText").textContent = message;
-  $("statusText").classList.toggle("error", error);
-  log.log(message, error ? "error" : "info", channel);
-}
-
-function reportError(error) {
-  if (error instanceof SettingsError) {
-    if (ADVANCED_FIELDS.has(error.field)) $("advancedSettings").open = true;
-    $(error.field)?.focus();
-  }
-  status(
-    error.name === "AbortError" ? "Cancelled" : error.message,
-    error.name !== "AbortError",
-  );
-}
-
-function syncCommittedFiles(cancelPending = false) {
-  $("imageInput").dispatchEvent(
-    new CustomEvent("nd-files", {
-      bubbles: true,
-      detail: {
-        files: input ? input.sourceFiles : [],
-        ...(cancelPending ? { cancelPending: true } : {}),
-      },
-    }),
-  );
+function makeSupersededError() {
+  return Object.assign(new DOMException("Superseded", "AbortError"), { superseded: true });
 }
 
 function fmtCoords(pt) {
-  if (!pt) return "not placed";
-  return `${pt[0].toFixed(1)}, ${pt[1].toFixed(1)}, ${pt[2].toFixed(1)} mm`;
+  return pt ? `${pt[0].toFixed(1)}, ${pt[1].toFixed(1)}, ${pt[2].toFixed(1)} mm` : "not placed";
 }
+
+const ws = mountDentalWorkspace({
+  app: APP,
+  subtitle: "3D inferior alveolar canal tracing & STL/NIfTI export",
+  toolbar: createViewerToolbar({
+    views: [
+      { id: "mpr", label: "MPR", active: true },
+      { id: "report", label: "Report" },
+    ],
+    viewsLabel: "Canal workspace view",
+    contrast: false,
+    window: false,
+    overlay: false,
+    colormap: false,
+    download: false,
+    screenshot: false,
+  }),
+  log: createConsole({
+    id: "technicalLog",
+    resizable: true,
+    channels: [
+      { id: "analysis", label: "Analysis" },
+      { id: "technical", label: "Technical" },
+    ],
+  }),
+  info: createInfoDialog(),
+  canvasId: "mprCanvas",
+  defaultView: "mpr",
+  channels: true,
+  SettingsError,
+  advancedFields: ["targetIntensity", "windowWidth", "windowCenter"],
+  reportEmptyMessage: "Trace a mandibular canal to view the morphometry report",
+  resultViewForStage: (stage) => (stage === "annotated" || stage === "mask" || stage === "stl" ? "mpr" : "report"),
+  examples,
+  onLoadExample: async (example, { fetchFiles, assertCurrent, signal }) => {
+    await loadFiles(
+      async (loadSignal) => {
+        const files = await fetchFiles();
+        assertCurrent();
+        loadSignal.throwIfAborted();
+        return files;
+      },
+      signal,
+      { message: `Loading ${example.label}…`, restoreOnError: true },
+    );
+    assertCurrent();
+  },
+  onViewChange: (_viewId, { showReport }) => {
+    ws.$("sliceSliders").hidden = !input || showReport;
+    if (!showReport) viewer?.render();
+  },
+  onBusyChange: () => updateControls(),
+});
+
+const { $ } = ws;
+let activeSide = $("side").value;
+const canvas = $("mprCanvas");
+ws.onDestroy(blockCanvasInteractionWhileBusy(canvas, ws.isBusy));
 
 function updateSeedSummary() {
   const el = $("seedSummary");
@@ -128,13 +104,8 @@ function updateSeedSummary() {
     el.textContent = "";
     return;
   }
-  const parts = [
-    `MF: ${fmtCoords(seeds.startMm)}`,
-    `MnF: ${fmtCoords(seeds.endMm)}`,
-  ];
-  if (seeds.rootApexMm) {
-    parts.push(`Apex: ${fmtCoords(seeds.rootApexMm)}`);
-  }
+  const parts = [`MF: ${fmtCoords(seeds.startMm)}`, `MnF: ${fmtCoords(seeds.endMm)}`];
+  if (seeds.rootApexMm) parts.push(`Apex: ${fmtCoords(seeds.rootApexMm)}`);
   el.hidden = false;
   el.textContent = parts.join(" · ");
 }
@@ -153,91 +124,48 @@ function updateSliceSliders(slices) {
   $("coronalOut").textContent = String(slices.coronal + 1);
 }
 
-// ---------------------------------------------------------------------------------------------
-// Interactive 3-panel MPR canvas viewer
-
-const canvas = $("mprCanvas");
-
-function blockCanvasWhileBusy(event) {
-  if (loading || running) {
-    event.stopImmediatePropagation();
-  }
-}
-canvas.addEventListener("pointerdown", blockCanvasWhileBusy, true);
-
 const viewer = createMprCanvasViewer(canvas, {
-  getState: () => ({
-    seeds,
-    profile: run?.analysis?.profile ?? null,
-    mask: run?.analysis?.mask ?? null,
-    rootApexClearance: run?.analysis?.summary?.rootApex ?? null,
-  }),
-  onSliceChange: (slices) => {
-    updateSliceSliders(slices);
+  getState: () => {
+    const run = ws.getRun();
+    return {
+      seeds,
+      profile: run?.analysis?.profile ?? null,
+      mask: run?.analysis?.mask ?? null,
+      rootApexClearance: run?.analysis?.summary?.rootApex ?? null,
+    };
   },
+  onSliceChange: updateSliceSliders,
   onPickWorldMm: ({ worldMm }) => {
-    if (loading || running || !input) return;
+    if (ws.isBusy() || !input) return;
     const mode = $("seedMode").value;
     if (mode === "start") {
       seeds.startMm = [...worldMm];
-      clearStaleRun();
+      ws.clearStaleRun();
       updateSeedSummary();
       updateControls();
       $("seedMode").value = seeds.endMm ? "rootApex" : "end";
-      status(`Mandibular foramen seed placed (${fmtCoords(seeds.startMm)})`, false, "technical");
+      ws.status(`Mandibular foramen seed placed (${fmtCoords(seeds.startMm)})`, false, "technical");
     } else if (mode === "end") {
       seeds.endMm = [...worldMm];
-      clearStaleRun();
+      ws.clearStaleRun();
       updateSeedSummary();
       updateControls();
-      status(`Mental foramen seed placed (${fmtCoords(seeds.endMm)})`, false, "technical");
+      ws.status(`Mental foramen seed placed (${fmtCoords(seeds.endMm)})`, false, "technical");
     } else if (mode === "rootApex") {
       seeds.rootApexMm = [...worldMm];
-      clearStaleRun();
+      ws.clearStaleRun();
       updateSeedSummary();
       updateControls();
-      status(`Root apex landmark placed (${fmtCoords(seeds.rootApexMm)})`, false, "technical");
+      ws.status(`Root apex landmark placed (${fmtCoords(seeds.rootApexMm)})`, false, "technical");
     }
     $("location").textContent = `World (${worldMm[0].toFixed(1)}, ${worldMm[1].toFixed(1)}, ${worldMm[2].toFixed(1)}) mm`;
   },
   onHover: ({ worldMm, greyValue }) => {
     if (!input) return;
-    $("location").textContent =
-      `(${worldMm[0].toFixed(1)}, ${worldMm[1].toFixed(1)}, ${worldMm[2].toFixed(1)}) mm · ${Math.round(greyValue)} CBCT GV`;
+    $("location").textContent = `(${worldMm[0].toFixed(1)}, ${worldMm[1].toFixed(1)}, ${worldMm[2].toFixed(1)}) mm · ${Math.round(greyValue)} CBCT GV`;
   },
 });
-
-function setView(viewId) {
-  activeView = viewId;
-  toolbar.setActive(viewId);
-  const showReport = viewId === "report" && Boolean(run);
-  $("report").hidden = !showReport;
-  canvas.hidden = showReport;
-  $("sliceSliders").hidden = !input || showReport;
-  if (!showReport) viewer.render();
-}
-
-toolbar.addEventListener("nd-view-change", ({ detail }) => {
-  if (detail.value === "report" && !run) {
-    status("Trace a mandibular canal to view the morphometry report");
-    toolbar.setActive(activeView);
-    return;
-  }
-  setView(detail.value);
-});
-
-// ---------------------------------------------------------------------------------------------
-// Controls, results, and operations
-
-const results = createResultList({
-  element: $("resultList"),
-  onView: (stage) => {
-    if (!run) return;
-    if (stage === "annotated" || stage === "mask" || stage === "stl") setView("mpr");
-    else setView("report");
-  },
-  onDownload: (_stage, result) => downloadFile(result.file),
-});
+ws.onDestroy(() => viewer.destroy());
 
 function formValues() {
   return {
@@ -250,21 +178,13 @@ function formValues() {
 }
 
 function updateControls() {
-  const busy = Boolean(loading || running);
+  const busy = ws.isBusy();
   const hasInput = Boolean(input);
   const hasRequiredSeeds = Boolean(seeds.startMm && seeds.endMm);
-  results.inert = busy;
   for (const id of [
-    "imageInput",
-    "side",
-    "seedMode",
-    "targetIntensity",
-    "windowWidth",
-    "windowCenter",
-    "invertVolume",
-    "axialSlider",
-    "sagittalSlider",
-    "coronalSlider",
+    "imageInput", "side", "seedMode", "targetIntensity",
+    "windowWidth", "windowCenter", "invertVolume",
+    "axialSlider", "sagittalSlider", "coronalSlider",
   ]) {
     $(id).disabled = busy || (!hasInput && id.endsWith("Slider"));
   }
@@ -273,103 +193,7 @@ function updateControls() {
   $("zoomOutBtn").disabled = busy || !hasInput;
   $("zoomInBtn").disabled = busy || !hasInput;
   $("resetViewBtn").disabled = busy || !hasInput;
-  exampleControl?.setDisabled(busy);
   $("runButton").disabled = busy || !hasInput || !hasRequiredSeeds;
-}
-
-function clearRun({ resetView = true } = {}) {
-  run = null;
-  results.render();
-  $("outputSection").open = false;
-  $("report").replaceChildren();
-  setView(resetView || activeView === "report" ? "mpr" : activeView);
-}
-
-function clearStaleRun() {
-  if (!run) return;
-  clearRun({ resetView: false });
-}
-
-function beginOperation(message, signal) {
-  if (loading || running) {
-    throw new Error("Wait for the current operation to finish, or cancel it.");
-  }
-  signal?.throwIfAborted();
-  const controller = new AbortController();
-  const abort = () => controller.abort(signal.reason);
-  signal?.addEventListener("abort", abort, { once: true });
-  progress.begin(message);
-  status(message, false, "technical");
-  return { controller, release: () => signal?.removeEventListener("abort", abort) };
-}
-
-function finishOperation(operation) {
-  operation.release();
-  progress.stopTimer();
-  progress.setCancellable(false);
-  updateControls();
-}
-
-function runWorker(payload, { signal, onProgress, transfer = [] } = {}) {
-  signal?.throwIfAborted();
-  return new Promise((resolve, reject) => {
-    const worker = new Worker(workerUrl, { type: "module" });
-    const id = ++workerMessageId;
-    const stop = () => {
-      signal?.removeEventListener("abort", onAbort);
-      worker.terminate();
-    };
-    const onAbort = () => {
-      stop();
-      reject(signal.reason ?? new DOMException("Cancelled", "AbortError"));
-    };
-    signal?.addEventListener("abort", onAbort, { once: true });
-    worker.onerror = (event) => {
-      stop();
-      reject(new Error(event.message || "The mandibular canal worker failed."));
-    };
-    worker.onmessage = ({ data }) => {
-      if (data.id !== id) return;
-      if (data.type === "progress") {
-        onProgress?.(data.value, data.message);
-        return;
-      }
-      stop();
-      if (data.type === "error") reject(new Error(data.message));
-      else resolve(data.result);
-    };
-    worker.postMessage({ id, ...payload }, transfer);
-  });
-}
-
-// ---------------------------------------------------------------------------------------------
-// Volume loading (size check BEFORE reading bytes, DICOM series via dcm2niix,
-// single-file NIfTI pass-through, decoded inside src/worker.js)
-
-const NIFTI_FILE_RE = /\.nii(\.gz)?$/i;
-
-function makeSupersededError() {
-  return Object.assign(new DOMException("Superseded", "AbortError"), { superseded: true });
-}
-
-function assertTotalInputSize(files) {
-  let total = 0;
-  for (const f of files) {
-    const size = f?.size;
-    if (!Number.isFinite(size) || size < 0) {
-      throw new Error("Invalid input file size.");
-    }
-    total += size;
-  }
-  if (total === 0) {
-    throw new Error("Selected input file(s) are empty.");
-  }
-  if (total > MAX_NIFTI_FILE_BYTES) {
-    throw new Error(
-      `Selected input (${(total / (1024 * 1024)).toFixed(1)} MiB) exceeds the ${(MAX_NIFTI_FILE_BYTES / (1024 * 1024)).toFixed(0)} MiB safety limit.`,
-    );
-  }
-  return total;
 }
 
 async function loadFiles(
@@ -377,101 +201,68 @@ async function loadFiles(
   signal,
   { message = "Reading CBCT volume…", restoreOnError = true, supersede = false } = {},
 ) {
-  if (running) {
+  if (ws.isRunning()) {
     if (restoreOnError) {
       await Promise.resolve();
-      syncCommittedFiles(true);
+      ws.syncCommittedFiles("imageInput", input ? input.sourceFiles : [], { cancelPending: true });
     }
     throw new Error("Wait for the current operation to finish, or cancel it.");
   }
-  if (supersede && loading) {
-    const prev = loading;
-    loading = null;
-    prev.abort(makeSupersededError());
+  if (supersede && ws.isLoading()) {
+    ws.abortLoading(makeSupersededError());
   }
   const seq = ++loadSeq;
   let operation;
   try {
-    operation = beginOperation(message, signal);
+    operation = ws.beginOperation("load", message, signal);
   } catch (error) {
     if (restoreOnError) {
       await Promise.resolve();
-      syncCommittedFiles(true);
+      ws.syncCommittedFiles("imageInput", input ? input.sourceFiles : [], { cancelPending: true });
     }
     throw error;
   }
-  loading = operation.controller;
-  updateControls();
-  progress.setCancellable(true);
-  const current = operation.controller.signal;
+  const current = operation.signal;
   try {
-    const rawList =
-      typeof filesSource === "function" ? await filesSource(current) : await filesSource;
+    const rawList = typeof filesSource === "function" ? await filesSource(current) : await filesSource;
     if (seq !== loadSeq) throw makeSupersededError();
-    current.throwIfAborted();
     const rawFiles = Array.from(rawList || []);
-    if (!rawFiles.length) {
-      throw new Error("Choose a 3D CBCT NIfTI file or DICOM series.");
-    }
-    // Enforce total byte budget strictly BEFORE reading bytes or launching dcm2niix.
-    assertTotalInputSize(rawFiles);
-
-    let file;
-    if (rawFiles.length === 1 && NIFTI_FILE_RE.test(rawFiles[0].name)) {
-      [file] = rawFiles;
-      assertNiftiFileSize(file.size);
-    } else {
-      progress.setProgress(0.1, "Converting DICOM series with dcm2niix…");
-      log.log(`Converting ${rawFiles.length} file(s) with dcm2niix…`, "info", "technical");
-      const converted = await readImageFiles(rawFiles, { signal: current });
-      if (seq !== loadSeq) throw makeSupersededError();
-      current.throwIfAborted();
-      if (converted.length === 0) {
-        throw new Error("No 3D NIfTI volume was produced from the selected files.");
-      }
-      if (converted.length > 1) {
-        throw new Error(
-          `Selection produced ${converted.length} NIfTI series (${converted.map((f) => f.name).join(", ")}); choose a single CBCT series or one .nii/.nii.gz volume.`,
-        );
-      }
-      [file] = converted;
-      assertNiftiFileSize(file.size);
-    }
-
-    const buf = await file.arrayBuffer();
+    const loaded = await loadCbctVolume(rawFiles, {
+      readImageFiles,
+      signal: current,
+      decode: false,
+      onProgress: (v, msg) => ws.progress.setProgress(v, msg),
+      onLog: (msg) => ws.logLine(msg, "info", "technical"),
+    });
     if (seq !== loadSeq) throw makeSupersededError();
-    current.throwIfAborted();
-    const bytes = new Uint8Array(buf);
-    const digest = await sha256Hex(bytes);
-    if (seq !== loadSeq) throw makeSupersededError();
-    current.throwIfAborted();
 
-    const workerCopy = bytes.slice();
-    const volume = await runWorker(
+    const workerCopy = loaded.bytes.slice();
+    const volume = await runInWorker(
+      workerUrl,
       { action: "decode", bytes: workerCopy.buffer },
       {
         signal: current,
         transfer: [workerCopy.buffer],
+        errorLabel: "The mandibular canal worker failed.",
         onProgress: (value, msg) => {
           if (seq !== loadSeq) return;
-          progress.setProgress(value, msg);
-          log.log(msg, "info", "technical");
+          ws.progress.setProgress(value, msg);
+          ws.logLine(msg, "info", "technical");
         },
       },
     );
     if (seq !== loadSeq) throw makeSupersededError();
-    current.throwIfAborted();
 
-    const demo = examples.find(({ files }) => files[0].name === file.name && files[0].sha256 === digest);
+    const demo = examples.find(({ files }) => files[0].name === loaded.file.name && files[0].sha256 === loaded.sha256);
     if (input?.demo && !demo) $("targetIntensity").value = String(DEFAULTS.targetIntensity);
-    const verifiedPhantom = isVerifiedMandiblePhantom(file.name, digest);
+    const verifiedPhantom = isVerifiedMandiblePhantom(loaded.file.name, loaded.sha256);
     input = {
-      file,
+      file: loaded.file,
       sourceFiles: rawFiles,
       demo: Boolean(demo),
       volume,
       isVerifiedPhantom: verifiedPhantom,
-      sha256: digest,
+      sha256: loaded.sha256,
     };
     activeSide = $("side").value;
 
@@ -494,13 +285,9 @@ async function loadFiles(
     $("invertVolume").checked = false;
     $("windowWidth").value = String(DEFAULTS.windowWidth);
     $("windowCenter").value = String(DEFAULTS.windowCenter);
-    viewer.setWindowLevel({
-      width: DEFAULTS.windowWidth,
-      center: DEFAULTS.windowCenter,
-      inverted: false,
-    });
+    viewer.setWindowLevel({ width: DEFAULTS.windowWidth, center: DEFAULTS.windowCenter, inverted: false });
 
-    clearRun();
+    ws.clearRun();
     const focusPt = seeds.startMm
       ? [
           0.5 * (seeds.startMm[0] + seeds.endMm[0]),
@@ -509,51 +296,34 @@ async function loadFiles(
         ]
       : null;
     viewer.setVolume(volume, focusPt);
-    $("emptyState").hidden = true;
+    ws.setEmptyStateHidden(true);
     $("sliceSliders").hidden = false;
     updateSeedSummary();
-    syncCommittedFiles(false);
+    ws.syncCommittedFiles("imageInput", rawFiles);
 
     const [nx, ny, nz] = volume.dims;
     const sp = volume.spacing.map((s) => s.toFixed(2)).join("×");
-    $("fileInfo").hidden = false;
-    $("fileInfo").textContent = `${file.name} · ${nx}×${ny}×${nz} · ${sp} mm`;
-    $("dropZone").classList.add("has-files");
-    progress.setProgress(0);
+    ws.setFileInfo("fileInfo", "dropZone", `${loaded.file.name} · ${nx}×${ny}×${nz} · ${sp} mm`);
+    ws.progress.setProgress(0);
 
     const readyMsg = demo
       ? "DentVoxel loaded · review the two mask-derived canal endpoints"
       : verifiedPhantom
-      ? `${file.name} loaded with verified ${activeSide} reference foramen seeds · ready to trace`
-      : `${file.name} loaded · place Mandibular Foramen and Mental Foramen seeds to trace`;
-    status(readyMsg);
-    log.log(
-      `Loaded ${file.name} (${nx}×${ny}×${nz}, ${sp} mm, ${volume.affineSource}, verifiedPhantom=${verifiedPhantom})`,
-      "info",
-      "technical",
-    );
+        ? `${loaded.file.name} loaded with verified ${activeSide} reference foramen seeds · ready to trace`
+        : `${loaded.file.name} loaded · place Mandibular Foramen and Mental Foramen seeds to trace`;
+    ws.status(readyMsg);
+    ws.logLine(`Loaded ${loaded.file.name} (${nx}×${ny}×${nz}, ${sp} mm, ${volume.affineSource}, verifiedPhantom=${verifiedPhantom})`, "info", "technical");
   } catch (error) {
-    if (seq !== loadSeq) {
-      throw makeSupersededError();
-    }
-    progress.stopTimer(true);
-    progress.setProgress(0);
-    if (restoreOnError) syncCommittedFiles(true);
+    if (seq !== loadSeq) throw makeSupersededError();
+    ws.progress.stopTimer(true);
+    ws.progress.setProgress(0);
+    if (restoreOnError) ws.syncCommittedFiles("imageInput", input ? input.sourceFiles : [], { cancelPending: true });
     throw error;
   } finally {
-    if (loading === operation.controller) {
-      loading = null;
-    }
-    if (seq === loadSeq) {
-      finishOperation(operation);
-    } else {
-      operation.release();
-    }
+    if (seq === loadSeq) ws.finishOperation(operation);
+    else operation.release();
   }
 }
-
-// ---------------------------------------------------------------------------------------------
-// Canal tracing in Web Worker (STL + NIfTI mask + diameter profiling + frozen PNG snapshot)
 
 async function traceCanal(signal, rawSettings = formValues()) {
   if (!input) throw new Error("Load a 3D CBCT NIfTI volume before tracing.");
@@ -561,32 +331,22 @@ async function traceCanal(signal, rawSettings = formValues()) {
   const startMm = settings.startMm ?? seeds.startMm;
   const endMm = settings.endMm ?? seeds.endMm;
   const rootApexMm = settings.rootApexMm ?? seeds.rootApexMm;
-
   if (!startMm || !endMm) {
-    throw new Error(
-      "Place both Mandibular Foramen (start) and Mental Foramen (end) seeds before tracing.",
-    );
+    throw new Error("Place both Mandibular Foramen (start) and Mental Foramen (end) seeds before tracing.");
   }
 
-  const operation = beginOperation(`Tracing ${settings.side} mandibular canal…`, signal);
-  running = operation.controller;
-  updateControls();
-  progress.setCancellable(true);
-  const current = operation.controller.signal;
-  clearRun({ resetView: false });
+  const operation = ws.beginOperation("run", `Tracing ${settings.side} mandibular canal…`, signal);
+  const current = operation.signal;
+  ws.clearRun({ resetView: false });
 
   try {
     const started = performance.now();
-    // Freeze immutable run snapshot inputs prior to worker execution.
     const frozenSeeds = {
       startMm: [...startMm],
       endMm: [...endMm],
       rootApexMm: rootApexMm ? [...rootApexMm] : null,
     };
-    const frozenSettings = {
-      side: settings.side,
-      targetIntensity: settings.targetIntensity,
-    };
+    const frozenSettings = { side: settings.side, targetIntensity: settings.targetIntensity };
     const frozenWl = viewer.getWindowLevel();
     const volumeMeta = {
       dims: [...input.volume.dims],
@@ -597,22 +357,11 @@ async function traceCanal(signal, rawSettings = formValues()) {
     };
 
     const dataCopy = new Float32Array(input.volume.data);
-    const workerVolume = {
-      dims: [...input.volume.dims],
-      spacing: [...input.volume.spacing],
-      voxelVolumeMm3: input.volume.voxelVolumeMm3,
-      affine: [...input.volume.affine],
-      invAffine: [...input.volume.invAffine],
-      affineSource: input.volume.affineSource,
-      datatype: input.volume.datatype,
-      warnings: [...(input.volume.warnings || [])],
-      data: dataCopy,
-    };
-
-    const analysis = await runWorker(
+    const analysis = await runInWorker(
+      workerUrl,
       {
         action: "trace",
-        volume: workerVolume,
+        volume: { ...input.volume, dims: [...input.volume.dims], spacing: [...input.volume.spacing], affine: [...input.volume.affine], invAffine: [...input.volume.invAffine], warnings: [...(input.volume.warnings || [])], data: dataCopy },
         side: frozenSettings.side,
         startMm: frozenSeeds.startMm,
         endMm: frozenSeeds.endMm,
@@ -623,15 +372,15 @@ async function traceCanal(signal, rawSettings = formValues()) {
       {
         signal: current,
         transfer: [dataCopy.buffer],
+        errorLabel: "The mandibular canal worker failed.",
         onProgress: (value, msg) => {
-          progress.setProgress(value * 0.94, msg);
-          log.log(msg, "info", "technical");
+          ws.progress.setProgress(value * 0.94, msg);
+          ws.logLine(msg, "info", "technical");
         },
       },
     );
     current.throwIfAborted();
 
-    // Render annotated multiplanar PNG strictly from the frozen run snapshot.
     const annotatedPngBytes = renderMprSnapshotPng({
       volume: input.volume,
       seeds: frozenSeeds,
@@ -650,19 +399,6 @@ async function traceCanal(signal, rawSettings = formValues()) {
       annotatedPngBytes,
     });
 
-    run = { analysis, record, files, csvText };
-
-    renderCanalReport($("report"), run, input.file.name);
-    results.render(run.files);
-    $("outputSection").open = true;
-
-    const midStation = analysis.profile[Math.floor(analysis.profile.length / 2)];
-    if (midStation) {
-      viewer.focusWorldMm(midStation.pointMm);
-    } else {
-      viewer.render();
-    }
-
     const seconds = (performance.now() - started) / 1000;
     const { summary } = analysis;
     const apexNote = summary.rootApex
@@ -670,73 +406,47 @@ async function traceCanal(signal, rawSettings = formValues()) {
         ? ` · Apex clearance ${summary.rootApex.wallClearanceMm.toFixed(1)} mm`
         : ` · Apex centerline ${summary.rootApex.centerlineDistanceMm.toFixed(1)} mm (wall unmeasured)`
       : "";
-    const diamNote =
-      summary.meanDiameterMm !== null
-        ? `Mean Ø ${summary.meanDiameterMm.toFixed(2)} mm`
-        : "Diameter unmeasured";
-    const done =
-      `Canal traced (${summary.side}) · Length ${summary.lengthMm.toFixed(1)} mm · ` +
-      `${diamNote}${apexNote}`;
+    const diamNote = summary.meanDiameterMm !== null
+      ? `Mean Ø ${summary.meanDiameterMm.toFixed(2)} mm`
+      : "Diameter unmeasured";
+    const done = `Canal traced (${summary.side}) · Length ${summary.lengthMm.toFixed(1)} mm · ${diamNote}${apexNote}`;
 
-    log.log(
-      `${done} · Lowest Z ${summary.lowestZMm.toFixed(2)} mm · ${summary.stlTriangleCount} STL tris`,
-      "info",
-      "analysis",
+    const pub = ws.publishRun(
+      { analysis, record, files, csvText },
+      {
+        files,
+        provenance: record,
+        renderReport: (el, data) => renderCanalReport(el, data, input.file.name),
+        statusMessage: done,
+        analysisLog: `${done} · Lowest Z ${summary.lowestZMm.toFixed(2)} mm · ${summary.stlTriangleCount} STL tris`,
+        technicalLog: `Traced ${summary.sampleCount} stations in ${seconds.toFixed(2)} s (${summary.expandedVoxels} expanded voxels, ${summary.maskVoxelCount} mask voxels)`,
+      },
     );
-    log.log(
-      `Traced ${summary.sampleCount} stations in ${seconds.toFixed(2)} s (${summary.expandedVoxels} expanded voxels, ${summary.maskVoxelCount} mask voxels)`,
-      "info",
-      "technical",
-    );
-    progress.end(done);
-    status(done);
 
-    return {
-      artifacts: Object.entries(run.files).map(([role, { file }]) => ({ role, file })),
-      provenance: run.record,
-    };
+    const midStation = analysis.profile[Math.floor(analysis.profile.length / 2)];
+    if (midStation) viewer.focusWorldMm(midStation.pointMm);
+    else viewer.render();
+
+    return pub;
   } catch (error) {
-    run = null;
-    results.render();
-    $("outputSection").open = false;
-    progress.reset(input ? "Ready" : "Drag and drop files");
+    ws.clearRun({ resetView: false });
+    ws.progress.reset(input ? "Ready" : "Drag and drop files");
     throw error;
   } finally {
-    if (running === operation.controller) {
-      running = null;
-    }
-    finishOperation(operation);
+    ws.finishOperation(operation);
   }
 }
 
-// ---------------------------------------------------------------------------------------------
-// UI event bindings, examples, and WebMCP automation
-
-function importFiles(files) {
-  if (!running) {
-    exampleControl.cancel();
-  }
+ws.bindFileInput("imageInput", (files) => {
+  if (!ws.isRunning()) ws.exampleControl?.cancel();
   return loadFiles(files, undefined, { restoreOnError: true, supersede: true }).catch((error) => {
-    if (error?.superseded) return;
-    reportError(error);
+    if (!error?.superseded) ws.reportError(error);
   });
-}
-
-$("cancelButton").onclick = () => {
-  exampleControl.cancel();
-  loading?.abort();
-  running?.abort();
-};
-
-$("imageInput").addEventListener("change", (event) => {
-  const files = Array.from(event.target.files);
-  event.target.value = "";
-  if (files.length) void importFiles(Promise.resolve(files));
-});
+}, { cancelExample: false });
 
 $("side").addEventListener("change", () => {
   const nextSide = $("side").value;
-  clearStaleRun();
+  ws.clearStaleRun();
   if (input) {
     seeds = resolveSeedsForSide({
       currentSeeds: seeds,
@@ -751,32 +461,28 @@ $("side").addEventListener("change", () => {
         0.5 * (seeds.startMm[1] + seeds.endMm[1]),
         0.5 * (seeds.startMm[2] + seeds.endMm[2]),
       ]);
-      status(`Applied verified ${nextSide} reference foramen seeds`, false, "technical");
+      ws.status(`Applied verified ${nextSide} reference foramen seeds`, false, "technical");
     } else if (activeSide !== nextSide) {
       $("seedMode").value = "start";
       viewer.render();
-      status(
-        `Switched to ${nextSide} mandible — previous seeds cleared; place both foramen seeds`,
-        false,
-        "analysis",
-      );
+      ws.status(`Switched to ${nextSide} mandible — previous seeds cleared; place both foramen seeds`, false, "analysis");
     }
   }
   activeSide = nextSide;
   updateControls();
 });
 
-$("targetIntensity").addEventListener("input", () => clearStaleRun());
-$("targetIntensity").addEventListener("change", () => clearStaleRun());
+$("targetIntensity").addEventListener("input", ws.clearStaleRun);
+$("targetIntensity").addEventListener("change", ws.clearStaleRun);
 
 $("clearRootApexBtn").addEventListener("click", () => {
   if (!input || !seeds.rootApexMm) return;
   seeds.rootApexMm = null;
-  clearStaleRun();
+  ws.clearStaleRun();
   updateSeedSummary();
   updateControls();
   viewer.render();
-  status("Root apex landmark cleared", false, "technical");
+  ws.status("Root apex landmark cleared", false, "technical");
 });
 
 $("clearSeedsBtn").addEventListener("click", () => {
@@ -784,13 +490,13 @@ $("clearSeedsBtn").addEventListener("click", () => {
   if (input.isVerifiedPhantom) {
     const ref = referenceSeedsForSide($("side").value);
     seeds = { startMm: ref.startMm, endMm: ref.endMm, rootApexMm: null };
-    status("Seeds reset to verified phantom reference coordinates", false, "analysis");
+    ws.status("Seeds reset to verified phantom reference coordinates", false, "analysis");
   } else {
     seeds = { startMm: null, endMm: null, rootApexMm: null };
     $("seedMode").value = "start";
-    status("Seeds cleared — place Mandibular Foramen and Mental Foramen seeds", false, "analysis");
+    ws.status("Seeds cleared — place Mandibular Foramen and Mental Foramen seeds", false, "analysis");
   }
-  clearStaleRun();
+  ws.clearStaleRun();
   updateSeedSummary();
   updateControls();
   viewer.render();
@@ -809,7 +515,6 @@ function applyWindowLevelFromInputs() {
 $("windowWidth").addEventListener("input", applyWindowLevelFromInputs);
 $("windowCenter").addEventListener("input", applyWindowLevelFromInputs);
 $("invertVolume").addEventListener("change", applyWindowLevelFromInputs);
-
 $("zoomInBtn").addEventListener("click", () => viewer.zoomBy(1.25));
 $("zoomOutBtn").addEventListener("click", () => viewer.zoomBy(1 / 1.25));
 $("resetViewBtn").addEventListener("click", () => viewer.resetView());
@@ -826,39 +531,12 @@ for (const [plane, sliderId, outId] of [
   });
 }
 
-const exampleControl = createExampleSelector({
-  examples,
-  onStatus: (message, error) => status(message, error, "technical"),
-  onLoad: async (example, { fetchFiles, assertCurrent, signal }) => {
-    await loadFiles(
-      async (loadSignal) => {
-        const files = await fetchFiles();
-        assertCurrent();
-        loadSignal.throwIfAborted();
-        return files;
-      },
-      signal,
-      {
-        message: `Loading ${example.label}…`,
-        restoreOnError: true,
-      },
-    );
-    assertCurrent();
-  },
-});
-$("exampleControl").append(exampleControl);
-
 $("runButton").addEventListener("click", () => {
-  void traceCanal(undefined, formValues()).catch(reportError);
+  void traceCanal(undefined, formValues()).catch(ws.reportError);
 });
 
-registerAppAutomation({
-  app: APP.id,
-  convertDicom: (files, opts) => {
-    assertTotalInputSize(files);
-    return runDcm2niix(files, opts);
-  },
-  operations: {
+ws.registerAutomation(
+  {
     trace: async ({ inputs, parameters = {}, signal }) => {
       await loadFiles(Promise.resolve(inputs.image), signal, { supersede: true });
       const previousSide = activeSide;
@@ -869,11 +547,9 @@ registerAppAutomation({
         endMmJson: parameters.endMmJson,
         rootApexMmJson: parameters.rootApexMmJson,
       });
-
       $("side").value = parsed.side;
       activeSide = parsed.side;
       $("targetIntensity").value = String(parsed.targetIntensity);
-
       seeds = resolveSeedsForSide({
         currentSeeds: seeds,
         previousSide,
@@ -883,30 +559,20 @@ registerAppAutomation({
         endMm: parsed.endMm,
         rootApexMm: parsed.rootApexMm,
       });
-
       updateSeedSummary();
       updateControls();
       viewer.render();
-
-      return traceCanal(signal, {
-        side: parsed.side,
-        targetIntensity: parsed.targetIntensity,
-        startMm: seeds.startMm,
-        endMm: seeds.endMm,
-        rootApexMm: seeds.rootApexMm,
-      });
+      return traceCanal(signal, { side: parsed.side, targetIntensity: parsed.targetIntensity, ...seeds });
     },
   },
-});
-
-window.addEventListener("pagehide", () => {
-  canvas.removeEventListener("pointerdown", blockCanvasWhileBusy, true);
-  exampleControl.destroy();
-  viewer.destroy();
-  loading?.abort();
-  running?.abort();
-});
+  {
+    convertDicom: (files, opts) => {
+      assertTotalInputSize(files);
+      return runDcm2niix(files, opts);
+    },
+  },
+);
 
 updateControls();
 
-export default Object.freeze({ workspace, toolbar, log, info, results, viewer });
+export default ws.exports({ viewer });

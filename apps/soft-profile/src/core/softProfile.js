@@ -19,10 +19,9 @@
 //   with millimetre norms suppressed.
 
 import {
-  calibrationFromPixelsPerMm,
-  calibrationFromRuler,
   isCalibrated,
   pxToMm,
+  resolveCalibration as sharedResolveCalibration,
   uncalibrated,
 } from "@neurodesk/dental-core/calibration";
 import {
@@ -118,30 +117,12 @@ export function selectMerrifieldTangentLip(landmarks, facingSign = 1) {
  * Resolve spatial calibration provenance from explicit 2-point ruler, manual px/mm,
  * DICOM header metadata, or uncalibrated fallback.
  */
-export function resolveCalibration({
-  pixelsPerMm = 0,
-  rulerP1 = null,
-  rulerP2 = null,
-  knownMm = 0,
-  dicomCalibration = null,
-} = {}) {
-  if (rulerP1 && rulerP2 && Number.isFinite(knownMm) && knownMm > 0) {
-    return calibrationFromRuler(rulerP1, rulerP2, knownMm, {
-      kind: "ruler",
-      plane: "calibration bar plane",
-      label: "2-point calibration ruler",
-    });
-  }
-  if (Number.isFinite(pixelsPerMm) && pixelsPerMm > 0) {
-    return calibrationFromPixelsPerMm(pixelsPerMm, {
-      plane: "image plane",
-      note: `Manual scale (${pixelsPerMm} px/mm)`,
-    });
-  }
-  if (dicomCalibration && isCalibrated(dicomCalibration)) {
-    return dicomCalibration;
-  }
-  return uncalibrated("Uncalibrated image; linear distances remain in pixels (px).");
+export function resolveCalibration(options = {}) {
+  return sharedResolveCalibration({
+    ...options,
+    preserveAnisotropic: false,
+    uncalibratedNote: "Uncalibrated image; linear distances remain in pixels (px).",
+  });
 }
 
 function calibratedLinear(rawPx, calibration) {

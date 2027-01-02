@@ -1,5 +1,6 @@
 // Viewer pin/caliper overlay builders and structured HTML report renderer for Dental Age.
 import { formatTooth } from "@neurodesk/dental-core";
+import { renderDentalReport } from "@neurodesk/dental-core/report";
 import { APP, LATERALITY, TOOTH_SPECS } from "./config.js";
 import { DEMIRJIAN_CRITERIA } from "./core/dentalAge.js";
 
@@ -168,39 +169,6 @@ export function buildViewerOverlays(
   return overlays;
 }
 
-function makeTable(doc, caption, header, rows, { numeric = [] } = {}) {
-  const wrapper = doc.createElement("div");
-  wrapper.className = "nd-table-scroll";
-  const table = doc.createElement("table");
-  table.className = "nd-data-table";
-  const cap = doc.createElement("caption");
-  cap.textContent = caption;
-  const thead = doc.createElement("thead");
-  const headRow = doc.createElement("tr");
-  for (const label of header) {
-    const th = doc.createElement("th");
-    th.scope = "col";
-    th.textContent = label;
-    headRow.append(th);
-  }
-  thead.append(headRow);
-  const tbody = doc.createElement("tbody");
-  for (const { cells, flag } of rows) {
-    const tr = doc.createElement("tr");
-    if (flag) tr.dataset.flag = flag;
-    cells.forEach((text, index) => {
-      const td = doc.createElement("td");
-      if (numeric.includes(index)) td.className = "nd-numeric";
-      td.textContent = text;
-      tr.append(td);
-    });
-    tbody.append(tr);
-  }
-  table.append(cap, thead, tbody);
-  wrapper.append(table);
-  return wrapper;
-}
-
 function fmtSigned(value, decimals = 2, suffix = " y") {
   if (!Number.isFinite(value)) return "—";
   return `${value >= 0 ? "+" : ""}${value.toFixed(decimals)}${suffix}`;
@@ -208,27 +176,9 @@ function fmtSigned(value, decimals = 2, suffix = " y") {
 
 /** Populate `#report` with structured Willems, Cameriere, Mincer, and Demirjian tables. */
 export function renderDentalAgeReport(container, run, inputName) {
-  const doc = container.ownerDocument;
   const { estimate } = run;
   const { willems, cameriere, mincer, residuals, perTooth, warnings } = estimate;
 
-  const stack = doc.createElement("div");
-  stack.className = "nd-report-stack";
-
-  const disclaimerEl = doc.createElement("p");
-  disclaimerEl.className = "nd-message warning";
-  disclaimerEl.textContent = APP.disclaimer;
-  stack.append(disclaimerEl);
-
-  for (const w of warnings) {
-    const warnEl = doc.createElement("p");
-    warnEl.className = "nd-message info";
-    warnEl.textContent = w;
-    stack.append(warnEl);
-  }
-
-  const lead = doc.createElement("p");
-  lead.className = "nd-report-lead";
   const wLead = willems.atMaturityCeiling
     ? `${willems.ageYears.toFixed(2)} y (saturated)`
     : `${willems.ageYears.toFixed(2)} y`;
@@ -237,12 +187,9 @@ export function renderDentalAgeReport(container, run, inputName) {
     : `${cameriere.ageYears.toFixed(2)} y`;
   const chronoLead =
     residuals.chronologicalAgeYears !== null
-      ? ` · Chronological ${residuals.chronologicalAgeYears.toFixed(2)} y`
-      : "";
-  lead.textContent = `Sex: ${estimate.sex} · Willems (2001): ${wLead} · Cameriere (2006): ${cLead}${chronoLead}`;
-  stack.append(lead);
+      ? `Chronological ${residuals.chronologicalAgeYears.toFixed(2)} y`
+      : null;
 
-  // Summary table across methods
   const summaryRows = [
     {
       cells: [
@@ -285,17 +232,6 @@ export function renderDentalAgeReport(container, run, inputName) {
     });
   }
 
-  stack.append(
-    makeTable(
-      doc,
-      `Dental age summary (${inputName})`,
-      ["Method", "Estimated age", "Residual (Dental − Chrono)", "Details / Notes"],
-      summaryRows,
-      { numeric: [1, 2] },
-    ),
-  );
-
-  // Per-tooth 31–37 table
   const toothRows = perTooth.map((t) => ({
     cells: [
       `${t.fdi} (${formatTooth(Number(t.fdi), "universal")} / ${formatTooth(Number(t.fdi), "palmer")})`,
@@ -310,28 +246,38 @@ export function renderDentalAgeReport(container, run, inputName) {
     flag: t.willemsOutOfTable ? "warning" : undefined,
   }));
 
-  stack.append(
-    makeTable(
-      doc,
-      "Left mandibular permanent teeth (FDI 31–37; Universal / Palmer shown)",
-      ["Tooth", "Anatomy", "Stage", "Willems (y)", "L (px)", "A (px)", "x = A/L", "Apex"],
-      toothRows,
-      { numeric: [3, 4, 5, 6] },
-    ),
-  );
-
-  // Demirjian 8-stage criteria reference
   const stageRows = Object.entries(DEMIRJIAN_CRITERIA).map(([stage, desc]) => ({
     cells: [stage, desc],
   }));
-  stack.append(
-    makeTable(doc, "Demirjian (1973) eight-stage radiographic criteria", ["Stage", "Radiographic description"], stageRows),
-  );
 
-  const notes = doc.createElement("p");
-  notes.className = "nd-report-notes";
-  notes.textContent = `${estimate.rightSideSubstitutionNote} Radiological convention: Patient Left = Image Right (x > width/2). Cameriere (2006) ratios x_i = A_i / L_i are dimensionless and scale-invariant on uncalibrated OPGs. References: Demirjian et al. 1973; Willems et al. 2001; Cameriere et al. 2006; Mincer et al. 1993.`;
-  stack.append(notes);
-
-  container.replaceChildren(stack);
+  renderDentalReport(container, {
+    disclaimer: APP.disclaimer,
+    warnings,
+    lead: [
+      `Sex: ${estimate.sex}`,
+      `Willems (2001): ${wLead}`,
+      `Cameriere (2006): ${cLead}`,
+      chronoLead,
+    ],
+    tables: [
+      {
+        caption: `Dental age summary (${inputName})`,
+        headers: ["Method", "Estimated age", "Residual (Dental − Chrono)", "Details / Notes"],
+        rows: summaryRows,
+        numeric: [1, 2],
+      },
+      {
+        caption: "Left mandibular permanent teeth (FDI 31–37; Universal / Palmer shown)",
+        headers: ["Tooth", "Anatomy", "Stage", "Willems (y)", "L (px)", "A (px)", "x = A/L", "Apex"],
+        rows: toothRows,
+        numeric: [3, 4, 5, 6],
+      },
+      {
+        caption: "Demirjian (1973) eight-stage radiographic criteria",
+        headers: ["Stage", "Radiographic description"],
+        rows: stageRows,
+      },
+    ],
+    notes: `${estimate.rightSideSubstitutionNote} Radiological convention: Patient Left = Image Right (x > width/2). Cameriere (2006) ratios x_i = A_i / L_i are dimensionless and scale-invariant on uncalibrated OPGs. References: Demirjian et al. 1973; Willems et al. 2001; Cameriere et al. 2006; Mincer et al. 1993.`,
+  });
 }

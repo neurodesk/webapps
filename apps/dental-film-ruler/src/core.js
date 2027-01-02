@@ -2,7 +2,10 @@
 // for Dental Film Ruler.
 import {
   angle3PointsDeg,
+  appendLandmarkReviewMeasure,
   baseStem,
+  buildDentalOutputs,
+  buildLandmarkReviewRecord,
   buildMetricsCsv,
   buildProvenanceReport,
   calibrationFromDicomMeta,
@@ -518,22 +521,10 @@ export function buildOutputArtifacts({
   annotatedPngBytes,
 }) {
   const stem = baseStem(inputMeta?.name || "dental-film");
-  const csvMeasures = landmarkReview?.hasUntouched
-    ? [
-        ...measurement.measures,
-        {
-          id: "landmark_review",
-          label: "Landmark review status",
-          group: "Provenance",
-          value: null,
-          valuePx: null,
-          unit: "",
-          status: landmarkReview.status,
-          citation: landmarkReview.warning,
-        },
-      ]
-    : measurement.measures;
-  const csvText = buildMetricsCsv(csvMeasures, { decimals: 3 });
+  const csvText = buildMetricsCsv(
+    appendLandmarkReviewMeasure(measurement.measures, landmarkReview),
+    { decimals: 3 },
+  );
 
   const landmarkMap = {
     REF_1: landmarks.REF_1 ?? null,
@@ -546,6 +537,7 @@ export function buildOutputArtifacts({
     landmarkMap[pt.id] = { x: pt.x, y: pt.y };
   }
 
+  const reviewRecord = buildLandmarkReviewRecord(landmarkReview);
   const record = buildProvenanceReport({
     app: APP.id,
     version: APP.version,
@@ -570,16 +562,7 @@ export function buildOutputArtifacts({
     landmarks: landmarkMap,
     results: {
       calibrated: measurement.calibrated,
-      ...(landmarkReview
-        ? {
-            landmarkReview: {
-              status: landmarkReview.status,
-              placedCount: landmarkReview.placedCount,
-              totalCount: landmarkReview.totalCount,
-              untouchedLandmarks: [...landmarkReview.untouchedLandmarks],
-            },
-          }
-        : {}),
+      ...(reviewRecord ? { landmarkReview: reviewRecord } : {}),
       segments: {
         p1p2: { px: measurement.segments.p1p2.px, mm: measurement.segments.p1p2.mm },
         p2p3: { px: measurement.segments.p2p3.px, mm: measurement.segments.p2p3.mm },
@@ -602,18 +585,11 @@ export function buildOutputArtifacts({
   record.disclaimer = DISCLAIMER;
 
   const jsonText = `${JSON.stringify(record, null, 2)}\n`;
-  const csvFile = new File([csvText], `${stem}_film_ruler_metrics.csv`, { type: "text/csv" });
-  const pngFile = new File([annotatedPngBytes], `${stem}_annotated.png`, { type: "image/png" });
-  const jsonFile = new File([jsonText], `${stem}_provenance.json`, { type: "application/json" });
+  const { files } = buildDentalOutputs([
+    { role: "metrics", description: "Ruler metrics (CSV)", filename: `${stem}_film_ruler_metrics.csv`, kind: "csv", content: csvText, viewable: true },
+    { role: "annotated", description: "Annotated radiograph (PNG)", filename: `${stem}_annotated.png`, kind: "png", content: annotatedPngBytes, viewable: true },
+    { role: "provenance", description: "Provenance report (JSON)", filename: `${stem}_provenance.json`, kind: "json", content: jsonText, viewable: true },
+  ]);
 
-  return {
-    record,
-    csvText,
-    jsonText,
-    files: {
-      metrics: { description: "Ruler metrics (CSV)", file: csvFile, viewable: true },
-      annotated: { description: "Annotated radiograph (PNG)", file: pngFile, viewable: true },
-      provenance: { description: "Provenance report (JSON)", file: jsonFile, viewable: true },
-    },
-  };
+  return { record, csvText, jsonText, files };
 }

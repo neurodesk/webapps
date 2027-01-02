@@ -1,5 +1,0 @@
-/* Pointer and touch interaction over the cephalometric radiograph canvas. */
-.ceph-canvas {
-  cursor: crosshair;
-  touch-action: none;
-}

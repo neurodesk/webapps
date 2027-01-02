@@ -1,4 +1,5 @@
-// Interactive theme-aware Canvas 2D viewer and annotated renderer for CBCT-to-Ceph.
+// Interactive theme-aware Canvas 2D viewer and annotated renderer for CBCT-to-Ceph,
+// built on `@neurodesk/dental-core/mprViewer`.
 // Renders:
 // - Mid-sagittal preview slice when a CBCT volume is loaded prior to synthesis
 // - Annotated synthesized cephalogram with orientation labels (P/A, S/I or R/L)
@@ -7,40 +8,10 @@
 import { extractOrthoSlice } from "@neurodesk/dental-core/volume3d";
 import {
   computeSliceTransform,
-  drawSliceInPanel,
+  createMprCanvasViewer,
+  drawMprBadge,
   resolveThemeCanvasColors,
 } from "@neurodesk/dental-core/mprViewer";
-
-function clamp(v, lo, hi) {
-  return Math.max(lo, Math.min(hi, v));
-}
-
-function drawBadge(ctx, text, x, y, align, palette) {
-  ctx.save();
-  ctx.font = "600 12px Inter, system-ui, sans-serif";
-  const metrics = ctx.measureText(text);
-  const padX = 7;
-  const boxH = 20;
-  const boxW = Math.ceil(metrics.width) + padX * 2;
-  let rx = x;
-  if (align === "center") rx = x - boxW * 0.5;
-  else if (align === "right") rx = x - boxW;
-  const ry = y - boxH * 0.5;
-
-  ctx.fillStyle = palette.bg;
-  ctx.globalAlpha = 0.84;
-  ctx.fillRect(rx, ry, boxW, boxH);
-  ctx.globalAlpha = 1;
-  ctx.strokeStyle = palette.border;
-  ctx.lineWidth = 1;
-  ctx.strokeRect(rx + 0.5, ry + 0.5, boxW - 1, boxH - 1);
-
-  ctx.fillStyle = palette.fg;
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.fillText(text, rx + boxW * 0.5, y);
-  ctx.restore();
-}
 
 function drawMidsagittalScaleBar(ctx, synthesis, rect, transform, palette) {
   const pxPerMmOnCanvas = transform.scaleX / synthesis.midplaneMmPerPx;
@@ -49,10 +20,11 @@ function drawMidsagittalScaleBar(ctx, synthesis, rect, transform, palette) {
   const maxAvail = Math.max(36, rect.w - 48);
 
   const use50 = bar50Px <= maxAvail && bar50Px >= 40;
-  const barMm = use50 ? 50 : 10;
   const barPx = use50 ? bar50Px : Math.min(maxAvail, Math.max(20, bar10Px));
   const stepCount = use50 ? 5 : 2;
-  const tickLabel = use50 ? "50 mm (10 mm ticks) · patient midsagittal plane" : "10 mm · patient midsagittal plane";
+  const tickLabel = use50
+    ? "50 mm (10 mm ticks) · patient midsagittal plane"
+    : "10 mm · patient midsagittal plane";
 
   ctx.save();
   ctx.font = "600 11px Inter, system-ui, sans-serif";
@@ -171,10 +143,16 @@ export function drawAnnotatedCephCanvas(
 
     const { left, right, top, bottom } = synthesis.orientationLabels;
     const midY = y + Math.max(46, Math.min(h - 62, h * 0.5));
-    drawBadge(ctx, top, x + w * 0.5, y + 36, "center", colors);
-    drawBadge(ctx, bottom, x + w * 0.5, y + h - 20, "center", colors);
-    drawBadge(ctx, left, x + 12, midY, "left", colors);
-    drawBadge(ctx, right, x + w - 12, midY, "right", colors);
+    const badgeOpts = {
+      bgAlpha: 0.84,
+      font: "600 12px Inter, system-ui, sans-serif",
+      padX: 7,
+      boxH: 20,
+    };
+    drawMprBadge(ctx, top, x + w * 0.5, y + 36, colors, { ...badgeOpts, align: "center" });
+    drawMprBadge(ctx, bottom, x + w * 0.5, y + h - 20, colors, { ...badgeOpts, align: "center" });
+    drawMprBadge(ctx, left, x + 12, midY, colors, { ...badgeOpts, align: "left" });
+    drawMprBadge(ctx, right, x + w - 12, midY, colors, { ...badgeOpts, align: "right" });
 
     drawMidsagittalScaleBar(ctx, synthesis, rect, transform, colors);
   }
@@ -194,250 +172,129 @@ export function drawAnnotatedCephCanvas(
   };
 }
 
-export function createCbctCephViewer(canvas, callbacks = {}) {
-  const ctx = canvas.getContext("2d");
+function buildSynthesisCache(synth) {
+  if (!synth || typeof document === "undefined") return null;
+  const tmp = document.createElement("canvas");
+  tmp.width = synth.width;
+  tmp.height = synth.height;
+  const tctx = tmp.getContext("2d");
+  const imgData = tctx.createImageData(synth.width, synth.height);
+  imgData.data.set(synth.rgba);
+  tctx.putImageData(imgData, 0, 0);
+  return tmp;
+}
 
-  let volume = null;
+export function createCbctCephViewer(canvas, callbacks = {}) {
   let previewSlice = null;
   let synthesis = null;
   let synthesisCanvas = null;
-  let viewMode = "ceph"; // "ceph" | "raw"
-  let zoom = 1;
-  let panX = 0;
-  let panY = 0;
-  let locked = false;
-  let lastTransform = null;
 
-  // Pointer & pinch tracking
-  const activePointers = new Map();
-  let dragStart = null;
-  let pinchStart = null;
-
-  function ensureCanvasSize() {
-    const rect = canvas.getBoundingClientRect();
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
-    const w = Math.max(1, Math.round(rect.width * dpr));
-    const h = Math.max(1, Math.round(rect.height * dpr));
-    if (canvas.width !== w || canvas.height !== h) {
-      canvas.width = w;
-      canvas.height = h;
-    }
-    return { w: rect.width || 1, h: rect.height || 1, dpr };
-  }
-
-  function buildSynthesisCache(synth) {
-    if (!synth || typeof document === "undefined") return null;
-    const tmp = document.createElement("canvas");
-    tmp.width = synth.width;
-    tmp.height = synth.height;
-    const tctx = tmp.getContext("2d");
-    const imgData = tctx.createImageData(synth.width, synth.height);
-    imgData.data.set(synth.rgba);
-    tctx.putImageData(imgData, 0, 0);
-    return tmp;
-  }
-
-  function render() {
-    const { w, h, dpr } = ensureCanvasSize();
-    ctx.save();
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const palette = resolveThemeCanvasColors(canvas);
-    ctx.fillStyle = palette.bg;
-    ctx.fillRect(0, 0, w, h);
-
-    if (synthesis) {
-      lastTransform = drawAnnotatedCephCanvas(ctx, synthesis, { x: 0, y: 0, w, h }, {
-        annotated: viewMode !== "raw",
-        zoom,
-        panX,
-        panY,
-        palette,
-        imageBitmapCanvas: synthesisCanvas,
-      });
-    } else if (previewSlice) {
-      lastTransform = drawSliceInPanel(ctx, previewSlice, { x: 0, y: 0, w, h }, {
-        windowWidth: 2600,
-        windowCenter: 450,
-        zoom,
-        panX,
-        panY,
-        title: `Mid-sagittal CBCT preview (${volume.dims.join("×")}) · Click Synthesize Cephalogram`,
-        colors: palette,
-      });
-    } else {
-      lastTransform = null;
-    }
-
-    ctx.restore();
-  }
-
-  function getCanvasCoords(event) {
-    const rect = canvas.getBoundingClientRect();
-    return [event.clientX - rect.left, event.clientY - rect.top];
-  }
-
-  function onPointerDown(event) {
-    if (locked || (!synthesis && !previewSlice)) return;
-    canvas.setPointerCapture?.(event.pointerId);
-    const [cx, cy] = getCanvasCoords(event);
-    activePointers.set(event.pointerId, { x: cx, y: cy });
-
-    if (activePointers.size === 1) {
-      dragStart = { x: cx, y: cy, panX, panY };
-      pinchStart = null;
-    } else if (activePointers.size === 2) {
-      const pts = [...activePointers.values()];
-      const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
-      pinchStart = { dist: Math.max(1, dist), zoom };
-      dragStart = null;
-    }
-  }
-
-  function onPointerMove(event) {
-    const [cx, cy] = getCanvasCoords(event);
-    if (activePointers.has(event.pointerId)) {
-      activePointers.set(event.pointerId, { x: cx, y: cy });
-    }
-
-    if (!locked && activePointers.size === 2 && pinchStart) {
-      const pts = [...activePointers.values()];
-      const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
-      zoom = clamp(pinchStart.zoom * (dist / pinchStart.dist), 0.4, 8);
-      render();
-      return;
-    }
-
-    if (!locked && activePointers.size === 1 && dragStart) {
-      panX = dragStart.panX + (cx - dragStart.x);
-      panY = dragStart.panY + (cy - dragStart.y);
-      render();
-      return;
-    }
-
-    if (synthesis && lastTransform && callbacks.onHover) {
-      const [colF, rowF] = lastTransform.toSlice(cx, cy);
-      const col = Math.round(colF);
-      const row = Math.round(rowF);
+  const viewer = createMprCanvasViewer(canvas, {
+    layout: "single",
+    wheelMode: "zoom",
+    panButtons: "primary-drag",
+    perPanelPan: false,
+    zoomRange: [0.4, 8],
+    showCrosshairs: false,
+    syncSlicesOnPick: false,
+    minWidth: 1,
+    minHeight: 1,
+    getPanels: ({ volume, viewMode, w, h }) => {
+      if (synthesis) {
+        return [
+          {
+            id: "main",
+            rect: { x: 0, y: 0, w, h },
+            drawCustom: (ctx, { rect, palette, zoom, pan }) => {
+              const transform = drawAnnotatedCephCanvas(ctx, synthesis, rect, {
+                annotated: viewMode !== "raw",
+                zoom,
+                panX: pan[0],
+                panY: pan[1],
+                palette,
+                imageBitmapCanvas: synthesisCanvas,
+              });
+              return {
+                transform,
+                slice: { width: synthesis.width, height: synthesis.height },
+              };
+            },
+          },
+        ];
+      }
+      if (previewSlice && volume) {
+        return [
+          {
+            id: "main",
+            rect: { x: 0, y: 0, w, h },
+            slice: previewSlice,
+            windowWidth: 2600,
+            windowCenter: 450,
+            title: `Mid-sagittal CBCT preview (${volume.dims.join("×")}) · Click Synthesize Cephalogram`,
+          },
+        ];
+      }
+      return [];
+    },
+    onHover: (hit) => {
+      if (!synthesis || !callbacks.onHover || !hit.inBounds) return;
+      const col = Math.round(hit.col);
+      const row = Math.round(hit.row);
       if (col >= 0 && col < synthesis.width && row >= 0 && row < synthesis.height) {
         const val = synthesis.rawIntegral[row * synthesis.width + col];
         const xMm = (col - (synthesis.width - 1) * 0.5) * synthesis.midplaneMmPerPx;
         const yMm = ((synthesis.height - 1) * 0.5 - row) * synthesis.midplaneMmPerPx;
         callbacks.onHover({ col, row, xMm, yMm, value: val });
       }
-    }
-  }
-
-  function onPointerUp(event) {
-    activePointers.delete(event.pointerId);
-    if (activePointers.size < 2) pinchStart = null;
-    if (activePointers.size === 0) dragStart = null;
-  }
-
-  function onWheel(event) {
-    if (locked || (!synthesis && !previewSlice)) return;
-    event.preventDefault();
-    const factor = event.deltaY < 0 ? 1.15 : 1 / 1.15;
-    zoom = clamp(zoom * factor, 0.4, 8);
-    render();
-  }
-
-  function onKeyDown(event) {
-    if (locked || (!synthesis && !previewSlice)) return;
-    if (event.key === "+" || event.key === "=") {
-      zoom = clamp(zoom * 1.2, 0.4, 8);
-      render();
-      event.preventDefault();
-    } else if (event.key === "-" || event.key === "_") {
-      zoom = clamp(zoom / 1.2, 0.4, 8);
-      render();
-      event.preventDefault();
-    } else if (event.key === "0") {
-      zoom = 1;
-      panX = 0;
-      panY = 0;
-      render();
-      event.preventDefault();
-    } else if (event.key === "ArrowLeft") {
-      panX += 20;
-      render();
-      event.preventDefault();
-    } else if (event.key === "ArrowRight") {
-      panX -= 20;
-      render();
-      event.preventDefault();
-    } else if (event.key === "ArrowUp") {
-      panY += 20;
-      render();
-      event.preventDefault();
-    } else if (event.key === "ArrowDown") {
-      panY -= 20;
-      render();
-      event.preventDefault();
-    }
-  }
-
-  canvas.addEventListener("pointerdown", onPointerDown);
-  canvas.addEventListener("pointermove", onPointerMove);
-  canvas.addEventListener("pointerup", onPointerUp);
-  canvas.addEventListener("pointercancel", onPointerUp);
-  canvas.addEventListener("wheel", onWheel, { passive: false });
-  canvas.addEventListener("keydown", onKeyDown);
-
-  const resizeObserver = new ResizeObserver(() => render());
-  resizeObserver.observe(canvas);
-
-  const themeObserver = new MutationObserver(() => render());
-  themeObserver.observe(document.documentElement, {
-    attributes: true,
-    attributeFilter: ["data-neurodesk-theme", "data-theme", "class"],
+    },
+    onKeyDown: (event, api) => {
+      if (!synthesis && !previewSlice) return true;
+      if (event.key === "+" || event.key === "=") {
+        api.zoomBy(1.2);
+        event.preventDefault();
+        return true;
+      }
+      if (event.key === "-" || event.key === "_") {
+        api.zoomBy(1 / 1.2);
+        event.preventDefault();
+        return true;
+      }
+      if (event.key === "0") {
+        api.resetView();
+        event.preventDefault();
+        return true;
+      }
+      const panStep = {
+        ArrowLeft: [20, 0],
+        ArrowRight: [-20, 0],
+        ArrowUp: [0, 20],
+        ArrowDown: [0, -20],
+      }[event.key];
+      if (panStep) {
+        const [px, py] = api.getPan();
+        api.setPan(px + panStep[0], py + panStep[1]);
+        event.preventDefault();
+        return true;
+      }
+      return false;
+    },
   });
 
   return {
+    ...viewer,
     setVolume(vol) {
-      volume = vol;
       synthesis = null;
       synthesisCanvas = null;
-      zoom = 1;
-      panX = 0;
-      panY = 0;
       previewSlice = vol ? extractOrthoSlice(vol, "sagittal", Math.floor(vol.dims[0] / 2)) : null;
-      render();
+      viewer.setVolume(vol, { notify: false });
     },
     setSynthesis(nextSynthesis) {
       synthesis = nextSynthesis;
       synthesisCanvas = buildSynthesisCache(nextSynthesis);
-      zoom = 1;
-      panX = 0;
-      panY = 0;
-      render();
+      viewer.resetView();
     },
     setViewMode(nextMode) {
-      viewMode = nextMode === "raw" ? "raw" : "ceph";
-      render();
-    },
-    setLocked(nextLocked) {
-      locked = Boolean(nextLocked);
-    },
-    zoomBy(factor) {
-      zoom = clamp(zoom * factor, 0.4, 8);
-      render();
-    },
-    resetView() {
-      zoom = 1;
-      panX = 0;
-      panY = 0;
-      render();
-    },
-    render,
-    destroy() {
-      canvas.removeEventListener("pointerdown", onPointerDown);
-      canvas.removeEventListener("pointermove", onPointerMove);
-      canvas.removeEventListener("pointerup", onPointerUp);
-      canvas.removeEventListener("pointercancel", onPointerUp);
-      canvas.removeEventListener("wheel", onWheel);
-      canvas.removeEventListener("keydown", onKeyDown);
-      resizeObserver.disconnect();
-      themeObserver.disconnect();
+      viewer.setViewMode(nextMode === "raw" ? "raw" : "ceph");
     },
   };
 }

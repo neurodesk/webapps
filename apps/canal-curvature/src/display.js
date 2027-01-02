@@ -1,6 +1,7 @@
 // Viewer overlay builders and HTML report renderer for Canal Curvature.
 import { dist2d, sub2d, unit2d } from "@neurodesk/dental-core/geometry2d";
 import { describeTooth, formatTooth } from "@neurodesk/dental-core/notation";
+import { renderDentalReport } from "@neurodesk/dental-core/report";
 import { APP, LANDMARK_DEFS, SCHNEIDER_BAND_EXTENSION_NOTE } from "./config.js";
 
 export function formatCanalLength(mm, px, cal, decimals = 2) {
@@ -141,164 +142,17 @@ export function buildViewerOverlays({ landmarks, analysis, showAnnotations = tru
   return overlays;
 }
 
-function makeTable(doc, caption, header, rows, { numeric = [] } = {}) {
-  const wrapper = doc.createElement("div");
-  wrapper.className = "nd-table-scroll";
-  const table = doc.createElement("table");
-  table.className = "nd-data-table";
-  const cap = doc.createElement("caption");
-  cap.textContent = caption;
-  const thead = doc.createElement("thead");
-  const headRow = doc.createElement("tr");
-  for (const label of header) {
-    const th = doc.createElement("th");
-    th.scope = "col";
-    th.textContent = label;
-    headRow.append(th);
-  }
-  thead.append(headRow);
-  const tbody = doc.createElement("tbody");
-  for (const { cells, flag } of rows) {
-    const tr = doc.createElement("tr");
-    if (flag) tr.dataset.flag = flag;
-    cells.forEach((text, index) => {
-      const td = doc.createElement("td");
-      if (numeric.includes(index)) td.className = "nd-numeric";
-      td.textContent = text;
-      tr.append(td);
-    });
-    tbody.append(tr);
-  }
-  table.append(cap, thead, tbody);
-  wrapper.append(table);
-  return wrapper;
-}
-
 export function renderCurvatureReport(container, run, inputName) {
-  const doc = container.ownerDocument;
   const { analysis, settings } = run;
   const cal = analysis.calibration;
-
-  const stack = doc.createElement("div");
-  stack.className = "nd-report-stack";
-
-  const warning = doc.createElement("p");
-  warning.className = "nd-message warning";
-  warning.textContent = APP.disclaimer;
 
   const radiusSummary = analysis.pruett.isInfinite
     ? "Pruett R = ∞ (straight)"
     : `Pruett R = ${formatCanalLength(analysis.pruett.radiusMm, analysis.pruett.radiusPx, cal, 2)}`;
   const wlSummary = `WL = ${formatCanalLength(analysis.lengths.workingLengthMm, analysis.lengths.workingLengthPx, cal, 2)}`;
-
-  const lead = doc.createElement("p");
-  lead.className = "nd-report-lead";
   const toothSuffix = settings.toothFdi
     ? ` · Tooth ${formatTooth(settings.toothFdi, settings.notation)} (${describeTooth(settings.toothFdi).name})`
     : "";
-  lead.textContent = `Schneider ${analysis.schneider.angleDeg.toFixed(1)}° (${analysis.schneider.category.label}) · Weine ${analysis.weine.angleDeg.toFixed(1)}° · ${radiusSummary} · ${wlSummary}${toothSuffix}`;
-
-  const curvatureTable = makeTable(
-    doc,
-    `Canal curvature & working-length measurements (${inputName})`,
-    ["Measurement", "Value", "Pixels", "Status / reference"],
-    [
-      {
-        cells: [
-          "Schneider curvature angle",
-          `${analysis.schneider.angleDeg.toFixed(2)}°`,
-          "—",
-          analysis.schneider.category.label,
-        ],
-        flag: analysis.schneider.category.id === "severe" ? "warning" : undefined,
-      },
-      {
-        cells: [
-          "Weine curvature angle",
-          `${analysis.weine.angleDeg.toFixed(2)}°`,
-          "—",
-          "Weine 1982 (A→B vs M→C)",
-        ],
-      },
-      {
-        cells: [
-          "Pruett radius (3-point B–M–C)",
-          analysis.pruett.isInfinite
-            ? "∞ (straight)"
-            : formatCanalLength(analysis.pruett.radiusMm, analysis.pruett.radiusPx, cal, 2),
-          analysis.pruett.isInfinite
-            ? "∞"
-            : Number.isFinite(analysis.pruett.radiusPx)
-              ? `${analysis.pruett.radiusPx.toFixed(1)} px`
-              : "—",
-          analysis.pruett.isInfinite
-            ? "Collinear curved segment"
-            : `Arc sweep ${analysis.pruett.sweepAngleDeg.toFixed(1)}° · Pruett et al. 1997`,
-        ],
-      },
-      {
-        cells: [
-          "Spline least-squares radius",
-          analysis.pruett.leastSquares
-            ? formatCanalLength(analysis.pruett.leastSquares.radiusMm, analysis.pruett.leastSquares.radiusPx, cal, 2)
-            : "∞ (straight)",
-          analysis.pruett.leastSquares && Number.isFinite(analysis.pruett.leastSquares.radiusPx)
-            ? `${analysis.pruett.leastSquares.radiusPx.toFixed(1)} px`
-            : "—",
-          analysis.pruett.leastSquares
-            ? Number.isFinite(analysis.pruett.leastSquares.rmsErrorMm)
-              ? `RMS fit residual ${analysis.pruett.leastSquares.rmsErrorMm.toFixed(3)} mm`
-              : Number.isFinite(analysis.pruett.leastSquares.rmsErrorPx)
-                ? `RMS fit residual ${analysis.pruett.leastSquares.rmsErrorPx.toFixed(2)} px`
-                : "Fitted circle"
-            : "Collinear curved segment",
-        ],
-      },
-      {
-        cells: [
-          "Curved working length (A→B→M→C)",
-          formatCanalLength(analysis.lengths.workingLengthMm, analysis.lengths.workingLengthPx, cal, 2),
-          `${analysis.lengths.workingLengthPx.toFixed(1)} px`,
-          cal.calibrated ? "Calibrated Catmull-Rom path" : "Uncalibrated pixels",
-        ],
-      },
-      {
-        cells: [
-          "Coronal straight segment (A→B)",
-          formatCanalLength(analysis.lengths.coronalMm, analysis.lengths.coronalPx, cal, 2),
-          `${analysis.lengths.coronalPx.toFixed(1)} px`,
-          "Straight coronal axis",
-        ],
-      },
-      {
-        cells: [
-          "Curved apical segment (B→M→C)",
-          formatCanalLength(analysis.lengths.curvedMm, analysis.lengths.curvedPx, cal, 2),
-          `${analysis.lengths.curvedPx.toFixed(1)} px`,
-          "Catmull-Rom arc length",
-        ],
-      },
-      {
-        cells: [
-          "Straight-line chord (A→C)",
-          formatCanalLength(analysis.lengths.chordMm, analysis.lengths.chordPx, cal, 2),
-          `${analysis.lengths.chordPx.toFixed(1)} px`,
-          "Euclidean orifice-to-apex",
-        ],
-      },
-      {
-        cells: [
-          "Tortuosity ratio (arc / chord)",
-          analysis.lengths.tortuosityRatio !== null
-            ? analysis.lengths.tortuosityRatio.toFixed(4)
-            : "—",
-          "—",
-          "1.000 = straight canal",
-        ],
-      },
-    ],
-    { numeric: [1, 2] },
-  );
 
   const calRows = [
     {
@@ -333,13 +187,6 @@ export function renderCurvatureReport(container, run, inputName) {
       ],
     });
   }
-  const calibrationTable = makeTable(
-    doc,
-    "Calibration & geometric provenance",
-    ["Property", "Value", "Details"],
-    calRows,
-    { numeric: [1] },
-  );
 
   const landmarkRows = LANDMARK_DEFS.map((def) => {
     const pt = analysis.landmarks[def.id];
@@ -352,27 +199,129 @@ export function renderCurvatureReport(container, run, inputName) {
       ],
     };
   });
-  const landmarkTable = makeTable(
-    doc,
-    "Landmark coordinates (image pixels)",
-    ["Landmark", "X (px)", "Y (px)", "State"],
-    landmarkRows,
-    { numeric: [1, 2] },
-  );
 
-  const children = [warning, lead];
-  for (const w of analysis.warnings) {
-    const p = doc.createElement("p");
-    p.className = w.includes("S-shaped") ? "nd-message warning" : "nd-message info";
-    p.textContent = w;
-    children.push(p);
-  }
-  const notes = doc.createElement("p");
-  notes.className = "nd-report-notes";
-  notes.textContent =
-    `${SCHNEIDER_BAND_EXTENSION_NOTE} Reference methods: Schneider (1971) Oral Surg Oral Med Oral Pathol 32:271–275; Weine (1982) Endodontic Therapy; Pruett, Clement & Carnes (1997) J Endod 23:77–85.`;
-
-  children.push(curvatureTable, calibrationTable, landmarkTable, notes);
-  stack.append(...children);
-  container.replaceChildren(stack);
+  renderDentalReport(container, {
+    disclaimer: APP.disclaimer,
+    lead: `Schneider ${analysis.schneider.angleDeg.toFixed(1)}° (${analysis.schneider.category.label}) · Weine ${analysis.weine.angleDeg.toFixed(1)}° · ${radiusSummary} · ${wlSummary}${toothSuffix}`,
+    banners: analysis.warnings.map((text) => ({
+      text,
+      kind: text.includes("S-shaped") ? "warning" : "info",
+    })),
+    tables: [
+      {
+        caption: `Canal curvature & working-length measurements (${inputName})`,
+        headers: ["Measurement", "Value", "Pixels", "Status / reference"],
+        numeric: [1, 2],
+        rows: [
+          {
+            cells: [
+              "Schneider curvature angle",
+              `${analysis.schneider.angleDeg.toFixed(2)}°`,
+              "—",
+              analysis.schneider.category.label,
+            ],
+            flag: analysis.schneider.category.id === "severe" ? "warning" : undefined,
+          },
+          {
+            cells: [
+              "Weine curvature angle",
+              `${analysis.weine.angleDeg.toFixed(2)}°`,
+              "—",
+              "Weine 1982 (A→B vs M→C)",
+            ],
+          },
+          {
+            cells: [
+              "Pruett radius (3-point B–M–C)",
+              analysis.pruett.isInfinite
+                ? "∞ (straight)"
+                : formatCanalLength(analysis.pruett.radiusMm, analysis.pruett.radiusPx, cal, 2),
+              analysis.pruett.isInfinite
+                ? "∞"
+                : Number.isFinite(analysis.pruett.radiusPx)
+                  ? `${analysis.pruett.radiusPx.toFixed(1)} px`
+                  : "—",
+              analysis.pruett.isInfinite
+                ? "Collinear curved segment"
+                : `Arc sweep ${analysis.pruett.sweepAngleDeg.toFixed(1)}° · Pruett et al. 1997`,
+            ],
+          },
+          {
+            cells: [
+              "Spline least-squares radius",
+              analysis.pruett.leastSquares
+                ? formatCanalLength(analysis.pruett.leastSquares.radiusMm, analysis.pruett.leastSquares.radiusPx, cal, 2)
+                : "∞ (straight)",
+              analysis.pruett.leastSquares && Number.isFinite(analysis.pruett.leastSquares.radiusPx)
+                ? `${analysis.pruett.leastSquares.radiusPx.toFixed(1)} px`
+                : "—",
+              analysis.pruett.leastSquares
+                ? Number.isFinite(analysis.pruett.leastSquares.rmsErrorMm)
+                  ? `RMS fit residual ${analysis.pruett.leastSquares.rmsErrorMm.toFixed(3)} mm`
+                  : Number.isFinite(analysis.pruett.leastSquares.rmsErrorPx)
+                    ? `RMS fit residual ${analysis.pruett.leastSquares.rmsErrorPx.toFixed(2)} px`
+                    : "Fitted circle"
+                : "Collinear curved segment",
+            ],
+          },
+          {
+            cells: [
+              "Curved working length (A→B→M→C)",
+              formatCanalLength(analysis.lengths.workingLengthMm, analysis.lengths.workingLengthPx, cal, 2),
+              `${analysis.lengths.workingLengthPx.toFixed(1)} px`,
+              cal.calibrated ? "Calibrated Catmull-Rom path" : "Uncalibrated pixels",
+            ],
+          },
+          {
+            cells: [
+              "Coronal straight segment (A→B)",
+              formatCanalLength(analysis.lengths.coronalMm, analysis.lengths.coronalPx, cal, 2),
+              `${analysis.lengths.coronalPx.toFixed(1)} px`,
+              "Straight coronal axis",
+            ],
+          },
+          {
+            cells: [
+              "Curved apical segment (B→M→C)",
+              formatCanalLength(analysis.lengths.curvedMm, analysis.lengths.curvedPx, cal, 2),
+              `${analysis.lengths.curvedPx.toFixed(1)} px`,
+              "Catmull-Rom arc length",
+            ],
+          },
+          {
+            cells: [
+              "Straight-line chord (A→C)",
+              formatCanalLength(analysis.lengths.chordMm, analysis.lengths.chordPx, cal, 2),
+              `${analysis.lengths.chordPx.toFixed(1)} px`,
+              "Euclidean orifice-to-apex",
+            ],
+          },
+          {
+            cells: [
+              "Tortuosity ratio (arc / chord)",
+              analysis.lengths.tortuosityRatio !== null
+                ? analysis.lengths.tortuosityRatio.toFixed(4)
+                : "—",
+              "—",
+              "1.000 = straight canal",
+            ],
+          },
+        ],
+      },
+      {
+        caption: "Calibration & geometric provenance",
+        headers: ["Property", "Value", "Details"],
+        rows: calRows,
+        numeric: [1],
+      },
+      {
+        caption: "Landmark coordinates (image pixels)",
+        headers: ["Landmark", "X (px)", "Y (px)", "State"],
+        rows: landmarkRows,
+        numeric: [1, 2],
+      },
+    ],
+    notes:
+      `${SCHNEIDER_BAND_EXTENSION_NOTE} Reference methods: Schneider (1971) Oral Surg Oral Med Oral Pathol 32:271–275; Weine (1982) Endodontic Therapy; Pruett, Clement & Carnes (1997) J Endod 23:77–85.`,
+  });
 }

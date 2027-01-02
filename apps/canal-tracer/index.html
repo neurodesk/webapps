@@ -104,16 +104,16 @@
 
     <main id="viewer">
       <div class="nd-viewer-canvas-wrapper">
-        <canvas id="mprCanvas" class="canal-canvas" tabindex="0" aria-label="Three-panel CBCT multiplanar viewer"></canvas>
+        <canvas id="mprCanvas" class="dental-canvas dental-canvas-fill" tabindex="0" aria-label="Three-panel CBCT multiplanar viewer"></canvas>
         <p id="emptyState" class="nd-viewer-empty">Drop a 3D CBCT NIfTI volume or DICOM series anywhere.</p>
         <section id="report" class="nd-viewer-report" aria-label="Mandibular canal morphometry report" hidden></section>
       </div>
-      <div class="nd-viewer-info canal-mpr-bar" id="mprControls">
+      <div class="nd-viewer-info dental-mpr-bar" id="mprControls">
         <span id="location" class="nd-viewer-info-primary"></span>
-        <div class="canal-sliders" id="sliceSliders" hidden>
-          <label class="canal-slider-item"><span>Ax Z</span><input id="axialSlider" type="range" min="0" max="0" value="0" aria-label="Axial slice" /><output id="axialOut">0</output></label>
-          <label class="canal-slider-item"><span>Sag X</span><input id="sagittalSlider" type="range" min="0" max="0" value="0" aria-label="Sagittal slice" /><output id="sagittalOut">0</output></label>
-          <label class="canal-slider-item"><span>Cor Y</span><input id="coronalSlider" type="range" min="0" max="0" value="0" aria-label="Coronal slice" /><output id="coronalOut">0</output></label>
+        <div class="dental-sliders" id="sliceSliders" hidden>
+          <label class="dental-slider-item"><span>Ax Z</span><input id="axialSlider" type="range" min="0" max="0" value="0" aria-label="Axial slice" /><output id="axialOut">0</output></label>
+          <label class="dental-slider-item"><span>Sag X</span><input id="sagittalSlider" type="range" min="0" max="0" value="0" aria-label="Sagittal slice" /><output id="sagittalOut">0</output></label>
+          <label class="dental-slider-item"><span>Cor Y</span><input id="coronalSlider" type="range" min="0" max="0" value="0" aria-label="Coronal slice" /><output id="coronalOut">0</output></label>
         </div>
       </div>
     </main>

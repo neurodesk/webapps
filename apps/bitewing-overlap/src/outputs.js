@@ -1,5 +1,11 @@
 // Pure CSV, annotated PNG File, and JSON provenance builders for Bitewing Contact Overlap.
-import { baseStem, buildCsv, buildProvenanceReport } from "@neurodesk/dental-core";
+import {
+  baseStem,
+  buildCsv,
+  buildDentalOutputs,
+  buildLandmarkReviewRecord,
+  buildProvenanceReport,
+} from "@neurodesk/dental-core";
 import { APP } from "./config.js";
 
 function num(value, decimals = 3) {
@@ -159,6 +165,7 @@ export function buildProvenanceRecord(result, inputMeta, { contacts = [], ruler 
   };
 
   const contactMetrics = result.contacts.map(({ geometry: _geometry, ...rest }) => rest);
+  const reviewRecord = buildLandmarkReviewRecord(landmarkReview);
 
   return buildProvenanceReport({
     app: APP.id,
@@ -178,16 +185,7 @@ export function buildProvenanceRecord(result, inputMeta, { contacts = [], ruler 
     landmarks,
     results: {
       summary: result.summary,
-      ...(landmarkReview
-        ? {
-            landmarkReview: {
-              status: landmarkReview.status,
-              placedCount: landmarkReview.placedCount,
-              totalCount: landmarkReview.totalCount,
-              untouchedLandmarks: [...landmarkReview.untouchedLandmarks],
-            },
-          }
-        : {}),
+      ...(reviewRecord ? { landmarkReview: reviewRecord } : {}),
       contacts: contactMetrics,
     },
     warnings,
@@ -198,24 +196,18 @@ export function buildOutputFiles(result, inputMeta, { annotatedPngBytes, contact
   const stem = baseStem(inputMeta?.name || "bitewing");
   const csvText = buildOverlapCsv(result, landmarkReview);
   const record = buildProvenanceRecord(result, inputMeta, { contacts, ruler, landmarkReview });
-  const jsonText = `${JSON.stringify(record, null, 2)}\n`;
 
-  const metricsFile = new File([csvText], `${stem}_bitewing_overlap.csv`, { type: "text/csv" });
-  const annotatedFile = new File(
-    [annotatedPngBytes instanceof Uint8Array ? annotatedPngBytes : new Uint8Array()],
-    `${stem}_annotated.png`,
-    { type: "image/png" },
-  );
-  const provenanceFile = new File([jsonText], `${stem}_provenance.json`, {
-    type: "application/json",
-  });
-
-  return {
-    record,
-    files: {
-      metrics: { description: "Overlap metrics (CSV)", file: metricsFile },
-      annotated: { description: "Annotated radiograph (PNG)", file: annotatedFile },
-      provenance: { description: "Provenance report (JSON)", file: provenanceFile },
+  const { files } = buildDentalOutputs([
+    { role: "metrics", description: "Overlap metrics (CSV)", filename: `${stem}_bitewing_overlap.csv`, kind: "csv", content: csvText },
+    {
+      role: "annotated",
+      description: "Annotated radiograph (PNG)",
+      filename: `${stem}_annotated.png`,
+      kind: "png",
+      content: annotatedPngBytes instanceof Uint8Array ? annotatedPngBytes : new Uint8Array(),
     },
-  };
+    { role: "provenance", description: "Provenance report (JSON)", filename: `${stem}_provenance.json`, kind: "json", content: record },
+  ]);
+
+  return { record, files };
 }

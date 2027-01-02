@@ -45,19 +45,19 @@
           </div>
 
           <div class="nd-field">
-            <label for="axialSlice">Axial slice <small id="axialSliceValue" class="tmj-range-value">—</small></label>
+            <label for="axialSlice">Axial slice <small id="axialSliceValue" class="dental-range-value">—</small></label>
             <input id="axialSlice" type="range" min="0" max="1" step="1" value="0" disabled />
           </div>
 
           <div class="nd-field">
-            <label for="horizontalAngleDeg">Condylar angle <small id="horizontalAngleValue" class="tmj-range-value">20°</small>
+            <label for="horizontalAngleDeg">Condylar angle <small id="horizontalAngleValue" class="dental-range-value">20°</small>
               <span class="nd-info-icon" tabindex="0" aria-label="About horizontal condylar angle">i<span class="nd-info-tooltip">Horizontal axial rotation of the condylar mediolateral long axis (degrees). Ordinary scans default to anatomical posteromedial convergence (right +20°, left −20° in RAS).</span></span>
             </label>
             <input id="horizontalAngleDeg" type="range" min="-60" max="60" step="1" value="20" disabled />
           </div>
 
           <div class="nd-field">
-            <label for="boneThreshold">Bone threshold <small id="boneThresholdValue" class="tmj-range-value">450 HU</small>
+            <label for="boneThreshold">Bone threshold <small id="boneThresholdValue" class="dental-range-value">450 HU</small>
               <span class="nd-info-icon" tabindex="0" aria-label="About cortical bone threshold">i<span class="nd-info-tooltip">Intensity threshold (HU / CBCT grey value) separating cortical condylar and glenoid fossa bone from radiolucent joint space soft tissue along directional rays.</span></span>
             </label>
             <input id="boneThreshold" type="range" min="100" max="1200" step="10" value="450" />
@@ -109,7 +109,7 @@
 
     <main id="viewer">
       <div class="nd-viewer-canvas-wrapper">
-        <canvas id="canvas" class="tmj-canvas" tabindex="0" aria-label="Axial, corrected oblique sagittal, and corrected oblique coronal TMJ viewer"></canvas>
+        <canvas id="canvas" class="dental-canvas" tabindex="0" aria-label="Axial, corrected oblique sagittal, and corrected oblique coronal TMJ viewer"></canvas>
         <p id="emptyState" class="nd-viewer-empty">Drop a 3D CBCT NIfTI or DICOM series anywhere.</p>
         <section id="report" class="nd-viewer-report" aria-label="TMJ joint space analysis report" hidden></section>
       </div>

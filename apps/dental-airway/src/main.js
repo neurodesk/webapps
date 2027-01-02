@@ -1,21 +1,18 @@
 // Airway & Sinus Volumetry: 3D CBCT pharyngeal airway MCA & volume and
 // maxillary sinus volumetry + virtual sinus-floor graft fill in a Web Worker.
 import "@neurodesk/webapp-components/styles/imaging-workspace.css";
-import "./dental-airway.css";
-import { mountImagingWorkspace } from "@neurodesk/webapp-components/core/mount-imaging-workspace";
-import {
-  createResultList,
-  createInfoDialog,
-  createConsole,
-  createExampleSelector,
-  bindInfoTooltips,
-  ProgressManager,
-} from "@neurodesk/webapp-components/ui";
+import "@neurodesk/dental-core/styles/dental-workspace.css";
+import { createConsole, createInfoDialog } from "@neurodesk/webapp-components/ui";
 import { createViewerToolbar } from "@neurodesk/webapp-components/elements/viewer-toolbar-base";
-import { downloadFile } from "@neurodesk/webapp-components/file-io/download";
-import { imageFiles, registerAppAutomation } from "@neurodesk/webapp-components/automation";
+import { imageFiles } from "@neurodesk/webapp-components/automation";
 import { readImageFiles, runDcm2niix } from "@neurodesk/runtime-support/dcm2niix-client";
-import { assertNiftiFileSize, assertTotalInputSize } from "@neurodesk/dental-core/volume3d";
+import { assertTotalInputSize } from "@neurodesk/dental-core/volume3d";
+import { blockCanvasInteractionWhileBusy } from "@neurodesk/dental-core/landmarks";
+import {
+  loadCbctVolume,
+  mountDentalWorkspace,
+  runInWorker,
+} from "@neurodesk/dental-core/workspace";
 import workerUrl from "./worker.js?worker&url";
 import {
   APP,
@@ -30,100 +27,76 @@ import { renderVolumetryReport } from "./display.js";
 import { buildOutputFiles } from "./outputs.js";
 import examples from "../examples.json";
 
-const $ = (id) => document.getElementById(id);
-
-const workspace = mountImagingWorkspace({
-  controls: "#controls",
-  viewer: "#viewer",
-  status: "#status",
-  title: APP.title,
-  subtitle: "CBCT pharyngeal airway axial MCA & maxillary sinus volumetry",
-  controlsContract: { about: "#aboutBtn", privacy: "#privacyBtn" },
-});
-
-const toolbar = createViewerToolbar({
-  views: [
-    { id: "mpr", label: "MPR + Profile", active: true },
-    { id: "axial", label: "Axial" },
-    { id: "report", label: "Report" },
-  ],
-  viewsLabel: "Volumetry view",
-  contrast: false,
-  window: false,
-  overlay: false,
-  colormap: false,
-  download: false,
-  screenshot: false,
-});
-$("viewer").prepend(toolbar);
-
-const log = createConsole({
-  id: "technicalLog",
-  resizable: true,
-  channels: [
-    { id: "analysis", label: "Analysis" },
-    { id: "technical", label: "Technical" },
-  ],
-});
-$("viewer").append(log);
-
-const progress = new ProgressManager();
-bindInfoTooltips(document);
-
-const info = createInfoDialog();
-$("aboutBtn").onclick = () => info.open(`About ${APP.title}`, $("aboutContent"));
-$("privacyBtn").onclick = () => info.open("Privacy", $("privacyContent"));
-
-// Application state
-let input = null; // { file, sourceFiles, vol, sha256, isPinnedExample }
+let input = null; // { file, sourceFiles, demo, vol, sha256, isPinnedExample }
 let seedMm = null; // [x, y, z] | null
-let run = null; // { analysis, mask, graftMask, record, files, csvText }
-let loading = null;
-let running = null;
 let loadSeq = 0;
 let zBoundsAutoApplied = false;
-let activeView = "mpr";
-let workerMessageId = 0;
 
-function status(message, error = false, channel = "analysis") {
-  $("statusText").textContent = message;
-  $("statusText").classList.toggle("error", error);
-  log.log(message, error ? "error" : "info", channel);
+function makeSupersededError() {
+  return Object.assign(new DOMException("Superseded by a newer load", "AbortError"), {
+    superseded: true,
+  });
 }
 
-function reportError(error) {
-  if (error instanceof SettingsError) {
-    $(error.field)?.focus();
-  }
-  status(
-    error.name === "AbortError" ? "Cancelled" : error.message,
-    error.name !== "AbortError",
-  );
-}
-
-function syncCommittedFiles(cancelPending = false) {
-  $("imageInput").dispatchEvent(
-    new CustomEvent("nd-files", {
-      bubbles: true,
-      detail: {
-        files: input ? input.sourceFiles : [],
-        ...(cancelPending ? { cancelPending: true } : {}),
+const ws = mountDentalWorkspace({
+  app: APP,
+  subtitle: "CBCT pharyngeal airway axial MCA & maxillary sinus volumetry",
+  toolbar: createViewerToolbar({
+    views: [
+      { id: "mpr", label: "MPR + Profile", active: true },
+      { id: "axial", label: "Axial" },
+      { id: "report", label: "Report" },
+    ],
+    viewsLabel: "Volumetry view",
+    contrast: false,
+    window: false,
+    overlay: false,
+    colormap: false,
+    download: false,
+    screenshot: false,
+  }),
+  log: createConsole({
+    id: "technicalLog",
+    resizable: true,
+    channels: [
+      { id: "analysis", label: "Analysis" },
+      { id: "technical", label: "Technical" },
+    ],
+  }),
+  info: createInfoDialog(),
+  defaultView: "mpr",
+  channels: true,
+  SettingsError,
+  reportEmptyMessage: "Run Segment & Measure to view the volumetry report",
+  resultViewForStage: (stage) => (stage === "annotated" || stage === "mask" || stage === "mesh" ? "mpr" : "report"),
+  examples,
+  onLoadExample: async (example, { fetchFiles, assertCurrent, signal }) => {
+    await loadFiles(
+      async (loadSignal) => {
+        const files = await fetchFiles();
+        assertCurrent();
+        loadSignal.throwIfAborted();
+        return files;
       },
-    }),
-  );
-}
+      signal,
+      { message: `Loading ${example.label}…`, restoreOnError: true },
+    );
+    assertCurrent();
+  },
+  onViewChange: (viewId, { showReport }) => {
+    if (!showReport) {
+      mpr?.setDisplayOptions({ viewLayout: viewId === "axial" ? "axial" : "mpr" });
+    }
+  },
+  onClearRun: () => {
+    mpr?.setSegmentation(null, null, null);
+  },
+  onBusyChange: () => updateControls(),
+});
 
-// ---------------------------------------------------------------------------------------------
-// Interactive 2x2 MPR + Area Profile canvas
-
+const { $ } = ws;
 const canvas = $("canvas");
-
-function blockCanvasInteractionWhileBusy(event) {
-  if (loading || running) {
-    event.stopImmediatePropagation();
-  }
-}
-canvas.addEventListener("pointerdown", blockCanvasInteractionWhileBusy, true);
+ws.onDestroy(blockCanvasInteractionWhileBusy(canvas, ws.isBusy));
 
 function updateSliceSlidersFromViewer(nextSlices) {
   if (!input) return;
@@ -150,14 +123,14 @@ function updateSeedReadout() {
 
 const mpr = createMprCanvasController(canvas, {
   onPlaceSeed: (worldMm, _vox, nextSlices) => {
-    if (loading || running) return;
+    if (ws.isBusy()) return;
     seedMm = worldMm;
-    clearStaleRun();
+    ws.clearStaleRun();
     updateSeedReadout();
     updateSliceSlidersFromViewer(nextSlices);
     updateControls();
     $("location").textContent = `Seed placed at (${worldMm[0].toFixed(1)}, ${worldMm[1].toFixed(1)}, ${worldMm[2].toFixed(1)}) mm`;
-    log.log(
+    ws.logLine(
       `Placed seed at (${worldMm.map((v) => v.toFixed(1)).join(", ")}) mm`,
       "info",
       "technical",
@@ -176,42 +149,7 @@ const mpr = createMprCanvasController(canvas, {
     $("location").textContent = `${plane} · (${worldMm[0].toFixed(1)}, ${worldMm[1].toFixed(1)}, ${worldMm[2].toFixed(1)}) mm · vox [${voxel.join(", ")}] · ${greyStr}`;
   },
 });
-
-function setView(viewId) {
-  activeView = viewId;
-  toolbar.setActive(viewId);
-  const showReport = viewId === "report" && Boolean(run);
-  $("report").hidden = !showReport;
-  canvas.hidden = showReport;
-  if (!showReport) {
-    mpr.setDisplayOptions({ viewLayout: viewId === "axial" ? "axial" : "mpr" });
-  }
-}
-
-toolbar.addEventListener("nd-view-change", ({ detail }) => {
-  if (detail.value === "report" && !run) {
-    status("Run Segment & Measure to view the volumetry report");
-    toolbar.setActive(activeView);
-    return;
-  }
-  setView(detail.value);
-});
-
-// ---------------------------------------------------------------------------------------------
-// Controls and results
-
-const results = createResultList({
-  element: $("resultList"),
-  onView: (stage) => {
-    if (!run) return;
-    if (stage === "annotated" || stage === "mask" || stage === "mesh") {
-      setView("mpr");
-    } else {
-      setView("report");
-    }
-  },
-  onDownload: (_stage, result) => downloadFile(result.file),
-});
+ws.onDestroy(() => mpr.destroy());
 
 function readOptionalNumericInput(id) {
   const raw = $(id).value.trim();
@@ -230,8 +168,7 @@ function formValues() {
 }
 
 function syncModeFieldVisibility() {
-  const modeVal = $("mode").value;
-  $("graftField").hidden = modeVal !== "sinus";
+  $("graftField").hidden = $("mode").value !== "sinus";
 }
 
 function syncViewerDisplayOptions() {
@@ -287,10 +224,9 @@ function applyFormSettings(settings) {
 }
 
 function updateControls() {
-  const busy = Boolean(loading || running);
+  const busy = ws.isBusy();
   const hasInput = Boolean(input);
-  results.inert = busy;
-  $("imageInput").disabled = Boolean(running);
+  $("imageInput").disabled = ws.isRunning();
   for (const id of [
     "mode",
     "maxIntensity",
@@ -307,182 +243,105 @@ function updateControls() {
     $(id).disabled = busy || !hasInput;
   }
   $("clearSeedBtn").disabled = busy || !hasInput || !seedMm;
-  exampleControl?.setDisabled(busy);
   $("runButton").disabled = busy || !hasInput;
 }
-
-function clearRun({ resetView = true } = {}) {
-  run = null;
-  results.render();
-  $("outputSection").open = false;
-  $("report").replaceChildren();
-  mpr.setSegmentation(null, null, null);
-  setView(resetView || activeView === "report" ? "mpr" : activeView);
-}
-
-function clearStaleRun() {
-  if (!run) return;
-  clearRun({ resetView: false });
-}
-
-function beginOperation(message, signal) {
-  if (loading || running) {
-    throw new Error("Wait for the current operation to finish, or cancel it.");
-  }
-  signal?.throwIfAborted();
-  const controller = new AbortController();
-  const abort = () => controller.abort(signal.reason);
-  signal?.addEventListener("abort", abort, { once: true });
-  progress.begin(message);
-  status(message, false, "technical");
-  return { controller, release: () => signal?.removeEventListener("abort", abort) };
-}
-
-function finishOperation(operation) {
-  operation.release();
-  progress.stopTimer();
-  progress.setCancellable(false);
-  updateControls();
-}
-
-// ---------------------------------------------------------------------------------------------
-// Worker bridge (terminates immediately on Cancel / AbortSignal)
-
-function runWorkerTask(message, transfer = [], { signal, onProgress } = {}) {
-  signal?.throwIfAborted();
-  return new Promise((resolve, reject) => {
-    const worker = new Worker(workerUrl, { type: "module" });
-    const id = ++workerMessageId;
-    const stop = () => {
-      signal?.removeEventListener("abort", onAbort);
-      worker.terminate();
-    };
-    const onAbort = () => {
-      stop();
-      reject(signal.reason ?? new DOMException("Cancelled", "AbortError"));
-    };
-    signal?.addEventListener("abort", onAbort, { once: true });
-    worker.onerror = (event) => {
-      stop();
-      reject(new Error(event.message || "The CBCT volumetry worker failed."));
-    };
-    worker.onmessage = ({ data }) => {
-      if (data.id !== id) return;
-      if (data.type === "progress") {
-        onProgress?.(data.value, data.message);
-        return;
-      }
-      stop();
-      if (data.type === "error") reject(new Error(data.message));
-      else resolve(data.result);
-    };
-    worker.postMessage({ id, ...message }, transfer);
-  });
-}
-
-// ---------------------------------------------------------------------------------------------
-// CBCT NIfTI & DICOM loading (monotonic loadSeq supersedes in-flight loads for Undo/re-drop)
 
 async function loadFiles(
   filesSource,
   signal,
   { message = "Reading CBCT volume…", restoreOnError = true, rethrowSuperseded = false } = {},
 ) {
-  if (running) {
+  if (ws.isRunning()) {
     if (restoreOnError) {
       await Promise.resolve();
-      syncCommittedFiles(true);
+      ws.syncCommittedFiles("imageInput", input ? input.sourceFiles : [], { cancelPending: true });
     }
     throw new Error("Wait for the current segmentation to finish, or cancel it.");
   }
   signal?.throwIfAborted();
 
   // Supersede any in-flight load (e.g., page-drop Undo replay or rapid re-drop).
-  const seq = ++loadSeq;
-  if (loading) {
-    loading.abort(new DOMException("Superseded by a newer load", "AbortError"));
+  if (ws.isLoading()) {
+    ws.abortLoading(makeSupersededError());
   }
-
-  const controller = new AbortController();
-  const abort = () => controller.abort(signal.reason);
-  signal?.addEventListener("abort", abort, { once: true });
-  const release = () => signal?.removeEventListener("abort", abort);
-
-  loading = controller;
-  progress.begin(message);
-  status(message, false, "technical");
-  updateControls();
-  progress.setCancellable(true);
-  const current = controller.signal;
+  const seq = ++loadSeq;
+  let operation;
+  try {
+    operation = ws.beginOperation("load", message, signal);
+  } catch (error) {
+    if (restoreOnError && seq === loadSeq) {
+      await Promise.resolve();
+      ws.syncCommittedFiles("imageInput", input ? input.sourceFiles : [], { cancelPending: true });
+    }
+    throw error;
+  }
+  const current = operation.signal;
 
   try {
     const rawFiles =
       typeof filesSource === "function" ? await filesSource(current) : await filesSource;
     if (seq !== loadSeq) {
-      if (rethrowSuperseded) throw new DOMException("Superseded by a newer load", "AbortError");
+      if (rethrowSuperseded) throw makeSupersededError();
       return;
     }
     current.throwIfAborted();
 
     const filesList = Array.from(rawFiles || []);
-    if (filesList.length === 0) {
-      throw new Error("Choose a 3D CBCT NIfTI volume or DICOM series.");
-    }
-    // Enforce total input byte budget BEFORE calling dcm2niix or reading file bytes.
-    assertTotalInputSize(filesList);
-
-    const hasDicom = filesList.some((f) => !/\.nii(\.gz)?$/i.test(f.name));
-    if (hasDicom) {
-      progress.setProgress(0.1, "Converting DICOM series via dcm2niix…");
-      log.log(`Converting ${filesList.length} DICOM file(s) via dcm2niix…`, "info", "technical");
-    }
-    const images = await readImageFiles(filesList, { signal: current });
+    const loaded = await loadCbctVolume(filesList, {
+      readImageFiles,
+      signal: current,
+      decode: false,
+      computeSha256: false,
+      emptyMessage: "Choose a 3D CBCT NIfTI volume or DICOM series.",
+      onProgress: (value, msg) => ws.progress.setProgress(value, msg),
+      onLog: (msg) => ws.logLine(msg, "info", "technical"),
+    });
     if (seq !== loadSeq) {
-      if (rethrowSuperseded) throw new DOMException("Superseded by a newer load", "AbortError");
+      if (rethrowSuperseded) throw makeSupersededError();
       return;
     }
     current.throwIfAborted();
 
-    if (images.length !== 1) {
-      throw new Error(
-        `Choose one 3D CBCT NIfTI volume or one DICOM series; this selection produced ${images.length} volumes.`,
-      );
-    }
-    const [file] = images;
-    // Enforce pre-allocation byte budget BEFORE reading the file into memory.
-    assertNiftiFileSize(file.size);
-    const buffer = await file.arrayBuffer();
-    if (seq !== loadSeq) {
-      if (rethrowSuperseded) throw new DOMException("Superseded by a newer load", "AbortError");
-      return;
-    }
-    current.throwIfAborted();
-    assertNiftiFileSize(buffer.byteLength);
-
-    const { vol, sha256 } = await runWorkerTask(
-      { task: "decode", buffer },
-      [buffer],
+    const workerCopy = loaded.bytes.slice();
+    const { vol, sha256 } = await runInWorker(
+      workerUrl,
+      { task: "decode", buffer: workerCopy.buffer },
       {
         signal: current,
+        transfer: [workerCopy.buffer],
+        errorLabel: "The CBCT volumetry worker failed.",
         onProgress: (value, msg) => {
           if (seq !== loadSeq) return;
-          progress.setProgress(0.1 + value * 0.85, msg);
-          log.log(msg, "info", "technical");
+          ws.progress.setProgress(0.1 + value * 0.85, msg);
+          ws.logLine(msg, "info", "technical");
         },
       },
     );
     if (seq !== loadSeq) {
-      if (rethrowSuperseded) throw new DOMException("Superseded by a newer load", "AbortError");
+      if (rethrowSuperseded) throw makeSupersededError();
       return;
     }
     current.throwIfAborted();
 
-    const demo = examples.find(({ files }) => files[0].name === file.name && files[0].sha256 === sha256);
-    if (input?.demo && !demo) $("maxIntensity").value = String(DEFAULTS.maxIntensity);
-    const verifiedPinned = isVerifiedPinnedExample(file.name, sha256);
-    input = { file, sourceFiles: filesList, demo: Boolean(demo), vol, sha256, isPinnedExample: verifiedPinned };
+    if (loaded.seriesWarning) {
+      vol.warnings = [loaded.seriesWarning, ...(vol.warnings || [])];
+    }
 
-    clearRun();
+    const demo = examples.find(
+      ({ files }) => files[0].name === loaded.file.name && files[0].sha256 === sha256,
+    );
+    if (input?.demo && !demo) $("maxIntensity").value = String(DEFAULTS.maxIntensity);
+    const verifiedPinned = isVerifiedPinnedExample(loaded.file.name, sha256);
+    input = {
+      file: loaded.file,
+      sourceFiles: filesList,
+      demo: Boolean(demo),
+      vol,
+      sha256,
+      isPinnedExample: verifiedPinned,
+    };
+
+    ws.clearRun();
     mpr.setVolume(vol);
 
     if (demo) {
@@ -491,7 +350,6 @@ async function loadFiles(
     } else if (verifiedPinned) {
       applyPinnedReferenceForMode($("mode").value);
     } else {
-      // Never fabricate seeds on arbitrary user CBCT uploads; only clear auto-applied phantom Z bounds.
       seedMm = null;
       if (zBoundsAutoApplied) {
         $("zMinMm").value = "";
@@ -504,53 +362,47 @@ async function loadFiles(
       syncViewerDisplayOptions();
     }
 
-    $("emptyState").hidden = true;
+    ws.setEmptyStateHidden(true);
     $("zoomSlider").value = "1";
     $("zoomLabel").textContent = "1.0×";
-    syncCommittedFiles(false);
+    ws.syncCommittedFiles("imageInput", filesList);
 
     const [nx, ny, nz] = vol.dims;
     const sp = vol.spacing.map((v) => v.toFixed(2)).join("×");
-    $("fileInfo").hidden = false;
-    $("fileInfo").textContent = `${file.name} · ${nx}×${ny}×${nz} · ${sp} mm${verifiedPinned ? " · reference seed applied" : ""}`;
-    $("dropZone").classList.add("has-files");
-    progress.setProgress(0);
+    ws.setFileInfo(
+      "fileInfo",
+      "dropZone",
+      `${loaded.file.name} · ${nx}×${ny}×${nz} · ${sp} mm${verifiedPinned ? " · reference seed applied" : ""}`,
+    );
+    ws.progress.setProgress(0);
 
     const readyMsg = demo
       ? "DentVoxel loaded · review the sinus seed and upper bound"
       : verifiedPinned
-      ? `${file.name} loaded with reference seed · ready to segment`
-      : `${file.name} loaded · click inside the target cavity to place a seed`;
-    status(readyMsg);
-    log.log(
-      `Loaded ${file.name} (${nx}×${ny}×${nz}, ${sp} mm, ${vol.datatype}, ${vol.affineSource})`,
+        ? `${loaded.file.name} loaded with reference seed · ready to segment`
+        : `${loaded.file.name} loaded · click inside the target cavity to place a seed`;
+    ws.status(readyMsg);
+    ws.logLine(
+      `Loaded ${loaded.file.name} (${nx}×${ny}×${nz}, ${sp} mm, ${vol.datatype}, ${vol.affineSource})`,
       "info",
       "technical",
     );
   } catch (error) {
     if (seq !== loadSeq) {
-      if (rethrowSuperseded) throw new DOMException("Superseded by a newer load", "AbortError");
+      if (rethrowSuperseded) throw makeSupersededError();
       return;
     }
-    progress.stopTimer(true);
-    progress.setProgress(0);
-    if (restoreOnError) syncCommittedFiles(true);
+    ws.progress.stopTimer(true);
+    ws.progress.setProgress(0);
+    if (restoreOnError) {
+      ws.syncCommittedFiles("imageInput", input ? input.sourceFiles : [], { cancelPending: true });
+    }
     throw error;
   } finally {
-    release();
-    if (seq === loadSeq) {
-      if (loading === controller) {
-        loading = null;
-      }
-      progress.stopTimer();
-      progress.setCancellable(false);
-      updateControls();
-    }
+    if (seq === loadSeq) ws.finishOperation(operation);
+    else operation.release();
   }
 }
-
-// ---------------------------------------------------------------------------------------------
-// Segmentation & Measurement execution (inside Worker, frozen snapshot exports)
 
 async function runSegmentation(signal, rawSettings = formValues()) {
   if (!input) {
@@ -563,12 +415,9 @@ async function runSegmentation(signal, rawSettings = formValues()) {
     );
   }
 
-  const operation = beginOperation(`Segmenting ${input.file.name}…`, signal);
-  running = operation.controller;
-  updateControls();
-  progress.setCancellable(true);
-  const current = operation.controller.signal;
-  clearRun({ resetView: false });
+  const operation = ws.beginOperation("run", `Segmenting ${input.file.name}…`, signal);
+  const current = operation.signal;
+  ws.clearRun({ resetView: false });
 
   try {
     const started = performance.now();
@@ -588,14 +437,16 @@ async function runSegmentation(signal, rawSettings = formValues()) {
       data: dataCopy,
     };
 
-    const workerOut = await runWorkerTask(
+    const workerOut = await runInWorker(
+      workerUrl,
       { task: "segment", vol: volPayload, settings },
-      [dataCopy.buffer],
       {
         signal: current,
+        transfer: [dataCopy.buffer],
+        errorLabel: "The CBCT volumetry worker failed.",
         onProgress: (value, msg) => {
-          progress.setProgress(value * 0.9, msg);
-          log.log(msg, "info", "technical");
+          ws.progress.setProgress(value * 0.9, msg);
+          ws.logLine(msg, "info", "technical");
         },
       },
     );
@@ -638,15 +489,9 @@ async function runSegmentation(signal, rawSettings = formValues()) {
       annotatedPngBytes,
     });
 
-    run = { analysis, mask, graftMask, record, files, csvText };
-
     mpr.setSlices(frozenSlices);
     updateSliceSlidersFromViewer(frozenSlices);
     mpr.setSegmentation(mask, graftMask, analysis);
-
-    renderVolumetryReport($("report"), run, input.file.name);
-    results.render(run.files);
-    $("outputSection").open = true;
 
     const seconds = (performance.now() - started) / 1000;
     const leakSuffix = analysis.leakGuard.passed ? "" : " · leak-guard warning";
@@ -659,63 +504,36 @@ async function runSegmentation(signal, rawSettings = formValues()) {
       done = `Airway complete · Vol ${analysis.metrics.volumeCm3.toFixed(2)} cm³ · Axial MCA ${mca.areaMm2.toFixed(1)} mm² @ Z=${mca.zMm.toFixed(1)} mm${leakSuffix}`;
     }
 
-    log.log(done, analysis.leakGuard.passed ? "info" : "warn", "analysis");
-    log.log(
-      `Segmented ${analysis.metrics.voxelCount.toLocaleString()} voxels, ${analysis.mesh.triangleCount.toLocaleString()} STL triangles in ${seconds.toFixed(2)} s`,
-      "info",
-      "technical",
+    return ws.publishRun(
+      { analysis, mask, graftMask, record, files, csvText },
+      {
+        files,
+        provenance: record,
+        renderReport: (el, data) => renderVolumetryReport(el, data, input.file.name),
+        statusMessage: done,
+        warnings: analysis.warnings,
+        technicalLog: `Segmented ${analysis.metrics.voxelCount.toLocaleString()} voxels, ${analysis.mesh.triangleCount.toLocaleString()} STL triangles in ${seconds.toFixed(2)} s`,
+      },
     );
-    for (const w of analysis.warnings) {
-      log.log(w, "warn", "analysis");
-    }
-
-    progress.end(done);
-    status(done);
-
-    return {
-      artifacts: Object.entries(run.files).map(([role, { file }]) => ({ role, file })),
-      provenance: run.record,
-    };
   } catch (error) {
-    run = null;
-    results.render();
-    $("outputSection").open = false;
-    mpr.setSegmentation(null, null, null);
-    progress.reset(input ? "Ready" : "Drag and drop files");
+    ws.clearRun({ resetView: false });
+    ws.progress.reset(input ? "Ready" : "Drag and drop files");
     throw error;
   } finally {
-    if (running === operation.controller) {
-      running = null;
-    }
-    finishOperation(operation);
+    ws.finishOperation(operation);
   }
 }
 
-// ---------------------------------------------------------------------------------------------
-// User events, examples, and WebMCP automation
-
-function importFiles(files) {
-  if (!running) {
-    exampleControl.cancel();
-  }
-  return loadFiles(files, undefined, { restoreOnError: true }).catch(reportError);
-}
-
-$("cancelButton").onclick = () => {
-  exampleControl.cancel();
-  loading?.abort();
-  running?.abort();
-};
-
-$("imageInput").addEventListener("change", (event) => {
-  const files = Array.from(event.target.files);
-  event.target.value = "";
-  if (files.length) void importFiles(Promise.resolve(files));
-});
+ws.bindFileInput("imageInput", (files) => {
+  if (!ws.isRunning()) ws.exampleControl?.cancel();
+  return loadFiles(files, undefined, { restoreOnError: true }).catch((error) => {
+    if (!error?.superseded) ws.reportError(error);
+  });
+}, { cancelExample: false });
 
 $("mode").addEventListener("change", () => {
   syncModeFieldVisibility();
-  clearStaleRun();
+  ws.clearStaleRun();
   if (input?.isPinnedExample) {
     applyPinnedReferenceForMode($("mode").value);
   } else {
@@ -725,25 +543,22 @@ $("mode").addEventListener("change", () => {
 });
 
 for (const id of ["maxIntensity", "zMinMm", "zMaxMm", "graftLiftMm"]) {
-  $(id).addEventListener("input", () => {
+  const onEdit = () => {
     if (id === "zMinMm" || id === "zMaxMm") zBoundsAutoApplied = false;
-    clearStaleRun();
+    ws.clearStaleRun();
     syncViewerDisplayOptions();
-  });
-  $(id).addEventListener("change", () => {
-    if (id === "zMinMm" || id === "zMaxMm") zBoundsAutoApplied = false;
-    clearStaleRun();
-    syncViewerDisplayOptions();
-  });
+  };
+  $(id).addEventListener("input", onEdit);
+  $(id).addEventListener("change", onEdit);
 }
 
 $("clearSeedBtn").addEventListener("click", () => {
   seedMm = null;
-  clearStaleRun();
+  ws.clearStaleRun();
   mpr.setSeedMm(null, false);
   updateSeedReadout();
   updateControls();
-  status("Seed cleared — click any slice inside the target cavity", false, "technical");
+  ws.status("Seed cleared — click any slice inside the target cavity", false, "technical");
 });
 
 for (const [id, key] of [
@@ -770,46 +585,15 @@ $("zoomSlider").addEventListener("input", () => {
   mpr.setDisplayOptions({ zoom: z });
 });
 
-$("resetViewBtn").addEventListener("click", () => {
-  mpr.resetView();
-});
-
-const exampleControl = createExampleSelector({
-  examples,
-  onStatus: (message, error) => status(message, error, "technical"),
-  onLoad: async (example, { fetchFiles, assertCurrent, signal }) => {
-    await loadFiles(
-      async (loadSignal) => {
-        const files = await fetchFiles();
-        assertCurrent();
-        loadSignal.throwIfAborted();
-        return files;
-      },
-      signal,
-      {
-        message: `Loading ${example.label}…`,
-        restoreOnError: true,
-      },
-    );
-    assertCurrent();
-  },
-});
-$("exampleControl").append(exampleControl);
+$("resetViewBtn").addEventListener("click", () => mpr.resetView());
 
 $("runButton").addEventListener("click", () => {
-  void runSegmentation(undefined, formValues()).catch(reportError);
+  void runSegmentation(undefined, formValues()).catch(ws.reportError);
 });
 
-registerAppAutomation({
-  app: APP.id,
-  convertDicom: (files, opts) => {
-    assertTotalInputSize(files);
-    return runDcm2niix(files, opts);
-  },
-  operations: {
+ws.registerAutomation(
+  {
     segment: async ({ inputs, inputDetails, parameters = {}, signal }) => {
-      // Only overlay parameters explicitly supplied by the WebMCP caller;
-      // omitted optional fields preserve currently loaded UI values.
       const definedParams = {};
       for (const [key, value] of Object.entries(parameters ?? {})) {
         if (value !== undefined && value !== null && value !== "") {
@@ -827,8 +611,6 @@ registerAppAutomation({
       });
 
       const requestedMode = definedParams.mode ?? priorUi.mode;
-      // Apply mode-specific pinned reference seed & Z-bounds ONLY for the verified pinned example
-      // without overwriting manually entered UI Z-bounds or explicit caller overrides.
       if (input?.isPinnedExample) {
         applyPinnedReferenceForMode(requestedMode, {
           preserveZBounds: hadManualZBounds,
@@ -839,7 +621,6 @@ registerAppAutomation({
       const rawMerged = {
         ...base,
         ...definedParams,
-        // Preserve explicit seedMmJson override over any pinned reference seed
         seedMm: definedParams.seedMmJson !== undefined ? undefined : base.seedMm,
       };
       const merged = readSettings(rawMerged);
@@ -847,18 +628,16 @@ registerAppAutomation({
       return runSegmentation(signal, merged);
     },
   },
-});
-
-window.addEventListener("pagehide", () => {
-  canvas.removeEventListener("pointerdown", blockCanvasInteractionWhileBusy, true);
-  exampleControl.destroy();
-  mpr.destroy();
-  loading?.abort();
-  running?.abort();
-});
+  {
+    convertDicom: (files, opts) => {
+      assertTotalInputSize(files);
+      return runDcm2niix(files, opts);
+    },
+  },
+);
 
 syncModeFieldVisibility();
 updateSeedReadout();
 updateControls();
 
-export default Object.freeze({ workspace, toolbar, log, info, results, mpr });
+export default ws.exports({ mpr });

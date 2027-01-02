@@ -1,25 +1,19 @@
-import { sendHandoff } from "@neurodesk/webapp-components/handoff";
 // CBCT-to-Ceph: calibrated lateral, half-skull, and PA cephalogram DRR synthesizer
 // running off-main-thread in a cancellable Web Worker.
 import "@neurodesk/webapp-components/styles/imaging-workspace.css";
-import "./cbct-ceph.css";
-import { mountImagingWorkspace } from "@neurodesk/webapp-components/core/mount-imaging-workspace";
-import {
-  createResultList,
-  createInfoDialog,
-  createConsole,
-  createExampleSelector,
-  bindInfoTooltips,
-  ProgressManager,
-} from "@neurodesk/webapp-components/ui";
+import "@neurodesk/dental-core/styles/dental-workspace.css";
+import { sendHandoff } from "@neurodesk/webapp-components/handoff";
+import { createConsole, createInfoDialog } from "@neurodesk/webapp-components/ui";
 import { createViewerToolbar } from "@neurodesk/webapp-components/elements/viewer-toolbar-base";
-import { downloadFile } from "@neurodesk/webapp-components/file-io/download";
-import { imageFiles, registerAppAutomation } from "@neurodesk/webapp-components/automation";
+import { imageFiles } from "@neurodesk/webapp-components/automation";
 import { readImageFiles, runDcm2niix } from "@neurodesk/runtime-support/dcm2niix-client";
+import { assertTotalInputSize } from "@neurodesk/dental-core";
+import { blockCanvasInteractionWhileBusy } from "@neurodesk/dental-core/landmarks";
 import {
-  assertNiftiFileSize,
-  assertTotalInputSize,
-} from "@neurodesk/dental-core";
+  loadCbctVolume,
+  mountDentalWorkspace,
+  runInWorker,
+} from "@neurodesk/dental-core/workspace";
 import workerUrl from "./worker.js?worker&url";
 import {
   APP,
@@ -36,183 +30,133 @@ import { renderCephReport } from "./display.js";
 import { buildOutputFiles } from "./outputs.js";
 import examples from "../examples.json";
 
-const $ = (id) => document.getElementById(id);
-
 const REORIENTATION_FIELDS = new Set(["yawDeg", "pitchDeg", "rollDeg"]);
-const ADVANCED_FIELDS = new Set([
-  "sourceToMidplaneMm",
-  "midplaneToDetectorMm",
-  "detectorMmPerPx",
-  "slabOverlapMm",
-  "gamma",
-]);
 
-const workspace = mountImagingWorkspace({
-  controls: "#controls",
-  viewer: "#viewer",
-  status: "#status",
-  title: APP.title,
-  subtitle: "Siddon ray-sum CBCT-to-Cephalogram synthesizer",
-  controlsContract: { about: "#aboutBtn", privacy: "#privacyBtn" },
-});
-
-const toolbar = createViewerToolbar({
-  views: [
-    { id: "ceph", label: "Cephalogram", active: true },
-    { id: "raw", label: "Raw DRR" },
-    { id: "report", label: "Report" },
-  ],
-  viewsLabel: "Cephalogram view",
-  contrast: false,
-  window: false,
-  overlay: false,
-  colormap: false,
-  download: false,
-  screenshot: false,
-});
-$("viewer").prepend(toolbar);
-
-const log = createConsole({
-  id: "technicalLog",
-  resizable: true,
-  channels: [
-    { id: "analysis", label: "Analysis" },
-    { id: "technical", label: "Technical" },
-  ],
-});
-$("viewer").append(log);
-
-const progress = new ProgressManager();
-bindInfoTooltips(document);
-
-const info = createInfoDialog();
-$("aboutBtn").onclick = () => info.open(`About ${APP.title}`, $("aboutContent"));
-$("privacyBtn").onclick = () => info.open("Privacy", $("privacyContent"));
-
-// Application state
-let input = null; // { file, volume, sha256, isVerifiedPhantom }
+let input = null; // { file, volume, sha256, isVerifiedPhantom, boneFraction }
 let customFrankfortLandmarks = null;
-let run = null; // { synthesis, inputName, record, files, csvText }
-let loading = null;
-let running = null;
-let sendingProjection;
+let sendingProjection = null;
+let loadSeq = 0;
+
+function makeSupersededError() {
+  return Object.assign(new DOMException("Superseded", "AbortError"), { superseded: true });
+}
+
+function isSupersededError(error) {
+  return Boolean(error?.superseded) || (error?.name === "AbortError" && error?.message === "Superseded");
+}
+
+const ws = mountDentalWorkspace({
+  app: APP,
+  subtitle: "Siddon ray-sum CBCT-to-Cephalogram synthesizer",
+  toolbar: createViewerToolbar({
+    views: [
+      { id: "ceph", label: "Cephalogram", active: true },
+      { id: "raw", label: "Raw DRR" },
+      { id: "report", label: "Report" },
+    ],
+    viewsLabel: "Cephalogram view",
+    contrast: false,
+    window: false,
+    overlay: false,
+    colormap: false,
+    download: false,
+    screenshot: false,
+  }),
+  log: createConsole({
+    id: "technicalLog",
+    resizable: true,
+    channels: [
+      { id: "analysis", label: "Analysis" },
+      { id: "technical", label: "Technical" },
+    ],
+  }),
+  info: createInfoDialog(),
+  canvasId: "canvas",
+  defaultView: "ceph",
+  channels: true,
+  SettingsError,
+  advancedFields: [
+    "sourceToMidplaneMm",
+    "midplaneToDetectorMm",
+    "detectorMmPerPx",
+    "slabOverlapMm",
+    "gamma",
+  ],
+  reportEmptyMessage: "Synthesize a cephalogram to inspect the calibration report",
+  resultViewForStage: (stage) => (stage === "annotated_png" ? "ceph" : stage === "raw_png" ? "raw" : "report"),
+  examples,
+  onLoadExample: async (example, { fetchFiles, assertCurrent, signal }) => {
+    await loadFiles(
+      async (loadSignal) => {
+        const files = await fetchFiles();
+        assertCurrent();
+        loadSignal.throwIfAborted();
+        return files;
+      },
+      signal,
+      {
+        message: `Loading ${example.label}…`,
+        restoreOnError: true,
+        supersedeLoading: true,
+        rethrowSuperseded: true,
+      },
+    );
+    assertCurrent();
+  },
+  onViewChange: (viewId, { showReport }) => {
+    if (showReport) {
+      const currentRun = ws.getRun();
+      if (currentRun) renderCephReport(ws.$("report"), currentRun);
+    } else {
+      viewer?.setViewMode(viewId);
+    }
+  },
+  onClearRun: () => {
+    sendingProjection?.abort();
+    ws.$("traceProjection").hidden = true;
+    viewer?.setSynthesis(null);
+    ws.$("location").textContent = input
+      ? `${input.file.name} · ${input.volume.dims.join("×")} · ready to synthesize`
+      : "";
+  },
+  onBusyChange: () => updateControls(),
+});
+
+const { $ } = ws;
+
+function reportError(error) {
+  if (error instanceof SettingsError && REORIENTATION_FIELDS.has(error.field)) {
+    $("reorientationSettings").open = true;
+  }
+  ws.reportError(error);
+}
+
 $("traceProjection").onclick = async () => {
-  if (!run || running || sendingProjection) return;
+  const currentRun = ws.getRun();
+  if (!currentRun || ws.isRunning() || sendingProjection) return;
   const controller = new AbortController();
   sendingProjection = controller;
   $("traceProjection").disabled = true;
   try {
-    const { width, height, midplaneMmPerPx, view } = run.synthesis;
-    const scale = new File([JSON.stringify({ width, height, midplaneMmPerPx, view })], "midplane.json", { type: "application/json" });
+    const { width, height, midplaneMmPerPx, view } = currentRun.synthesis;
+    const scale = new File(
+      [JSON.stringify({ width, height, midplaneMmPerPx, view })],
+      "midplane.json",
+      { type: "application/json" },
+    );
     await sendHandoff({
       source: { app: "cbct-ceph", title: "CBCT to Ceph" },
       target: view === "pa" ? "pa-ceph" : "ceph-tracer",
-      files: [run.files.raw_png.file, scale],
+      files: [currentRun.files.raw_png.file, scale],
       signal: controller.signal,
     });
   } catch (error) {
-    if (!controller.signal.aborted) status(error.message, true);
+    if (!controller.signal.aborted) ws.status(error.message, true);
   } finally {
     sendingProjection = null;
     $("traceProjection").disabled = false;
   }
 };
-let loadSeq = 0;
-let activeView = "ceph";
-let workerMessageId = 0;
-
-function makeSupersededError() {
-  return new DOMException("Superseded", "AbortError");
-}
-
-function isSupersededError(error) {
-  return error?.name === "AbortError" && error?.message === "Superseded";
-}
-
-function readArrayBufferAbortable(file, signal) {
-  signal?.throwIfAborted();
-  return new Promise((resolve, reject) => {
-    const onAbort = () => reject(signal.reason ?? new DOMException("Cancelled", "AbortError"));
-    signal?.addEventListener("abort", onAbort, { once: true });
-    file.arrayBuffer().then(
-      (buffer) => {
-        signal?.removeEventListener("abort", onAbort);
-        resolve(buffer);
-      },
-      (error) => {
-        signal?.removeEventListener("abort", onAbort);
-        reject(error);
-      },
-    );
-  });
-}
-
-async function resolveSingleNiftiFile(files, signal) {
-  if (!Array.isArray(files) || files.length === 0) {
-    throw new Error("Choose a 3D CBCT NIfTI volume or a single DICOM series.");
-  }
-
-  // Enforce total input size limit BEFORE reading bytes or invoking dcm2niix.
-  assertTotalInputSize(files);
-
-  const isSingleNifti = files.length === 1 && /\.nii(\.gz)?$/i.test(files[0].name);
-  if (isSingleNifti) {
-    const [file] = files;
-    assertNiftiFileSize(file.size);
-    return file;
-  }
-
-  const hasNonNifti = files.some((f) => !/\.nii(\.gz)?$/i.test(f.name));
-  if (hasNonNifti) {
-    progress.setProgress(0.1, "Converting DICOM series to NIfTI-1…");
-    log.log(`Converting ${files.length} input file(s) via dcm2niix…`, "info", "technical");
-  }
-  const converted = await readImageFiles(files, { signal });
-  signal?.throwIfAborted();
-  if (converted.length === 0) {
-    throw new Error(
-      "No 3D NIfTI volume could be produced. Choose one NIfTI file or a single DICOM series.",
-    );
-  }
-  if (converted.length > 1) {
-    throw new Error(
-      `Expected one 3D CBCT volume or a single DICOM series, but found ${converted.length} volumes. Select one series at a time.`,
-    );
-  }
-  const [niftiFile] = converted;
-  assertNiftiFileSize(niftiFile.size);
-  return niftiFile;
-}
-
-function status(message, error = false, channel = "analysis") {
-  $("statusText").textContent = message;
-  $("statusText").classList.toggle("error", error);
-  log.log(message, error ? "error" : "info", channel);
-}
-
-function reportError(error) {
-  if (error instanceof SettingsError) {
-    if (REORIENTATION_FIELDS.has(error.field)) $("reorientationSettings").open = true;
-    if (ADVANCED_FIELDS.has(error.field)) $("advancedSettings").open = true;
-    $(error.field)?.focus();
-  }
-  status(
-    error.name === "AbortError" ? "Cancelled" : error.message,
-    error.name !== "AbortError",
-  );
-}
-
-function syncCommittedFiles(cancelPending = false) {
-  $("imageInput").dispatchEvent(
-    new CustomEvent("nd-files", {
-      bubbles: true,
-      detail: {
-        files: input ? [input.file] : [],
-        ...(cancelPending ? { cancelPending: true } : {}),
-      },
-    }),
-  );
-}
 
 function activeFrankfortLandmarks() {
   if (customFrankfortLandmarks) return customFrankfortLandmarks;
@@ -224,57 +168,20 @@ function activeFrankfortLandmarks() {
 // Interactive Canvas 2D viewer
 
 const canvas = $("canvas");
-
-function blockCanvasInteractionWhileBusy(event) {
-  if (loading || running) {
-    event.stopImmediatePropagation();
-  }
-}
-canvas.addEventListener("pointerdown", blockCanvasInteractionWhileBusy, true);
+ws.onDestroy(blockCanvasInteractionWhileBusy(canvas, ws.isBusy));
 
 const viewer = createCbctCephViewer(canvas, {
   onHover: ({ col, row, xMm, yMm, value }) => {
-    if (!run) return;
-    const { synthesis } = run;
+    const currentRun = ws.getRun();
+    if (!currentRun) return;
+    const { synthesis } = currentRun;
     $("location").textContent = `${synthesis.viewLabel} · px (${col}, ${row}) · midsagittal (${xMm.toFixed(1)}, ${yMm.toFixed(1)} mm) · val ${value.toFixed(2)}`;
   },
 });
-
-function setView(viewId) {
-  activeView = viewId;
-  toolbar.setActive(viewId);
-  const showReport = viewId === "report" && Boolean(run);
-  $("report").hidden = !showReport;
-  canvas.hidden = showReport;
-  if (showReport) {
-    renderCephReport($("report"), run);
-  } else {
-    viewer.setViewMode(viewId);
-  }
-}
-
-toolbar.addEventListener("nd-view-change", ({ detail }) => {
-  if (detail.value === "report" && !run) {
-    status("Synthesize a cephalogram to inspect the calibration report");
-    toolbar.setActive(activeView);
-    return;
-  }
-  setView(detail.value);
-});
+ws.onDestroy(() => viewer.destroy());
 
 // ---------------------------------------------------------------------------------------------
-// Controls and results
-
-const results = createResultList({
-  element: $("resultList"),
-  onView: (stage) => {
-    if (!run) return;
-    if (stage === "annotated_png") setView("ceph");
-    else if (stage === "raw_png") setView("raw");
-    else setView("report");
-  },
-  onDownload: (_stage, result) => downloadFile(result.file),
-});
+// Controls and settings
 
 function formValues() {
   return {
@@ -309,10 +216,9 @@ function applyFormSettings(settings) {
 }
 
 function updateControls() {
-  const busy = Boolean(loading || running);
+  const busy = ws.isBusy();
   const hasInput = Boolean(input);
   const hasFrankfort = Boolean(activeFrankfortLandmarks());
-  results.inert = busy;
   viewer.setLocked(busy);
 
   for (const id of [
@@ -341,84 +247,7 @@ function updateControls() {
   $("zoomInBtn").disabled = busy || !hasInput;
   $("zoomOutBtn").disabled = busy || !hasInput;
   $("resetViewBtn").disabled = busy || !hasInput;
-  exampleControl?.setDisabled(busy);
   $("runButton").disabled = busy || !hasInput;
-}
-
-function clearRun({ resetView = true } = {}) {
-  sendingProjection?.abort();
-  $("traceProjection").hidden = true;
-  run = null;
-  results.render();
-  $("outputSection").open = false;
-  $("report").replaceChildren();
-  viewer.setSynthesis(null);
-  if (input) {
-    $("location").textContent = `${input.file.name} · ${input.volume.dims.join("×")} · ready to synthesize`;
-  } else {
-    $("location").textContent = "";
-  }
-  setView(resetView || activeView === "report" ? "ceph" : activeView);
-}
-
-function clearStaleRun() {
-  if (!run) return;
-  clearRun({ resetView: false });
-}
-
-function beginOperation(message, signal) {
-  if (loading || running) {
-    throw new Error("Wait for the current operation to finish, or cancel it.");
-  }
-  signal?.throwIfAborted();
-  const controller = new AbortController();
-  const abort = () => controller.abort(signal.reason);
-  signal?.addEventListener("abort", abort, { once: true });
-  progress.begin(message);
-  status(message, false, "technical");
-  return { controller, release: () => signal?.removeEventListener("abort", abort) };
-}
-
-function finishOperation(operation) {
-  operation.release();
-  progress.stopTimer();
-  progress.setCancellable(false);
-  updateControls();
-}
-
-// ---------------------------------------------------------------------------------------------
-// Cancellable Web Worker execution
-
-function runInWorker(message, { signal, onProgress, transfer = [] } = {}) {
-  signal?.throwIfAborted();
-  return new Promise((resolve, reject) => {
-    const worker = new Worker(workerUrl, { type: "module" });
-    const id = ++workerMessageId;
-    const stop = () => {
-      signal?.removeEventListener("abort", onAbort);
-      worker.terminate();
-    };
-    const onAbort = () => {
-      stop();
-      reject(signal.reason ?? new DOMException("Cancelled", "AbortError"));
-    };
-    signal?.addEventListener("abort", onAbort, { once: true });
-    worker.onerror = (event) => {
-      stop();
-      reject(new Error(event.message || "The CBCT-to-Ceph worker failed."));
-    };
-    worker.onmessage = ({ data }) => {
-      if (data.id !== id) return;
-      if (data.type === "progress") {
-        onProgress?.(data.value, data.message);
-        return;
-      }
-      stop();
-      if (data.type === "error") reject(new Error(data.message));
-      else resolve(data.result);
-    };
-    worker.postMessage({ id, ...message }, transfer);
-  });
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -434,50 +263,56 @@ async function loadFiles(
     rethrowSuperseded = true,
   } = {},
 ) {
+  if (ws.isRunning()) {
+    if (restoreOnError) {
+      await Promise.resolve();
+      ws.syncCommittedFiles("imageInput", input ? [input.file] : [], { cancelPending: true });
+    }
+    throw new Error("Wait for the current operation to finish, or cancel it.");
+  }
   const mySeq = ++loadSeq;
-  if (supersedeLoading && loading && !running) {
-    const prevLoading = loading;
-    loading = null;
-    prevLoading.abort(makeSupersededError());
+  if (supersedeLoading && ws.isLoading()) {
+    ws.abortLoading(makeSupersededError());
   }
   let operation;
   try {
-    operation = beginOperation(message, signal);
+    operation = ws.beginOperation("load", message, signal);
   } catch (error) {
     if (restoreOnError && mySeq === loadSeq) {
       await Promise.resolve();
-      syncCommittedFiles(true);
+      ws.syncCommittedFiles("imageInput", input ? [input.file] : [], { cancelPending: true });
     }
     throw error;
   }
-  loading = operation.controller;
-  updateControls();
-  progress.setCancellable(true);
-  const current = operation.controller.signal;
+  const current = operation.signal;
   try {
-    const files =
+    const rawFiles =
       typeof filesSource === "function" ? await filesSource(current) : await filesSource;
     current.throwIfAborted();
     if (mySeq !== loadSeq) throw makeSupersededError();
 
-    const file = await resolveSingleNiftiFile(files, current);
+    const loaded = await loadCbctVolume(rawFiles, {
+      readImageFiles,
+      signal: current,
+      decode: false,
+      computeSha256: false,
+      onProgress: (v, msg) => ws.progress.setProgress(v, msg),
+      onLog: (msg) => ws.logLine(msg, "info", "technical"),
+    });
     current.throwIfAborted();
     if (mySeq !== loadSeq) throw makeSupersededError();
-
-    const arrayBuffer = await readArrayBufferAbortable(file, current);
-    current.throwIfAborted();
-    if (mySeq !== loadSeq) throw makeSupersededError();
-    const bytes = new Uint8Array(arrayBuffer);
 
     const decoded = await runInWorker(
-      { action: "decode", bytes },
+      workerUrl,
+      { action: "decode", bytes: loaded.bytes },
       {
         signal: current,
-        transfer: [bytes.buffer],
+        transfer: [loaded.bytes.buffer],
+        errorLabel: "The CBCT-to-Ceph worker failed.",
         onProgress: (value, msg) => {
           if (mySeq !== loadSeq) return;
-          progress.setProgress(value, msg);
-          log.log(msg, "info", "technical");
+          ws.progress.setProgress(value, msg);
+          ws.logLine(msg, "info", "technical");
         },
       },
     );
@@ -485,13 +320,20 @@ async function loadFiles(
     if (mySeq !== loadSeq) throw makeSupersededError();
 
     const { volume, sha256 } = decoded;
-    const verifiedPhantom = isVerifiedSkullPhantom(file.name, sha256);
-    const matchedExample = examples.find(({ files }) => files[0].name === file.name && files[0].sha256 === sha256);
-    if (matchedExample?.automation?.parameters) applyFormSettings(readSettings(matchedExample.automation.parameters));
+    if (loaded.seriesWarning) {
+      volume.warnings = [loaded.seriesWarning, ...(volume.warnings || [])];
+    }
+    const verifiedPhantom = isVerifiedSkullPhantom(loaded.file.name, sha256);
+    const matchedExample = examples.find(
+      ({ files }) => files[0].name === loaded.file.name && files[0].sha256 === sha256,
+    );
+    if (matchedExample?.automation?.parameters) {
+      applyFormSettings(readSettings(matchedExample.automation.parameters));
+    }
     const isBoneFraction = matchedExample?.id === "halle-skull-bone";
 
     input = {
-      file,
+      file: loaded.file,
       volume,
       sha256,
       isVerifiedPhantom: verifiedPhantom,
@@ -503,10 +345,10 @@ async function loadFiles(
     $("pitchDeg").value = "0";
     $("rollDeg").value = "0";
 
-    clearRun();
+    ws.clearRun();
     viewer.setVolume(volume);
-    $("emptyState").hidden = true;
-    syncCommittedFiles(false);
+    ws.setEmptyStateHidden(true);
+    ws.syncCommittedFiles("imageInput", [loaded.file]);
 
     const spStr = volume.spacing.map((s) => s.toFixed(2)).join("×");
     const fhTag = isBoneFraction
@@ -514,21 +356,23 @@ async function loadFiles(
       : verifiedPhantom
         ? "demo FH landmarks available"
         : "manual Euler reorientation";
-    $("fileInfo").hidden = false;
-    $("fileInfo").textContent = `${file.name} · ${volume.dims.join("×")} · ${spStr} mm (${volume.affineSource}) · ${fhTag}`;
-    $("dropZone").classList.add("has-files");
-    progress.setProgress(0);
+    ws.setFileInfo(
+      "fileInfo",
+      "dropZone",
+      `${loaded.file.name} · ${volume.dims.join("×")} · ${spStr} mm (${volume.affineSource}) · ${fhTag}`,
+    );
+    ws.progress.setProgress(0);
 
     for (const w of volume.warnings || []) {
-      log.log(w, "warn", "technical");
+      ws.logLine(w, "warn", "technical");
     }
 
     const readyMsg = verifiedPhantom
-      ? `${file.name} loaded (verified synthetic skull phantom) · ready to synthesize`
-      : `${file.name} loaded · ready to synthesize cephalogram`;
-    status(readyMsg);
-    log.log(
-      `Loaded ${file.name} (${volume.dims.join("×")}, spacing ${spStr} mm, ${volume.affineSource}, sha256 ${sha256.slice(0, 12)}…)`,
+      ? `${loaded.file.name} loaded (verified synthetic skull phantom) · ready to synthesize`
+      : `${loaded.file.name} loaded · ready to synthesize cephalogram`;
+    ws.status(readyMsg);
+    ws.logLine(
+      `Loaded ${loaded.file.name} (${volume.dims.join("×")}, spacing ${spStr} mm, ${volume.affineSource}, sha256 ${sha256.slice(0, 12)}…)`,
       "info",
       "technical",
     );
@@ -537,20 +381,15 @@ async function loadFiles(
       if (rethrowSuperseded) throw makeSupersededError();
       return;
     }
-    progress.stopTimer(true);
-    progress.setProgress(0);
-    if (restoreOnError) syncCommittedFiles(true);
+    ws.progress.stopTimer(true);
+    ws.progress.setProgress(0);
+    if (restoreOnError) {
+      ws.syncCommittedFiles("imageInput", input ? [input.file] : [], { cancelPending: true });
+    }
     throw error;
   } finally {
-    operation.release();
-    if (loading === operation.controller) {
-      loading = null;
-    }
-    if (mySeq === loadSeq) {
-      progress.stopTimer();
-      progress.setCancellable(false);
-      updateControls();
-    }
+    if (mySeq === loadSeq) ws.finishOperation(operation);
+    else operation.release();
   }
 }
 
@@ -584,20 +423,19 @@ async function synthesizeCephalogram(signal, rawSettings = formValues()) {
     applyFormSettings(effectiveSettings);
   }
 
-  const operation = beginOperation(
+  const operation = ws.beginOperation(
+    "run",
     `Synthesizing ${effectiveSettings.view} cephalogram for ${input.file.name}…`,
     signal,
   );
-  running = operation.controller;
-  updateControls();
-  progress.setCancellable(true);
-  const current = operation.controller.signal;
-  clearRun({ resetView: false });
+  const current = operation.signal;
+  ws.clearRun({ resetView: false });
 
   try {
     const started = performance.now();
 
     const { synthesis } = await runInWorker(
+      workerUrl,
       {
         action: "synthesize",
         volume: input.volume,
@@ -621,9 +459,10 @@ async function synthesizeCephalogram(signal, rawSettings = formValues()) {
       },
       {
         signal: current,
+        errorLabel: "The CBCT-to-Ceph worker failed.",
         onProgress: (value, msg) => {
-          progress.setProgress(value * 0.92, msg);
-          log.log(msg, "info", "technical");
+          ws.progress.setProgress(value * 0.92, msg);
+          ws.logLine(msg, "info", "technical");
         },
       },
     );
@@ -636,89 +475,54 @@ async function synthesizeCephalogram(signal, rawSettings = formValues()) {
       warnings: input.volume.warnings || [],
     });
 
-    run = {
-      synthesis,
-      inputName: input.file.name,
-      record,
-      files,
-      csvText,
-    };
-
-    renderCephReport($("report"), run);
-    results.render(run.files);
-    $("traceProjection").textContent = synthesis.view === "pa" ? "Open in PA Ceph" : "Open in Ceph Tracer";
-    $("traceProjection").hidden = false;
-    $("outputSection").open = true;
-    viewer.setSynthesis(synthesis);
-
     const seconds = (performance.now() - started) / 1000;
     const done = `Cephalogram ready · ${synthesis.viewLabel} · ${synthesis.geometry} (${synthesis.magnificationFactor.toFixed(4)}×) · ${synthesis.midplaneMmPerPx.toFixed(3)} mm/px midsagittal`;
-    $("location").textContent = `${synthesis.viewLabel} · ${synthesis.width}×${synthesis.height} px · ${synthesis.magnificationFactor.toFixed(4)}× · ${synthesis.midplaneMmPerPx.toFixed(3)} mm/px (midsagittal)`;
-    log.log(
-      `${done} · ${synthesis.width}×${synthesis.height} px · 50 mm bar = ${synthesis.scaleBar.bar50MmPx} px`,
-      "info",
-      "analysis",
-    );
-    log.log(
-      `Synthesized Siddon DRR (${synthesis.mode}) in ${seconds.toFixed(2)} s`,
-      "info",
-      "technical",
-    );
-    progress.end(done);
-    status(done);
 
-    return {
-      artifacts: Object.entries(run.files).map(([role, { file }]) => ({ role, file })),
-      provenance: run.record,
-    };
+    const pub = ws.publishRun(
+      { synthesis, inputName: input.file.name, record, files, csvText },
+      {
+        files,
+        provenance: record,
+        renderReport: (el, data) => renderCephReport(el, data),
+        statusMessage: done,
+        analysisLog: `${done} · ${synthesis.width}×${synthesis.height} px · 50 mm bar = ${synthesis.scaleBar.bar50MmPx} px`,
+        technicalLog: `Synthesized Siddon DRR (${synthesis.mode}) in ${seconds.toFixed(2)} s`,
+      },
+    );
+
+    $("traceProjection").textContent = synthesis.view === "pa" ? "Open in PA Ceph" : "Open in Ceph Tracer";
+    $("traceProjection").hidden = false;
+    viewer.setSynthesis(synthesis);
+    $("location").textContent = `${synthesis.viewLabel} · ${synthesis.width}×${synthesis.height} px · ${synthesis.magnificationFactor.toFixed(4)}× · ${synthesis.midplaneMmPerPx.toFixed(3)} mm/px (midsagittal)`;
+
+    return pub;
   } catch (error) {
-    run = null;
-    results.render();
-    $("outputSection").open = false;
-    progress.reset(input ? "Ready" : "Drag and drop files");
+    ws.clearRun({ resetView: false });
+    ws.progress.reset(input ? "Ready" : "Drag and drop files");
     throw error;
   } finally {
-    if (running === operation.controller) {
-      running = null;
-    }
-    finishOperation(operation);
+    ws.finishOperation(operation);
   }
 }
 
 // ---------------------------------------------------------------------------------------------
-// User events, examples, and WebMCP automation
+// User events and WebMCP automation
 
-function importFiles(files) {
-  if (loading && !running) {
-    loadSeq += 1;
-    const prevLoading = loading;
-    loading = null;
-    prevLoading.abort(makeSupersededError());
-  }
-  if (!running) {
-    exampleControl.cancel();
-  }
-  return loadFiles(files, undefined, {
-    restoreOnError: true,
-    supersedeLoading: true,
-    rethrowSuperseded: false,
-  }).catch((error) => {
-    if (isSupersededError(error)) return;
-    reportError(error);
-  });
-}
-
-$("cancelButton").onclick = () => {
-  exampleControl.cancel();
-  loading?.abort();
-  running?.abort();
-};
-
-$("imageInput").addEventListener("change", (event) => {
-  const files = Array.from(event.target.files);
-  event.target.value = "";
-  if (files.length) void importFiles(Promise.resolve(files));
-});
+ws.bindFileInput(
+  "imageInput",
+  (files) => {
+    if (!ws.isRunning()) ws.exampleControl?.cancel();
+    return loadFiles(files, undefined, {
+      restoreOnError: true,
+      supersedeLoading: true,
+      rethrowSuperseded: false,
+    }).catch((error) => {
+      if (isSupersededError(error)) return;
+      reportError(error);
+    });
+  },
+  { cancelExample: false },
+);
 
 for (const id of [
   "viewSelect",
@@ -734,9 +538,9 @@ for (const id of [
   "gamma",
   "invertPolarity",
 ]) {
-  $(id).addEventListener("change", () => clearStaleRun());
+  $(id).addEventListener("change", ws.clearStaleRun);
   if ($(id).tagName === "INPUT" && $(id).type !== "checkbox") {
-    $(id).addEventListener("input", () => clearStaleRun());
+    $(id).addEventListener("input", ws.clearStaleRun);
   }
 }
 
@@ -748,8 +552,8 @@ $("levelFrankfortBtn").addEventListener("click", () => {
     $("yawDeg").value = String(angles.yawDeg);
     $("pitchDeg").value = String(angles.pitchDeg);
     $("rollDeg").value = String(angles.rollDeg);
-    clearStaleRun();
-    status(
+    ws.clearStaleRun();
+    ws.status(
       `Frankfort Horizontal leveled: yaw ${angles.yawDeg}°, pitch ${angles.pitchDeg}°, roll ${angles.rollDeg}°`,
       false,
       "analysis",
@@ -763,49 +567,20 @@ $("resetAnglesBtn").addEventListener("click", () => {
   $("yawDeg").value = "0";
   $("pitchDeg").value = "0";
   $("rollDeg").value = "0";
-  clearStaleRun();
-  status("Head reorientation angles reset to 0°", false, "analysis");
+  ws.clearStaleRun();
+  ws.status("Head reorientation angles reset to 0°", false, "analysis");
 });
 
 $("zoomInBtn").addEventListener("click", () => viewer.zoomBy(1.25));
 $("zoomOutBtn").addEventListener("click", () => viewer.zoomBy(0.8));
 $("resetViewBtn").addEventListener("click", () => viewer.resetView());
 
-const exampleControl = createExampleSelector({
-  examples,
-  onStatus: (message, error) => status(message, error, "technical"),
-  onLoad: async (example, { fetchFiles, assertCurrent, signal }) => {
-    await loadFiles(
-      async (loadSignal) => {
-        const files = await fetchFiles();
-        assertCurrent();
-        loadSignal.throwIfAborted();
-        return files;
-      },
-      signal,
-      {
-        message: `Loading ${example.label}…`,
-        restoreOnError: true,
-        supersedeLoading: true,
-        rethrowSuperseded: true,
-      },
-    );
-    assertCurrent();
-  },
-});
-$("exampleControl").append(exampleControl);
-
 $("runButton").addEventListener("click", () => {
   void synthesizeCephalogram(undefined, formValues()).catch(reportError);
 });
 
-registerAppAutomation({
-  app: APP.id,
-  convertDicom: (files, opts) => {
-    assertTotalInputSize(files);
-    return runDcm2niix(files, opts);
-  },
-  operations: {
+ws.registerAutomation(
+  {
     run: async ({ inputs, inputDetails, parameters, signal }) => {
       await loadFiles(Promise.resolve(imageFiles(inputs, inputDetails)), signal, {
         rethrowSuperseded: true,
@@ -819,16 +594,14 @@ registerAppAutomation({
       return synthesizeCephalogram(signal, merged);
     },
   },
-});
-
-window.addEventListener("pagehide", () => {
-  canvas.removeEventListener("pointerdown", blockCanvasInteractionWhileBusy, true);
-  exampleControl.destroy();
-  viewer.destroy();
-  loading?.abort();
-  running?.abort();
-});
+  {
+    convertDicom: (files, opts) => {
+      assertTotalInputSize(files);
+      return runDcm2niix(files, opts);
+    },
+  },
+);
 
 updateControls();
 
-export default Object.freeze({ workspace, toolbar, log, info, results, viewer });
+export default ws.exports({ viewer });

@@ -7,6 +7,11 @@
 //   offset magnification loupe, and keyboard arrow nudging (Shift = 5 px)
 // - Frozen-snapshot full-resolution composite overlay PNG export via encodeRgbaToPng
 import { encodeRgbaToPng, layoutLabels } from "@neurodesk/dental-core";
+import {
+  observeCanvasLifecycle,
+  resolveThemeCanvasColors,
+  syncCanvasDpr,
+} from "@neurodesk/dental-core/mprViewer";
 import { LANDMARK_IDS } from "./config.js";
 
 const TRACING_SEGMENTS = [
@@ -302,15 +307,14 @@ export function createSuperimposeViewer(canvas, {
   }
 
   function resizeCanvas() {
-    const rect = canvas.getBoundingClientRect();
-    const dpr = Math.max(1, Math.min(2, window.devicePixelRatio || 1));
-    const w = Math.max(1, Math.round(rect.width * dpr));
-    const h = Math.max(1, Math.round(rect.height * dpr));
-    if (canvas.width !== w || canvas.height !== h) {
-      canvas.width = w;
-      canvas.height = h;
-    }
-    return { w, h, dpr };
+    const { dpr } = syncCanvasDpr(canvas, {
+      minWidth: 1,
+      minHeight: 1,
+      fallbackWidth: 1,
+      fallbackHeight: 1,
+      maxDpr: 2,
+    });
+    return { w: canvas.width, h: canvas.height, dpr };
   }
 
   function getFitTransform(w, h) {
@@ -413,6 +417,9 @@ export function createSuperimposeViewer(canvas, {
       if (mode === "blend" || mode === "export") {
         const opacity = exportMode ? 0.5 : state.blendOpacity;
         targetCtx.save();
+        // Keep additive cyan+amber blend on a dark radiograph backdrop even in light theme.
+        targetCtx.fillStyle = "#0b0f14";
+        targetCtx.fillRect(0, 0, width, height);
         targetCtx.globalAlpha = Math.max(0.15, 1 - opacity * 0.45);
         targetCtx.drawImage(t1Buf.cyanCanvas, 0, 0);
         targetCtx.globalCompositeOperation = "lighter";
@@ -575,9 +582,10 @@ export function createSuperimposeViewer(canvas, {
 
   function render() {
     const { w, h, dpr } = resizeCanvas();
+    const palette = resolveThemeCanvasColors(canvas);
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.fillStyle = "#0b0f14";
+    ctx.fillStyle = palette.bg;
     ctx.fillRect(0, 0, w, h);
 
     const { width, height } = referenceSize();
@@ -608,9 +616,14 @@ export function createSuperimposeViewer(canvas, {
       const metrics = ctx.measureText(badge);
       const boxW = metrics.width + padX * 2;
       const boxH = 24 * dpr;
-      ctx.fillStyle = "rgba(11, 15, 20, 0.78)";
+      ctx.fillStyle = palette.surface;
+      ctx.globalAlpha = 0.86;
       ctx.fillRect(10 * dpr, 10 * dpr, boxW, boxH);
-      ctx.fillStyle = "#f1f5f9";
+      ctx.globalAlpha = 1;
+      ctx.strokeStyle = palette.border;
+      ctx.lineWidth = Math.max(1, dpr);
+      ctx.strokeRect(10 * dpr + 0.5, 10 * dpr + 0.5, boxW - 1, boxH - 1);
+      ctx.fillStyle = palette.fg;
       ctx.textBaseline = "middle";
       ctx.fillText(badge, 10 * dpr + padX, 10 * dpr + boxH * 0.5);
       ctx.restore();
@@ -630,7 +643,7 @@ export function createSuperimposeViewer(canvas, {
       ctx.beginPath();
       ctx.arc(cx, cy, loupeR, 0, Math.PI * 2);
       ctx.clip();
-      ctx.fillStyle = "#0b0f14";
+      ctx.fillStyle = palette.bg;
       ctx.fillRect(cx - loupeR, cy - loupeR, loupeR * 2, loupeR * 2);
       const loupeScale = scale * 2.5;
       ctx.translate(cx - pointerImg.x * loupeScale, cy - pointerImg.y * loupeScale);
@@ -641,7 +654,7 @@ export function createSuperimposeViewer(canvas, {
       ctx.save();
       ctx.beginPath();
       ctx.arc(cx, cy, loupeR, 0, Math.PI * 2);
-      ctx.strokeStyle = "#fde047";
+      ctx.strokeStyle = palette.warn;
       ctx.lineWidth = 2 * dpr;
       ctx.stroke();
       ctx.beginPath();
@@ -864,8 +877,7 @@ export function createSuperimposeViewer(canvas, {
     render();
   }
 
-  const resizeObserver = new ResizeObserver(() => render());
-  resizeObserver.observe(canvas);
+  const stopObserving = observeCanvasLifecycle(canvas, () => render());
   canvas.addEventListener("pointerdown", onPointerDown);
   canvas.addEventListener("pointermove", onPointerMove);
   canvas.addEventListener("pointerup", onPointerUp);
@@ -896,7 +908,7 @@ export function createSuperimposeViewer(canvas, {
     exportOverlayPngBytes,
     render,
     destroy() {
-      resizeObserver.disconnect();
+      stopObserving();
       canvas.removeEventListener("pointerdown", onPointerDown);
       canvas.removeEventListener("pointermove", onPointerMove);
       canvas.removeEventListener("pointerup", onPointerUp);

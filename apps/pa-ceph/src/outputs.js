@@ -1,30 +1,26 @@
 // Frozen snapshot output serializers for PA Ceph:
 // pa-ceph-tracing.png, pa-ceph-report.json, and pa-ceph-measurements.csv.
-import { buildCsv, buildProvenanceReport } from "@neurodesk/dental-core/report";
-import { isCalibrated, pxToMm } from "@neurodesk/dental-core/calibration";
+import {
+  appendLandmarkReviewMeasure,
+  buildCsv,
+  buildDentalOutputs,
+  buildProvenanceReport,
+} from "@neurodesk/dental-core/report";
+import {
+  buildLandmarkReviewRecord,
+  buildLandmarksPayload,
+} from "@neurodesk/dental-core/landmarks";
 import { APP, LANDMARK_DEFS } from "./config.js";
 
 export function buildLandmarksSnapshot(landmarks, calibration) {
-  const calibrated = isCalibrated(calibration);
-  const entries = {};
-  for (const def of LANDMARK_DEFS) {
-    const pt = landmarks?.[def.id];
-    if (!pt || !Number.isFinite(pt.x) || !Number.isFinite(pt.y)) continue;
-    entries[def.id] = {
-      name: def.name,
-      group: def.group,
-      side: def.side,
-      xPx: Number(pt.x.toFixed(2)),
-      yPx: Number(pt.y.toFixed(2)),
-      ...(calibrated
-        ? {
-            xMm: Number(pxToMm(pt.x, calibration).toFixed(3)),
-            yMm: Number(pxToMm(pt.y, calibration).toFixed(3)),
-          }
-        : {}),
-    };
-  }
-  return entries;
+  return buildLandmarksPayload({
+    app: APP.id,
+    version: APP.version,
+    disclaimer: APP.disclaimer,
+    calibration,
+    landmarks,
+    landmarkDefs: LANDMARK_DEFS,
+  }).landmarks;
 }
 
 export function buildMeasurementsCsv(measures, { decimals = 3, landmarkReview = null } = {}) {
@@ -39,7 +35,7 @@ export function buildMeasurementsCsv(measures, { decimals = 3, landmarkReview = 
     "note",
     "citation",
   ];
-  const rows = measures.map((m) => [
+  const rows = appendLandmarkReviewMeasure(measures, landmarkReview).map((m) => [
     m.id,
     m.label,
     m.group || "",
@@ -50,19 +46,6 @@ export function buildMeasurementsCsv(measures, { decimals = 3, landmarkReview = 
     m.note || "",
     m.citation || "",
   ]);
-  if (landmarkReview?.hasUntouched) {
-    rows.push([
-      "landmark_review",
-      "Landmark review status",
-      "Provenance",
-      "",
-      "",
-      "",
-      landmarkReview.status,
-      landmarkReview.warning,
-      "",
-    ]);
-  }
   return buildCsv(headers, rows);
 }
 
@@ -82,6 +65,7 @@ export function buildOutputFiles(
 ) {
   const csvText = buildMeasurementsCsv(analysis.measures, { decimals: 3, landmarkReview });
   const landmarksPayload = buildLandmarksSnapshot(landmarks, analysis.calibration);
+  const reviewRecord = buildLandmarkReviewRecord(landmarkReview);
 
   const record = buildProvenanceReport({
     app: APP.id,
@@ -117,16 +101,7 @@ export function buildOutputFiles(
       areaUnit: analysis.areaUnit,
       landmarkCount: analysis.landmarkCount,
       totalLandmarks: analysis.totalLandmarks,
-      ...(landmarkReview
-        ? {
-            landmarkReview: {
-              status: landmarkReview.status,
-              placedCount: landmarkReview.placedCount,
-              totalCount: landmarkReview.totalCount,
-              untouchedLandmarks: [...landmarkReview.untouchedLandmarks],
-            },
-          }
-        : {}),
+      ...(reviewRecord ? { landmarkReview: reviewRecord } : {}),
       summary: analysis.summary,
       triangles: analysis.triangles,
       cants: analysis.cants,
@@ -137,37 +112,11 @@ export function buildOutputFiles(
     warnings: analysis.warnings,
   });
 
-  const tracingFile = new File(
-    [annotatedPngBytes ?? new Uint8Array()],
-    "pa-ceph-tracing.png",
-    { type: "image/png" },
-  );
-  const reportFile = new File(
-    [`${JSON.stringify(record, null, 2)}\n`],
-    "pa-ceph-report.json",
-    { type: "application/json" },
-  );
-  const measurementsFile = new File([csvText], "pa-ceph-measurements.csv", {
-    type: "text/csv;charset=utf-8",
-  });
+  const { files } = buildDentalOutputs([
+    { role: "tracing", description: "Annotated PA tracing (PNG)", filename: "pa-ceph-tracing.png", kind: "png", content: annotatedPngBytes },
+    { role: "provenance", description: "PA asymmetry report (JSON)", filename: "pa-ceph-report.json", kind: "json", content: record },
+    { role: "measurements", description: "PA measurements table (CSV)", filename: "pa-ceph-measurements.csv", kind: "csv", content: csvText },
+  ]);
 
-  return {
-    record,
-    csvText,
-    landmarksPayload,
-    files: {
-      tracing: {
-        description: "Annotated PA tracing (PNG)",
-        file: tracingFile,
-      },
-      provenance: {
-        description: "PA asymmetry report (JSON)",
-        file: reportFile,
-      },
-      measurements: {
-        description: "PA measurements table (CSV)",
-        file: measurementsFile,
-      },
-    },
-  };
+  return { record, csvText, landmarksPayload, files };
 }

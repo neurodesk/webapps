@@ -1,0 +1,84 @@
+/* Shared dental workspace canvas, MPR slider bar, and compact staging grid styles.
+   Uses --nd-* design tokens exclusively; zero colour literals. */
+
+.dental-canvas {
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.dental-canvas-grab {
+  cursor: grab;
+  touch-action: none;
+}
+
+.dental-canvas-grab:active {
+  cursor: grabbing;
+}
+
+.dental-canvas-fill {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.dental-mpr-bar {
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.dental-sliders {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--nd-space-sm);
+}
+
+.dental-slider-item {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--nd-space-xs);
+  white-space: nowrap;
+}
+
+.dental-slider-item input[type="range"] {
+  width: 78px;
+  accent-color: var(--nd-color-primary);
+}
+
+.dental-range-value {
+  font-variant-numeric: tabular-nums;
+}
+
+.dental-staging-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.72rem;
+}
+
+.dental-staging-table th,
+.dental-staging-table td {
+  padding: 2px 3px;
+  text-align: left;
+  border-bottom: 1px solid var(--nd-color-border);
+  vertical-align: middle;
+}
+
+.dental-staging-table tr[data-active="true"] {
+  background: var(--nd-color-primary-glow);
+}
+
+.dental-tooth-id {
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.dental-stage-select {
+  min-width: 48px;
+  width: 52px;
+}
+
+.dental-num-input {
+  min-width: 52px;
+  width: 56px;
+}

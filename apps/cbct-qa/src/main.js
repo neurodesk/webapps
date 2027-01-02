@@ -1,37 +1,23 @@
 // CBCT QA: SEDENTEXCT-style dental CBCT physics quality control (MTF, CNR, uniformity, 3D geometry).
 import '@neurodesk/webapp-components/styles/imaging-workspace.css';
-import { mountImagingWorkspace } from '@neurodesk/webapp-components/core/mount-imaging-workspace';
-import {
-  bindFileInputDrop,
-  bindInfoTooltips,
-  createConsole,
-  createExampleSelector,
-  createInfoDialog,
-  createResultList,
-  createViewerToolbar,
-  ProgressManager,
-} from '@neurodesk/webapp-components/ui';
-import { downloadFile } from '@neurodesk/webapp-components/file-io/download';
-import { imageFiles, registerAppAutomation } from '@neurodesk/webapp-components/automation';
+import { createConsole, createInfoDialog } from '@neurodesk/webapp-components/ui';
+import { createViewerToolbar } from '@neurodesk/webapp-components/elements/viewer-toolbar-base';
+import { imageFiles } from '@neurodesk/webapp-components/automation';
 import { readImageFiles, runDcm2niix } from '@neurodesk/runtime-support/dcm2niix-client';
 import {
-  assertNiftiFileSize,
   assertTotalInputSize,
-  computeSliceTransform,
-  decodeNiftiVolume,
-  encodeRgbaToPng,
-  extractOrthoSlice,
-  selectSingleConvertedVolume,
-  sha256Hex,
-  sliceToRgba,
+  buildDentalOutputs,
+  canvasToPngBytes,
+  createMprCanvasViewer,
   voxelToWorld,
   worldToVoxel,
 } from '@neurodesk/dental-core';
+import { loadCbctVolume, mountDentalWorkspace, runInWorker } from '@neurodesk/dental-core/workspace';
 import {
   APP,
   DEFAULTS,
-  verifiedProtocol,
   validateQaOptions,
+  verifiedProtocol,
 } from './config.js';
 import {
   buildCbctQaCsv,
@@ -41,73 +27,72 @@ import {
   validateQaProtocol,
 } from './core/cbctQa.js';
 import { renderCbctQaReport } from './display.js';
+import workerUrl from './worker.js?worker&url';
 import examples from '../examples.json';
-
-const $ = (id) => document.getElementById(id);
-
-const workspace = mountImagingWorkspace({
-  controls: '#controls',
-  viewer: '#viewer',
-  status: '#status',
-  title: APP.title,
-  subtitle: 'MTF · CNR · Uniformity · 3D Geometry',
-  controlsContract: { about: '#aboutBtn', privacy: '#privacyBtn' },
-});
-
-let viewMode = 'qa';
-const toolbar = createViewerToolbar({
-  views: [
-    { active: true, id: 'qa', label: 'Slice & MTF' },
-    { id: 'report', label: 'QA Report' },
-  ],
-  contrast: false,
-  window: false,
-  overlay: false,
-  colormap: false,
-  download: false,
-  screenshot: false,
-});
-toolbar.addEventListener('nd-view-change', ({ detail }) => {
-  if (detail.value === 'report' && !lastRun) return toolbar.setActive(viewMode);
-  viewMode = detail.value;
-  updateViewMode();
-});
-$('viewer').prepend(toolbar);
-
-const log = createConsole({ id: 'technicalLog', resizable: true });
-$('viewer').append(log);
-const progress = new ProgressManager();
-bindInfoTooltips(document);
-
-const info = createInfoDialog();
-$('aboutBtn').onclick = () => info.open(`About ${APP.title}`, $('aboutContent'));
-$('privacyBtn').onclick = () => info.open('Privacy', $('privacyContent'));
-
-const results = createResultList({
-  element: $('resultList'),
-  onView: (stage) => {
-    viewMode = stage === 'snapshot' ? 'qa' : 'report';
-    toolbar.setActive(viewMode);
-    updateViewMode();
-  },
-  onDownload: (_stage, item) => downloadFile(item.file),
-});
 
 let volState = null;
 let activeProtocol = null;
 let protocolSource = 'none'; // 'none' | 'verified' | 'custom' | 'click'
-let lastRun = null;
-let activeWorker = null;
-let activeWorkerCancel = null;
+let activeAbort = null;
 let runSeq = 0;
-let lastSliceTransform = null;
-let lastSliceInfo = null;
 
-function status(message, error = false) {
-  $('statusText').textContent = message;
-  $('statusText').classList.toggle('error', error);
-  log.log(message, error ? 'error' : 'info');
-}
+const FORM_FIELDS = [
+  { key: 'binWidthMm', type: 'number' },
+  { key: 'beadThresholdHu', type: 'number' },
+];
+
+const ws = mountDentalWorkspace({
+  app: APP,
+  subtitle: 'MTF · CNR · Uniformity · 3D Geometry',
+  toolbar: createViewerToolbar({
+    views: [
+      { active: true, id: 'qa', label: 'Slice & MTF' },
+      { id: 'report', label: 'QA Report' },
+    ],
+    contrast: false,
+    window: false,
+    overlay: false,
+    colormap: false,
+    download: false,
+    screenshot: false,
+  }),
+  log: createConsole({ id: 'technicalLog', resizable: true }),
+  info: createInfoDialog(),
+  defaultView: 'qa',
+  reportId: 'reportView',
+  exampleControlId: 'exampleSlot',
+  resultViewForStage: (stage) => (stage === 'snapshot' ? 'qa' : 'report'),
+  examples,
+  onLoadExample: async (example, { fetchFiles, assertCurrent, signal }) => {
+    ws.progress.begin(`Downloading ${example.label}...`);
+    try {
+      const files = await fetchFiles();
+      assertCurrent();
+      if (!files.length) throw new Error('Example bundle missing phantom file.');
+      await loadPhantomFiles(files, signal);
+      assertCurrent();
+      ws.progress.reset(`Loaded ${example.label}`);
+      ws.status(`Loaded ${example.label}`);
+    } catch (err) {
+      ws.progress.reset();
+      if (signal?.aborted || err?.name === 'AbortError') {
+        ws.status('Example download cancelled');
+        return;
+      }
+      throw err;
+    }
+  },
+  onViewChange: (_viewId, { showReport }) => {
+    if (showReport) {
+      if (ws.getRun()) renderCbctQaReport($('reportView'), ws.getRun().result);
+    } else {
+      mprViewer.render();
+    }
+  },
+  onCancel: () => activeAbort?.abort(),
+});
+
+const { $ } = ws;
 
 function updateProtocolReadout() {
   $('binWidthMm').closest('.nd-field').hidden = Boolean(activeProtocol && !activeProtocol.mtfRoi);
@@ -118,7 +103,7 @@ function updateProtocolReadout() {
 }
 
 function updateRunButton() {
-  $('runBtn').disabled = !volState || Boolean(activeWorker);
+  $('runBtn').disabled = !volState || Boolean(activeAbort);
 }
 
 function drawMtfCurvePlot(ctx, mtf, x0, y0, w, h, colors) {
@@ -130,6 +115,7 @@ function drawMtfCurvePlot(ctx, mtf, x0, y0, w, h, colors) {
   ctx.fillStyle = colors.fg;
   ctx.font = '12px Inter, sans-serif';
   ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
   const title = 'Presampled MTF (Samei 1998)';
   ctx.fillText(title, x0 + 10, y0 + 18);
   if (!mtf?.curve?.length) {
@@ -151,7 +137,6 @@ function drawMtfCurvePlot(ctx, mtf, x0, y0, w, h, colors) {
   const gx = x0 + padL;
   const gy = y0 + padT;
 
-  // Grid & MTF50/MTF10 guides
   ctx.strokeStyle = colors.border;
   ctx.beginPath();
   ctx.moveTo(gx, gy);
@@ -163,7 +148,6 @@ function drawMtfCurvePlot(ctx, mtf, x0, y0, w, h, colors) {
   const toX = (f) => gx + (f / fMax) * pw;
   const toY = (m) => gy + (1 - m) * ph;
 
-  // 50% and 10% dashed reference lines
   ctx.setLineDash([4, 4]);
   ctx.strokeStyle = colors.muted;
   for (const lvl of [0.5, 0.1]) {
@@ -174,7 +158,6 @@ function drawMtfCurvePlot(ctx, mtf, x0, y0, w, h, colors) {
   }
   ctx.setLineDash([]);
 
-  // MTF curve
   ctx.strokeStyle = colors.accent;
   ctx.lineWidth = 2.2;
   ctx.beginPath();
@@ -186,7 +169,6 @@ function drawMtfCurvePlot(ctx, mtf, x0, y0, w, h, colors) {
   }
   ctx.stroke();
 
-  // Labels
   ctx.fillStyle = colors.fg;
   ctx.font = '11px Inter, sans-serif';
   ctx.textAlign = 'right';
@@ -200,74 +182,6 @@ function drawMtfCurvePlot(ctx, mtf, x0, y0, w, h, colors) {
   ctx.textAlign = splitHeader ? 'left' : 'right';
   ctx.fillText(values, splitHeader ? x0 + 10 : x0 + w - 10, y0 + (splitHeader ? 35 : 18));
   ctx.restore();
-}
-
-function renderQaCanvas() {
-  const canvas = $('canvas');
-  const ctx = canvas.getContext('2d');
-  const rect = canvas.getBoundingClientRect();
-  const w = Math.max(300, Math.round(rect.width || canvas.width || 760));
-  const h = Math.max(260, Math.round(rect.height || canvas.height || 520));
-  if (canvas.width !== w || canvas.height !== h) {
-    canvas.width = w;
-    canvas.height = h;
-  }
-
-  const cs = getComputedStyle(document.documentElement);
-  const colors = {
-    bg: cs.getPropertyValue('--nd-color-viewer-bg').trim() || '#11161d',
-    fg: cs.getPropertyValue('--nd-color-text').trim() || '#e5e7eb',
-    muted: cs.getPropertyValue('--nd-color-text-muted').trim() || '#9ca3af',
-    border: cs.getPropertyValue('--nd-color-border').trim() || '#334155',
-    accent: cs.getPropertyValue('--nd-color-primary').trim() || '#16a34a',
-  };
-
-  ctx.fillStyle = colors.bg;
-  ctx.fillRect(0, 0, w, h);
-
-  if (!volState) return;
-
-  // Leave the graph room for its labels on narrow screens and in the saved PNG.
-  const showPlot = !activeProtocol || Boolean(activeProtocol.mtfRoi);
-  const stacked = showPlot && w < 660;
-  const imageW = !showPlot || stacked ? w : Math.floor(w * 0.52);
-  const imageH = stacked ? Math.floor(h * 0.52) : h;
-  const idx = Number($('sliceIndex').value) || 0;
-  const slice = extractOrthoSlice(volState.vol, 'axial', idx);
-  const rgba = sliceToRgba(slice.data, slice.width, slice.height, {
-    windowWidth: 2400,
-    windowCenter: 100,
-  });
-
-  const off = document.createElement('canvas');
-  off.width = slice.width;
-  off.height = slice.height;
-  off.getContext('2d').putImageData(new ImageData(rgba, slice.width, slice.height), 0, 0);
-
-  const tr = computeSliceTransform(imageW, imageH, slice.width, slice.height, {
-    spacingX: slice.spacingX,
-    spacingY: slice.spacingY,
-    pad: 24,
-  });
-  lastSliceTransform = tr;
-  lastSliceInfo = { idx, slice };
-  ctx.imageSmoothingEnabled = false;
-  ctx.drawImage(off, tr.ox, tr.oy, tr.drawW, tr.drawH);
-
-  const zWorld = voxelToWorld(volState.vol.affine, 0, 0, idx)[2];
-  ctx.fillStyle = colors.fg;
-  ctx.font = '12px Inter, sans-serif';
-  ctx.textAlign = 'left';
-  ctx.fillText(`Axial slice ${idx + 1}/${volState.vol.dims[2]} (Z = ${zWorld.toFixed(1)} mm)`, 12, 18);
-
-  if (activeProtocol && (lastRun || protocolSource === 'click')) {
-    drawQaRoiOverlays(ctx, volState.vol, activeProtocol, lastRun?.result || null, idx, slice, tr, imageW, imageH);
-  }
-
-  if (!showPlot) return;
-  const plotX = stacked ? 12 : imageW + 8;
-  const plotY = stacked ? imageH : 12;
-  drawMtfCurvePlot(ctx, lastRun?.result?.mtf, plotX, plotY, w - plotX - 12, h - plotY - 12, colors);
 }
 
 function drawQaRoiOverlays(ctx, vol, protocol, result, sliceIdx, slice, tr, panelW, panelH) {
@@ -290,14 +204,12 @@ function drawQaRoiOverlays(ctx, vol, protocol, result, sliceIdx, slice, tr, pane
     labelBoxes.push({ text, anchorX, anchorY, x, y, w, h: boxH, color });
   };
 
-  // Determine ring center so insert labels fan cleanly outward without colliding
   const ringAnchor = overlays.background
     ? tr.toCanvas(overlays.background.col, overlays.background.row)
     : overlays.uniformity
       ? tr.toCanvas(overlays.uniformity.center.col, overlays.uniformity.center.row)
       : [tr.ox + tr.drawW * 0.5, tr.oy + tr.drawH * 0.5];
 
-  // 1. MTF edge ROI box (if protocol defines one)
   if (overlays.mtfRoi) {
     const m = overlays.mtfRoi;
     const [x0, y0] = tr.toCanvas(m.minCol, m.minRow);
@@ -310,7 +222,6 @@ function drawQaRoiOverlays(ctx, vol, protocol, result, sliceIdx, slice, tr, pane
     pushLabel('MTF ROI', x0, y0, x0, y0 - boxH - 4, '#c084fc');
   }
 
-  // 2. Uniformity center + 4 peripheral rim ROI circles
   if (overlays.uniformity) {
     const u = overlays.uniformity;
     const drawUnifCircle = (item, dashed) => {
@@ -331,7 +242,7 @@ function drawQaRoiOverlays(ctx, vol, protocol, result, sliceIdx, slice, tr, pane
       return [cx, cy, rx, ry];
     };
 
-    const [ucx, ucy, urx, ury] = drawUnifCircle(u.center, !u.onSlice);
+    const [ucx, ucy, , ury] = drawUnifCircle(u.center, !u.onSlice);
     const unifTag = u.onSlice
       ? (u.noiseSdHu !== null ? `Unif C · SD ${u.noiseSdHu}` : 'Unif C')
       : `Unif (z=${u.zMm})`;
@@ -356,7 +267,6 @@ function drawQaRoiOverlays(ctx, vol, protocol, result, sliceIdx, slice, tr, pane
     }
   }
 
-  // 3. Background ROI circle (drawn only on the contrast module slice)
   if (overlays.background?.onSlice) {
     const bg = overlays.background;
     const [bx, by] = tr.toCanvas(bg.col, bg.row);
@@ -374,7 +284,6 @@ function drawQaRoiOverlays(ctx, vol, protocol, result, sliceIdx, slice, tr, pane
     pushLabel(bgText, bx, by, bx - bgW * 0.5, by - ry - boxH - 6, '#38bdf8');
   }
 
-  // 4. Material insert ROI circles (outer + inner sampling ring) with radial outward labels (on-slice only)
   const onSliceInserts = overlays.inserts.filter((ins) => ins.onSlice);
   for (const ins of onSliceInserts) {
     const [cx, cy] = tr.toCanvas(ins.col, ins.row);
@@ -413,7 +322,6 @@ function drawQaRoiOverlays(ctx, vol, protocol, result, sliceIdx, slice, tr, pane
     pushLabel(text, cx, cy, lx, ly, '#4ade80');
   }
 
-  // 5. 3D geometry beads (if present)
   for (const bead of overlays.beads) {
     const [bx, by] = tr.toCanvas(bead.col, bead.row);
     ctx.strokeStyle = '#facc15';
@@ -429,7 +337,6 @@ function drawQaRoiOverlays(ctx, vol, protocol, result, sliceIdx, slice, tr, pane
     }
   }
 
-  // Resolve any remaining label box overlaps and draw crisp leader lines + pills
   const resolved = resolveLabelRects(labelBoxes, {
     minX: 8,
     minY: 26,
@@ -457,7 +364,6 @@ function drawQaRoiOverlays(ctx, vol, protocol, result, sliceIdx, slice, tr, pane
     ctx.fillText(box.text, box.x + padX, box.y + box.h * 0.5);
   }
 
-  // Compact bottom legend strip inside the slice pane
   const legendParts = [];
   if (onSliceInserts.length) legendParts.push(`Inserts (${onSliceInserts.length})`);
   if (overlays.background?.onSlice) legendParts.push('BG');
@@ -487,227 +393,107 @@ function drawQaRoiOverlays(ctx, vol, protocol, result, sliceIdx, slice, tr, pane
   ctx.restore();
 }
 
-function updateViewMode() {
-  $('canvas').hidden = viewMode !== 'qa';
-  $('reportView').hidden = viewMode !== 'report';
-  if (viewMode === 'qa') renderQaCanvas();
-  if (viewMode === 'report' && lastRun) renderCbctQaReport($('reportView'), lastRun.result);
-}
-
-$('canvas').addEventListener('click', (e) => {
-  if (!volState || (protocolSource !== 'none' && protocolSource !== 'click') || !lastSliceTransform || !lastSliceInfo) return;
-  const rect = $('canvas').getBoundingClientRect();
-  const cx = ((e.clientX - rect.left) / Math.max(1, rect.width)) * $('canvas').width;
-  const cy = ((e.clientY - rect.top) / Math.max(1, rect.height)) * $('canvas').height;
-  const [col, row] = lastSliceTransform.toSlice(cx, cy);
-  const { idx, slice } = lastSliceInfo;
-  if (col < 0 || col > slice.width - 1 || row < 0 || row > slice.height - 1) return;
-  const pt = voxelToWorld(volState.vol.affine, col, slice.height - 1 - row, idx);
-  const wx = Number(pt[0].toFixed(2));
-  const wy = Number(pt[1].toFixed(2));
-  const wz = Number(pt[2].toFixed(2));
-  activeProtocol = {
-    name: `Single-slice Uniformity ROI (${wx}, ${wy}, ${wz} mm)`,
-    uniformityRoi: { centerXy: [wx, wy], z: wz, centerRadiusMm: 6, rimOffsetMm: 20, rimRadiusMm: 5 },
-  };
-  protocolSource = 'click';
-  updateProtocolReadout();
-  status(`Set uniformity ROI center at (${wx}, ${wy}, ${wz}) mm.`);
+const mprViewer = createMprCanvasViewer($('canvas'), {
+  layout: 'single',
+  windowWidth: 2400,
+  windowCenter: 100,
+  showCrosshairs: false,
+  imageSmoothing: false,
+  syncSlicesOnPick: false,
+  minWidth: 300,
+  minHeight: 260,
+  getPanels: ({ volume, w, h }) => {
+    if (!volume) return [];
+    const showPlot = !activeProtocol || Boolean(activeProtocol.mtfRoi);
+    const stacked = showPlot && w < 660;
+    const imageW = !showPlot || stacked ? w : Math.floor(w * 0.52);
+    const imageH = stacked ? Math.floor(h * 0.52) : h;
+    const idx = Number($('sliceIndex').value) || 0;
+    const zWorld = voxelToWorld(volume.affine, 0, 0, idx)[2];
+    const panels = [{
+      id: 'slice',
+      plane: 'axial',
+      sliceIndex: idx,
+      rect: { x: 0, y: 0, w: imageW, h: imageH },
+      pad: 24,
+      title: `Axial slice ${idx + 1}/${volume.dims[2]} (Z = ${zWorld.toFixed(1)} mm)`,
+      drawOverlay: (ctx, { slice, transform, rect }) => {
+        if (activeProtocol && (ws.getRun() || protocolSource === 'click')) {
+          drawQaRoiOverlays(ctx, volume, activeProtocol, ws.getRun()?.result || null, idx, slice, transform, rect.w, rect.h);
+        }
+      },
+    }];
+    if (showPlot) {
+      const plotX = stacked ? 12 : imageW + 8;
+      const plotY = stacked ? imageH : 12;
+      panels.push({
+        id: 'mtf',
+        rect: { x: plotX, y: plotY, w: w - plotX - 12, h: h - plotY - 12 },
+        drawCustom: (ctx, { rect, palette }) => {
+          drawMtfCurvePlot(ctx, ws.getRun()?.result?.mtf, rect.x, rect.y, rect.w, rect.h, palette);
+        },
+      });
+    }
+    return panels;
+  },
+  onSliceChange: (slices) => {
+    $('sliceIndex').value = String(slices.axial);
+  },
+  onPick: (hit) => {
+    if (!volState || hit.id !== 'slice' || !hit.inBounds || !hit.worldMm) return;
+    if (protocolSource !== 'none' && protocolSource !== 'click') return;
+    const [wx, wy, wz] = hit.worldMm.map((v) => Number(v.toFixed(2)));
+    activeProtocol = {
+      name: `Single-slice Uniformity ROI (${wx}, ${wy}, ${wz} mm)`,
+      uniformityRoi: { centerXy: [wx, wy], z: wz, centerRadiusMm: 6, rimOffsetMm: 20, rimRadiusMm: 5 },
+    };
+    protocolSource = 'click';
+    updateProtocolReadout();
+    ws.status(`Set uniformity ROI center at (${wx}, ${wy}, ${wz}) mm.`);
+  },
 });
+ws.onDestroy(() => mprViewer.destroy());
 
 async function loadPhantomFiles(files, signal = null) {
   const list = Array.from(files || []);
   if (!list.length) return;
-  const isNifti = list.length === 1 && /\.nii(\.gz)?$/i.test(list[0].name);
-  let bytes;
-  let name;
-  let seriesWarning = null;
-  if (isNifti) {
-    assertNiftiFileSize(list[0]);
-    bytes = new Uint8Array(await list[0].arrayBuffer());
-    name = list[0].name;
-  } else {
-    status('Converting DICOM series via dcm2niix...');
-    const out = await readImageFiles(list, { signal });
-    const selected = await selectSingleConvertedVolume(out);
-    const nii = selected.file;
-    seriesWarning = selected.warning;
-    assertNiftiFileSize(nii);
-    bytes = new Uint8Array(await nii.arrayBuffer());
-    name = nii.name;
-  }
-
-  const sha256 = await sha256Hex(bytes);
-  const vol = await decodeNiftiVolume(bytes, { signal });
-  if (seriesWarning) {
-    vol.warnings = [seriesWarning, ...(vol.warnings || [])];
-  }
+  const loaded = await loadCbctVolume(list, {
+    readImageFiles,
+    signal,
+    onStatus: (m) => ws.status(m),
+  });
   signal?.throwIfAborted();
   runSeq += 1;
-  activeWorkerCancel?.();
-  volState = { vol, meta: { name, sha256, size: bytes.byteLength } };
-  $('emptyState').hidden = true;
-  lastRun = null;
-  results.render({});
-  $('reportView').replaceChildren();
-  if (viewMode === 'report') {
-    viewMode = 'qa';
-    toolbar.setActive(viewMode);
-    updateViewMode();
-  }
+  activeAbort?.abort();
+  volState = {
+    vol: loaded.vol,
+    meta: { name: loaded.meta.name, sha256: loaded.meta.sha256, size: loaded.meta.size },
+  };
+  ws.syncCommittedFiles('phantomInput', list);
+  ws.setEmptyStateHidden(true);
+  ws.clearRun({ resetView: false });
 
   activeProtocol = verifiedProtocol(volState.meta);
   protocolSource = activeProtocol ? 'verified' : 'none';
-  if (activeProtocol) log.log(`Verified ${activeProtocol.name} by SHA-256.`);
+  if (activeProtocol) ws.logLine(`Verified ${activeProtocol.name} by SHA-256.`);
 
   const slider = $('sliceIndex');
-  slider.max = String(Math.max(0, vol.dims[2] - 1));
+  slider.max = String(Math.max(0, loaded.vol.dims[2] - 1));
   const center = activeProtocol?.backgroundRoi?.center;
-  const initialSlice = center ? Math.round(worldToVoxel(vol.invAffine, ...center)[2]) : Math.floor(vol.dims[2] / 2);
+  const initialSlice = center
+    ? Math.round(worldToVoxel(loaded.vol.invAffine, ...center)[2])
+    : Math.floor(loaded.vol.dims[2] / 2);
   slider.value = String(initialSlice);
 
   updateProtocolReadout();
   updateRunButton();
-  renderQaCanvas();
-  for (const w of vol.warnings || []) {
-    log.log(w, 'warn');
+  mprViewer.setVolume(loaded.vol, { notify: false, slices: { axial: initialSlice } });
+  for (const w of loaded.vol.warnings || []) {
+    ws.logLine(w, 'warn');
   }
-  const warnSuffix = vol.warnings?.length ? ` · ${vol.warnings[0]}` : '';
-  status(`Loaded CBCT volume "${name}" (${vol.dims.join('×')} vox).${warnSuffix}`);
+  const warnSuffix = loaded.vol.warnings?.length ? ` · ${loaded.vol.warnings[0]}` : '';
+  ws.status(`Loaded CBCT volume "${loaded.meta.name}" (${loaded.vol.dims.join('×')} vox).${warnSuffix}`);
 }
-
-function readOptionsFromUi() {
-  return validateQaOptions({
-    binWidthMm: Number($('binWidthMm').value),
-    beadThresholdHu: Number($('beadThresholdHu').value),
-  });
-}
-
-function runWorkerQa(vol, protocol, options, signal = null) {
-  return new Promise((resolve, reject) => {
-    if (signal?.aborted) {
-      const err = new Error('Operation cancelled');
-      err.name = 'AbortError';
-      reject(err);
-      return;
-    }
-    const worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
-    activeWorker = worker;
-    updateRunButton();
-
-    const cleanup = () => {
-      signal?.removeEventListener('abort', onCancel);
-      if (activeWorker === worker) {
-        activeWorker = null;
-        activeWorkerCancel = null;
-      }
-      worker.terminate();
-      updateRunButton();
-    };
-
-    const onCancel = () => {
-      cleanup();
-      const err = new Error('Operation cancelled');
-      err.name = 'AbortError';
-      reject(err);
-    };
-    activeWorkerCancel = onCancel;
-    signal?.addEventListener('abort', onCancel, { once: true });
-    progress.begin('Running CBCT physics QA suite...');
-
-    worker.onmessage = (e) => {
-      const msg = e.data || {};
-      if (msg.type === 'progress') {
-        progress.setProgress(msg.pct, msg.message);
-      } else if (msg.type === 'done') {
-        cleanup();
-        resolve(msg.result);
-      } else if (msg.type === 'error') {
-        cleanup();
-        reject(new Error(msg.message || 'CBCT QA failed'));
-      }
-    };
-    worker.onerror = (err) => {
-      cleanup();
-      reject(new Error(err.message || 'Worker error during CBCT QA'));
-    };
-
-    worker.postMessage({ vol, protocol, options });
-  });
-}
-
-async function runQa(overrideOptions = null, signal = null) {
-  if (!volState) throw new Error('Load a 3D CBCT QA phantom volume first.');
-  const opts = overrideOptions ? validateQaOptions(overrideOptions) : readOptionsFromUi();
-  const snapRunSeq = ++runSeq;
-  const snapVol = { vol: volState.vol, meta: { ...volState.meta } };
-  const snapProtocol = activeProtocol ? structuredClone(activeProtocol) : null;
-
-  try {
-    const result = await runWorkerQa(snapVol.vol, snapProtocol, opts, signal);
-    if (snapRunSeq !== runSeq || signal?.aborted) {
-      progress.reset('QA superseded');
-      return null;
-    }
-    lastRun = { result };
-
-    renderQaCanvas();
-    const ctx = $('canvas').getContext('2d');
-    const imgData = ctx.getImageData(0, 0, $('canvas').width, $('canvas').height);
-    const pngBytes = encodeRgbaToPng(imgData.data, $('canvas').width, $('canvas').height);
-
-    const jsonText = buildCbctQaReportJson(result, { phantom: snapVol.meta });
-    const csvText = buildCbctQaCsv(result);
-
-    const files = {
-      snapshot: {
-        description: result.mtf ? 'QA Slice & Presampled MTF Plot (PNG)' : 'QA Slice (PNG)',
-        file: new File([pngBytes], result.mtf ? 'cbct-qa-mtf-snapshot.png' : 'cbct-qa-slice.png', { type: 'image/png' }),
-      },
-      provenance: {
-        description: 'CBCT Physics QA Report (JSON)',
-        file: new File([jsonText], 'cbct-qa-report.json', { type: 'application/json' }),
-      },
-      metrics: {
-        description: 'CBCT Physics QA Metrics (CSV)',
-        file: new File([csvText], 'cbct-qa-metrics.csv', { type: 'text/csv' }),
-      },
-    };
-
-    results.render(files);
-    $('outputSection').open = true;
-    renderCbctQaReport($('reportView'), result);
-    const msg = result.mtf?.mtf50LpMm
-      ? `QA complete · MTF50 ${result.mtf.mtf50LpMm} lp/mm · R² ${result.contrast?.linearity?.rSquared ?? '—'} · Max geom err ${result.geometry?.maxAbsErrorMm ?? '—'} mm`
-      : result.uniformity
-        ? `QA complete · ${result.contrast ? result.contrast.inserts.length + ' inserts · ' : ''}Noise SD ${result.uniformity.noiseSdHu} ${result.intensityUnit}`
-        : result.protocolName ? 'QA complete' : 'QA complete · No phantom ROI protocol supplied';
-    progress.end(msg);
-    status(msg);
-    return {
-      result,
-      artifacts: Object.entries(files).map(([role, { file }]) => ({ role, file })),
-      provenance: JSON.parse(jsonText),
-    };
-  } catch (err) {
-    if (err?.name === 'AbortError') {
-      progress.reset('QA cancelled');
-      status('QA cancelled');
-      return null;
-    }
-    progress.reset('QA failed');
-    status(err instanceof Error ? err.message : String(err), true);
-    throw err;
-  }
-}
-
-$('phantomInput').addEventListener('change', async (e) => {
-  try {
-    await loadPhantomFiles(e.target.files);
-  } catch (err) {
-    status(err instanceof Error ? err.message : String(err), true);
-  }
-});
 
 async function loadProtocolFile(file) {
   if (!file) return;
@@ -721,82 +507,113 @@ async function loadProtocolFile(file) {
   activeProtocol = validateQaProtocol(parsed);
   protocolSource = 'custom';
   runSeq += 1;
-  activeWorkerCancel?.();
-  lastRun = null;
-  results.render({});
-  $('reportView').replaceChildren();
-  $('outputSection').open = false;
-  if (viewMode === 'report') {
-    viewMode = 'qa';
-    toolbar.setActive(viewMode);
-    updateViewMode();
-  }
+  activeAbort?.abort();
+  ws.clearRun({ resetView: false });
   updateProtocolReadout();
-  renderQaCanvas();
-  status(`Loaded QA ROI protocol "${activeProtocol.name || file.name}".`);
+  mprViewer.render();
+  ws.status(`Loaded QA ROI protocol "${activeProtocol.name || file.name}".`);
 }
 
-$('protocolInput').addEventListener('change', async (e) => {
+function readOptionsFromUi() {
+  return validateQaOptions(ws.readFormValues(FORM_FIELDS));
+}
+
+async function runQa(overrideOptions = null, signal = null) {
+  if (!volState) throw new Error('Load a 3D CBCT QA phantom volume first.');
+  const opts = overrideOptions ? validateQaOptions(overrideOptions) : readOptionsFromUi();
+  const snapRunSeq = ++runSeq;
+  const snapVol = { vol: volState.vol, meta: { ...volState.meta } };
+  const snapProtocol = activeProtocol ? structuredClone(activeProtocol) : null;
+
+  const controller = new AbortController();
+  const onParentAbort = () => controller.abort(signal.reason);
+  signal?.addEventListener('abort', onParentAbort, { once: true });
+  activeAbort = controller;
+  updateRunButton();
+  ws.progress.begin('Running CBCT physics QA suite...');
+
   try {
-    await loadProtocolFile(e.target.files?.[0]);
+    const result = await runInWorker(
+      workerUrl,
+      { vol: snapVol.vol, protocol: snapProtocol, options: opts },
+      {
+        signal: controller.signal,
+        includeId: false,
+        errorLabel: 'Worker error during CBCT QA',
+        onProgress: (pct, message) => ws.progress.setProgress(pct > 1 ? pct / 100 : pct, message),
+      },
+    );
+    if (snapRunSeq !== runSeq || controller.signal.aborted) {
+      ws.progress.reset('QA superseded');
+      return null;
+    }
+    ws.setRun({ result });
+    mprViewer.render();
+    const pngBytes = canvasToPngBytes($('canvas'));
+
+    const jsonText = buildCbctQaReportJson(result, { phantom: snapVol.meta });
+    const csvText = buildCbctQaCsv(result);
+
+    const { files } = buildDentalOutputs([
+      {
+        role: 'snapshot',
+        description: result.mtf ? 'QA Slice & Presampled MTF Plot (PNG)' : 'QA Slice (PNG)',
+        filename: result.mtf ? 'cbct-qa-mtf-snapshot.png' : 'cbct-qa-slice.png',
+        kind: 'png',
+        content: pngBytes,
+      },
+      { role: 'provenance', description: 'CBCT Physics QA Report (JSON)', filename: 'cbct-qa-report.json', kind: 'json', content: jsonText },
+      { role: 'metrics', description: 'CBCT Physics QA Metrics (CSV)', filename: 'cbct-qa-metrics.csv', kind: 'csv', content: csvText },
+    ]);
+
+    const msg = result.mtf?.mtf50LpMm
+      ? `QA complete · MTF50 ${result.mtf.mtf50LpMm} lp/mm · R² ${result.contrast?.linearity?.rSquared ?? '—'} · Max geom err ${result.geometry?.maxAbsErrorMm ?? '—'} mm`
+      : result.uniformity
+        ? `QA complete · ${result.contrast ? `${result.contrast.inserts.length} inserts · ` : ''}Noise SD ${result.uniformity.noiseSdHu} ${result.intensityUnit}`
+        : result.protocolName ? 'QA complete' : 'QA complete · No phantom ROI protocol supplied';
+
+    const pub = ws.publishRun(
+      { result },
+      {
+        files,
+        provenance: JSON.parse(jsonText),
+        renderReport: (el) => renderCbctQaReport(el, result),
+        statusMessage: msg,
+      },
+    );
+    return { result, ...pub };
   } catch (err) {
-    status(err instanceof Error ? err.message : String(err), true);
+    if (err?.name === 'AbortError') {
+      ws.progress.reset('QA cancelled');
+      ws.status('QA cancelled');
+      return null;
+    }
+    ws.progress.reset('QA failed');
+    ws.status(err instanceof Error ? err.message : String(err), true);
+    throw err;
+  } finally {
+    signal?.removeEventListener('abort', onParentAbort);
+    if (activeAbort === controller) activeAbort = null;
+    updateRunButton();
   }
+}
+
+ws.bindFileInput('phantomInput', (files) => loadPhantomFiles(files), { useInputDrop: true, cancelExample: false });
+ws.bindFileInput('protocolInput', (files) => loadProtocolFile(files[0]), { useInputDrop: true, cancelExample: false });
+
+$('sliceIndex').addEventListener('input', () => {
+  mprViewer.setSlice('axial', Number($('sliceIndex').value) || 0);
 });
-
-$('sliceIndex').addEventListener('input', () => renderQaCanvas());
-
 $('runBtn').addEventListener('click', () => {
   runQa().catch(() => {});
 });
 
-bindFileInputDrop($('phantomInput'), (err) => status(err.message, true));
-bindFileInputDrop($('protocolInput'), (err) => status(err.message, true));
-
-const exampleSelector = createExampleSelector({
-  examples,
-  onStatus: status,
-  onLoad: async (example, { fetchFiles, assertCurrent, signal }) => {
-    progress.begin(`Downloading ${example.label}...`);
-    try {
-      const files = await fetchFiles();
-      assertCurrent();
-      if (!files.length) throw new Error('Example bundle missing phantom file.');
-      await loadPhantomFiles(files, signal);
-      assertCurrent();
-      progress.reset(`Loaded ${example.label}`);
-      status(`Loaded ${example.label}`);
-    } catch (err) {
-      progress.reset();
-      if (signal?.aborted || err?.name === 'AbortError') {
-        status('Example download cancelled');
-        return;
-      }
-      throw err;
-    }
-  },
-});
-$('exampleSlot').append(exampleSelector);
-
-$('cancelButton').onclick = () => {
-  exampleSelector.cancel();
-  activeWorkerCancel?.();
-};
-
 updateProtocolReadout();
 updateRunButton();
-const canvasResize = new ResizeObserver(([{ contentRect }]) => {
-  if (contentRect.width && contentRect.height) renderQaCanvas();
-});
-canvasResize.observe($('canvas'));
+mprViewer.render();
 
-registerAppAutomation({
-  app: APP.id,
-  convertDicom: (files, opts) => {
-    assertTotalInputSize(files);
-    return runDcm2niix(files, opts);
-  },
-  operations: {
+ws.registerAutomation(
+  {
     analyze: async ({ inputs, inputDetails, parameters = {}, signal }) => {
       await loadPhantomFiles(imageFiles(inputs, inputDetails, { image: 'phantom' }), signal);
       if (parameters.protocolJson) {
@@ -808,19 +625,18 @@ registerAppAutomation({
         binWidthMm: parameters.binWidthMm ?? DEFAULTS.binWidthMm,
         beadThresholdHu: parameters.beadThresholdHu ?? DEFAULTS.beadThresholdHu,
       });
-      $('binWidthMm').value = String(opts.binWidthMm);
-      $('beadThresholdHu').value = String(opts.beadThresholdHu);
+      ws.applyFormValues(FORM_FIELDS, opts);
       const out = await runQa(opts, signal);
       if (!out) return { artifacts: [], provenance: { cancelled: true } };
       return { artifacts: out.artifacts, provenance: out.provenance };
     },
   },
-});
+  {
+    convertDicom: (files, opts) => {
+      assertTotalInputSize(files);
+      return runDcm2niix(files, opts);
+    },
+  },
+);
 
-window.addEventListener('pagehide', () => {
-  canvasResize.disconnect();
-  exampleSelector.destroy?.();
-  activeWorker?.terminate();
-});
-
-export default Object.freeze({ workspace, toolbar, log, info, results });
+export default ws.exports();

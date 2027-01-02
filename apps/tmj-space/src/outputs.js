@@ -2,7 +2,11 @@
 // - tmj-joint-space.png (annotated multi-panel TMJ PNG)
 // - tmj-joint-space.csv (Ikeda-Kawamura joint spaces, Pullinger-Hollender concentricity, asymmetry)
 // - tmj-joint-space.json (full structured JSON & provenance report)
-import { buildCsv, buildProvenanceReport } from "@neurodesk/dental-core/report";
+import {
+  buildCsv,
+  buildDentalOutputs,
+  buildProvenanceReport,
+} from "@neurodesk/dental-core/report";
 import { APP, JOINT_SPACE_KEYS } from "./config.js";
 
 function roundOrNull(val, decimals = 3) {
@@ -225,36 +229,11 @@ export function buildOutputFiles(
     warnings: analysis.warnings,
   });
 
-  const pngFile = new File(
-    [annotatedPngBytes ?? new Uint8Array()],
-    "tmj-joint-space.png",
-    { type: "image/png" },
-  );
-  const csvFile = new File([csvText], "tmj-joint-space.csv", {
-    type: "text/csv;charset=utf-8",
-  });
-  const jsonFile = new File(
-    [`${JSON.stringify(record, null, 2)}\n`],
-    "tmj-joint-space.json",
-    { type: "application/json" },
-  );
+  const { files } = buildDentalOutputs([
+    { role: "annotated", description: "Annotated multi-panel TMJ (PNG)", filename: "tmj-joint-space.png", kind: "png", content: annotatedPngBytes },
+    { role: "metrics", description: "Joint space & Pullinger metrics (CSV)", filename: "tmj-joint-space.csv", kind: "csv", content: csvText },
+    { role: "provenance", description: "Joint space & provenance report (JSON)", filename: "tmj-joint-space.json", kind: "json", content: record },
+  ]);
 
-  return {
-    record,
-    csvText,
-    files: {
-      annotated: {
-        description: "Annotated multi-panel TMJ (PNG)",
-        file: pngFile,
-      },
-      metrics: {
-        description: "Joint space & Pullinger metrics (CSV)",
-        file: csvFile,
-      },
-      provenance: {
-        description: "Joint space & provenance report (JSON)",
-        file: jsonFile,
-      },
-    },
-  };
+  return { record, csvText, files };
 }

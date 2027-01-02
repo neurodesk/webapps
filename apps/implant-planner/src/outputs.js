@@ -1,7 +1,11 @@
 // Output artifact serializers for Implant Site Planner:
 // virtual-implant.stl, implant-plan.png, implant-plan.csv, and implant-plan.json.
 // All artifacts are serialized strictly from a frozen evaluation snapshot.
-import { buildMetricsCsv, buildProvenanceReport } from "@neurodesk/dental-core/report";
+import {
+  buildDentalOutputs,
+  buildMetricsCsv,
+  buildProvenanceReport,
+} from "@neurodesk/dental-core/report";
 import { APP } from "./config.js";
 
 export function buildOutputFiles(plan, { inputName, inputSha256, settings, annotatedPngBytes }) {
@@ -90,39 +94,36 @@ export function buildOutputFiles(plan, { inputName, inputSha256, settings, annot
     warnings: plan.warnings,
   });
 
-  const stlFile = new File([plan.stl.stlBytes], "virtual-implant.stl", {
-    type: "model/stl",
-  });
-  const annotatedFile = new File([annotatedPngBytes ?? new Uint8Array()], "implant-plan.png", {
-    type: "image/png",
-  });
-  const metricsFile = new File([csvText], "implant-plan.csv", {
-    type: "text/csv;charset=utf-8",
-  });
-  const planFile = new File([`${JSON.stringify(record, null, 2)}\n`], "implant-plan.json", {
-    type: "application/json",
-  });
-
-  return {
-    record,
-    csvText,
-    files: {
-      stl: {
-        description: "Virtual implant mesh (STL)",
-        file: stlFile,
-      },
-      annotated: {
-        description: "Annotated axial & cross-section (PNG)",
-        file: annotatedFile,
-      },
-      metrics: {
-        description: "Planning geometry & clearance (CSV)",
-        file: metricsFile,
-      },
-      plan: {
-        description: "Implant plan & provenance (JSON)",
-        file: planFile,
-      },
+  const { files } = buildDentalOutputs([
+    {
+      role: "stl",
+      description: "Virtual implant mesh (STL)",
+      filename: "virtual-implant.stl",
+      kind: "stl",
+      content: plan.stl.stlBytes,
     },
-  };
+    {
+      role: "annotated",
+      description: "Annotated axial & cross-section (PNG)",
+      filename: "implant-plan.png",
+      kind: "png",
+      content: annotatedPngBytes,
+    },
+    {
+      role: "metrics",
+      description: "Planning geometry & clearance (CSV)",
+      filename: "implant-plan.csv",
+      kind: "csv",
+      content: csvText,
+    },
+    {
+      role: "plan",
+      description: "Implant plan & provenance (JSON)",
+      filename: "implant-plan.json",
+      kind: "json",
+      content: record,
+    },
+  ]);
+
+  return { record, csvText, files };
 }

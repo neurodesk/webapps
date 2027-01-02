@@ -1,41 +1,7 @@
 // Structured HTML report renderer for `#report` (.nd-viewer-report).
-import { DENTAL_DISCLAIMER } from "@neurodesk/dental-core/report";
-
-function makeTable(doc, caption, header, rows, { numeric = [] } = {}) {
-  const wrapper = doc.createElement("div");
-  wrapper.className = "nd-table-scroll";
-  const table = doc.createElement("table");
-  table.className = "nd-data-table";
-  const cap = doc.createElement("caption");
-  cap.textContent = caption;
-  const thead = doc.createElement("thead");
-  const headRow = doc.createElement("tr");
-  header.forEach((label, index) => {
-    const th = doc.createElement("th");
-    th.scope = "col";
-    if (numeric.includes(index)) th.className = "nd-numeric";
-    th.textContent = label;
-    headRow.append(th);
-  });
-  thead.append(headRow);
-  const tbody = doc.createElement("tbody");
-  for (const cells of rows) {
-    const tr = doc.createElement("tr");
-    cells.forEach((text, index) => {
-      const td = doc.createElement("td");
-      if (numeric.includes(index)) td.className = "nd-numeric";
-      td.textContent = text;
-      tr.append(td);
-    });
-    tbody.append(tr);
-  }
-  table.append(cap, thead, tbody);
-  wrapper.append(table);
-  return wrapper;
-}
+import { DENTAL_DISCLAIMER, renderDentalReport } from "@neurodesk/dental-core/report";
 
 export function renderPanoramaReport(container, run, activeIndex = null) {
-  const doc = container.ownerDocument;
   const { reconstruction, inputName } = run;
   const { metrics, controlPointsMm, crossSections } = reconstruction;
   const idx =
@@ -43,21 +9,6 @@ export function renderPanoramaReport(container, run, activeIndex = null) {
       ? activeIndex
       : metrics.activeCrossSectionIndex;
   const activeSec = crossSections[idx] ?? crossSections[0];
-
-  const stack = doc.createElement("div");
-  stack.className = "nd-report-stack";
-
-  const warning = doc.createElement("p");
-  warning.className = "nd-message warning";
-  warning.textContent = DENTAL_DISCLAIMER;
-
-  const lead = doc.createElement("p");
-  lead.className = "nd-report-lead";
-  lead.textContent = `Arch length ${metrics.totalArchLengthMm.toFixed(1)} mm · ${metrics.crossSectionCount} cross-sections (${metrics.effectiveCrossSectionSpacingMm} mm interval) · Active #${idx + 1} at ${activeSec.arcMm.toFixed(1)} mm · ${metrics.slabMode.toUpperCase()} ${metrics.slabThicknessMm} mm slab`;
-
-  const provenanceNote = doc.createElement("p");
-  provenanceNote.className = "nd-message info";
-  provenanceNote.textContent = `Arch provenance: ${metrics.archProvenanceNote} Volume spacing: ${metrics.volumeSpacingMm.map((v) => v.toFixed(2)).join(" × ")} mm (${metrics.affineSource}).`;
 
   const summaryRows = [
     ["Total arch length", `${metrics.totalArchLengthMm.toFixed(2)} mm`],
@@ -74,28 +25,12 @@ export function renderPanoramaReport(container, run, activeIndex = null) {
     ["Arch spline origin", metrics.archOrigin],
   ];
 
-  const summaryTable = makeTable(
-    doc,
-    `CBCT panoramic reconstruction metrics (${inputName})`,
-    ["Metric", "Value"],
-    summaryRows,
-    { numeric: [1] },
-  );
-
   const archRows = controlPointsMm.map((pt, index) => [
     `P${index + 1}`,
     pt[0].toFixed(2),
     pt[1].toFixed(2),
     pt[2].toFixed(2),
   ]);
-
-  const archTable = makeTable(
-    doc,
-    `Arch spline control points (${controlPointsMm.length} points, patient-space mm)`,
-    ["Point", "X (mm)", "Y (mm)", "Z (mm)"],
-    archRows,
-    { numeric: [1, 2, 3] },
-  );
 
   const sectionRows = crossSections.map((sec) => [
     `#${sec.index + 1}`,
@@ -107,19 +42,39 @@ export function renderPanoramaReport(container, run, activeIndex = null) {
     `${(sec.stats.boneFraction * 100).toFixed(1)}%`,
   ]);
 
-  const sectionsTable = makeTable(
-    doc,
-    `Perpendicular buccal-lingual cross-sections (${crossSections.length})`,
-    ["Section", "Arc (mm)", "Center (mm)", "BL × SI (mm)", "Mean HU", "Max HU", "Bone ≥300 HU"],
-    sectionRows,
-    { numeric: [1, 4, 5, 6] },
-  );
-
-  const notes = doc.createElement("p");
-  notes.className = "nd-report-notes";
-  notes.textContent =
-    "Citations: Angelopoulos C et al. (2008) J Oral Maxillofac Surg 66(10):2130–2135; Scarfe WC & Farman AG (2014) Oral Radiology: Principles and Interpretation, 7th ed., Mosby. Research and educational tool only; not a medical device or clinical diagnosis.";
-
-  stack.append(warning, lead, provenanceNote, summaryTable, archTable, sectionsTable, notes);
-  container.replaceChildren(stack);
+  renderDentalReport(container, {
+    disclaimer: DENTAL_DISCLAIMER,
+    lead: `Arch length ${metrics.totalArchLengthMm.toFixed(1)} mm · ${metrics.crossSectionCount} cross-sections (${metrics.effectiveCrossSectionSpacingMm} mm interval) · Active #${idx + 1} at ${activeSec.arcMm.toFixed(1)} mm · ${metrics.slabMode.toUpperCase()} ${metrics.slabThicknessMm} mm slab`,
+    banners: [
+      {
+        text: `Arch provenance: ${metrics.archProvenanceNote} Volume spacing: ${metrics.volumeSpacingMm.map((v) => v.toFixed(2)).join(" × ")} mm (${metrics.affineSource}).`,
+        kind: "info",
+      },
+    ],
+    tables: [
+      {
+        caption: `CBCT panoramic reconstruction metrics (${inputName})`,
+        headers: ["Metric", "Value"],
+        rows: summaryRows,
+        numeric: [1],
+        headerNumeric: true,
+      },
+      {
+        caption: `Arch spline control points (${controlPointsMm.length} points, patient-space mm)`,
+        headers: ["Point", "X (mm)", "Y (mm)", "Z (mm)"],
+        rows: archRows,
+        numeric: [1, 2, 3],
+        headerNumeric: true,
+      },
+      {
+        caption: `Perpendicular buccal-lingual cross-sections (${crossSections.length})`,
+        headers: ["Section", "Arc (mm)", "Center (mm)", "BL × SI (mm)", "Mean HU", "Max HU", "Bone ≥300 HU"],
+        rows: sectionRows,
+        numeric: [1, 4, 5, 6],
+        headerNumeric: true,
+      },
+    ],
+    notes:
+      "Citations: Angelopoulos C et al. (2008) J Oral Maxillofac Surg 66(10):2130–2135; Scarfe WC & Farman AG (2014) Oral Radiology: Principles and Interpretation, 7th ed., Mosby. Research and educational tool only; not a medical device or clinical diagnosis.",
+  });
 }

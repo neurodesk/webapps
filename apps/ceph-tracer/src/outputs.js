@@ -1,11 +1,16 @@
 // Output artifact serializers for Ceph Tracer:
 // metrics CSV, landmarks JSON, annotated PNG, and provenance JSON.
 import {
+  appendLandmarkReviewMeasure,
   baseStem,
+  buildDentalOutputs,
   buildMetricsCsv,
   buildProvenanceReport,
 } from "@neurodesk/dental-core/report";
-import { isCalibrated, pxToMm } from "@neurodesk/dental-core/calibration";
+import {
+  buildLandmarkReviewRecord,
+  buildLandmarksPayload as sharedLandmarksPayload,
+} from "@neurodesk/dental-core/landmarks";
 import { APP, LANDMARK_DEFS } from "./config.js";
 
 export function buildLandmarksPayload(
@@ -13,60 +18,19 @@ export function buildLandmarksPayload(
   analysis,
   { inputName, width, height, landmarkReview = null },
 ) {
-  const cal = analysis.calibration;
-  const calibrated = isCalibrated(cal);
-  const isAnisotropic = Boolean(
-    cal?.anisotropic
-      && Number.isFinite(cal.rowMmPerPx)
-      && Number.isFinite(cal.colMmPerPx),
-  );
-  const untouchedSet = new Set(landmarkReview?.untouchedLandmarks ?? []);
-  const entries = {};
-  for (const def of LANDMARK_DEFS) {
-    const pt = landmarks?.[def.id];
-    if (!pt || !Number.isFinite(pt.x) || !Number.isFinite(pt.y)) continue;
-    entries[def.id] = {
-      name: def.name,
-      group: def.group,
-      xPx: Number(pt.x.toFixed(2)),
-      yPx: Number(pt.y.toFixed(2)),
-      ...(landmarkReview ? { reviewed: !untouchedSet.has(def.id) } : {}),
-      ...(isAnisotropic
-        ? {
-            xMm: Number((pt.x * cal.colMmPerPx).toFixed(3)),
-            yMm: Number((pt.y * cal.rowMmPerPx).toFixed(3)),
-          }
-        : calibrated
-          ? {
-              xMm: Number(pxToMm(pt.x, cal).toFixed(3)),
-              yMm: Number(pxToMm(pt.y, cal).toFixed(3)),
-            }
-          : {}),
-    };
-  }
-  return {
+  return sharedLandmarksPayload({
     schema: "neurodesk-ceph-landmarks-v1",
     app: APP.id,
     version: APP.version,
     disclaimer: APP.disclaimer,
-    input: {
-      name: inputName || "",
-      width,
-      height,
-    },
-    calibration: cal,
-    ...(landmarkReview
-      ? {
-          landmarkReview: {
-            status: landmarkReview.status,
-            placedCount: landmarkReview.placedCount,
-            totalCount: landmarkReview.totalCount,
-            untouchedLandmarks: [...landmarkReview.untouchedLandmarks],
-          },
-        }
-      : {}),
-    landmarks: entries,
-  };
+    inputName,
+    width,
+    height,
+    calibration: analysis.calibration,
+    landmarks,
+    landmarkDefs: LANDMARK_DEFS,
+    landmarkReview,
+  });
 }
 
 export function buildOutputFiles(
@@ -83,31 +47,17 @@ export function buildOutputFiles(
   },
 ) {
   const stem = baseStem(inputName);
-  const csvMeasures = landmarkReview?.hasUntouched
-    ? [
-        ...analysis.measures,
-        {
-          id: "landmark_review",
-          label: "Landmark review status",
-          group: "Provenance",
-          value: null,
-          unit: "",
-          valuePx: null,
-          norm: null,
-          sd: null,
-          zScore: null,
-          status: landmarkReview.status,
-          citation: landmarkReview.warning,
-        },
-      ]
-    : analysis.measures;
-  const csvText = buildMetricsCsv(csvMeasures, { decimals: 2 });
+  const csvText = buildMetricsCsv(
+    appendLandmarkReviewMeasure(analysis.measures, landmarkReview),
+    { decimals: 2 },
+  );
   const landmarksPayload = buildLandmarksPayload(landmarks, analysis, {
     inputName,
     width,
     height,
     landmarkReview,
   });
+  const reviewRecord = buildLandmarkReviewRecord(landmarkReview);
 
   const record = buildProvenanceReport({
     app: APP.id,
@@ -132,16 +82,7 @@ export function buildOutputFiles(
       facing: analysis.facing,
       landmarkCount: analysis.landmarkCount,
       totalLandmarks: analysis.totalLandmarks,
-      ...(landmarkReview
-        ? {
-            landmarkReview: {
-              status: landmarkReview.status,
-              placedCount: landmarkReview.placedCount,
-              totalCount: landmarkReview.totalCount,
-              untouchedLandmarks: [...landmarkReview.untouchedLandmarks],
-            },
-          }
-        : {}),
+      ...(reviewRecord ? { landmarkReview: reviewRecord } : {}),
       summary: analysis.summary,
       measures: analysis.measures,
       allMeasures: analysis.allMeasures,
@@ -149,46 +90,12 @@ export function buildOutputFiles(
     warnings: analysis.warnings,
   });
 
-  const metricsFile = new File([csvText], `${stem}_ceph_metrics.csv`, {
-    type: "text/csv;charset=utf-8",
-  });
-  const landmarksFile = new File(
-    [`${JSON.stringify(landmarksPayload, null, 2)}\n`],
-    `${stem}_landmarks.json`,
-    { type: "application/json" },
-  );
-  const annotatedFile = new File(
-    [annotatedPngBytes ?? new Uint8Array()],
-    `${stem}_annotated.png`,
-    { type: "image/png" },
-  );
-  const provenanceFile = new File(
-    [`${JSON.stringify(record, null, 2)}\n`],
-    `${stem}_provenance.json`,
-    { type: "application/json" },
-  );
+  const { files } = buildDentalOutputs([
+    { role: "metrics", description: "Cephalometric metrics (CSV)", filename: `${stem}_ceph_metrics.csv`, kind: "csv", content: csvText },
+    { role: "landmarks", description: "Traced landmarks (JSON)", filename: `${stem}_landmarks.json`, kind: "json", content: landmarksPayload },
+    { role: "annotated", description: "Annotated cephalogram (PNG)", filename: `${stem}_annotated.png`, kind: "png", content: annotatedPngBytes },
+    { role: "provenance", description: "Provenance report (JSON)", filename: `${stem}_provenance.json`, kind: "json", content: record },
+  ]);
 
-  return {
-    record,
-    landmarksPayload,
-    csvText,
-    files: {
-      metrics: {
-        description: "Cephalometric metrics (CSV)",
-        file: metricsFile,
-      },
-      landmarks: {
-        description: "Traced landmarks (JSON)",
-        file: landmarksFile,
-      },
-      annotated: {
-        description: "Annotated cephalogram (PNG)",
-        file: annotatedFile,
-      },
-      provenance: {
-        description: "Provenance report (JSON)",
-        file: provenanceFile,
-      },
-    },
-  };
+  return { record, landmarksPayload, csvText, files };
 }

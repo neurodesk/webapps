@@ -1,4 +1,5 @@
 // Structured HTML report renderer for `#report` (.nd-viewer-report) in Implant Site Planner.
+import { formatOpt, renderDentalReport } from "@neurodesk/dental-core/report";
 import {
   CBCT_GREY_VALUE_NOTE,
   CLINICAL_CLEARANCE_NOTE,
@@ -34,51 +35,10 @@ function formatStatusLabel(status) {
   }
 }
 
-function makeTable(doc, caption, header, rows, { numeric = [] } = {}) {
-  const wrapper = doc.createElement("div");
-  wrapper.className = "nd-table-scroll";
-  const table = doc.createElement("table");
-  table.className = "nd-data-table";
-  const cap = doc.createElement("caption");
-  cap.textContent = caption;
-  const thead = doc.createElement("thead");
-  const headRow = doc.createElement("tr");
-  header.forEach((label, index) => {
-    const th = doc.createElement("th");
-    th.scope = "col";
-    if (numeric.includes(index)) th.className = "nd-numeric";
-    th.textContent = label;
-    headRow.append(th);
-  });
-  thead.append(headRow);
-  const tbody = doc.createElement("tbody");
-  for (const { cells, flag } of rows) {
-    const tr = doc.createElement("tr");
-    if (flag) tr.dataset.flag = flag;
-    cells.forEach((text, index) => {
-      const td = doc.createElement("td");
-      if (numeric.includes(index)) td.className = "nd-numeric";
-      td.textContent = text;
-      tr.append(td);
-    });
-    tbody.append(tr);
-  }
-  table.append(cap, thead, tbody);
-  wrapper.append(table);
-  return wrapper;
-}
-
 export function renderImplantReport(container, run, inputName) {
   const doc = container.ownerDocument;
   const { plan } = run;
   const { summary, tooth, pose, ridge, walls, clearance, greyValues } = plan;
-
-  const stack = doc.createElement("div");
-  stack.className = "nd-report-stack";
-
-  const warning = doc.createElement("p");
-  warning.className = "nd-message warning";
-  warning.textContent = plan.disclaimer;
 
   const clrLabel = summary.clearanceLabel || formatClearanceStatusLabel(summary.clearanceStatus);
   const clrSummary =
@@ -86,39 +46,45 @@ export function renderImplantReport(container, run, inputName) {
       ? `3D Wall Clearance ${summary.clearanceMm.toFixed(2)} mm (${clrLabel})`
       : "3D Wall Clearance: Wall point not marked";
 
-  const lead = doc.createElement("p");
-  lead.className = "nd-report-lead";
-  lead.textContent = `FDI #${tooth.fdi} (${tooth.name}) · Implant ${pose.diameterMm.toFixed(1)} × ${pose.lengthMm.toFixed(1)} mm (taper ${pose.taperRatio.toFixed(2)}) · Ridge W(1/3/5 mm) ${summary.width1Mm.toFixed(1)} / ${summary.width3Mm.toFixed(1)} / ${summary.width5Mm.toFixed(1)} mm · Height ${summary.ridgeHeightMm.toFixed(1)} mm · ${clrSummary}`;
-
-  const safetyBanner = doc.createElement("p");
   const modeSuffix = clearance?.centerlineMode
     ? ` (canal centerline mode: −${clearance.hazardRadiusMm.toFixed(1)} mm radius)`
     : "";
+
+  const banners = [];
   if (clearance?.status === "violation") {
-    safetyBanner.className = "nd-message error";
-    safetyBanner.textContent = `${clearance.statusLabel}: 3D distance to marked superior canal wall / sinus floor${modeSuffix} is ${clearance.clearanceMm.toFixed(2)} mm. ${CLINICAL_CLEARANCE_NOTE}`;
+    banners.push({
+      kind: "error",
+      text: `${clearance.statusLabel}: 3D distance to marked superior canal wall / sinus floor${modeSuffix} is ${clearance.clearanceMm.toFixed(2)} mm. ${CLINICAL_CLEARANCE_NOTE}`,
+    });
   } else if (clearance?.status === "caution") {
-    safetyBanner.className = "nd-message warning";
-    safetyBanner.textContent = `${clearance.statusLabel}: 3D distance to marked superior canal wall / sinus floor${modeSuffix} is ${clearance.clearanceMm.toFixed(2)} mm (< 2.0 mm Greenstein & Tarnow 2006 reference). ${CLINICAL_CLEARANCE_NOTE}`;
+    banners.push({
+      kind: "warning",
+      text: `${clearance.statusLabel}: 3D distance to marked superior canal wall / sinus floor${modeSuffix} is ${clearance.clearanceMm.toFixed(2)} mm (< 2.0 mm Greenstein & Tarnow 2006 reference). ${CLINICAL_CLEARANCE_NOTE}`,
+    });
   } else if (clearance?.status === "adequate") {
-    safetyBanner.className = "nd-message success";
-    safetyBanner.textContent = `${clearance.statusLabel}: 3D distance to marked superior canal wall / sinus floor${modeSuffix} is ${clearance.clearanceMm.toFixed(2)} mm. ${CLINICAL_CLEARANCE_NOTE}`;
+    banners.push({
+      kind: "success",
+      text: `${clearance.statusLabel}: 3D distance to marked superior canal wall / sinus floor${modeSuffix} is ${clearance.clearanceMm.toFixed(2)} mm. ${CLINICAL_CLEARANCE_NOTE}`,
+    });
   } else {
-    safetyBanner.className = "nd-message info";
-    safetyBanner.textContent = `No superior canal wall / sinus floor point marked. ${CLINICAL_CLEARANCE_NOTE}`;
+    banners.push({
+      kind: "info",
+      text: `No superior canal wall / sinus floor point marked. ${CLINICAL_CLEARANCE_NOTE}`,
+    });
   }
 
-  const heightBanner = ridge?.heightInsufficient ? doc.createElement("p") : null;
-  if (heightBanner) {
-    heightBanner.className = "nd-message error";
-    heightBanner.textContent = `Available bone height along implant axis (${ridge.ridgeHeightMm.toFixed(2)} mm) is less than implant length + subcrestal depth (${ridge.requiredDepthMm.toFixed(2)} mm).`;
+  if (ridge?.heightInsufficient) {
+    banners.push({
+      kind: "error",
+      text: `Available bone height along implant axis (${ridge.ridgeHeightMm.toFixed(2)} mm) is less than implant length + subcrestal depth (${ridge.requiredDepthMm.toFixed(2)} mm).`,
+    });
   }
 
   const measureRows = plan.measures.map((m) => ({
     cells: [
       m.label,
       m.group,
-      Number.isFinite(m.value) ? m.value.toFixed(2) : "—",
+      formatOpt(m.value, 2),
       m.unit,
       formatStatusLabel(m.status),
       m.citation || "",
@@ -133,14 +99,6 @@ export function renderImplantReport(container, run, inputName) {
           : undefined,
   }));
 
-  const measuresTable = makeTable(
-    doc,
-    `Alveolar ridge, wall thickness, and 3D wall clearance (${inputName})`,
-    ["Measurement", "Group", "Value", "Unit", "Status", "Reference"],
-    measureRows,
-    { numeric: [2] },
-  );
-
   const greyNote = doc.createElement("p");
   greyNote.className = "nd-message info";
   greyNote.textContent = `${CBCT_GREY_VALUE_NOTE} ${COORDINATE_FRAME_NOTE}`;
@@ -152,14 +110,6 @@ export function renderImplantReport(container, run, inputName) {
       `${(bin.fraction * 100).toFixed(1)}%`,
     ],
   }));
-
-  const histTable = makeTable(
-    doc,
-    `Per-implant relative CBCT grey-value histogram (${greyValues.sampleCount} samples · mean ${greyValues.mean.toFixed(1)} ± ${greyValues.sd.toFixed(1)} · P10/P50/P90: ${greyValues.p10?.toFixed(0) ?? "—"} / ${greyValues.p50?.toFixed(0) ?? "—"} / ${greyValues.p90?.toFixed(0) ?? "—"})`,
-    ["CBCT grey-value bin (non-calibrated)", "Samples", "Share"],
-    histRows,
-    { numeric: [1, 2] },
-  );
 
   const landmarkRows = [
     { cells: ["Crest Entry", "Alveolar crest point (scanner RAS mm)", formatPoint3(pose.crestMm)] },
@@ -190,28 +140,33 @@ export function renderImplantReport(container, run, inputName) {
     },
   ];
 
-  const landmarksTable = makeTable(
-    doc,
-    "3D scanner RAS coordinates (mm) and virtual implant export summary",
-    ["Entity", "Detail", "Value (mm)"],
-    landmarkRows,
-  );
-
-  const notes = doc.createElement("p");
-  notes.className = "nd-report-notes";
-  notes.textContent =
-    "References: Greenstein G & Tarnow D (2006) J Periodontol 77(12):1933–1943 (>= 2.0 mm inferior alveolar nerve clearance reference); Spray JR, Black CG, Morris HF & Ochi S (2000) Ann Periodontol 5(1):119–128 (doi:10.1902/annals.2000.5.1.119, >= 2.0 mm facial/buccal bone wall reference); Tyndall DA et al. (2012) AAOMR Oral Surg Oral Med Oral Pathol Oral Radiol 113(6):817–826 & Benavides E et al. (2012) ICOI Implant Dent 21(2):78–86 (CBCT cross-sectional imaging & non-calibrated grey-value caveats). Vertical reference axis is scanner ±Z (not an occlusal plane); STL export uses scanner RAS mm. Research and educational tool only; not a medical device, surgical guide, or clinical diagnosis.";
-
-  stack.append(
-    warning,
-    lead,
-    safetyBanner,
-    ...(heightBanner ? [heightBanner] : []),
-    measuresTable,
-    greyNote,
-    histTable,
-    landmarksTable,
-    notes,
-  );
-  container.replaceChildren(stack);
+  renderDentalReport(container, {
+    disclaimer: plan.disclaimer,
+    lead: `FDI #${tooth.fdi} (${tooth.name}) · Implant ${pose.diameterMm.toFixed(1)} × ${pose.lengthMm.toFixed(1)} mm (taper ${pose.taperRatio.toFixed(2)}) · Ridge W(1/3/5 mm) ${summary.width1Mm.toFixed(1)} / ${summary.width3Mm.toFixed(1)} / ${summary.width5Mm.toFixed(1)} mm · Height ${summary.ridgeHeightMm.toFixed(1)} mm · ${clrSummary}`,
+    banners,
+    tables: [
+      {
+        caption: `Alveolar ridge, wall thickness, and 3D wall clearance (${inputName})`,
+        headers: ["Measurement", "Group", "Value", "Unit", "Status", "Reference"],
+        rows: measureRows,
+        numeric: [2],
+        headerNumeric: true,
+      },
+      greyNote,
+      {
+        caption: `Per-implant relative CBCT grey-value histogram (${greyValues.sampleCount} samples · mean ${greyValues.mean.toFixed(1)} ± ${greyValues.sd.toFixed(1)} · P10/P50/P90: ${formatOpt(greyValues.p10, 0)} / ${formatOpt(greyValues.p50, 0)} / ${formatOpt(greyValues.p90, 0)})`,
+        headers: ["CBCT grey-value bin (non-calibrated)", "Samples", "Share"],
+        rows: histRows,
+        numeric: [1, 2],
+        headerNumeric: true,
+      },
+      {
+        caption: "3D scanner RAS coordinates (mm) and virtual implant export summary",
+        headers: ["Entity", "Detail", "Value (mm)"],
+        rows: landmarkRows,
+      },
+    ],
+    notes:
+      "References: Greenstein G & Tarnow D (2006) J Periodontol 77(12):1933–1943 (>= 2.0 mm inferior alveolar nerve clearance reference); Spray JR, Black CG, Morris HF & Ochi S (2000) Ann Periodontol 5(1):119–128 (doi:10.1902/annals.2000.5.1.119, >= 2.0 mm facial/buccal bone wall reference); Tyndall DA et al. (2012) AAOMR Oral Surg Oral Med Oral Pathol Oral Radiol 113(6):817–826 & Benavides E et al. (2012) ICOI Implant Dent 21(2):78–86 (CBCT cross-sectional imaging & non-calibrated grey-value caveats). Vertical reference axis is scanner ±Z (not an occlusal plane); STL export uses scanner RAS mm. Research and educational tool only; not a medical device, surgical guide, or clinical diagnosis.",
+  });
 }
