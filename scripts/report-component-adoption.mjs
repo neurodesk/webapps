@@ -33,6 +33,26 @@ function subpathOf(specifier) {
   return suffix.replace(/^\//, '').replace(/\.js$/, '');
 }
 
+function stripHtmlBlock(source, open, close, { caseInsensitive = false } = {}) {
+  let result = '';
+  let cursor = 0;
+  const haystack = caseInsensitive ? source.toLowerCase() : source;
+  const openNeedle = caseInsensitive ? open.toLowerCase() : open;
+  const closeNeedle = caseInsensitive ? close.toLowerCase() : close;
+  while (cursor < source.length) {
+    const start = haystack.indexOf(openNeedle, cursor);
+    if (start === -1) {
+      result += source.slice(cursor);
+      break;
+    }
+    result += source.slice(cursor, start);
+    const end = haystack.indexOf(closeNeedle, start + openNeedle.length);
+    if (end === -1) break;
+    cursor = end + closeNeedle.length;
+  }
+  return result;
+}
+
 const registry = await loadAppsRegistry();
 const rows = [];
 const allSubpaths = new Set();
@@ -43,9 +63,8 @@ for (const app of registry.apps) {
     let source = await readFile(path, 'utf8');
     // Import-map declarations alias the package and HTML comments hold prose; only count real usage.
     if (path.endsWith('.html')) {
-      source = source
-        .replace(/<script type="importmap">[\s\S]*?<\/script>/gi, '')
-        .replace(/<!--[\s\S]*?-->/g, '');
+      source = stripHtmlBlock(source, '<script type="importmap">', '</script>', { caseInsensitive: true });
+      source = stripHtmlBlock(source, '<!--', '-->');
     }
     for (const match of source.matchAll(IMPORT_PATTERN)) {
       const subpath = subpathOf(match[0]);

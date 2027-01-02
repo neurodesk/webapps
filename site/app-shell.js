@@ -234,42 +234,66 @@ import { createInfoDialog } from '../packages/components/src/ui/renderInfoDialog
     return document.querySelector(`[data-neurodesk-control="${action}"]`);
   }
 
-  function escapeHtml(value) {
-    return String(value ?? '')
-      .replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
+  function externalLink(href, label) {
+    const link = element('a', { href: String(href ?? ''), text: String(label ?? '') });
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    return link;
   }
 
-  function linkHtml(href, label) {
-    return `<a href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer">${escapeHtml(label)}</a>`;
+  function linkFirstToken(parts, token, href) {
+    if (!token) return;
+    for (let i = 0; i < parts.length; i += 1) {
+      const part = parts[i];
+      if (typeof part !== 'string') continue;
+      const index = part.indexOf(token);
+      if (index === -1) continue;
+      parts.splice(
+        i,
+        1,
+        part.slice(0, index),
+        externalLink(href, token),
+        part.slice(index + token.length),
+      );
+      return;
+    }
   }
 
   // The ecosystem sentence with its project name and domain linked. The domain
   // is linked first so the name replacement cannot touch the generated href.
-  function ecosystemHtml() {
+  function ecosystemParagraph() {
     const { ecosystem, ecosystem_name: name, ecosystem_url: url } = information.shared;
     const domain = url.replace(/^https?:\/\//, '').replace(/\/$/, '');
-    let html = escapeHtml(ecosystem).replace(escapeHtml(domain), linkHtml(url, domain));
-    if (name && !html.includes(`>${escapeHtml(name)}<`)) html = html.replace(escapeHtml(name), linkHtml(url, name));
-    return html;
+    const parts = [String(ecosystem ?? '')];
+    linkFirstToken(parts, domain, url);
+    const nameLinked = name && parts.some((part) => typeof part !== 'string' && part.textContent === name);
+    if (name && !nameLinked) linkFirstToken(parts, name, url);
+    const paragraph = element('p');
+    for (const part of parts) {
+      if (part) paragraph.append(part);
+    }
+    return paragraph;
   }
 
   // Shared About block: what runs under the hood, who builds the web app and
   // the ecosystem the app belongs to. Rendered identically for every app.
-  function aboutInformationHtml() {
-    if (!information) return '';
-    const packages = information.packages.map((item) =>
-      `<li>${linkHtml(item.url, item.name)} · ${escapeHtml(item.role)}</li>`).join('');
-    const builders = information.builders ? `<p>${escapeHtml(information.builders)}</p>` : '';
-    return `<section class="nd-app-info" data-neurodesk-app-info="about">`
-      + `<h3>Under the hood</h3><ul>${packages}</ul>`
-      + `<h3>About this app</h3>${builders}<p>${escapeHtml(information.shared.builder)} ${escapeHtml(information.execution || information.shared.execution)}</p>`
-      + `<p>${ecosystemHtml()}</p>`
-      + `</section>`;
-  }
-
-  function localMountsPrivacyHtml() {
-    if (localMountsDisabled()) return '';
-    return '<h3>Local folders</h3><p>Mounting a folder keeps files on your device and never uploads them. Folders open read-only unless you explicitly save results to them. Remembering a folder across reloads is opt-in and stores a browser handle on this catalogue origin for its apps; use Forget to remove it. Apps that use a compute server still follow their own execution policy for files you open.</p>';
+  function aboutInformationSection() {
+    if (!information) return null;
+    const section = element('section', { className: 'nd-app-info' });
+    section.dataset.neurodeskAppInfo = 'about';
+    const list = element('ul');
+    for (const item of information.packages) {
+      const li = element('li');
+      li.append(externalLink(item.url, item.name), ` · ${item.role}`);
+      list.append(li);
+    }
+    section.append(element('h3', { text: 'Under the hood' }), list, element('h3', { text: 'About this app' }));
+    if (information.builders) section.append(element('p', { text: information.builders }));
+    section.append(
+      element('p', { text: `${information.shared.builder} ${information.execution || information.shared.execution}` }),
+      ecosystemParagraph(),
+    );
+    return section;
   }
 
   function hasAnalyticsDisclosure(text) {
@@ -280,43 +304,69 @@ import { createInfoDialog } from '../packages/components/src/ui/renderInfoDialog
   // What a browser AI agent can read through the app's WebMCP tools, plus the
   // shared hosting analytics disclosure for apps whose own Privacy dialog omits
   // it: shared, so it closes every Privacy dialog, the app's own included.
-  function agentPrivacyHtml({ includeAnalytics = false } = {}) {
-    const analyticsPrivacy = includeAnalytics && !document.documentElement.hasAttribute('data-neurodesk-offline')
-      ? `<h3>Analytics</h3><p>The ${escapeHtml(metadata.brandName)} hosting layer records page views only with Google Analytics and sends no custom events. Google Analytics sets cookies to recognise your browser on later visits. It is not loaded when Do Not Track or Global Privacy Control is enabled, and never receives your files or results.</p>`
-      : '';
-    const localMountsPrivacy = localMountsPrivacyHtml();
+  function agentPrivacySection({ includeAnalytics = false } = {}) {
+    const showAnalytics = includeAnalytics && !document.documentElement.hasAttribute('data-neurodesk-offline');
+    const showLocalMounts = !localMountsDisabled();
     const agents = information?.shared?.agents;
-    if (!agents && !localMountsPrivacy && !analyticsPrivacy) return '';
-    const resultPrivacy = information?.resultTargets?.length
-      ? '<h3>Opening a result in another webapp</h3><p>Only the file you choose passes to the other app on this site. Your browser stores it locally during the transfer. The receiving app removes the stored copy after reading it. An unclaimed transfer expires after two minutes and is cleared on a later visit.</p>'
-      : '';
-    const recentPrivacy = agents
-      ? '<h3>Recently used apps</h3><p>This catalogue stores up to five recent app IDs in this browser. The list contains no file names or data. Use Clear history in the catalogue to remove it.</p>'
-      : '';
-    const agentBlock = agents ? `<h3>AI agents in your browser</h3><p>${escapeHtml(agents)}</p>` : '';
-    return `<section class="nd-app-info" data-neurodesk-app-info="privacy">`
-      + analyticsPrivacy
-      + recentPrivacy
-      + resultPrivacy
-      + localMountsPrivacy
-      + agentBlock
-      + `</section>`;
+    if (!agents && !showLocalMounts && !showAnalytics) return null;
+    const section = element('section', { className: 'nd-app-info' });
+    section.dataset.neurodeskAppInfo = 'privacy';
+    if (showAnalytics) {
+      section.append(
+        element('h3', { text: 'Analytics' }),
+        element('p', { text: `The ${metadata.brandName} hosting layer records page views only with Google Analytics and sends no custom events. Google Analytics sets cookies to recognise your browser on later visits. It is not loaded when Do Not Track or Global Privacy Control is enabled, and never receives your files or results.` }),
+      );
+    }
+    if (agents) {
+      section.append(
+        element('h3', { text: 'Recently used apps' }),
+        element('p', { text: 'This catalogue stores up to five recent app IDs in this browser. The list contains no file names or data. Use Clear history in the catalogue to remove it.' }),
+      );
+    }
+    if (information?.resultTargets?.length) {
+      section.append(
+        element('h3', { text: 'Opening a result in another webapp' }),
+        element('p', { text: 'Only the file you choose passes to the other app on this site. Your browser stores it locally during the transfer. The receiving app removes the stored copy after reading it. An unclaimed transfer expires after two minutes and is cleared on a later visit.' }),
+      );
+    }
+    if (showLocalMounts) {
+      section.append(
+        element('h3', { text: 'Local folders' }),
+        element('p', { text: 'Mounting a folder keeps files on your device and never uploads them. Folders open read-only unless you explicitly save results to them. Remembering a folder across reloads is opt-in and stores a browser handle on this catalogue origin for its apps; use Forget to remove it. Apps that use a compute server still follow their own execution policy for files you open.' }),
+      );
+    }
+    if (agents) {
+      section.append(
+        element('h3', { text: 'AI agents in your browser' }),
+        element('p', { text: agents }),
+      );
+    }
+    return section;
   }
 
-  function citationHtml(item) {
-    const code = item.code ? `<small>Code: ${linkHtml(item.code, item.code.replace(/^https?:\/\//, ''))}</small>` : '';
-    const link = item.doi
-      ? linkHtml(`https://doi.org/${item.doi}`, `DOI: ${item.doi}`)
-      : item.url ? linkHtml(item.url, item.url.replace(/^https?:\/\//, '')) : '';
-    return `<div class="nd-app-citation"><strong>${escapeHtml(item.title)}</strong>${code}<p>${escapeHtml(item.reference)}</p>${link}</div>`;
+  function citationNode(item) {
+    const card = element('div', { className: 'nd-app-citation' });
+    card.append(element('strong', { text: item.title }));
+    if (item.code) {
+      const code = element('small');
+      code.append('Code: ', externalLink(item.code, item.code.replace(/^https?:\/\//, '')));
+      card.append(code);
+    }
+    card.append(element('p', { text: item.reference }));
+    if (item.doi) {
+      card.append(externalLink(`https://doi.org/${item.doi}`, `DOI: ${item.doi}`));
+    } else if (item.url) {
+      card.append(externalLink(item.url, item.url.replace(/^https?:\/\//, '')));
+    }
+    return card;
   }
 
   // Shared Cite dialog: the web application, every implemented method grouped
   // as in the registry, then the Neurodesk platform paper.
-  function citeInformationHtml() {
-    if (!information) return '';
+  function citeInformationSection() {
+    if (!information) return null;
     const version = document.querySelector('.nd-app-bar__version')?.textContent || versionLabel(metadata.version);
-    const self = citationHtml({
+    const self = citationNode({
       title: metadata.title,
       reference: `Neurodesk (${new Date().getFullYear()}). ${metadata.title} (${version}) [Web application]. ${metadata.description}`,
       url: metadata.url || new URL('.', document.baseURI).href,
@@ -327,31 +377,45 @@ import { createInfoDialog } from '../packages/components/src/ui/renderInfoDialog
       if (!groups.has(item.group)) groups.set(item.group, []);
       groups.get(item.group).push(item);
     }
-    const methods = [...groups].map(([group, items]) => `<h3>${escapeHtml(group)}</h3>${items.map(citationHtml).join('')}`).join('');
-    return `<section class="nd-app-info" data-neurodesk-app-info="cite">`
-      + `<div class="nd-app-info__primary">${self}</div>`
-      + `<p>${escapeHtml(metadata.title)} implements the methods below. Please cite each paper when you use its results.</p>`
-      + methods
-      + `<h3>Platform</h3>${citationHtml(information.shared.platform_citation)}`
-      + `</section>`;
+    const section = element('section', { className: 'nd-app-info' });
+    section.dataset.neurodeskAppInfo = 'cite';
+    const primary = element('div', { className: 'nd-app-info__primary' });
+    primary.append(self);
+    section.append(
+      primary,
+      element('p', { text: `${metadata.title} implements the methods below. Please cite each paper when you use its results.` }),
+    );
+    for (const [group, items] of groups) {
+      section.append(element('h3', { text: group }));
+      for (const item of items) section.append(citationNode(item));
+    }
+    section.append(element('h3', { text: 'Platform' }), citationNode(information.shared.platform_citation));
+    return section;
   }
 
-  function fallbackBodyHtml(kind) {
+  function fallbackBodyNodes(kind) {
     const displayedVersion = document.querySelector('.nd-app-bar__version')?.textContent || versionLabel(metadata.version);
     if (kind === 'about') {
       const paragraphs = information?.about?.length ? information.about : [metadata.description];
-      return `<p>${paragraphs.map(escapeHtml).join('</p><p>')}</p><p>This page is running ${escapeHtml(displayedVersion)}.</p>${aboutInformationHtml()}`;
+      const nodes = paragraphs.map((text) => element('p', { text }));
+      nodes.push(element('p', { text: `This page is running ${displayedVersion}.` }));
+      const aboutSection = aboutInformationSection();
+      if (aboutSection) nodes.push(aboutSection);
+      return nodes;
     }
     if (kind === 'cite') {
-      return citeInformationHtml()
-        || `<p>Please cite the scientific software, methods, and models used in your analysis. App-specific citation details are available in the documentation and source repository.</p>`;
+      const citeSection = citeInformationSection();
+      return [citeSection || element('p', { text: 'Please cite the scientific software, methods, and models used in your analysis. App-specific citation details are available in the documentation and source repository.' })];
     }
-    const appPrivacy = information?.privacy ? `<p>${escapeHtml(information.privacy)}</p>` : '';
     const hostingAnalytics = document.documentElement.hasAttribute('data-neurodesk-offline')
       || hasAnalyticsDisclosure(information?.privacy)
       ? ''
-      : ` The ${escapeHtml(metadata.brandName)} hosting layer records page views only and sends no custom events. It makes no analytics request when Do Not Track or Global Privacy Control is enabled, and never sends your loaded imaging data to Google Analytics. Google Analytics sets cookies to recognise your browser on later visits.`;
-    return `<p>Imaging files are processed in your browser unless the app clearly states otherwise.${hostingAnalytics}</p>${appPrivacy}${agentPrivacyHtml()}`;
+      : ` The ${metadata.brandName} hosting layer records page views only and sends no custom events. It makes no analytics request when Do Not Track or Global Privacy Control is enabled, and never sends your loaded imaging data to Google Analytics. Google Analytics sets cookies to recognise your browser on later visits.`;
+    const nodes = [element('p', { text: `Imaging files are processed in your browser unless the app clearly states otherwise.${hostingAnalytics}` })];
+    if (information?.privacy) nodes.push(element('p', { text: information.privacy }));
+    const privacySection = agentPrivacySection();
+    if (privacySection) nodes.push(privacySection);
+    return nodes;
   }
 
   const fallbackDialogs = new Map();
@@ -371,19 +435,17 @@ import { createInfoDialog } from '../packages/components/src/ui/renderInfoDialog
       });
       fallbackDialogs.set(kind, info);
     }
-    const content = document.createElement('div');
-    content.innerHTML = fallbackBodyHtml(kind);
     const source = createLink('View source on GitHub', 'github', metadata.sourceHref, 'View source on GitHub');
     source.classList.add('nd-app-dialog__source');
-    info.open(headings[kind], [...content.childNodes, source]);
+    info.open(headings[kind], [...fallbackBodyNodes(kind), source]);
     info.body.scrollTo?.(0, 0);
   }
 
   const openDialogSelector = 'dialog[open], .modal-overlay.active .modal, .nd-modal-overlay.active .nd-modal, [role="dialog"]:not([hidden])';
 
   const sharedBlocks = {
-    about: aboutInformationHtml,
-    privacy: (bodyText = '') => agentPrivacyHtml({
+    about: aboutInformationSection,
+    privacy: (bodyText = '') => agentPrivacySection({
       includeAnalytics: !hasAnalyticsDisclosure(bodyText),
     }),
   };
@@ -398,9 +460,8 @@ import { createInfoDialog } from '../packages/components/src/ui/renderInfoDialog
     if (!dialog) { if (attempt < 10) requestAnimationFrame(() => decorateAppDialog(kind, attempt + 1)); return; }
     if (dialog.querySelector(`[data-neurodesk-app-info="${kind}"]`)) return;
     const body = dialog.querySelector('.modal-body, .nd-dialog-body, .nd-modal-body, .dialog-body, [data-dialog-body], .nd-app-dialog__panel') || dialog;
-    const section = document.createElement('div');
-    section.innerHTML = sharedBlocks[kind](body.textContent || '');
-    if (section.firstElementChild) body.append(section.firstElementChild);
+    const section = sharedBlocks[kind](body.textContent || '');
+    if (section) body.append(section);
   }
 
   function ensureWorkspaceStyles() {
