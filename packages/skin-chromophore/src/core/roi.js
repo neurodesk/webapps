@@ -1,6 +1,12 @@
 // Pure DOM-free Target vs Perilesional Reference ROI segmentation, circular ROI rasterization,
 // and per-ROI colorimetry/chromophore summary statistics.
 import {
+  dilate3x3,
+  erode3x3 as sharedErode3x3,
+  fillHoles,
+  otsuThresholdRange,
+} from "@neurodesk/dermatology-core/colorimetry";
+import {
   ITA_BANDS,
   ITA_UNAVAILABLE_BAND,
   ITA_UNAVAILABLE_LABEL,
@@ -20,47 +26,7 @@ export const METRIC_KEYS = Object.freeze(["L", "a", "b", "ita", "ei", "mi", "mel
  * bins `bestBin + 1 .. bins - 1` identically to the Otsu objective.
  */
 export function otsuThreshold(values, indices, bins = 256) {
-  const n = indices.length;
-  if (n === 0) return { threshold: 0, min: 0, max: 0 };
-  let min = Infinity;
-  let max = -Infinity;
-  for (let k = 0; k < n; k++) {
-    const v = values[indices[k]];
-    if (v < min) min = v;
-    if (v > max) max = v;
-  }
-  const span = max - min;
-  if (span <= 1e-9) return { threshold: min, min, max };
-
-  const hist = new Uint32Array(bins);
-  for (let k = 0; k < n; k++) {
-    const b = Math.min(bins - 1, Math.max(0, Math.floor(((values[indices[k]] - min) / span) * bins)));
-    hist[b]++;
-  }
-
-  let totalSum = 0;
-  for (let b = 0; b < bins; b++) totalSum += b * hist[b];
-
-  let wB = 0;
-  let sumB = 0;
-  let maxVar = -1;
-  let bestBin = 0;
-
-  for (let b = 0; b < bins - 1; b++) {
-    wB += hist[b];
-    if (wB === 0) continue;
-    const wF = n - wB;
-    if (wF === 0) break;
-    sumB += b * hist[b];
-    const mB = sumB / wB;
-    const mF = (totalSum - sumB) / wF;
-    const between = wB * wF * (mB - mF) * (mB - mF);
-    if (between > maxVar) {
-      maxVar = between;
-      bestBin = b;
-    }
-  }
-  return { threshold: min + ((bestBin + 1) / bins) * span, min, max };
+  return otsuThresholdRange(values, { indices, bins, upperBinScale: "bins" });
 }
 
 function validGeometry(validMask, width, height) {
@@ -311,58 +277,7 @@ function medianOfSorted(arr) {
 }
 
 function erode3x3(mask, width, height) {
-  const out = new Uint8Array(width * height);
-  for (let y = 1; y < height - 1; y++) {
-    const row = y * width;
-    for (let x = 1; x < width - 1; x++) {
-      const idx = row + x;
-      if (
-        mask[idx]
-        && mask[idx - 1]
-        && mask[idx + 1]
-        && mask[idx - width]
-        && mask[idx + width]
-        && mask[idx - width - 1]
-        && mask[idx - width + 1]
-        && mask[idx + width - 1]
-        && mask[idx + width + 1]
-      ) {
-        out[idx] = 1;
-      }
-    }
-  }
-  return out;
-}
-
-function dilate3x3(mask, width, height, validMask) {
-  const out = new Uint8Array(width * height);
-  for (let y = 0; y < height; y++) {
-    const y0 = Math.max(0, y - 1);
-    const y1 = Math.min(height - 1, y + 1);
-    const row = y * width;
-    for (let x = 0; x < width; x++) {
-      const idx = row + x;
-      if (validMask && !validMask[idx]) continue;
-      if (mask[idx]) {
-        out[idx] = 1;
-        continue;
-      }
-      const x0 = Math.max(0, x - 1);
-      const x1 = Math.min(width - 1, x + 1);
-      let hit = 0;
-      for (let ny = y0; ny <= y1 && !hit; ny++) {
-        const nRow = ny * width;
-        for (let nx = x0; nx <= x1; nx++) {
-          if (mask[nRow + nx]) {
-            hit = 1;
-            break;
-          }
-        }
-      }
-      out[idx] = hit;
-    }
-  }
-  return out;
+  return sharedErode3x3(mask, width, height, { borderMode: "zero" });
 }
 
 /**
@@ -370,48 +285,10 @@ function dilate3x3(mask, width, height, validMask) {
  * glare spots inside a detected lesion do not punch holes into the Target ROI.
  */
 function fillInteriorHoles(mask, width, height, validMask) {
-  const total = width * height;
-  const outside = new Uint8Array(total);
-  const queue = new Int32Array(total);
-  let head = 0;
-  let tail = 0;
-
-  const enqueue = (idx) => {
-    if (!outside[idx] && (!mask[idx] || !validMask[idx])) {
-      outside[idx] = 1;
-      queue[tail++] = idx;
-    }
-  };
-
-  for (let x = 0; x < width; x++) {
-    enqueue(x);
-    enqueue((height - 1) * width + x);
-  }
-  for (let y = 1; y < height - 1; y++) {
-    enqueue(y * width);
-    enqueue(y * width + (width - 1));
-  }
-  for (let i = 0; i < total; i++) {
-    if (!validMask[i]) enqueue(i);
-  }
-
-  while (head < tail) {
-    const idx = queue[head++];
-    const x = idx % width;
-    const y = (idx - x) / width;
-    if (x > 0) enqueue(idx - 1);
-    if (x + 1 < width) enqueue(idx + 1);
-    if (y > 0) enqueue(idx - width);
-    if (y + 1 < height) enqueue(idx + width);
-  }
-
-  const out = new Uint8Array(total);
+  const out = fillHoles(mask, width, height, { validMask, seedInvalid: true });
   let count = 0;
-  for (let i = 0; i < total; i++) {
-    if (!outside[i] && validMask[i]) {
-      out[i] = 1;
-      count++;
-    }
+  for (let i = 0; i < out.length; i++) {
+    if (out[i]) count++;
   }
   return { mask: out, count };
 }

@@ -14,7 +14,7 @@ import {
 } from "./config.js";
 import { analyzeSkinImage } from "./core/analyze.js";
 import { colorimetryCsv, encodeMapPng, outputStem, provenanceJson } from "./outputs.js";
-import { readRasterImageFile } from "./raster.js";
+import { readRasterImageFile } from "@neurodesk/dermatology-core/raster";
 
 function parseStrictInteger(raw, label) {
   if (typeof raw === "number") {
