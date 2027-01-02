@@ -121,7 +121,8 @@ jobs:
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
         with:
           node-version: 22.22.0
-          cache: pnpm
+          cache: ${{ github.ref == 'refs/heads/main' && 'pnpm' || '' }}
+      - uses: ./.github/actions/restore-pnpm-store
       - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
         with:
           components: clippy, rustfmt
@@ -237,7 +238,9 @@ jobs:
         if: inputs.sign_release
         with:
           node-version: 22.22.0
-          cache: pnpm
+          cache: ${{ github.ref == 'refs/heads/main' && 'pnpm' || '' }}
+      - uses: ./.github/actions/restore-pnpm-store
+        if: inputs.sign_release
       - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
         if: inputs.sign_release
       - name: Install frozen dependencies

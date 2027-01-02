@@ -115,7 +115,9 @@ jobs:
         if: steps.event.outputs.run == ''
         with:
           node-version: 22
-          cache: pnpm
+          cache: ${{ github.ref == 'refs/heads/main' && 'pnpm' || '' }}
+      - uses: ./.github/actions/restore-pnpm-store
+        if: steps.event.outputs.run == ''
       - name: Install frozen dependencies
         if: steps.event.outputs.run == ''
         env:
