@@ -292,6 +292,7 @@ test.describe('DICOM Validator workflow', () => {
     await expect(page.locator('#statusText')).toContainText('Validated 1 file');
     await page.locator('.nd-view-tab[data-view="preview"]').click();
     await expect(page.locator('#gl1')).toBeVisible();
+    await expect(page.locator('#location')).toContainText('3×3 · frame 1/2');
     const getRedChannel = () =>
       page.locator('#gl1').evaluate((c) => [...c.getContext('2d').getImageData(0, 0, 3, 3).data].filter((_, i) => i % 4 === 0));
     expect(await getRedChannel()).toEqual([0, 0, 0, 0, 0, 0, 0, 0, 0]);
@@ -299,6 +300,7 @@ test.describe('DICOM Validator workflow', () => {
       el.value = '1';
       el.dispatchEvent(new Event('input', { bubbles: true }));
     });
+    await expect(page.locator('#location')).toContainText('3×3 · frame 2/2');
     expect(await getRedChannel()).toEqual([255, 255, 255, 255, 255, 255, 255, 255, 255]);
 
     // 4. Zero-byte file alongside valid DICOM reports skipped empty file notice
