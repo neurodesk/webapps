@@ -20,7 +20,10 @@ while Mend-hosted Renovate manages the repository.
 | Majors, pre-1.0 dev tooling minors, shipped npm dependencies, bundled app devDependencies (`geotiff`, `zarrita`, `fast-png`, `fflate`, `ajv`, `electron`) and scientific runtimes | After Dependency Dashboard approval |
 | pnpm overrides other than weekly Playwright updates, dependency-cruiser | After Dependency Dashboard approval |
 | Rust crates grouped by lock root, Python pins grouped by directory | After Dependency Dashboard approval |
-| GitHub vulnerability alerts (Dependabot) | On the next run (1-day release age for pnpm compatibility, capped to 3 open security PRs/branches; ungrouped and bypasses approval rules) |
+| GitHub vulnerability alerts (Dependabot) | On the next run (1-day release age for pnpm compatibility, capped to 3 open security PRs/branches; ungrouped and bypasses approval and disabling rules) |
+
+`vulnerabilityAlerts.enabled` is `true`, so an alert also reaches a dependency
+that a package rule disables, including the pins listed as manual below.
 
 OSV vulnerabilities are surfaced in the Dependency Dashboard
 (`osvVulnerabilitySummary: "unresolved"`) without automatically opening PRs
@@ -31,9 +34,10 @@ apps' lockfile entries.
 
 | Unmanaged files or pins | Update procedure |
 | --- | --- |
-| Apps with an `upstream.json` | Use the [upstream sync workflow](upstream-sync.md). |
+| Apps with an `upstream.json` | Security fixes only; routine updates arrive through the [upstream sync workflow](upstream-sync.md). |
 | Generated gh-aw workflows and action locks | Recompile from the workflow sources. |
-| Tests, fixtures, examples, validation, vendor trees, and pinned Python conversion/reference/export requirements (`apps/musclemap/scripts/requirements-{conversion,reference}.txt`, `apps/synthsr/scripts/requirements-convert.txt`, `apps/zarro/scripts/nextbrain/requirements.txt`, `packages/topofit/requirements-export.txt`) | Update alongside the code or model conversion pipeline they verify. |
+| Tests, fixtures, examples, validation and vendor trees | Update alongside the code they verify. |
+| Pinned Python conversion/reference/export requirements (`apps/musclemap/scripts/requirements-{conversion,reference}.txt`, `apps/synthsr/scripts/requirements-convert.txt`, `apps/zarro/scripts/nextbrain/requirements.txt`, `packages/topofit/requirements-export.txt`) | Security fixes only; otherwise update alongside the model conversion pipeline they verify. |
 | Node engines, GitHub runner labels, action `with` inputs, `Azure/login` and `dtolnay/rust-toolchain` | Update manually with the relevant workflow tests. |
 | Rust toolchains, QSM git crates (`qsm-core`, `qsmxt-engine`) and Cargo lockfile maintenance | Update in the owning Rust workspace and run its parity checks. |
 | `packageExtensions` pinned parser (`@swc/core` in `pnpm-workspace.yaml`) | Update manually alongside `dependency-cruiser`. |

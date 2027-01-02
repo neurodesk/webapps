@@ -225,6 +225,7 @@ const REQUIRED_METHODS = {
   greedy: ['sites.google.com/view/greedyreg/about', 'github.com/pyushkevich/greedy', 'arxiv.org/abs/2506.11860', '10.1016/j.jneumeth.2016.03.001'],
   'me-ica': ['10.21105/joss.03669', '10.1016/j.neuroimage.2011.12.028', '10.1073/pnas.1301725110', '10.1002/hbm.20359', '10.1016/j.neuroimage.2015.02.052', '10.1109/72.761722', '10.52294/001c.94384', '10.1016/j.neuroimage.2026.122074'],
   rshrf: ['10.1016/j.neuroimage.2021.118591', '10.1016/j.media.2013.01.003', '10.1006/nimg.1997.0306', '10.1109/42.897811', '10.1016/j.jneumeth.2016.03.001', 'github.com/niivue/niivue'],
+  glmsingle: ['10.7554/eLife.77599', '10.3389/fnins.2013.00247', '10.1093/gigascience/giaa133', '10.1016/j.neuroimage.2011.08.076', '10.1016/j.neuroimage.2007.08.008', '10.1016/j.jneumeth.2016.03.001', 'github.com/niivue/niivue'],
   fireants: ['10.1038/s41467-026-72508-3', 'arxiv.org/abs/2506.11860', '10.1016/j.jneumeth.2016.03.001'],
   nesvor: ['10.1016/j.jneumeth.2016.03.001', '10.1109/TMI.2023.3236216', '10.1007/978-3-031-16446-0_1', 'arxiv.org/abs/2103.13314', '10.1109/TMI.2010.2046908', 'github.com/niivue/niivue'],
   reproin: ['10.1016/j.jneumeth.2016.03.001', '10.5281/zenodo.3625000', 'npacore.github.io/reproin-namer', '10.21105/joss.05839', 'github.com/niivue/niivue'],

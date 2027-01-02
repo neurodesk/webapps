@@ -96,6 +96,7 @@ canonical source commit and declared licence for each app are recorded in
   attribution in `packages/dwidenoise/NOTICE`. It holds the dwidenoise WebAssembly module and command line
 - `packages/laynii`: BSD-3-Clause (`packages/laynii/LICENSE`), compiled from pinned upstream LayNii v2.10.0 (`LN2_LAYERS` and `LN2_PROFILE`) in single-threaded WebAssembly; attribution in `packages/laynii/NOTICE`
 - `apps/laynii`: BSD-3-Clause (`packages/laynii/LICENSE`), browser interface for `@neurodesk/laynii`
+- `apps/glmsingle`: BSD-2-Clause AND BSD-3-Clause (`apps/glmsingle/LICENSE`, `apps/glmsingle/NOTICE`), browser-native JavaScript port of `cvnlab/GLMsingle` v1.2.0 (BSD-3-Clause, Copyright (c) 2021, Kendrick Kay, including the official 20-HRF library `getcanonicalhrflibrary.tsv`) and `nrdg/fracridge` v2.0 (BSD-2-Clause, Copyright (c) 2016, Kendrick Kay and Ariel Rokem); the pinned OpenNeuro `ds000102` example scans and events are PDDL
 - `packages/aurora`: Apache-2.0 (`packages/aurora/LICENSE`, `packages/aurora/NOTICE`), browser and CLI inference pipeline for `BrainLesion/AURORA` v0.2.7 (`t1c-o_best`); pretrained model weights from Zenodo 10557069 are CC-BY-4.0 (`models/aurora.manifest.json`)
 - `apps/aurora`: Apache-2.0 (`packages/aurora/LICENSE`), browser interface for `@neurodesk/aurora`
 - `packages/brats-preprocess`: Apache-2.0 (`packages/brats-preprocess/LICENSE`, `packages/brats-preprocess/NOTICE`), shared BraTS/SRI24 rigid alignment (`@neurodesk/greedy`, Apache-2.0), brain extraction (SynthStrip package code Apache-2.0, SynthStrip weights `synthstrip-browser.onnx` from Hoopes et al. 2022 at `https://surfer.nmr.mgh.harvard.edu/docs/synthstrip/` under **CC BY 4.0** `https://creativecommons.org/licenses/by/4.0/` converted from PyTorch to ONNX with split decoder operations by Neurodesk; MindGrab MIT; BET MIT) and native-grid back-projection; the pinned SRI24 T1 template (`atlastImage.nii.gz` from `CBICA/CaPTk`, Rohlfing et al. 2010) is redistributed separately and unmodified under **CC BY-SA 3.0** (`registry/templates.json`)
@@ -250,6 +251,7 @@ Complete inventory of every application in `registry/apps.yml` and every workspa
 | `apps/fastprep` | `GPL-3.0-or-later` | `apps/fastprep/LICENSE`, `apps/fastprep/NOTICE` |
 | `apps/fireants` | `Apache-2.0` | `packages/fireants/LICENSE`, `packages/fireants/NOTICE` |
 | `apps/gliomoda` | `Apache-2.0` | `packages/gliomoda/LICENSE`, `packages/gliomoda/NOTICE` |
+| `apps/glmsingle` | `BSD-2-Clause AND BSD-3-Clause` | `apps/glmsingle/LICENSE`, `apps/glmsingle/NOTICE` |
 | `apps/greedy` | `Apache-2.0` | `packages/greedy/LICENSE`, `packages/greedy/NOTICE` |
 | `apps/hmc` | `Apache-2.0 AND BSD-3-Clause AND BSD-2-Clause AND MIT` | `packages/hmc/LICENSE`, `packages/hmc/NOTICE` |
 | `apps/instanseg` | `Apache-2.0` | `packages/instanseg/LICENSE`, `packages/instanseg/NOTICE` |
