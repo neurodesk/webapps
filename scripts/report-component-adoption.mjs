@@ -19,6 +19,34 @@ function subpathOf(specifier) {
   return suffix.replace(/^\//, '').replace(/\.js$/, '');
 }
 
+function stripImportMapScripts(html) {
+  const lower = html.toLowerCase();
+  const open = '<script type="importmap">';
+  const close = '</script';
+  let out = '';
+  let cursor = 0;
+  while (cursor < html.length) {
+    const start = lower.indexOf(open, cursor);
+    if (start === -1) {
+      out += html.slice(cursor);
+      break;
+    }
+    out += html.slice(cursor, start);
+    const endTag = lower.indexOf(close, start + open.length);
+    if (endTag === -1) {
+      out += html.slice(start);
+      break;
+    }
+    const endGt = lower.indexOf('>', endTag + close.length);
+    if (endGt === -1) {
+      out += html.slice(start);
+      break;
+    }
+    cursor = endGt + 1;
+  }
+  return out;
+}
+
 const registry = await loadAppsRegistry();
 const rows = [];
 const allSubpaths = new Set();
@@ -29,7 +57,7 @@ for (const app of registry.apps) {
     let source = await readFile(path, 'utf8');
     // Import-map declarations alias the package; only count real usage.
     if (path.endsWith('.html')) {
-      source = source.replace(/<script type="importmap">[\s\S]*?<\/script>/gi, '');
+      source = stripImportMapScripts(source);
     }
     for (const match of source.matchAll(IMPORT_PATTERN)) {
       const subpath = subpathOf(match[0]);
