@@ -1,0 +1,77 @@
+[
+  {
+    "id": "lausanne-tof-cow-64",
+    "label": "TOF-MRA Circle of Willis center (Lausanne, 3T, 64³)",
+    "description": "64x64x64 Circle-of-Willis center crop (0.47x0.47x0.70 mm, 30x30x45 mm FOV) from the CC0 3T TOF-MRA scan of control subject sub-000 in OpenNeuro ds003949. Fast interactive example for the default 8x overlapping TOF MRA preset.",
+    "expectedResult": "Segments the Circle of Willis arterial ring (~6,695 vessel voxels, ~1.03 mL at threshold 0.30 with 64/32 8x overlap) as downloadable probability map, binary vessel mask, CSV metrics, and JSON run summary.",
+    "license": "CC0-1.0",
+    "files": [
+      {
+        "role": "image",
+        "name": "sub-000_ses-20110101_desc-cow64_angio.nii.gz",
+        "bytes": 250884,
+        "sha256": "466d10d7ffbb0bff9e3bc320e5ff954ea06b68d486cb089f98848198cf960f41",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/13f2e4ebad69d194c762d6133787bd7a276866ae/vessynth/examples/lausanne-tof-cow-64/sub-000_ses-20110101_desc-cow64_angio.nii.gz"
+      }
+    ],
+    "automation": {
+      "parameters": {
+        "modality": "TOF",
+        "threshold": 0.3,
+        "patchPreset": "64-32",
+        "useWeights": true,
+        "backend": "auto"
+      }
+    }
+  },
+  {
+    "id": "lausanne-tof-cow",
+    "label": "TOF-MRA Circle of Willis slab (Lausanne, 3T, 192×192×64)",
+    "description": "192x192x64 Circle-of-Willis slab (0.47x0.47x0.70 mm) cropped from the CC0 3T TOF-MRA scan of control subject sub-000 in OpenNeuro ds003949. Selects the TOF MRA model for wider cerebral artery segmentation.",
+    "expectedResult": "Segments the Circle of Willis and proximal cerebral arteries as downloadable probability map, binary vessel mask, CSV metrics, and JSON run summary.",
+    "license": "CC0-1.0",
+    "files": [
+      {
+        "role": "image",
+        "name": "sub-000_ses-20110101_desc-cow_angio.nii.gz",
+        "bytes": 2162393,
+        "sha256": "ad0fb8b0b0c4469b2c43c9cf5612cd85c2eb07640151fe9d8b99fce08b650bcc",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/vesselboost/lausanne-tof-cow/sub-000_ses-20110101_desc-cow_angio.nii.gz"
+      }
+    ],
+    "automation": {
+      "parameters": {
+        "modality": "TOF",
+        "threshold": 0.3,
+        "patchPreset": "64-32",
+        "useWeights": true,
+        "backend": "auto"
+      }
+    }
+  },
+  {
+    "id": "ds007522-t2star",
+    "label": "T2*-weighted brain GRE magnitude (ds007522, 3T)",
+    "description": "Real 3T brain T2*-weighted gradient-echo magnitude scan (TE 18.4 ms, 0.52x0.52x1.8 mm, 256x288x64 cerebral FOV) from OpenNeuro ds007522 sub-HML0096 (CC0). Selects the T2* model for cerebral vein segmentation.",
+    "expectedResult": "Segments cerebral vessels from the T2*-weighted magnitude scan as downloadable probability map, binary vessel mask, CSV metrics, and JSON run summary.",
+    "license": "CC0-1.0",
+    "files": [
+      {
+        "role": "image",
+        "name": "sub-HML0096_ses-01_echo-4_desc-brain_T2starw.nii.gz",
+        "bytes": 5111282,
+        "sha256": "29a222bc5d8acc85d89f425b4d1f4d305b9377b7b3e273b383c4813e8a68177e",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/vesselboost/ds007522-t2star/sub-HML0096_ses-01_echo-4_desc-brain_T2starw.nii.gz"
+      }
+    ],
+    "automation": {
+      "parameters": {
+        "modality": "T2star",
+        "threshold": 0.3,
+        "patchPreset": "64-32",
+        "useWeights": true,
+        "backend": "auto"
+      }
+    }
+  }
+]

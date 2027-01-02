@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>VesSynth — NeuroDesk</title>
+  </head>
+  <body>
+    <header id="controls">
+      <details class="nd-sidebar-section" id="inputSection" open>
+        <summary class="nd-section-title">Input scan</summary>
+        <div class="nd-section-content">
+          <div id="exampleControl"></div>
+          <label class="nd-file" id="dropZone">
+            <input id="imageInput" type="file" multiple data-neurodesk-input="image" aria-label="Choose a 3D NIfTI or DICOM volume" />
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            <span>NIfTI (.nii / .nii.gz) or DICOM</span>
+          </label>
+          <p class="nd-hint">Native-space 3D vascular or fiber volume.
+            <span class="nd-info-icon" tabindex="0" aria-label="About VesSynth inputs">i<span class="nd-info-tooltip">VesSynth segments 3D blood vessels or fiber bundles across TOF MRA, T2*/SWI/QSM, HiPCT, OCT, and bright-fiber volumes in native voxel space. Volumes above 64 million voxels are refused before allocation.</span></span>
+          </p>
+          <p id="fileInfo" class="nd-file-info" hidden></p>
+
+          <details class="nd-sidebar-section" id="maskSection">
+            <summary class="nd-section-title">Optional ROI mask</summary>
+            <div class="nd-section-content">
+              <label class="nd-file" id="maskDropZone">
+                <input id="maskInput" type="file" data-neurodesk-input="mask" aria-label="Choose an optional binary ROI mask NIfTI" />
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                <span>Choose binary ROI mask (.nii / .nii.gz)</span>
+              </label>
+              <p id="maskInfo" class="nd-file-info" hidden></p>
+              <button id="clearMaskButton" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" hidden>Clear mask</button>
+            </div>
+          </details>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="taskSection" open>
+        <summary class="nd-section-title">Vessel segmentation</summary>
+        <div class="nd-section-content">
+          <div class="nd-field">
+            <label for="modality">Modality model
+              <span class="nd-info-icon" tabindex="0" aria-label="Modality model descriptions">i<span class="nd-info-tooltip">TOF: in vivo bright-vessel MR angiography. T2*: ex vivo MRI, T2*, SWI, or QSM (bright or dark vessels). HiPCT: dark vessels at ~20-30 um. OCT: dark vessels at ~20 um. Fibers: bright fiber bundles/axons. Each model (~53 MB) downloads once on demand.</span></span>
+            </label>
+            <select id="modality">
+              <option value="TOF" selected>TOF MRA (bright arteries)</option>
+              <option value="T2star">T2* / SWI / QSM (MRI vessels)</option>
+              <option value="HiPCT">HiPCT (dark vessels, ~20–30 µm)</option>
+              <option value="OCT">OCT (dark vessels, ~20 µm)</option>
+              <option value="fibers">Fibers / Axons (bright bundles)</option>
+            </select>
+          </div>
+
+          <div class="nd-field">
+            <label for="threshold">Probability threshold <small id="thresholdValue">0.30</small></label>
+            <input id="threshold" type="range" min="0.05" max="0.95" step="0.01" value="0.30" />
+            <p class="nd-hint">Default 0.30; updates the binary mask live after inference.</p>
+          </div>
+
+          <details class="nd-sidebar-section" id="advancedSettings">
+            <summary class="nd-section-title">Advanced settings</summary>
+            <div class="nd-section-content">
+              <div class="nd-field">
+                <label for="patchPreset">Sliding window
+                  <span class="nd-info-icon" tabindex="0" aria-label="Sliding window presets">i<span class="nd-info-tooltip">All presets use overlapping sliding windows. 64/32 (8x overlap) fits within WebGPU's 128 MiB buffer limit and runs cleanly on CPU. 128/64 (8x) and 128/32 (64x, upstream default) offer wider context but run many more voxels and take substantially longer on CPU.</span></span>
+                </label>
+                <select id="patchPreset">
+                  <option value="64-32" selected>Balanced (64³ patch, 32 step · 8×)</option>
+                  <option value="128-64">High context (128³ patch, 64 step · 8×)</option>
+                  <option value="128-32">Reference (128³ patch, 32 step · 64×)</option>
+                </select>
+              </div>
+
+              <label class="nd-check">
+                <input id="useWeights" type="checkbox" checked />
+                Sine patch weighting
+              </label>
+
+              <div class="nd-field">
+                <label for="backend">Processing</label>
+                <select id="backend">
+                  <option value="auto" selected>Automatic (WebGPU / CPU)</option>
+                  <option value="wasm">CPU (WebAssembly)</option>
+                </select>
+                <p class="nd-hint">Automatic uses WebGPU when hardware GPU limits allow.</p>
+              </div>
+            </div>
+          </details>
+
+          <button id="runButton" class="nd-btn nd-btn-primary" type="button" disabled>Segment vessels</button>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="outputSection">
+        <summary class="nd-section-title">Output</summary>
+        <div class="nd-section-content">
+          <div id="labelLegend" aria-label="Vessel segmentation summary" hidden></div>
+          <p id="vesselMetrics" class="nd-file-info" hidden></p>
+          <div id="resultList"></div>
+        </div>
+      </details>
+
+      <button id="privacyBtn" type="button" hidden>Privacy</button>
+    </header>
+
+    <main id="viewer">
+      <div class="nd-viewer-canvas-wrapper">
+        <canvas id="gl1" aria-label="Image viewer"></canvas>
+        <p id="emptyState" class="nd-viewer-empty">Drop a 3D NIfTI or DICOM volume anywhere, or choose an example.</p>
+        <p id="viewerNotice" class="nd-viewer-notice" hidden></p>
+      </div>
+      <div class="nd-viewer-info"><span id="location" class="nd-viewer-info-primary"></span></div>
+    </main>
+
+    <footer id="status">
+      <span class="nd-status-label">Status</span>
+      <span id="statusText" class="nd-status-text" role="status" aria-live="polite">Drag and drop files</span>
+      <span id="elapsed" class="nd-status-elapsed"></span>
+      <progress id="progress" max="1" value="0" aria-label="Processing progress"></progress>
+      <button id="cancelButton" class="nd-btn-cancel" type="button" title="Cancel processing" aria-label="Cancel processing" hidden>×</button>
+    </footer>
+
+    <template id="privacyContent">
+      <p>Volumes are processed strictly locally inside your browser and are never uploaded. The selected VesSynth modality model (~53 MB) is downloaded once from pinned Hugging Face URLs, verified against its SHA-256 checksum, and cached locally in this browser.</p>
+    </template>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

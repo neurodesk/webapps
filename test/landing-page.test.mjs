@@ -269,6 +269,7 @@ test('microscopy catalogue groups apps by task without repeating its domain', as
     cellpose: 'segmentation',
     microsam: 'segmentation',
     instanseg: 'segmentation',
+    vessynth: 'segmentation',
     'spot-detection': 'spot-detection',
     'calcium-imaging': 'calcium-imaging',
     zarro: 'visualization',

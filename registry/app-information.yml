@@ -8438,3 +8438,37 @@ apps:
         reference: "Mason D. SU-E-T-33: pydicom: An Open Source DICOM Library. Medical Physics. 2011;38(6Part10):3493."
         doi: 10.1118/1.3611983
         code: https://github.com/pydicom/dicom-validator
+
+  vessynth:
+    about:
+      - "VesSynth segments 3D blood vessels and fiber bundles across imaging modalities and spatial scales directly in your browser using the five official chiara-mauri/VesSynth 3D SegNet U-Net models (TOF MRA, T2*/SWI/QSM, HiPCT, OCT, and bright fibers; MIT license). Inference runs locally on WebGPU when hardware GPU limits allow, or on threaded WebAssembly CPU."
+      - "Each input NIfTI or DICOM volume is processed in native voxel orientation with reflect boundary padding, per-patch 1st–99th percentile non-zero quantile normalization, separable sine patch weighting, and overlap averaging matching the reference VesSynth container. An optional binary ROI/brain mask can be supplied to restrict predictions."
+      - "Outputs include a continuous float32 vessel probability map, a thresholded binary vessel mask (with live threshold adjustment in the viewer), a CSV metrics table, and a JSON run summary with provenance. For GPU cluster batch processing or OpenRecon integration, use the Neurodesk vessynth 2026.10.9 container listed under Standalone."
+    packages:
+      - { name: VesSynth, url: https://github.com/chiara-mauri/VesSynth, role: "cross-scale cross-modal 3D SegNet U-Net vessel segmentation models (TOF, T2star, HiPCT, OCT, fibers)" }
+      - { name: ONNX Runtime Web, url: https://onnxruntime.ai/, role: browser WebGPU and WebAssembly inference }
+      - { name: dcm2niix, url: https://github.com/rordenlab/dcm2niix, role: DICOM to NIfTI conversion }
+      - { name: NiiVue, url: https://github.com/niivue/niivue, role: 3D medical image viewer }
+    citations:
+      - group: Vessel segmentation
+        title: "VesSynth: Tubes Are All You Need for Robust Cross-Scale Cross-Modal 3D Vessel Segmentation"
+        reference: "Mauri C, McKenzie A, Analoro C, Yeon E, Coviello R, Mora J, Chollet E, et al., Hoffmann M, Fischl B, Balbastre Y. VesSynth: Tubes Are All You Need for Robust Cross-Scale Cross-Modal 3D Vessel Segmentation. bioRxiv. 2026."
+        doi: 10.64898/2026.04.01.715909
+        code: https://github.com/chiara-mauri/VesSynth
+      - group: Network architecture
+        title: "U-Net: Convolutional Networks for Biomedical Image Segmentation"
+        reference: "Ronneberger O, Fischer P, Brox T. U-Net: Convolutional Networks for Biomedical Image Segmentation. MICCAI. 2015;9351:234–241."
+        doi: 10.1007/978-3-319-24574-4_28
+      - group: Browser inference
+        title: ONNX Runtime Web
+        reference: "Microsoft. ONNX Runtime: cross-platform, high performance ML inferencing and training accelerator [Computer software]."
+        url: https://onnxruntime.ai
+      - group: DICOM conversion
+        title: dcm2niix
+        reference: "Li X, Morgan PS, Ashburner J, Smith J, Rorden C. The first step for neuroimaging data analysis: DICOM to NIfTI conversion. Journal of Neuroscience Methods. 2016;264:47–56."
+        doi: 10.1016/j.jneumeth.2016.03.001
+        code: https://github.com/rordenlab/dcm2niix
+      - group: Visualization
+        title: NiiVue
+        reference: "NiiVue Contributors. NiiVue: a WebGL2 medical image viewer [Computer software]."
+        url: https://github.com/niivue/niivue

@@ -1,0 +1,13 @@
+VesSynth Neurodesk Webapp
+Copyright (c) 2026 Neurodesk Contributors
+
+Ported from VesSynth (https://github.com/chiara-mauri/VesSynth, MIT License):
+  Copyright (c) 2025 Chiara Mauri
+  Pinned commit: 1f02f40b6d25ec062d730812073152e5f23dfc8f
+  Reference container: vnmd/vessynth_2026.10.9:20261010
+  Preprint: Mauri et al. (2026), "VesSynth: Tubes Are All You Need for Robust
+  Cross-Scale Cross-Modal 3D Vessel Segmentation", bioRxiv,
+  https://doi.org/10.64898/2026.04.01.715909
+
+Bundled runtime dependencies include ONNX Runtime Web (MIT), NiiVue (BSD-2-Clause),
+and dcm2niix WebAssembly (BSD-2-Clause / MIT).

@@ -7570,3 +7570,30 @@ apps:
       shared_runtime: false
       browser_test: true
       release: false
+  - id: vessynth
+    path: vessynth
+    catalog: neuro
+    also_in: [microscopy, preclinical]
+    title: VesSynth
+    description: Segment 3D blood vessels across MRI, HiPCT, OCT and fibers.
+    categories: [segmentation]
+    keywords: [blood vessels, vasculature, angiography, TOF MRA, T2star, HiPCT, OCT, fibers, VesSynth]
+    anatomy: [brain, any]
+    modalities: [mri, microscopy]
+    inputs: [dicom, nifti]
+    hardware: webgpu-optional
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: models/vessynth.manifest.json
+    asset_manifest_schema: scientific-assets-v1
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    app_scoped_runtime_families: [ort-web-asyncify]
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: true

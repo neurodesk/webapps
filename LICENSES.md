@@ -215,6 +215,11 @@ canonical source commit and declared licence for each app are recorded in
   bundle and endings weights (Apache-2.0, `models/tractseg.manifest.json`) to ONNX
   for ONNX Runtime Web, and uses OpenNeuro `ds006676` diffusion MRI data (CC0) as
   its pinned example and reference validation dataset
+- `apps/vessynth` and `packages/vessynth`: MIT (`apps/vessynth/LICENSE`,
+  `packages/vessynth/LICENSE`, `apps/vessynth/NOTICE`, `packages/vessynth/NOTICE`);
+  ports the `chiara-mauri/VesSynth` (`1f02f40b`, MIT) 3D vessel and fiber segmentation
+  pipeline and exports the five official SegNet U-Net models (`TOF`, `T2star`, `HiPCT`,
+  `OCT`, `fibers`, MIT, `models/vessynth.manifest.json`) to ONNX for ONNX Runtime Web
 
 Model and atlas licences are separate from application source licences. Scientific
 asset manifests record their known licence and provenance; `NOASSERTION` means the
