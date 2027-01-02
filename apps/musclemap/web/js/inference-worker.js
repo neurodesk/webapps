@@ -85,7 +85,7 @@ installWorkerRouter({
       ort.env.wasm.wasmPaths = '../wasm/';
       const probeUrl = new URL('nested-worker-probe.js', new URL(ort.env.wasm.wasmPaths, self.location?.href || import.meta.url));
       await configureOrtWasm(ort, { maxThreads: null, probeUrl, onLog: postLog });
-      const gpuProbe = await probeWebGpuAdapter();
+      const gpuProbe = await probeWebGpuAdapter({ allowSoftware: true });
       webgpuAvailable = gpuProbe.available;
       postLog(webgpuAvailable ? 'WebGPU available - will use GPU acceleration'
         : `Using WASM backend (${gpuProbe.reason}, ${ort.env.wasm.numThreads} threads)`);

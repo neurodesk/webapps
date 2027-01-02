@@ -70,8 +70,8 @@ export async function verifyAsyncifyRuntime({ browser, apps, repoRoot }) {
       }
       assert.ok(candidates.length > 0, `${app.id}: no bundled asyncify workers`);
       for (const { name, source } of candidates) {
-        const assignment = /[\w$]+(?:\.[\w$]+)*\.wasmPaths\s*=\s*\{[^{}]*\bmjs\s*:[^{}]*\}/;
-        const paths = source.match(assignment)?.[0];
+        const assignment = /(?:[\w$]+(?:\.[\w$]+)*\.)?wasmPaths\s*[:=]\s*(\{[^{}]*\bmjs\s*:[^{}]*\})/;
+        const paths = source.match(assignment)?.[1];
         assert.ok(paths, `${app.id}/${name}: missing bundled wasmPaths assignment`);
         const path = join(scratch, `${app.id}-${name}`);
         await writeFile(path, `${source}\nself.__runtimeStartupPaths=${paths};\nself.onmessage=${runAsyncifyModel.toString()};\n`);
