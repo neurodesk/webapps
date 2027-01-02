@@ -28,6 +28,8 @@ describe('@neurodesk/microscopy-core/segmentation', () => {
     assert.throws(() => boundedNumber(12, 5, 0, 10, 'Count'), /between 0 and 10/);
 
     assert.equal(outputName('sample (1) final', 'stardist', 'labels.tif'), 'sample_1_final_stardist_labels.tif');
+    assert.equal(outputName('___foo___', 'stardist', 'labels.tif'), 'foo_stardist_labels.tif');
+    assert.equal(outputName('___', 'stardist', 'labels.tif'), 'image_stardist_labels.tif');
 
     assert.deepEqual(
       exportSpacingFor({ x: 0.4, y: null, z: null, unit: 'micron' }, { is3d: true, anisotropy: 2.5 }),

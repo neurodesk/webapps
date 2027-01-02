@@ -25,7 +25,12 @@ export function boundedNumber(value, fallback, min, max, name, { integer = false
 
 /** Filesystem-safe stem from an input name. */
 export function safeStem(base, fallback = 'image') {
-  return String(base || fallback).replace(/[^A-Za-z0-9._-]+/g, '_').replace(/^_+|_+$/g, '') || fallback;
+  const clean = String(base || fallback).replace(/[^A-Za-z0-9._-]+/g, '_');
+  let start = 0;
+  let end = clean.length;
+  while (start < end && clean[start] === '_') start += 1;
+  while (end > start && clean[end - 1] === '_') end -= 1;
+  return clean.slice(start, end) || fallback;
 }
 
 /** `<safeStem>_<appId>_<suffix>`. */
