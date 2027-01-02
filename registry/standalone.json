@@ -3461,42 +3461,42 @@
         {
           "kind": "cli",
           "platform": "linux-x64",
-          "version": "0.18.20261230",
-          "url": "https://github.com/neurodesk/webapps/releases/download/topofit-v0.18.20261230/topofit-0.18.20261230-linux-x64.tar.gz",
-          "sha256": "3517e403303f638ca1c70b5fc92c9704afe5b1191db28182ce723a25ca4577ad",
-          "bytes": 95872200,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/topofit-v0.18.20261230/topofit-0.18.20261230-linux-x64.tar.gz.validation.txt",
+          "version": "0.18.20270101",
+          "url": "https://github.com/neurodesk/webapps/releases/download/topofit-v0.18.20270101/topofit-0.18.20270101-linux-x64.tar.gz",
+          "sha256": "a2ef4bafc66e742d631018a7a1b4d6c385ba8a4c84a71491ccad352bb1989cbb",
+          "bytes": 95900649,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/topofit-v0.18.20270101/topofit-0.18.20270101-linux-x64.tar.gz.validation.txt",
           "modelsIncluded": true,
-          "command": "tar -xzf topofit-0.18.20261230-linux-x64.tar.gz\n./topofit-0.18.20261230-linux-x64/topofit input.nii.gz results",
+          "command": "tar -xzf topofit-0.18.20270101-linux-x64.tar.gz\n./topofit-0.18.20270101-linux-x64/topofit input.nii.gz results",
           "scanner": {
             "displayName": "TopoFit",
-            "descriptorSha256": "5201079ac801bb189c9c3e34c239936bbae203a15e9b0a149077dec754b6f53a"
+            "descriptorSha256": "09a1604621a4081acd824b5bc92e6db395973ea70fb794d8f1f8978284ae0059"
           }
         },
         {
           "kind": "cli",
           "platform": "macos-arm64",
-          "version": "0.18.20261230",
-          "url": "https://github.com/neurodesk/webapps/releases/download/topofit-v0.18.20261230/topofit-0.18.20261230-macos-arm64.pkg",
-          "sha256": "348d7bfb9791b2e292c2e1c168b20ae118ca1546daddd25d119e3a127d8a09c2",
-          "bytes": 97465083,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/topofit-v0.18.20261230/topofit-0.18.20261230-macos-arm64.pkg.validation.txt",
+          "version": "0.18.20270101",
+          "url": "https://github.com/neurodesk/webapps/releases/download/topofit-v0.18.20270101/topofit-0.18.20270101-macos-arm64.pkg",
+          "sha256": "86c9ffd2621a997876221301c9800364cae03b9ed53612eb44f819a3eaf02b11",
+          "bytes": 97495030,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/topofit-v0.18.20270101/topofit-0.18.20270101-macos-arm64.pkg.validation.txt",
           "modelsIncluded": true,
-          "command": "sudo installer -pkg topofit-0.18.20261230-macos-arm64.pkg -target /\ntopofit self-check\ntopofit input.nii.gz results"
+          "command": "sudo installer -pkg topofit-0.18.20270101-macos-arm64.pkg -target /\ntopofit self-check\ntopofit input.nii.gz results"
         },
         {
           "kind": "cli",
           "platform": "windows-x64",
-          "version": "0.18.20261230",
-          "url": "https://github.com/neurodesk/webapps/releases/download/topofit-v0.18.20261230/topofit-0.18.20261230-windows-x64.zip",
-          "sha256": "9b922bf552218cf27bec365d2b546eb41bbed73fabf4fb80d43d1ee7ae02f293",
-          "bytes": 98186613,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/topofit-v0.18.20261230/topofit-0.18.20261230-windows-x64.zip.validation.txt",
+          "version": "0.18.20270101",
+          "url": "https://github.com/neurodesk/webapps/releases/download/topofit-v0.18.20270101/topofit-0.18.20270101-windows-x64.zip",
+          "sha256": "58c8db0de4597fe281b6f1d5178ba3e780d95d4fccdd98bcd06962d4c60686eb",
+          "bytes": 98213490,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/topofit-v0.18.20270101/topofit-0.18.20270101-windows-x64.zip.validation.txt",
           "modelsIncluded": true,
-          "command": "Expand-Archive -Path .\\topofit-0.18.20261230-windows-x64.zip -DestinationPath .\n.\\topofit-0.18.20261230-windows-x64\\topofit.exe input.nii.gz results",
+          "command": "Expand-Archive -Path .\\topofit-0.18.20270101-windows-x64.zip -DestinationPath .\n.\\topofit-0.18.20270101-windows-x64\\topofit.exe input.nii.gz results",
           "scanner": {
             "displayName": "TopoFit",
-            "descriptorSha256": "c6f58d280bb74f321ee1f396ac8ba3368406284c01e9db296b65b8e9dabd617b"
+            "descriptorSha256": "59be9658bd483bacfb6550f6ae3840551a4434d201ce3ac9cb72a03722952de6"
           }
         }
       ],
