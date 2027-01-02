@@ -29,6 +29,7 @@ on:
       - 'packages/components/src/volume/**'
       - 'packages/dermatology-core/**'
       - 'packages/genomics-core/**'
+      - 'packages/microscopy-core/**'
       - 'packages/node-drivers/package.json'
       - 'packages/node-drivers/src/mindgrab-worker.js'
       - 'packages/node-drivers/src/mindgrab.js'
@@ -102,10 +103,10 @@ jobs:
         expression-de-native
         fastq-qc-native
         fireants-native
+        flim-phasor-native
+        frap-kinetics-native
         gliomoda-native
         hippunfold-native
-        hmc-native
-        hmc-registration
       sweeps: >-
         ants-denoise-native
         ants-native
@@ -143,10 +144,10 @@ jobs:
         expression-de-native
         fastq-qc-native
         fireants-native
+        flim-phasor-native
+        frap-kinetics-native
         gliomoda-native
         hippunfold-native
-        hmc-native
-        hmc-registration
 
   # Fails where ci withholds the full plan too: every call was skipped.
   full-plan-withheld:
@@ -518,6 +519,26 @@ jobs:
       id-token: write
       pull-requests: read
 
+  flim-phasor-native:
+    needs: gate
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || (!github.event.pull_request.draft && github.event.action != 'converted_to_draft')) && needs.gate.outputs.withheld != 'true' && !(needs.gate.result == 'success' && startsWith(needs.gate.outputs.skips, '[') && endsWith(needs.gate.outputs.skips, ']') && contains(needs.gate.outputs.skips, '"flim-phasor-native"')) }}
+    uses: ./.github/workflows/flim-phasor-native.yml
+    permissions:
+      actions: read
+      contents: write
+      id-token: write
+      pull-requests: read
+
+  frap-kinetics-native:
+    needs: gate
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || (!github.event.pull_request.draft && github.event.action != 'converted_to_draft')) && needs.gate.outputs.withheld != 'true' && !(needs.gate.result == 'success' && startsWith(needs.gate.outputs.skips, '[') && endsWith(needs.gate.outputs.skips, ']') && contains(needs.gate.outputs.skips, '"frap-kinetics-native"')) }}
+    uses: ./.github/workflows/frap-kinetics-native.yml
+    permissions:
+      actions: read
+      contents: write
+      id-token: write
+      pull-requests: read
+
   gliomoda-native:
     needs: gate
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || (!github.event.pull_request.draft && github.event.action != 'converted_to_draft')) && needs.gate.outputs.withheld != 'true' && !(needs.gate.result == 'success' && startsWith(needs.gate.outputs.skips, '[') && endsWith(needs.gate.outputs.skips, ']') && contains(needs.gate.outputs.skips, '"gliomoda-native"')) }}
@@ -536,23 +557,4 @@ jobs:
       actions: read
       contents: write
       id-token: write
-      pull-requests: read
-
-  hmc-native:
-    needs: gate
-    if: ${{ !cancelled() && (github.event_name != 'pull_request' || (!github.event.pull_request.draft && github.event.action != 'converted_to_draft')) && needs.gate.outputs.withheld != 'true' && !(needs.gate.result == 'success' && startsWith(needs.gate.outputs.skips, '[') && endsWith(needs.gate.outputs.skips, ']') && contains(needs.gate.outputs.skips, '"hmc-native"')) }}
-    uses: ./.github/workflows/hmc-native.yml
-    permissions:
-      actions: read
-      contents: write
-      id-token: write
-      pull-requests: read
-
-  hmc-registration:
-    needs: gate
-    if: ${{ !cancelled() && (github.event_name != 'pull_request' || (!github.event.pull_request.draft && github.event.action != 'converted_to_draft')) && needs.gate.outputs.withheld != 'true' && !(needs.gate.result == 'success' && startsWith(needs.gate.outputs.skips, '[') && endsWith(needs.gate.outputs.skips, ']') && contains(needs.gate.outputs.skips, '"hmc-registration"')) }}
-    uses: ./.github/workflows/hmc-registration.yml
-    permissions:
-      actions: read
-      contents: read
       pull-requests: read

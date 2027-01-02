@@ -45,6 +45,8 @@ jobs:
       portable_app_paths: |
         apps/flim-phasor/automation.json
         apps/flim-phasor/package.json
+      shared_paths: |
+        packages/microscopy-core/**
 
   portable:
     needs: gate

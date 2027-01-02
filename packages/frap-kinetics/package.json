@@ -6,6 +6,9 @@
   "engines": {
     "node": ">=20"
   },
+  "dependencies": {
+    "@neurodesk/microscopy-core": "workspace:*"
+  },
   "bin": {
     "frap-kinetics": "./bin/frap-kinetics.js"
   },

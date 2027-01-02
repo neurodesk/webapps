@@ -2,9 +2,17 @@
 // that fits the preview, at t = 0. NIfTI is in millimetres, so the NGFF units are converted;
 // an axis without a unit is drawn as if its scale were millimetres. Row 0 is placed at the
 // top (the y axis is negated), as microscopy viewers show it.
-import { createNiftiFromData, createNiftiHeaderFromVolume } from "@neurodesk/webapp-components/file-io/nifti";
+import {
+  channelColormap,
+  channelNifti,
+  DISPLAY_EXTENT_MM,
+  displayGeometry,
+  trueMicrometres,
+} from "@neurodesk/microscopy-core/niivue";
 import { isSpaceUnit, millimetresPer } from "@neurodesk/omezarr-convert/units";
 import { pacer } from "@neurodesk/omezarr-convert/pacing";
+
+export { channelColormap, channelNifti, DISPLAY_EXTENT_MM, displayGeometry, trueMicrometres };
 
 export const PREVIEW_MAX_PIXELS = 1024;
 
@@ -31,30 +39,6 @@ export function voxelMillimetres(axes, scale) {
     const unit = axes[index]?.unit;
     return scale[index] * (isSpaceUnit(unit ?? "") ? millimetresPer(unit) : 1);
   });
-}
-
-/** A NIfTI-1 file of one channel's z, y, x stack with the given millimetre spacing. */
-export function channelNifti(data, [depth, height, width], [dz, dy, dx], name) {
-  const header = createNiftiHeaderFromVolume({
-    hdr: {
-      dims: [3, width, height, depth, 1, 1, 1, 1],
-      pixDims: [1, dx, dy, dz, 1, 1, 1, 1],
-      affine: [
-        [dx, 0, 0, 0],
-        [0, -dy, 0, (height - 1) * dy],
-        [0, 0, dz, 0],
-        [0, 0, 0, 1],
-      ],
-    },
-  });
-  return new File([createNiftiFromData(data, header, { dims: [width, height, depth] })], name, { type: "application/octet-stream" });
-}
-
-const COLORMAPS = { FF0000: "red", "00FF00": "green", "0000FF": "blue" };
-
-/** NiiVue's colormap for an omero colour: red, green or blue when it is one, else grey. */
-export function channelColormap(color) {
-  return COLORMAPS[String(color).toUpperCase()] ?? "gray";
 }
 
 /**
@@ -100,21 +84,4 @@ export async function readSourcePreview(source, { signal, max = PREVIEW_MAX_PIXE
   return { shape: [depth, height, width], spacing, stride, volumes };
 }
 
-/** The largest extent, in NiiVue millimetres, the preview is drawn at. */
-export const DISPLAY_EXTENT_MM = 100;
 
-/**
- * NiiVue's defaults are set for millimetre-scale images, so the preview is drawn with its
- * largest extent at DISPLAY_EXTENT_MM, the aspect ratio kept, and the location readout converts
- * back to true micrometres (trueMicrometres). `factor`
- * is display millimetres per true millimetre; `top` is the display y of row 0.
- */
-export function displayGeometry([depth, height, width], [dz, dy, dx]) {
-  const factor = DISPLAY_EXTENT_MM / Math.max(depth * dz, height * dy, width * dx);
-  return { factor, spacing: [dz * factor, dy * factor, dx * factor], top: (height - 1) * dy * factor };
-}
-
-/** The true position in micrometres of a NiiVue location in display millimetres. */
-export function trueMicrometres(mm, { factor, top }) {
-  return [mm[0] / factor, (top - mm[1]) / factor, mm[2] / factor].map((value) => value * 1000);
-}

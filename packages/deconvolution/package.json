@@ -9,6 +9,7 @@
     "node": ">=22"
   },
   "dependencies": {
+    "@neurodesk/microscopy-core": "workspace:*",
     "@neurodesk/webapp-components": "workspace:*"
   },
   "bin": {

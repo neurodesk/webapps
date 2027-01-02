@@ -3,41 +3,30 @@
 // archive or folder the chunks go to, and the preview read back from what was written.
 import "@neurodesk/webapp-components/styles/imaging-workspace.css";
 import NiiVue, { SLICE_TYPE } from "@niivue/niivue";
-import { mountImagingWorkspace } from "@neurodesk/webapp-components/core/mount-imaging-workspace";
 import {
-  createResultList,
-  bindFileDrop,
-  createInfoDialog,
-  createConsole,
-  createViewerToolbar,
-  createExampleSelector,
   bindInfoTooltips,
+  createConsole,
+  createInfoDialog,
+  createViewerToolbar,
   renderInfoIcon,
-  ProgressManager,
 } from "@neurodesk/webapp-components/ui";
-import { downloadFile } from "@neurodesk/webapp-components/file-io/download";
 import { formatBytes } from "@neurodesk/webapp-components/file-io/input-limits";
 import { getSharedLocalMounts, requestHandlePermission } from "@neurodesk/webapp-components/local-mounts";
 import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
 import { archiveName, conversionPlan, openSource, withMetadata, writeOmeZarr, zipStore } from "@neurodesk/omezarr-convert";
 import { mapStore, openImage, openLevel, readVolume } from "@neurodesk/omezarr-convert/readback";
+import { ARRAY_TYPES } from "@neurodesk/omezarr-convert/pyramid";
+import {
+  createNiivueController,
+  mountMicroscopyWorkspace,
+} from "@neurodesk/microscopy-core/workspace";
 import { ARCHIVE_MAX_BYTES, APP, archiveRefusal, conversionReport, describeSource, displayUnit, formSettings, metadataOverrides, noteLine, outputStem } from "./config.js";
 import { channelColormap, channelNifti, displayGeometry, previewLevel, readSourcePreview, trueMicrometres, voxelMillimetres } from "./preview.js";
-import { ARRAY_TYPES } from "@neurodesk/omezarr-convert/pyramid";
 import { directoryStore } from "./directory-store.js";
 import examples from "../examples.json";
 
 const $ = (id) => document.getElementById(id);
 const DEFAULT_EMPTY_STATE = $("emptyState").textContent;
-
-const workspace = mountImagingWorkspace({
-  controls: "#controls",
-  viewer: "#viewer",
-  status: "#status",
-  title: APP.title,
-  subtitle: "Microscopy images to OME-Zarr",
-  controlsContract: { privacy: "#privacyBtn" },
-});
 
 const SLICE_TYPES = {
   multiplanar: SLICE_TYPE.MULTIPLANAR,
@@ -47,31 +36,13 @@ const SLICE_TYPES = {
   render: SLICE_TYPE.RENDER,
 };
 const viewer = new NiiVue({ isDragDropEnabled: false });
-let layout = SLICE_TYPE.MULTIPLANAR;
-let attached = null;
-// The displayed volumes' scaling (see displayGeometry), units and channel labels.
 let geometry = null;
-// Last committed viewer state so an aborted replacement can restore the retained scene.
 let activeView = null;
-function viewerReady() {
-  attached ??= viewer.attachTo("gl1").then(() => {
-    viewer.sliceType = layout;
-    viewer.isLegendVisible = false;
-    // Microscopy images have no radiological patient axes.
-    viewer.isOrientationTextVisible = false;
-    viewer.isOrientCubeVisible = false;
-    viewer.createExtensionContext().on("locationChange", ({ detail }) => {
-      if (!geometry) return;
-      // Without a unit the scale was drawn as millimetres, so undo trueMicrometres' factor of 1000.
-      const perUnit = geometry.units === "µm" ? 1 : 1e-3;
-      const position = trueMicrometres(detail.mm, geometry).map((value) => (value * perUnit).toPrecision(4)).join(", ");
-      const values = detail.values.map((value, c) => `${geometry.labels[c] ?? ""} ${Number(value.value?.toPrecision?.(5) ?? value.value)}`.trim());
-      $("location").textContent = `${position} ${geometry.units} · ${values.join(" · ")}`;
-    });
-  });
-  return attached;
-}
-const THREE_D_VIEWS = new Set(["multiplanar", "coronal", "sagittal", "render"]);
+let input = null;
+let output = null;
+let metadataEdited = false;
+let pickingFolder = false;
+
 const toolbar = createViewerToolbar({
   views: [
     { id: "multiplanar", label: "3-Plane", active: true },
@@ -86,35 +57,57 @@ const toolbar = createViewerToolbar({
   download: false,
   screenshot: false,
 });
-function syncDimensionViews(is3d) {
-  for (const tab of toolbar.viewTabs.querySelectorAll(".nd-view-tab")) {
-    const only3d = THREE_D_VIEWS.has(tab.dataset.view);
-    tab.hidden = only3d && !is3d;
-    tab.disabled = only3d && !is3d;
-  }
-  const viewId = is3d ? "multiplanar" : "axial";
-  layout = SLICE_TYPES[viewId];
-  toolbar.setActive(viewId);
-  if (attached) {
-    void attached.then(() => {
-      viewer.sliceType = layout;
-      viewer.crosshairWidth = is3d ? 1 : 0;
-    });
-  }
-  toolbar.updateContrastLayout?.();
-}
-toolbar.addEventListener("nd-view-change", ({ detail }) => {
-  layout = SLICE_TYPES[detail.value] ?? SLICE_TYPE.MULTIPLANAR;
-  if (attached) void attached.then(() => { viewer.sliceType = layout; });
-});
-$("viewer").prepend(toolbar);
 const log = createConsole({ id: "technicalLog", resizable: true });
-$("viewer").append(log);
-const progress = new ProgressManager();
-bindInfoTooltips(document);
-
 const info = createInfoDialog();
-$("privacyBtn").onclick = () => info.open("Privacy", $("privacyContent"));
+
+const nv = createNiivueController({
+  viewer,
+  toolbar,
+  sliceTypes: SLICE_TYPES,
+  initialLayout: SLICE_TYPE.MULTIPLANAR,
+  formatLocation: ({ detail }) => {
+    if (!geometry) return null;
+    const perUnit = geometry.units === "µm" ? 1 : 1e-3;
+    const position = trueMicrometres(detail.mm, geometry).map((value) => (value * perUnit).toPrecision(4)).join(", ");
+    const values = detail.values.map((value, c) => `${geometry.labels[c] ?? ""} ${Number(value.value?.toPrecision?.(5) ?? value.value)}`.trim());
+    return `${position} ${geometry.units} · ${values.join(" · ")}`;
+  },
+});
+
+const FORM_IDS = ["imageInput", "ngffVersion", "method", "sizeX", "sizeY", "sizeZ", "sizeUnit", "chunkSize", "compression", "destination", "mountedFolderSelect"];
+
+const shell = mountMicroscopyWorkspace({
+  app: APP,
+  subtitle: "Microscopy images to OME-Zarr",
+  toolbar,
+  log,
+  info,
+  aboutBtnId: null,
+  examples,
+  exampleOptions: {
+    onStatus: (message, error) => status(message, error),
+    onLoad: async (_example, { fetchFiles, assertCurrent, signal }) => {
+      const files = await fetchFiles();
+      assertCurrent();
+      await loadFiles(Promise.resolve(files), signal);
+      assertCurrent();
+    },
+  },
+  resultsOptions: {
+    onView: () => {
+      if (output) void showOutput(output).catch((error) => status(error.message, true));
+    },
+  },
+  setBusy: (busy) => {
+    for (const id of FORM_IDS) $(id).disabled = busy || (id === "mountedFolderSelect" && pickingFolder);
+    for (const field of $("channelNames").querySelectorAll("input")) field.disabled = busy;
+    $("runButton").disabled = busy || !input;
+  },
+  primaryInputId: "imageInput",
+  dropZoneId: "dropZone",
+  onPrimaryFiles: (files) => loadFiles(files),
+});
+const { workspace, progress, results, status, report, begin, finish } = shell;
 
 const localMounts = getSharedLocalMounts(window);
 const hasDirPicker = typeof window.showDirectoryPicker === "function";
@@ -125,7 +118,6 @@ const FOLDER_PICKED = "__picked__";
 const FOLDER_PICK_NEW = "__pick__";
 let pickedFolderHandle = null;
 let lastFolderChoice = FOLDER_PLACEHOLDER;
-let pickingFolder = false;
 
 function syncMountedFolderOptions(preferredChoice) {
   const select = $("mountedFolderSelect");
@@ -173,7 +165,7 @@ $("destination").addEventListener("change", () => {
 });
 $("mountedFolderSelect").addEventListener("change", async () => {
   const select = $("mountedFolderSelect");
-  if (select.disabled || loading || running || pickingFolder) return;
+  if (select.disabled || shell.busy || pickingFolder) return;
   if (select.value !== FOLDER_PICK_NEW) {
     lastFolderChoice = select.value;
     return;
@@ -191,13 +183,11 @@ $("mountedFolderSelect").addEventListener("change", async () => {
     if (error?.name !== "AbortError") report(error);
   } finally {
     pickingFolder = false;
-    select.disabled = Boolean(loading || running);
+    select.disabled = shell.busy;
   }
 });
 syncMountedFolderOptions();
 
-// What the reader assumed, changed or left out, as one line under the file description with
-// the full text in its tooltip (and each note in the console).
 function showNotes(notes) {
   const line = noteLine(notes);
   const element = $("fileNotes");
@@ -210,60 +200,8 @@ function showNotes(notes) {
   bindInfoTooltips(element);
 }
 
-// The opened source and its files, the controllers of a load or conversion in progress, the
-// last conversion's output ({ store, version, archive, report, folder }) and its result rows.
-let input = null;
-let loading = null;
-let running = null;
-let output = null;
-let metadataEdited = false;
-
-function status(message, error = false) {
-  $("statusText").textContent = message;
-  $("statusText").classList.toggle("error", error);
-  log.log(message, error ? "error" : "info");
-}
-
-const results = createResultList({
-  element: $("resultList"),
-  onView: () => {
-    if (output) void showOutput(output).catch((error) => status(error.message, true));
-  },
-  onDownload: (_stage, result) => downloadFile(result.file),
-});
-
 function clearOutput() {
-  output = null;
-  results.render();
-  $("outputSection").open = false;
-}
-
-const FORM_IDS = ["imageInput", "ngffVersion", "method", "sizeX", "sizeY", "sizeZ", "sizeUnit", "chunkSize", "compression", "destination", "mountedFolderSelect"];
-function setBusy(busy) {
-  results.inert = busy;
-  for (const id of FORM_IDS) $(id).disabled = busy || (id === "mountedFolderSelect" && pickingFolder);
-  for (const field of $("channelNames").querySelectorAll("input")) field.disabled = busy;
-  exampleControl?.setDisabled(busy);
-  $("runButton").disabled = busy || !input;
-}
-
-function begin(message, signal) {
-  if (loading || running) throw new Error("Wait for the current operation to finish, or cancel it.");
-  signal?.throwIfAborted();
-  const controller = new AbortController();
-  const abort = () => controller.abort(signal.reason);
-  signal?.addEventListener("abort", abort, { once: true });
-  setBusy(true);
-  progress.begin(message);
-  status(message);
-  return { controller, release: () => signal?.removeEventListener("abort", abort) };
-}
-
-function finish(operation) {
-  operation.release();
-  setBusy(false);
-  progress.stopTimer();
-  progress.setCancellable(false);
+  shell.clearOutputs(() => { output = null; });
 }
 
 // Voxel sizes are shown in one unit; the file's own sizes and units stay unless the user edits them.
@@ -288,14 +226,11 @@ function showMetadata(source) {
     field.append(label, text);
     names.append(field);
   });
-  // A file without a voxel size needs one from the user, so the section opens.
   if (!unit.complete) $("metadataSettings").open = true;
 }
 
 for (const id of ["sizeX", "sizeY", "sizeZ", "sizeUnit"]) $(id).addEventListener("input", () => { metadataEdited = true; });
 
-// The example's attribution travels with its provenance however its file arrives (the example
-// menu, a drop, automation): a file of the example's name and size is hashed and compared.
 async function exampleAttribution(files) {
   if (files.length !== 1) return null;
   const [file] = files;
@@ -309,16 +244,14 @@ async function exampleAttribution(files) {
 }
 
 async function loadFiles(filesPromise, signal) {
-  const operation = begin("Reading image…", signal);
-  loading = operation.controller;
-  const current = operation.controller.signal;
+  const operation = begin("Reading image…", signal, { kind: "loading" });
+  const current = operation.signal;
   try {
     const files = await filesPromise;
     const source = await openSource(files, { signal: current });
     current.throwIfAborted();
     const attribution = await exampleAttribution(files);
     current.throwIfAborted();
-    // Reading every plane for the preview also proves the file decodes before it is admitted.
     await showSource(source, current);
     current.throwIfAborted();
     input = { source, files, attribution };
@@ -333,7 +266,6 @@ async function loadFiles(filesPromise, signal) {
     progress.setProgress(0);
     status(`${files.length === 1 ? files[0].name : `${files.length} files`} loaded`);
   } finally {
-    loading = null;
     finish(operation);
   }
 }
@@ -359,26 +291,23 @@ function metadataFromForm() {
 
 async function restoreActiveView() {
   if (activeView?.kind === "volumes") {
-    await viewerReady();
+    await nv.ready();
     await viewer.loadVolumes(activeView.volumes);
     geometry = activeView.geometry;
     $("location").textContent = "";
-    syncDimensionViews(activeView.is3d);
-    viewer.sliceType = layout;
+    nv.syncDimensionViews(activeView.is3d);
+    viewer.sliceType = nv.layout;
     viewer.crosshairWidth = activeView.is3d ? 1 : 0;
     $("emptyState").hidden = true;
     return;
   }
-  if (attached) await viewer.removeAllVolumes();
+  if (nv.attached) await viewer.removeAllVolumes();
   geometry = null;
   $("location").textContent = "";
   $("emptyState").hidden = false;
   $("emptyState").textContent = activeView?.message ?? DEFAULT_EMPTY_STATE;
 }
 
-// One NiiVue layer per channel: the first in its colour (grey for one channel), the others
-// over it with values below 2 % of their window transparent. Min-is-white channels are drawn
-// with the colormap inverted, as omero's `inverted` asks.
 async function showChannels(shape, spacing, channels, units, signal, { restoreOnAbort = false } = {}) {
   const display = displayGeometry(shape, spacing);
   const volumes = channels.map(({ data, label, color, inverted, range: [low, high] }, c) => ({
@@ -391,22 +320,19 @@ async function showChannels(shape, spacing, channels, units, signal, { restoreOn
     isColormapInverted: inverted === true,
   }));
   signal?.throwIfAborted();
-  await viewerReady();
+  await nv.ready();
   signal?.throwIfAborted();
   await viewer.loadVolumes(volumes);
   if (signal?.aborted) {
-    if (restoreOnAbort) {
-      await restoreActiveView().catch(() => {});
-    } else if (attached) {
-      await viewer.removeAllVolumes().catch(() => {});
-    }
+    if (restoreOnAbort) await restoreActiveView().catch(() => {});
+    else if (nv.attached) await viewer.removeAllVolumes().catch(() => {});
     signal.throwIfAborted();
   }
   const is3d = shape[0] > 1;
   geometry = { ...display, units, labels: channels.map(({ label }) => label) };
   $("location").textContent = "";
-  syncDimensionViews(is3d);
-  viewer.sliceType = layout;
+  nv.syncDimensionViews(is3d);
+  viewer.sliceType = nv.layout;
   viewer.crosshairWidth = is3d ? 1 : 0;
   $("emptyState").hidden = true;
   activeView = { kind: "volumes", volumes, geometry, is3d };
@@ -414,7 +340,7 @@ async function showChannels(shape, spacing, channels, units, signal, { restoreOn
 
 async function showNoPreview(message, signal, { restoreOnAbort = false } = {}) {
   signal?.throwIfAborted();
-  if (attached) await viewer.removeAllVolumes();
+  if (nv.attached) await viewer.removeAllVolumes();
   if (signal?.aborted) {
     if (restoreOnAbort) await restoreActiveView().catch(() => {});
     signal.throwIfAborted();
@@ -467,12 +393,10 @@ async function convert(signal, settings = settingsFromForm(), overrides = metada
   if (!input) throw new Error("Load an image before converting it.");
   const source = withMetadata(input.source, overrides);
   const folder = folderTarget?.handle ?? folderTarget;
-  // An archive is assembled in memory: refuse it from its worst-case size before any work.
   const refusal = folder ? null : archiveRefusal(source, settings);
   if (refusal) throw new Error(refusal);
-  const operation = begin(`Converting ${source.name}…`, signal);
-  running = operation.controller;
-  const current = operation.controller.signal;
+  const operation = begin(`Converting ${source.name}…`, signal, { cancellable: true });
+  const current = operation.signal;
   clearOutput();
   let store = null;
   let lease = null;
@@ -498,8 +422,8 @@ async function convert(signal, settings = settingsFromForm(), overrides = metada
       onProgress: (fraction, { t, z }) => progress.setProgress(fraction, `Converting… plane ${z + 1} of ${source.shape.z}${source.shape.t > 1 ? `, time ${t + 1}` : ""}`),
     });
     const seconds = (performance.now() - started) / 1000;
-    const report = conversionReport({ source, files: input.files.map((file) => file.name), settings, written, seconds, attribution: input.attribution });
-    const reportFile = new File([JSON.stringify(report, null, 2)], `${stem}.conversion.json`, { type: "application/json" });
+    const reportRecord = conversionReport({ source, files: input.files.map((file) => file.name), settings, written, seconds, attribution: input.attribution });
+    const reportFile = new File([JSON.stringify(reportRecord, null, 2)], `${stem}.conversion.json`, { type: "application/json" });
     const rows = {};
     let archive = null;
     if (!folder) {
@@ -516,16 +440,13 @@ async function convert(signal, settings = settingsFromForm(), overrides = metada
       if (pickedFolderHandle === folder) pickedFolderHandle = null;
       await localMounts.mountHandle(folder, { remember: false }).catch(() => {});
     }
-    // Release the write lease before preview readback so other exports aren't blocked during viewing.
     lease?.release();
     lease = null;
-    // The store is complete from here: a preview that fails or is cancelled keeps the outputs.
     try {
       await showOutput(output, current);
     } catch (error) {
       const cancelled = error.name === "AbortError";
       log.log(`The written OME-Zarr was not previewed: ${cancelled ? "cancelled" : error.message}`, cancelled ? "info" : "error");
-      // The viewer must not go on showing the input as if it were the output.
       await showNoPreview(`The OME-Zarr was written; its preview was ${cancelled ? "cancelled" : "not possible"}.`).catch(() => {});
     }
     const done = folder ? `Saved to ${folder.name}/${stem}.ome.zarr` : "OME-Zarr ready";
@@ -533,11 +454,10 @@ async function convert(signal, settings = settingsFromForm(), overrides = metada
     status(done);
     return {
       artifacts: [...(archive ? [{ role: "archive", file: archive }] : []), { role: "summary", file: reportFile }],
-      provenance: report,
+      provenance: reportRecord,
     };
   } catch (error) {
     clearOutput();
-    // A folder conversion that did not finish leaves nothing behind, so the folder takes a retry.
     if (folder && store?.discard) {
       await store.discard().catch((cleanup) => log.log(`Could not remove ${folder.name}/${store.name}: ${cleanup.message}`, "error"));
     }
@@ -545,42 +465,9 @@ async function convert(signal, settings = settingsFromForm(), overrides = metada
     throw error;
   } finally {
     lease?.release();
-    running = null;
     finish(operation);
   }
 }
-
-function report(error) {
-  status(error.name === "AbortError" ? "Cancelled" : error.message, error.name !== "AbortError");
-}
-
-function importFiles(files) {
-  exampleControl.cancel();
-  return loadFiles(files).catch(report);
-}
-
-$("cancelButton").onclick = () => {
-  exampleControl.cancel();
-  loading?.abort();
-  running?.abort();
-};
-$("imageInput").addEventListener("change", (event) => {
-  const files = Array.from(event.target.files);
-  event.target.value = "";
-  if (files.length) void importFiles(Promise.resolve(files));
-});
-bindFileDrop($("dropZone"), importFiles);
-const exampleControl = createExampleSelector({
-  examples,
-  onStatus: status,
-  onLoad: async (_example, { fetchFiles, assertCurrent, signal }) => {
-    const files = await fetchFiles();
-    assertCurrent();
-    await loadFiles(Promise.resolve(files), signal);
-    assertCurrent();
-  },
-});
-$("exampleControl").append(exampleControl);
 
 $("runButton").addEventListener("click", async () => {
   let settings;
@@ -596,7 +483,6 @@ $("runButton").addEventListener("click", async () => {
   let folderTarget = null;
   if (settings.destination === "folder") {
     try {
-      // The picker or write permission request must open within the click, before any other await.
       const choice = $("mountedFolderSelect").value;
       if (choice === FOLDER_PICKED && pickedFolderHandle) {
         await requestHandlePermission(pickedFolderHandle, "readwrite", pickedFolderHandle.name || "folder");
@@ -630,11 +516,6 @@ registerAppAutomation({
       return convert(signal, settings, metadataFromForm());
     },
   },
-});
-window.addEventListener("pagehide", () => {
-  exampleControl.destroy();
-  loading?.abort();
-  running?.abort();
 });
 
 export default Object.freeze({ workspace, toolbar, log, info, results, output: () => output });

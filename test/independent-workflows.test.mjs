@@ -7,7 +7,7 @@ import YAML from 'yaml';
 import { catalogApps, loadAppsRegistry } from '../scripts/lib/apps-registry.mjs';
 import { createAppPlan } from '../scripts/lib/app-plan.mjs';
 import { commandLineClosure } from '../scripts/lib/module-closure.mjs';
-import { pathGlob, pullRequestFilters, sharedPaths, swept } from '../scripts/lib/workflow-gate.mjs';
+import { ownedPackages, pathGlob, pullRequestFilters, sharedPaths, swept } from '../scripts/lib/workflow-gate.mjs';
 import { repoRoot } from '../scripts/lib/apps-registry.mjs';
 import { syncNativeAppPathsInSource } from '../scripts/sync-native-app-paths.mjs';
 
@@ -1153,8 +1153,8 @@ test('a native or CLI workflow runs when a file its command line imports changes
       const patterns = filters.filter((filter) => !filter.startsWith('!')).map(pathGlob);
       // A gated workflow's pushes leave its shared paths to native.yml's nightly sweep.
       if (event === 'push' && swept(flow)) patterns.push(...sharedPaths(flow).map(pathGlob));
-      // A workflow owns the packages it filters on whole.
-      const owned = filters.map((filter) => filter.match(/^((?:packages|exes)\/[^/*]+)\/\*\*$/)?.[1]).filter(Boolean);
+      // A workflow owns the packages it filters on whole (excluding shared packages).
+      const owned = ownedPackages(filters, repoRoot);
       for (const directory of owned) {
         if (!await access(new URL(`../${directory}/package.json`, import.meta.url)).then(() => true, () => false)) continue;
         for (const path of commandLineClosure(repoRoot, directory)) {

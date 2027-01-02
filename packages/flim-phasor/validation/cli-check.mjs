@@ -7,7 +7,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { phasorFromLifetime } from '../src/phasor.js';
-import { readTiffStackNode, writeTiffStackNode } from '../src/tiff-node.js';
+import { readTiffStackNode, writeTiffStackNode } from '@neurodesk/microscopy-core/tiff-node';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const defaultBin = resolve(here, '..', 'bin', 'flim-phasor.js');

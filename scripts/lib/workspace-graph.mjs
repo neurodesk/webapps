@@ -313,7 +313,7 @@ export async function loadConservativeWorkspaceGraph(root, { optionalJobs = [] }
   }
   // `moduleUsers(path, manifest)`: the nodes that load one module of a shared
   // package (`packages/components`, `packages/genomics-core`,
-  // `packages/runtime-support`), or null for a file the planner ties to the
+  // `packages/microscopy-core`, `packages/runtime-support`), or null for a file the planner ties to the
   // whole package. `manifest` carries `{ before, after }` (or `{ unreadable }`)
   // for shared `.d.ts` declarations so base-side ambient removals fail closed.
   // `appReaders(path)`: the app ids whose code names `path`, or a directory

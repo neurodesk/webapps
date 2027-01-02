@@ -3,19 +3,24 @@
 // phasor-ROI cursor back-projection, atomic Undo, and WebMCP automation.
 
 import "@neurodesk/webapp-components/styles/imaging-workspace.css";
-import { mountImagingWorkspace } from "@neurodesk/webapp-components/core/mount-imaging-workspace";
 import {
-  bindInfoTooltips,
   createConsole,
-  createExampleSelector,
   createFileField,
   createInfoDialog,
-  createResultList,
-  ProgressManager,
 } from "@neurodesk/webapp-components/ui";
 import { createViewerToolbar } from "@neurodesk/webapp-components/elements/viewer-toolbar-base";
-import { downloadFile } from "@neurodesk/webapp-components/file-io/download";
 import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
+import { csvFile, jsonFile } from "@neurodesk/microscopy-core/segmentation";
+import {
+  bindExampleStatusToProgress,
+  createAtomicUndo,
+  createParamForm,
+  mountMicroscopyWorkspace,
+  runWorker,
+  syncFileSlot,
+  syncInputFiles,
+  watchResizeAndTheme,
+} from "@neurodesk/microscopy-core/workspace";
 import { APP } from "./config.js";
 import {
   renderMetricsReport,
@@ -27,7 +32,7 @@ import contract from "../automation.json";
 import examples from "../examples.json";
 
 const $ = (id) => document.getElementById(id);
-const PARAM_IDS = Object.keys(contract.operations.analyze.parameters);
+const paramForm = createParamForm(contract.operations.analyze.parameters, { emptyAsNaN: true });
 const CURSOR_PARAM_IDS = new Set([
   "cursor1G",
   "cursor1S",
@@ -36,14 +41,6 @@ const CURSOR_PARAM_IDS = new Set([
   "cursor2S",
   "cursor2R",
 ]);
-
-mountImagingWorkspace({
-  controls: "#controls",
-  viewer: "#viewer",
-  status: "#status",
-  title: APP.title,
-  controlsContract: { about: "#aboutBtn", privacy: "#privacyBtn" },
-});
 
 // Contextual viewer toolbar: map channel selector for Lifetime Map view
 const mapSelect = document.createElement("select");
@@ -80,15 +77,8 @@ const toolbar = createViewerToolbar({
   screenshot: false,
   actions: [mapControl],
 });
-$("viewer").prepend(toolbar);
-
 const log = createConsole({ id: "technicalLog", resizable: true });
-$("viewer").append(log);
-const progress = new ProgressManager();
 const info = createInfoDialog();
-$("aboutBtn").onclick = () => info.open(`About ${APP.title}`, $("aboutContent"));
-$("privacyBtn").onclick = () => info.open("Privacy", $("privacyTemplate"));
-bindInfoTooltips(document);
 
 const primaryField = createFileField({
   id: "primaryInput",
@@ -128,49 +118,83 @@ let activeAutomationRun = false;
 let loadGeneration = 0;
 let activeExampleId = null;
 let hasPresetParams = false;
-let undoSnapshot = null;
 let restoringUndo = false;
 let jobCounter = 0;
 
-function defaultParams() {
-  const out = {};
-  for (const key of PARAM_IDS) {
-    out[key] = contract.operations.analyze.parameters[key].default;
-  }
-  return out;
-}
-
-function readParamsFromUi() {
-  const out = {};
-  for (const key of PARAM_IDS) {
-    const el = $(key);
-    if (!el) continue;
-    const spec = contract.operations.analyze.parameters[key];
-    if (spec.type === "number" || spec.type === "integer") {
-      const raw = String(el.value ?? "").trim();
-      out[key] = raw === "" ? Number.NaN : Number(raw);
-    } else {
-      out[key] = el.value;
-    }
-  }
-  return out;
-}
-
-function applyParamsToUi(params) {
-  const defs = defaultParams();
-  for (const key of PARAM_IDS) {
-    const el = $(key);
-    if (!el) continue;
-    const v = params && key in params && params[key] !== undefined ? params[key] : defs[key];
-    el.value = v == null ? "" : String(v);
-  }
-}
-
-function reportFieldFiles(inputId, files) {
-  const input = $(inputId);
-  if (!input) return;
-  input.dispatchEvent(new CustomEvent("nd-files", { detail: { files }, bubbles: true }));
-}
+const shell = mountMicroscopyWorkspace({
+  app: APP,
+  toolbar,
+  log,
+  info,
+  privacyContentId: "privacyTemplate",
+  examples,
+  exampleOptions: {
+    scope: $("controls"),
+    fileActions: false,
+    footerStatus: true,
+    onLoad: async (example, { fetchFiles, assertCurrent, signal }) => {
+      if (restoringUndo) {
+        restoringUndo = false;
+        activeController?.abort(new DOMException("Superseded by example", "AbortError"));
+        activeController = null;
+        activeMode = null;
+      }
+      if (activeMode === "analyze") {
+        activeController?.abort(new DOMException("Switched example", "AbortError"));
+        activeController = null;
+        activeMode = null;
+        activeAutomationRun = false;
+        progress.setCancellable(false);
+      }
+      const files = await fetchFiles();
+      assertCurrent();
+      if (!files.length) throw new Error("Example bundle contained no FLIM file.");
+      const primaryFile = files[0];
+      const refFile = files.length > 1 ? files[1] : null;
+      await loadPrimaryFile(primaryFile, {
+        signal,
+        referenceFile: refFile,
+        fromExample: true,
+        exampleId: example.id,
+        presetParams: example.parameters,
+        forceReplace: true,
+      });
+      assertCurrent();
+      syncInputFiles("primaryInput", [primaryFile]);
+      syncInputFiles("referenceInput", refFile ? [refFile] : []);
+      syncUi();
+    },
+  },
+  resultsOptions: {
+    onView: (stage) => {
+      if (stage === "phasor_gs") setView("phasor");
+      else if (stage === "cursor_mask") setView("cursors");
+      else if (stage === "tau_phi") {
+        mapSelect.value = "tau_phi";
+        setView("map");
+      } else if (stage === "tau_mod") {
+        mapSelect.value = "tau_mod";
+        setView("map");
+      } else if (stage === "fret_efficiency") {
+        mapSelect.value = "fret";
+        setView("map");
+      } else {
+        setView("metrics");
+      }
+      if (window.matchMedia("(max-width: 760px)").matches) $("viewer").scrollIntoView({ block: "start" });
+    },
+  },
+  onCancel: () => {
+    activeController?.abort(new DOMException("Cancelled by user", "AbortError"));
+    return true;
+  },
+  onPageHide: () => {
+    activeController?.abort(new DOMException("Cancelled", "AbortError"));
+    activeCursorController?.abort(new DOMException("Cancelled", "AbortError"));
+  },
+});
+const { progress, results, exampleControl } = shell;
+bindExampleStatusToProgress(exampleControl, progress);
 
 async function sha256Hex(buffer) {
   const digest = await crypto.subtle.digest("SHA-256", buffer);
@@ -178,82 +202,19 @@ async function sha256Hex(buffer) {
 }
 
 function syncUi() {
-  if (currentPrimaryFile) {
-    $("primaryFiles").textContent = currentPrimaryFile.name;
-    $("primaryFiles").hidden = false;
-    $("primaryClear").hidden = false;
-  } else {
-    $("primaryFiles").textContent = "";
-    $("primaryFiles").hidden = true;
-    $("primaryClear").hidden = true;
-  }
-  if (currentReferenceFile) {
-    $("referenceFiles").textContent = currentReferenceFile.name;
-    $("referenceFiles").hidden = false;
-    $("referenceClear").hidden = false;
-  } else {
-    $("referenceFiles").textContent = "";
-    $("referenceFiles").hidden = true;
-    $("referenceClear").hidden = true;
-  }
+  syncFileSlot({ file: currentPrimaryFile, filesElId: "primaryFiles", clearBtnId: "primaryClear" });
+  syncFileSlot({ file: currentReferenceFile, filesElId: "referenceFiles", clearBtnId: "referenceClear" });
   $("runButton").disabled = restoringUndo || !currentPrimaryFile || activeMode === "analyze";
 }
 
 function callWorker(type, payload, { signal, onProgress } = {}) {
-  signal?.throwIfAborted();
   const id = ++jobCounter;
-  return new Promise((resolve, reject) => {
-    const worker = new Worker(new URL("./worker.js", import.meta.url), { type: "module" });
-    const cleanup = () => {
-      signal?.removeEventListener("abort", onAbort);
-      worker.terminate();
-    };
-    const onAbort = () => {
-      cleanup();
-      reject(signal.reason ?? new DOMException("Cancelled", "AbortError"));
-    };
-    signal?.addEventListener("abort", onAbort, { once: true });
-    worker.onerror = (e) => {
-      cleanup();
-      reject(new Error(e.message || "Worker could not start."));
-    };
-    worker.onmessage = ({ data }) => {
-      if (data.id !== id) return;
-      if (data.progress !== undefined) {
-        onProgress?.(data.progress, data.message);
-        return;
-      }
-      cleanup();
-      if (!data.ok) reject(new Error(data.error || "Worker error"));
-      else resolve(data.result);
-    };
-    worker.postMessage({ id, type, payload });
-  });
+  return runWorker(
+    () => new Worker(new URL("./worker.js", import.meta.url), { type: "module" }),
+    { id, type, payload },
+    { signal, onProgress, protocol: "rpc", jobId: id, errorMessage: "Worker could not start." },
+  );
 }
-
-const results = createResultList({
-  element: $("resultList"),
-  onView: (stage) => {
-    if (stage === "phasor_gs") setView("phasor");
-    else if (stage === "cursor_mask") setView("cursors");
-    else if (stage === "tau_phi") {
-      mapSelect.value = "tau_phi";
-      setView("map");
-    } else if (stage === "tau_mod") {
-      mapSelect.value = "tau_mod";
-      setView("map");
-    } else if (stage === "fret_efficiency") {
-      mapSelect.value = "fret";
-      setView("map");
-    } else {
-      setView("metrics");
-    }
-    if (window.matchMedia("(max-width: 760px)").matches) $("viewer").scrollIntoView({ block: "start" });
-  },
-  onDownload: (_stage, item) => {
-    if (item?.file) downloadFile(item.file, item.file.name);
-  },
-});
 
 function clearResults() {
   cursorGeneration++;
@@ -297,21 +258,21 @@ function setView(viewId) {
 
 function renderActiveView() {
   const canvas = $("gl1");
-  const report = $("report");
+  const reportEl = $("report");
   const empty = $("emptyState");
   syncToolbarControls();
 
   if (activeView === "metrics" && currentAnalysis) {
     canvas.hidden = true;
     empty.hidden = true;
-    report.hidden = false;
+    reportEl.hidden = false;
     lastPhasorBox = null;
     lastSpatialBox = null;
-    renderMetricsReport(report, currentAnalysis);
+    renderMetricsReport(reportEl, currentAnalysis);
     return;
   }
 
-  report.hidden = true;
+  reportEl.hidden = true;
   if (currentAnalysis) {
     canvas.hidden = false;
     empty.hidden = true;
@@ -353,46 +314,16 @@ mapSelect.onchange = () => renderActiveView();
 
 function buildResultFiles(out, provenanceObj) {
   const files = {
-    metrics: {
-      description: "Phasor & lifetime metrics (CSV)",
-      file: new File([out.metricsCsv], `${APP.id}_metrics.csv`, { type: "text/csv" }),
-      viewable: true,
-    },
-    tau_phi: {
-      description: "Phase lifetime τ_φ map (TIFF)",
-      file: new File([out.files.tauPhiTiff], `${APP.id}_tau_phi.tif`, { type: "image/tiff" }),
-      viewable: true,
-    },
-    tau_mod: {
-      description: "Modulation lifetime τ_m map (TIFF)",
-      file: new File([out.files.tauModTiff], `${APP.id}_tau_mod.tif`, { type: "image/tiff" }),
-      viewable: true,
-    },
-    phasor_gs: {
-      description: "Phasor stack [I, g, s] (TIFF)",
-      file: new File([out.files.phasorGsTiff], `${APP.id}_phasor_gs.tif`, { type: "image/tiff" }),
-      viewable: true,
-    },
+    metrics: { description: "Phasor & lifetime metrics (CSV)", file: csvFile(out.metricsCsv, `${APP.id}_metrics.csv`), viewable: true },
+    tau_phi: { description: "Phase lifetime τ_φ map (TIFF)", file: new File([out.files.tauPhiTiff], `${APP.id}_tau_phi.tif`, { type: "image/tiff" }), viewable: true },
+    tau_mod: { description: "Modulation lifetime τ_m map (TIFF)", file: new File([out.files.tauModTiff], `${APP.id}_tau_mod.tif`, { type: "image/tiff" }), viewable: true },
+    phasor_gs: { description: "Phasor stack [I, g, s] (TIFF)", file: new File([out.files.phasorGsTiff], `${APP.id}_phasor_gs.tif`, { type: "image/tiff" }), viewable: true },
   };
   if (out.files.fretTiff) {
-    files.fret_efficiency = {
-      description: "FRET efficiency E map (TIFF)",
-      file: new File([out.files.fretTiff], `${APP.id}_fret_efficiency.tif`, { type: "image/tiff" }),
-      viewable: true,
-    };
+    files.fret_efficiency = { description: "FRET efficiency E map (TIFF)", file: new File([out.files.fretTiff], `${APP.id}_fret_efficiency.tif`, { type: "image/tiff" }), viewable: true };
   }
-  files.cursor_mask = {
-    description: "Cursor back-projection mask (TIFF)",
-    file: new File([out.files.cursorMaskTiff], `${APP.id}_cursor_mask.tif`, { type: "image/tiff" }),
-    viewable: true,
-  };
-  files.provenance = {
-    description: "Provenance & summary (JSON)",
-    file: new File([JSON.stringify(provenanceObj, null, 2) + "\n"], `${APP.id}_provenance.json`, {
-      type: "application/json",
-    }),
-    viewable: false,
-  };
+  files.cursor_mask = { description: "Cursor back-projection mask (TIFF)", file: new File([out.files.cursorMaskTiff], `${APP.id}_cursor_mask.tif`, { type: "image/tiff" }), viewable: true };
+  files.provenance = { description: "Provenance & summary (JSON)", file: jsonFile(provenanceObj, `${APP.id}_provenance.json`), viewable: false };
   return files;
 }
 
@@ -400,7 +331,7 @@ async function refreshCursorsAtomically() {
   if (!currentAnalysis || activeMode === "analyze") return;
   const gen = ++cursorGeneration;
   const targetAnalysis = currentAnalysis;
-  const snapshotParams = readParamsFromUi();
+  const snapshotParams = paramForm.read();
   const cursors = [
     { id: "cursor_1", label: "Cursor 1", g: snapshotParams.cursor1G, s: snapshotParams.cursor1S, radius: snapshotParams.cursor1R },
     { id: "cursor_2", label: "Cursor 2", g: snapshotParams.cursor2G, s: snapshotParams.cursor2S, radius: snapshotParams.cursor2R },
@@ -434,11 +365,7 @@ async function refreshCursorsAtomically() {
     targetAnalysis.metricsCsv = updated.metricsCsv;
     targetAnalysis.cursorMask = updated.cursorMask;
     targetAnalysis.files.cursorMaskTiff = updated.cursorMaskTiff;
-    const provenanceObj = {
-      ...(currentProvenanceBase ?? {}),
-      parameters: snapshotParams,
-      summary: updated.summary,
-    };
+    const provenanceObj = { ...(currentProvenanceBase ?? {}), parameters: snapshotParams, summary: updated.summary };
     currentResultFiles = buildResultFiles(targetAnalysis, provenanceObj);
     results.render(currentResultFiles);
     renderActiveView();
@@ -457,7 +384,6 @@ async function refreshCursorsAtomically() {
   }
 }
 
-// Interactive canvas clicks: move active phasor cursor OR inspect spatial pixel readout
 $("gl1").addEventListener("click", (e) => {
   const rect = $("gl1").getBoundingClientRect();
   const cx = e.clientX - rect.left;
@@ -502,79 +428,42 @@ $("gl1").addEventListener("click", (e) => {
   }
 });
 
-// Atomic Undo banner
-function showUndoBanner(message) {
-  let banner = document.getElementById("flimUndoBar");
-  if (!banner) {
-    banner = document.createElement("div");
-    banner.id = "flimUndoBar";
-    banner.className = "nd-file-info";
-    const span = document.createElement("span");
-    span.id = "flimUndoMsg";
-    const btn = document.createElement("button");
-    btn.id = "flimUndoBtn";
-    btn.type = "button";
-    btn.className = "nd-btn nd-btn-secondary nd-btn-sm";
-    btn.textContent = "Undo";
-    btn.onclick = () => restoreUndoSnapshot();
-    banner.append(span, " ", btn);
-    $("inputSection").querySelector(".nd-section-content").append(banner);
-  }
-  $("flimUndoMsg").textContent = message;
-  banner.hidden = false;
-}
-
-function hideUndoBanner() {
-  const banner = document.getElementById("flimUndoBar");
-  if (banner) banner.hidden = true;
-}
-
-function captureUndoSnapshot() {
-  if (!currentPrimaryFile) return;
-  undoSnapshot = {
-    primaryFile: currentPrimaryFile,
-    referenceFile: currentReferenceFile,
-    params: readParamsFromUi(),
-    exampleId: activeExampleId,
-    hasPresetParams,
-  };
-}
-
-async function restoreUndoSnapshot() {
-  if (!undoSnapshot || activeMode === "analyze") return;
-  const snap = undoSnapshot;
-  undoSnapshot = null;
-  hideUndoBanner();
-  restoringUndo = true;
-  $("runButton").disabled = true;
-  progress.reset("Restoring previous input…");
-  const myGen = loadGeneration + 1;
-  try {
-    applyParamsToUi(snap.params);
-    activeExampleId = snap.exampleId;
-    hasPresetParams = Boolean(snap.hasPresetParams);
-    currentPrimaryFile = snap.primaryFile;
-    currentReferenceFile = snap.referenceFile;
-    reportFieldFiles("primaryInput", snap.primaryFile ? [snap.primaryFile] : []);
-    reportFieldFiles("referenceInput", snap.referenceFile ? [snap.referenceFile] : []);
-    syncUi();
-    clearResults();
-    if (snap.primaryFile) {
-      await inspectFile(snap.primaryFile, { isUndo: true });
-    }
-    if (loadGeneration === myGen) {
-      for (const btn of $("status").querySelectorAll("button")) {
-        if (btn.id !== "cancelButton" && btn.textContent?.trim() === "Undo") btn.remove();
-      }
-      progress.reset("Restored previous input and settings");
-    }
-  } finally {
-    if (loadGeneration === myGen) {
-      restoringUndo = false;
+const undo = createAtomicUndo({
+  bannerId: "flimUndoBar",
+  messageId: "flimUndoMsg",
+  buttonId: "flimUndoBtn",
+  progress,
+  isLocked: () => activeMode === "analyze",
+  onRestore: async (snap) => {
+    restoringUndo = true;
+    $("runButton").disabled = true;
+    progress.reset("Restoring previous input…");
+    const myGen = loadGeneration + 1;
+    try {
+      paramForm.apply(snap.params);
+      activeExampleId = snap.exampleId;
+      hasPresetParams = Boolean(snap.hasPresetParams);
+      currentPrimaryFile = snap.primaryFile;
+      currentReferenceFile = snap.referenceFile;
+      syncInputFiles("primaryInput", snap.primaryFile ? [snap.primaryFile] : []);
+      syncInputFiles("referenceInput", snap.referenceFile ? [snap.referenceFile] : []);
       syncUi();
+      clearResults();
+      if (snap.primaryFile) await inspectFile(snap.primaryFile, { isUndo: true });
+      if (loadGeneration === myGen) {
+        for (const btn of $("status").querySelectorAll("button")) {
+          if (btn.id !== "cancelButton" && btn.textContent?.trim() === "Undo") btn.remove();
+        }
+        progress.reset("Restored previous input and settings");
+      }
+    } finally {
+      if (loadGeneration === myGen) {
+        restoringUndo = false;
+        syncUi();
+      }
     }
-  }
-}
+  },
+});
 
 async function inspectFile(file, { signal: externalSignal, isUndo = false } = {}) {
   const gen = ++loadGeneration;
@@ -593,11 +482,7 @@ async function inspectFile(file, { signal: externalSignal, isUndo = false } = {}
     const buf = await file.arrayBuffer();
     signal.throwIfAborted();
     if (gen !== loadGeneration) return;
-    const infoRes = await callWorker(
-      "inspect",
-      { primaryName: file.name, primaryBuffer: buf },
-      { signal },
-    );
+    const infoRes = await callWorker("inspect", { primaryName: file.name, primaryBuffer: buf }, { signal });
     signal.throwIfAborted();
     if (gen !== loadGeneration) return;
 
@@ -638,8 +523,8 @@ async function inspectFile(file, { signal: externalSignal, isUndo = false } = {}
         currentPreview = null;
         activeExampleId = null;
         hasPresetParams = false;
-        reportFieldFiles("primaryInput", []);
-        reportFieldFiles("referenceInput", []);
+        syncInputFiles("primaryInput", []);
+        syncInputFiles("referenceInput", []);
         $("fileInfo").hidden = true;
         $("fileInfo").textContent = "";
         renderActiveView();
@@ -677,36 +562,41 @@ async function loadPrimaryFile(
   }
 
   if (currentPrimaryFile && !fromExample && !isUndo && !forceReplace) {
-    captureUndoSnapshot();
-    showUndoBanner(`Replaced ${currentPrimaryFile.name}.`);
+    undo.capture(
+      {
+        primaryFile: currentPrimaryFile,
+        referenceFile: currentReferenceFile,
+        params: paramForm.read(),
+        exampleId: activeExampleId,
+        hasPresetParams,
+      },
+      `Replaced ${currentPrimaryFile.name}.`,
+    );
   } else if (!isUndo) {
-    undoSnapshot = null;
-    hideUndoBanner();
+    undo.clear();
   }
 
   // Always clear stale companion IRF reference on ANY primary replacement
   if (!isUndo) {
     currentReferenceFile = referenceFile;
-    reportFieldFiles("referenceInput", referenceFile ? [referenceFile] : []);
+    syncInputFiles("referenceInput", referenceFile ? [referenceFile] : []);
   }
 
   if (fromExample) {
     activeExampleId = exampleId;
     hasPresetParams = true;
-    applyParamsToUi({ ...defaultParams(), ...(presetParams ?? {}) });
+    paramForm.apply({ ...paramForm.defaults(), ...(presetParams ?? {}) });
   } else if (!isUndo && (activeExampleId || hasPresetParams)) {
-    applyParamsToUi(defaultParams());
+    paramForm.apply(paramForm.defaults());
     activeExampleId = null;
     hasPresetParams = false;
   }
 
   currentPrimaryFile = file;
-  reportFieldFiles("primaryInput", file ? [file] : []);
+  syncInputFiles("primaryInput", file ? [file] : []);
   clearResults();
   syncUi();
-  if (file) {
-    await inspectFile(file, { signal, isUndo });
-  }
+  if (file) await inspectFile(file, { signal, isUndo });
   return true;
 }
 
@@ -719,11 +609,10 @@ function clearWorkspace({ fromUndo = false } = {}) {
   currentPreview = null;
   activeExampleId = null;
   hasPresetParams = false;
-  undoSnapshot = null;
-  hideUndoBanner();
-  applyParamsToUi(defaultParams());
-  reportFieldFiles("primaryInput", []);
-  reportFieldFiles("referenceInput", []);
+  undo.clear();
+  paramForm.apply(paramForm.defaults());
+  syncInputFiles("primaryInput", []);
+  syncInputFiles("referenceInput", []);
   $("fileInfo").hidden = true;
   $("fileInfo").textContent = "";
   clearResults();
@@ -762,19 +651,18 @@ async function runAnalysis(request = {}) {
     if (request.inputs?.input?.length) {
       currentPrimaryFile = runPrimaryFile;
       currentPreview = null;
-      reportFieldFiles("primaryInput", [runPrimaryFile]);
+      syncInputFiles("primaryInput", [runPrimaryFile]);
     }
     currentReferenceFile = runRefFile;
-    reportFieldFiles("referenceInput", runRefFile ? [runRefFile] : []);
+    syncInputFiles("referenceInput", runRefFile ? [runRefFile] : []);
     if (request.parameters) {
-      applyParamsToUi({ ...defaultParams(), ...request.parameters });
+      paramForm.apply({ ...paramForm.defaults(), ...request.parameters });
       hasPresetParams = true;
     }
-    undoSnapshot = null;
-    hideUndoBanner();
+    undo.clear();
   }
 
-  const params = readParamsFromUi();
+  const params = paramForm.read();
   const ctrl = new AbortController();
   const signal = request.signal ? AbortSignal.any([ctrl.signal, request.signal]) : ctrl.signal;
   activeController?.abort(new DOMException("Superseded", "AbortError"));
@@ -784,9 +672,6 @@ async function runAnalysis(request = {}) {
   syncUi();
   progress.begin("Analyzing FLIM phasors…");
   progress.setCancellable(true);
-
-  const onCancel = () => ctrl.abort(new DOMException("Cancelled by user", "AbortError"));
-  $("cancelButton").onclick = onCancel;
 
   try {
     signal.throwIfAborted();
@@ -822,7 +707,6 @@ async function runAnalysis(request = {}) {
 
     currentAnalysis = out;
 
-    // Refresh sidebar inspection summary and harmonic 2 availability (important for WebMCP runs)
     const h2Opt = $("harmonic").querySelector('option[value="2"]');
     if (h2Opt) h2Opt.disabled = !out.hasHarmonic2;
     if (out.summary.sourceKind === "tcspc") {
@@ -844,11 +728,7 @@ async function runAnalysis(request = {}) {
           : null,
       },
     };
-    const provenanceObj = {
-      ...currentProvenanceBase,
-      parameters: params,
-      summary: out.summary,
-    };
+    const provenanceObj = { ...currentProvenanceBase, parameters: params, summary: out.summary };
 
     currentResultFiles = buildResultFiles(out, provenanceObj);
     results.render(currentResultFiles);
@@ -857,20 +737,19 @@ async function runAnalysis(request = {}) {
     for (const w of out.summary.warnings) log.log(w, "warn");
     const w = out.summary.whole;
     log.log(
-      `Analyzed ${out.width}×${out.height} (${out.summary.qc.validPixels.toLocaleString()} valid px): ` +
-        `g=${w.g.median?.toFixed(4) ?? "—"}, s=${w.s.median?.toFixed(4) ?? "—"}, ` +
-        `τ_φ=${w.tauPhiNs.median?.toFixed(3) ?? "—"} ns, τ_m=${w.tauModNs.median?.toFixed(3) ?? "—"} ns` +
-        (out.summary.fret.enabled ? `, FRET E=${((w.fretEfficiency?.median ?? 0) * 100).toFixed(1)}%` : ""),
+      `Analyzed ${out.width}×${out.height} (${out.summary.qc.validPixels.toLocaleString()} valid px): `
+        + `g=${w.g.median?.toFixed(4) ?? "—"}, s=${w.s.median?.toFixed(4) ?? "—"}, `
+        + `τ_φ=${w.tauPhiNs.median?.toFixed(3) ?? "—"} ns, τ_m=${w.tauModNs.median?.toFixed(3) ?? "—"} ns`
+        + (out.summary.fret.enabled ? `, FRET E=${((w.fretEfficiency?.median ?? 0) * 100).toFixed(1)}%` : ""),
     );
 
     setView("phasor");
     progress.end("Analysis complete");
 
-    const artifacts = Object.entries(currentResultFiles).map(([role, item]) => ({
-      role,
-      file: item.file,
-    }));
-    return { artifacts, provenance: provenanceObj };
+    return {
+      artifacts: Object.entries(currentResultFiles).map(([role, item]) => ({ role, file: item.file })),
+      provenance: provenanceObj,
+    };
   } catch (err) {
     if (err.name === "AbortError") {
       if (activeController === ctrl) {
@@ -897,83 +776,6 @@ async function runAnalysis(request = {}) {
   }
 }
 
-// Shared example selector
-const exampleControl = createExampleSelector({
-  examples,
-  scope: $("controls"),
-  fileActions: false,
-  footerStatus: true,
-  onLoad: async (example, { fetchFiles, assertCurrent, signal }) => {
-    if (restoringUndo) {
-      restoringUndo = false;
-      activeController?.abort(new DOMException("Superseded by example", "AbortError"));
-      activeController = null;
-      activeMode = null;
-    }
-    if (activeMode === "analyze") {
-      activeController?.abort(new DOMException("Switched example", "AbortError"));
-      activeController = null;
-      activeMode = null;
-      activeAutomationRun = false;
-      progress.setCancellable(false);
-    }
-    const files = await fetchFiles();
-    assertCurrent();
-    if (!files.length) throw new Error("Example bundle contained no FLIM file.");
-    const primaryFile = files[0];
-    const refFile = files.length > 1 ? files[1] : null;
-    await loadPrimaryFile(primaryFile, {
-      signal,
-      referenceFile: refFile,
-      fromExample: true,
-      exampleId: example.id,
-      presetParams: example.parameters,
-      forceReplace: true,
-    });
-    assertCurrent();
-    reportFieldFiles("primaryInput", [primaryFile]);
-    reportFieldFiles("referenceInput", refFile ? [refFile] : []);
-    syncUi();
-  },
-});
-exampleControl.addEventListener("nd-example-status", ({ detail }) => {
-  if (detail.state === "loading") {
-    if (progress.isRunActive?.()) progress.setProgress(0, detail.message || "Loading example…");
-    else progress.begin(detail.message || "Loading example…");
-    progress.setCancellable(true);
-  } else if (detail.state === "cancelled") {
-    progress.end(detail.message || "Cancelled", { success: false });
-    progress.setCancellable(false);
-  } else if (detail.state === "error") {
-    progress.end(detail.message || "Example failed to load.", { success: false });
-    progress.setError(detail.message || "Example failed to load.");
-    progress.setCancellable(false);
-  } else if (detail.state === "ready") {
-    progress.reset(detail.message || "Example loaded.");
-    progress.setCancellable(false);
-  }
-});
-$("exampleControl").append(exampleControl);
-
-// Single-shot footer Undo (never consumes Undo during active analysis)
-$("status").addEventListener(
-  "click",
-  (event) => {
-    const btn = event.target?.closest?.("button");
-    if (btn && btn.textContent?.trim() === "Undo") {
-      event.preventDefault();
-      event.stopImmediatePropagation();
-      if (activeMode === "analyze") return;
-      if (undoSnapshot) {
-        restoreUndoSnapshot();
-      } else {
-        progress.reset("Nothing to undo");
-      }
-    }
-  },
-  true,
-);
-
 $("primaryInput").addEventListener(
   "change",
   (event) => {
@@ -996,8 +798,6 @@ primaryField.onFiles(async (pending) => {
   try {
     const files = await pending;
     if (!files?.length) return;
-    // Bump loadGeneration before cancelling any in-flight example load so its AbortError
-    // cleanup cannot wipe currentPrimaryFile before captureUndoSnapshot() runs.
     loadGeneration++;
     exampleControl.cancel();
     await loadPrimaryFile(files[0], { fromExample: false });
@@ -1012,7 +812,7 @@ referenceField.onFiles(async (pending) => {
     const files = await pending;
     if (!files?.length) return;
     currentReferenceFile = files[0];
-    reportFieldFiles("referenceInput", [files[0]]);
+    syncInputFiles("referenceInput", [files[0]]);
     if (currentPrimaryFile && /\.(?:ref|r64)$/i.test(currentPrimaryFile.name)) {
       log.log("SimFCS .ref/.r64 files are already IRF-referenced; attached reference will be ignored.", "warn");
     }
@@ -1027,7 +827,7 @@ $("primaryClear").onclick = () => clearWorkspace({ fromUndo: false });
 $("referenceClear").onclick = () => {
   if (activeMode === "analyze") return;
   currentReferenceFile = null;
-  reportFieldFiles("referenceInput", []);
+  syncInputFiles("referenceInput", []);
   clearResults();
   syncUi();
 };
@@ -1044,27 +844,19 @@ const onSettingChanged = (event) => {
   if (currentAnalysis) clearResults();
 };
 
-for (const id of PARAM_IDS) {
+for (const id of paramForm.paramIds) {
   const el = $(id);
-  if (!el) continue;
-  el.addEventListener("change", onSettingChanged);
+  if (el) el.addEventListener("change", onSettingChanged);
 }
 
 $("runButton").onclick = () => {
   runAnalysis().catch(() => {});
 };
-
-window.addEventListener("resize", () => renderActiveView());
-new MutationObserver(() => renderActiveView()).observe(document.documentElement, {
-  attributes: true,
-  attributeFilter: ["data-neurodesk-theme"],
-});
+watchResizeAndTheme(renderActiveView);
 
 registerAppAutomation({
   app: APP.id,
-  operations: {
-    analyze: (req) => runAnalysis(req),
-  },
+  operations: { analyze: (req) => runAnalysis(req) },
 });
 
 syncUi();

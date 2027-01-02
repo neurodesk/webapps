@@ -805,6 +805,49 @@ test('dermatology CLI workflows route packages/dermatology-core through native s
   }
 });
 
+test('microscopy CLI workflows route packages/microscopy-core through native shared_paths and skip unrelated modules', async () => {
+  const microscopyWorkflows = [
+    'frap-kinetics-native',
+    'flim-phasor-native',
+    'stardist-native',
+    'cellpose-native',
+    'structure-tensor-native',
+    'deconvolution-native',
+    'denoise-native',
+    'stitching-native',
+    'spot-detection-native',
+    'lightsheet-atlas-native',
+  ];
+  const loaded = await Promise.all(microscopyWorkflows.map(async (name) => {
+    const flow = await real(name);
+    const calledFlows = await Promise.all(calledWorkflows(flow).map(real));
+    return { name, flow, calledFlows };
+  }));
+  for (const { name, flow } of loaded) {
+    assert.ok(!(flow.on?.push?.paths ?? []).includes('packages/microscopy-core/**'), `${name}: push.paths leaves shared microscopy-core to nightly sweep`);
+    assert.ok(!(flow.on?.pull_request?.paths ?? []).includes('packages/microscopy-core/**'), `${name}: pull_request.paths routes microscopy-core via native dispatcher`);
+    assert.ok(sharedPaths(flow).includes('packages/microscopy-core/**'), `${name}: gate shared_paths includes packages/microscopy-core/**`);
+    assert.ok(Object.hasOwn(flow.on, 'workflow_call'), `${name}: callable from native dispatcher`);
+  }
+  // Node TIFF codec runs only frap-kinetics-native and flim-phasor-native.
+  for (const { name, flow, calledFlows } of loaded) {
+    const decision = dispatchDecision({ flow, calledFlows, changedPaths: ['packages/microscopy-core/src/node-tiff.js'], registry, graph, root: repoRoot });
+    assert.equal(decision.run, name === 'frap-kinetics-native' || name === 'flim-phasor-native', `${name} on node-tiff.js`);
+  }
+  // NIfTI display helpers skip canvas-only FRAP/FLIM CLI workflows.
+  for (const { name, flow, calledFlows } of loaded) {
+    const decision = dispatchDecision({ flow, calledFlows, changedPaths: ['packages/microscopy-core/src/niivue.js'], registry, graph, root: repoRoot });
+    const skipsNiivue = name === 'frap-kinetics-native' || name === 'flim-phasor-native';
+    assert.equal(decision.run, !skipsNiivue, `${name} on niivue.js`);
+  }
+  // Image-IO skips CLI workflows whose packages and apps do not load image-io.js.
+  const imageIoConsumers = new Set(['frap-kinetics-native', 'flim-phasor-native', 'stardist-native', 'cellpose-native', 'structure-tensor-native']);
+  for (const { name, flow, calledFlows } of loaded) {
+    const decision = dispatchDecision({ flow, calledFlows, changedPaths: ['packages/microscopy-core/src/image-io.js'], registry, graph, root: repoRoot });
+    assert.equal(decision.run, imageIoConsumers.has(name), `${name} on image-io.js`);
+  }
+});
+
 test('mixed native workflows mark UI-only app PR edits as appOnly so portable archive builds skip while reference jobs run', async () => {
   // UI-only edits outside portable_app_paths set appOnly=true (run stays true for web-app-reference).
   for (const [workflow, uiFile, declaredFile, sharedFile] of [

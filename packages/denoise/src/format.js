@@ -1,15 +1,23 @@
 // DOM-independent format, calibration, TIFF/NIfTI encoding, and provenance helpers
 // shared between the Denoise web app and the @neurodesk/denoise command line.
-import { createFloat32Nifti, createNiftiFromVolume } from "@neurodesk/webapp-components/file-io";
+import { createFloat32Nifti } from "@neurodesk/webapp-components/file-io";
 import { imagejDescription, writeTiffStack } from "@neurodesk/webapp-components/file-io/tiff";
+import {
+  assertValidNiftiDims as assertValidDims,
+  MAX_NIFTI_DIM,
+  niftiGeometry as coreNiftiGeometry,
+  niftiSpacingUm,
+  resolvedSpacingUm,
+  stackNifti as coreStackNifti,
+  stemName,
+} from "@neurodesk/microscopy-core/niivue";
 import { METHODS, effectiveSettings } from "./core/denoise.js";
 
-/** Maximum axis length representable in a signed 16-bit NIfTI-1 dim field. */
-export const MAX_NIFTI_DIM = 32767;
+export { assertValidDims, MAX_NIFTI_DIM, niftiSpacingUm, resolvedSpacingUm };
 
 /** Name stem without .tif/.tiff/.ome.tif/.nii/.nii.gz. */
 export function stem(name) {
-  return name.replace(/(\.ome)?\.tiff?$/i, "").replace(/\.nii(\.gz)?$/i, "");
+  return stemName(name, "");
 }
 
 export function outputNames(inputName) {
@@ -24,38 +32,6 @@ export function outputNames(inputName) {
   };
 }
 
-/** Micrometres per unit of NIfTI xyzt_units (bits 0-2): unknown/mm -> 1000, m -> 1e6, um -> 1. */
-const NIFTI_UNIT_UM = Object.freeze({ 0: 1000, 1: 1e6, 2: 1000, 3: 1 });
-
-/** Voxel spacing `{ x, y, z }` in micrometres from a parsed NIfTI header. */
-export function niftiSpacingUm(header) {
-  const factor = NIFTI_UNIT_UM[header.xyztUnits & 7] ?? 1000;
-  const [x, y, z] = header.voxelSize.map((value) => Math.abs(value) * factor);
-  return { x, y, z };
-}
-
-/** Ensures positive fallback spacing (1 um) for uncalibrated TIFF files when creating NIfTI views. */
-export function resolvedSpacingUm(spacingUm) {
-  return {
-    x: spacingUm?.x > 0 ? spacingUm.x : 1,
-    y: spacingUm?.y > 0 ? spacingUm.y : 1,
-    z: spacingUm?.z > 0 ? spacingUm.z : 1,
-  };
-}
-
-/**
- * Validates that every dimension fits NIfTI-1's signed 16-bit header fields (`1..32767`).
- * @param {[number, number, number]} dims `[nz, ny, nx]`
- */
-export function assertValidDims(dims) {
-  const [nz, ny, nx] = dims;
-  for (const [axis, value] of [["X", nx], ["Y", ny], ["Z/T", nz]]) {
-    if (!Number.isInteger(value) || value < 1 || value > MAX_NIFTI_DIM) {
-      throw new Error(`Image ${axis} dimension (${value}) exceeds the supported NIfTI-1 limit (${MAX_NIFTI_DIM}).`);
-    }
-  }
-}
-
 /** Explicit NIfTI dimensions preserving 2D+T time axis (`[nx, ny, 1, nt]`) when exporting NIfTI. */
 export function niftiExportDims(volume) {
   const [nz, ny, nx] = volume.dims;
@@ -67,48 +43,13 @@ export function niftiExportDims(volume) {
  * When `axisKind === "t"` and `nz > 1`, stores frames along `dim[4]` with temporal spacing in seconds
  * and `xyzt_units = mm | sec` (`2 | 8 = 10`) instead of overloading spatial Z.
  */
-export function niftiGeometry(dims, spacingUm, { axisKind = "z", frameInterval = null } = {}) {
-  assertValidDims(dims);
-  const [nz, ny, nx] = dims;
-  const s = resolvedSpacingUm(spacingUm);
-  const mm = { x: s.x / 1000, y: s.y / 1000, z: s.z / 1000 };
-  const isMovie = axisKind === "t" && nz > 1;
-  const dt = frameInterval > 0 ? frameInterval : 1;
-  return {
-    dims: isMovie ? [4, nx, ny, 1, nz, 1, 1, 1] : [3, nx, ny, nz, 1, 1, 1, 1],
-    pixDims: isMovie ? [-1, mm.x, mm.y, 1, dt, 0, 0, 0] : [-1, mm.x, mm.y, mm.z, 0, 0, 0, 0],
-    xyztUnits: isMovie ? (2 | 8) : 2,
-    quatern: [1, 0, 0],
-    qoffset: [0, (ny - 1) * mm.y, 0],
-    affine: [
-      [mm.x, 0, 0, 0],
-      [0, -mm.y, 0, (ny - 1) * mm.y],
-      [0, 0, isMovie ? 1 : mm.z, 0],
-      [0, 0, 0, 1],
-    ],
-  };
+export function niftiGeometry(dims, spacingUm, options = {}) {
+  return coreNiftiGeometry(dims, spacingUm, { ...options, validate: true });
 }
-
-const DIM_OFFSET = 40;
-const PIXDIM_OFFSET = 76;
-const XYZT_UNITS = 123;
-const QUATERN = 256;
-const QOFFSET = 268;
 
 /** Encodes a float32 `[nz, ny, nx]` volume as an uncompressed NIfTI-1 ArrayBuffer. */
 export function stackNifti(data, dims, spacingUm, options = {}) {
-  const geometry = niftiGeometry(dims, spacingUm, options);
-  const buffer = createNiftiFromVolume({
-    hdr: geometry,
-    img: data instanceof Float32Array ? data : Float32Array.from(data),
-  });
-  const view = new DataView(buffer);
-  geometry.dims.forEach((value, i) => view.setInt16(DIM_OFFSET + 2 * i, value, true));
-  geometry.pixDims.forEach((value, i) => view.setFloat32(PIXDIM_OFFSET + 4 * i, value, true));
-  view.setUint8(XYZT_UNITS, geometry.xyztUnits);
-  geometry.quatern.forEach((value, i) => view.setFloat32(QUATERN + 4 * i, value, true));
-  geometry.qoffset.forEach((value, i) => view.setFloat32(QOFFSET + 4 * i, value, true));
-  return buffer;
+  return coreStackNifti(data, dims, spacingUm, { ...options, validate: true });
 }
 
 /** Encodes a float32 volume preserving the source NIfTI header when input came from NIfTI. */

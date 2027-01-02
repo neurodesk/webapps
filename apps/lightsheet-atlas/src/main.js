@@ -2,38 +2,27 @@
 // The page owns the form, the viewer and the results; src/worker.js runs the science.
 import "@neurodesk/webapp-components/styles/imaging-workspace.css";
 import NiiVue, { SLICE_TYPE } from "@niivue/niivue";
-import { mountImagingWorkspace } from "@neurodesk/webapp-components/core/mount-imaging-workspace";
 import {
-  applyLabelColormap,
-  createResultList,
-  bindFileDrop,
-  createInfoDialog,
   createConsole,
+  createInfoDialog,
   createViewerToolbar,
-  createExampleSelector,
-  bindInfoTooltips,
-  ProgressManager,
 } from "@neurodesk/webapp-components/ui";
-import { downloadFile } from "@neurodesk/webapp-components/file-io/download";
 import { gzipFile } from "@neurodesk/webapp-components/file-io/bids-derivatives";
 import { openMicroscopyStack } from "@neurodesk/webapp-components/file-io/microscopy-stack";
 import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
+import {
+  createNiivueController,
+  mountMicroscopyWorkspace,
+  runWorker,
+  syncInputFiles,
+} from "@neurodesk/microscopy-core/workspace";
 import WorkerUrl from "./worker.js?worker&url";
 import { APP, DETECTION_FIELDS, EXAMPLE_SETTINGS, outputNames, runSettings } from "./config.js";
 import { parseOrientation } from "@neurodesk/lightsheet-atlas/space";
-import { buildPreviewNifti, createViewQueue, readPreviewVolume } from "./preview.js";
+import { buildPreviewNifti, readPreviewVolume } from "./preview.js";
 import examples from "../examples.json";
 
 const $ = (id) => document.getElementById(id);
-
-const workspace = mountImagingWorkspace({
-  controls: "#controls",
-  viewer: "#viewer",
-  status: "#status",
-  title: APP.title,
-  subtitle: "Allen atlas registration and candidate counts",
-  controlsContract: { about: "#aboutBtn", privacy: "#privacyBtn" },
-});
 
 const SLICE_TYPES = {
   multiplanar: SLICE_TYPE.MULTIPLANAR,
@@ -43,65 +32,71 @@ const SLICE_TYPES = {
   render: SLICE_TYPE.RENDER,
 };
 const viewer = new NiiVue({ isDragDropEnabled: false });
-let layout = SLICE_TYPE.MULTIPLANAR;
-let attached = null;
-function viewerReady() {
-  attached ??= viewer.attachTo("gl1").then(() => {
-    viewer.sliceType = layout;
-    viewer.isLegendVisible = false;
-    viewer.createExtensionContext().on("locationChange", (event) => {
-      $("location").textContent = event.detail.string;
-    });
-  });
-  return attached;
-}
 const toolbar = createViewerToolbar({ contrast: viewer, overlay: false, colormap: false, download: false, screenshot: false });
-toolbar.addEventListener("nd-view-change", ({ detail }) => {
-  layout = SLICE_TYPES[detail.value] ?? SLICE_TYPE.MULTIPLANAR;
-  if (attached) void attached.then(() => { viewer.sliceType = layout; });
-});
-$("viewer").prepend(toolbar);
 const log = createConsole({
   id: "technicalLog",
   resizable: true,
   channels: [{ id: "analysis", label: "Analysis" }, { id: "technical", label: "Technical" }],
 });
-$("viewer").append(log);
-const progress = new ProgressManager();
-bindInfoTooltips(document);
-
 const info = createInfoDialog();
-$("aboutBtn").onclick = () => info.open(`About ${APP.title}`, $("aboutContent"));
-$("privacyBtn").onclick = () => info.open("Privacy", $("privacyContent"));
 
-// The loaded stack ({ files, name, shape, dtype }), the operation in progress and the outputs.
+const nv = createNiivueController({
+  viewer,
+  toolbar,
+  sliceTypes: SLICE_TYPES,
+  initialLayout: SLICE_TYPE.MULTIPLANAR,
+  hideRadiologicalAxes: false,
+});
+
 let input = null;
-let loading = null;
-let running = null;
 let outputs = {};
 let shown = null;
 
-function status(message, error = false, channel = "analysis") {
-  $("statusText").textContent = message;
-  $("statusText").classList.toggle("error", error);
-  log.log(message, error ? "error" : "info", channel);
-}
+const FORM_IDS = ["imageInput", "folderInput", "voxelZ", "voxelY", "voxelX", "orientation", "register", "detect", ...Object.keys(DETECTION_FIELDS)];
 
-const viewQueue = createViewQueue();
+const shell = mountMicroscopyWorkspace({
+  app: APP,
+  subtitle: "Allen atlas registration and candidate counts",
+  toolbar,
+  log,
+  info,
+  defaultStatusChannel: "analysis",
+  examples,
+  exampleOptions: {
+    onStatus: (message) => status(message, false, "technical"),
+    onLoad: async (example, { fetchFiles, assertCurrent, signal }) => {
+      const files = await fetchFiles();
+      assertCurrent();
+      await loadFiles(Promise.resolve(files), signal, { exampleSettings: EXAMPLE_SETTINGS[example.id] });
+      assertCurrent();
+    },
+  },
+  resultsOptions: {
+    onView: (stage) => {
+      void show(outputs.sample, overlayOf(stage)).catch((error) => status(error.message, true, "technical"));
+    },
+  },
+  setBusy: (busy) => {
+    for (const id of FORM_IDS) $(id).disabled = busy;
+    $("runButton").disabled = busy || !input;
+  },
+  primaryInputId: "imageInput",
+  dropZoneId: "dropZone",
+  onPrimaryFiles: (files) => loadFiles(files),
+});
+const { workspace, progress, results, status, report, begin, finish } = shell;
 
 function formVoxelSizeUm() {
   return [$("voxelZ").value, $("voxelY").value, $("voxelX").value];
 }
 
 function show(sample, overlay) {
-  return viewQueue.enqueue(async (isCurrent) => {
-    await viewerReady();
+  return nv.enqueue(async (isCurrent) => {
+    await nv.ready();
     if (!isCurrent()) return;
     if (!sample) {
-      await viewer.loadVolumes([]);
-      if (!isCurrent()) return;
-      $("emptyState").hidden = false;
-      shown = null;
+      await nv.clear();
+      if (isCurrent()) shown = null;
       return;
     }
     const layers = [{ url: sample.file, name: sample.file.name }];
@@ -110,7 +105,7 @@ function show(sample, overlay) {
     await viewer.loadVolumes(layers);
     if (!isCurrent()) return;
     if (overlay?.kind === "labels") {
-      await applyLabelColormap(viewer, 1, overlay.colormap);
+      await nv.applyLabelColormap(1, overlay.colormap);
       if (!isCurrent()) return;
     }
     $("emptyState").hidden = true;
@@ -124,7 +119,6 @@ function previewFileFor(preview, inputName, orientation, voxelSizeUm) {
   return new File([bytes], `${stem}_preview.nii`, { type: "application/octet-stream" });
 }
 
-// The overlay a result row shows over the sample: atlas labels or candidate marks.
 function overlayOf(stage) {
   const entry = outputs[stage];
   if (entry?.kind === "labels") return { kind: "labels", file: entry.display, colormap: entry.colormap, stage };
@@ -132,56 +126,20 @@ function overlayOf(stage) {
   return null;
 }
 
-const results = createResultList({
-  element: $("resultList"),
-  onView: (stage) => {
-    void show(outputs.sample, overlayOf(stage)).catch((error) => status(error.message, true, "technical"));
-  },
-  onDownload: (_stage, result) => downloadFile(result.file),
-});
-
 function clearOutputs() {
-  outputs = {};
-  shown = null;
-  results.render();
+  shell.clearOutputs(() => {
+    outputs = {};
+    shown = null;
+  });
   $("runWarning").textContent = "";
   $("runWarning").hidden = true;
-  $("outputSection").open = false;
-}
-
-const FORM_IDS = ["imageInput", "folderInput", "voxelZ", "voxelY", "voxelX", "orientation", "register", "detect", ...Object.keys(DETECTION_FIELDS)];
-function setBusy(busy) {
-  results.inert = busy;
-  for (const id of FORM_IDS) $(id).disabled = busy;
-  exampleControl?.setDisabled(busy);
-  $("runButton").disabled = busy || !input;
-}
-
-function begin(message, signal) {
-  if (loading || running) throw new Error("Wait for the current operation to finish, or cancel it.");
-  signal?.throwIfAborted();
-  const controller = new AbortController();
-  const abort = () => controller.abort(signal.reason);
-  signal?.addEventListener("abort", abort, { once: true });
-  setBusy(true);
-  progress.begin(message);
-  status(message, false, "technical");
-  return { controller, release: () => signal?.removeEventListener("abort", abort) };
-}
-
-function finish(operation) {
-  operation.release();
-  setBusy(false);
-  progress.stopTimer();
-  progress.setCancellable(false);
 }
 
 const formatUm = (value) => (value === null || value === undefined ? "" : String(Number(value.toPrecision(6))));
 
 async function loadFiles(filesPromise, signal, { exampleSettings } = {}) {
-  const operation = begin("Reading the stack…", signal);
-  loading = operation.controller;
-  const current = operation.controller.signal;
+  const operation = begin("Reading the stack…", signal, { kind: "loading", channel: "technical" });
+  const current = operation.signal;
   const prevInput = input;
   const prevOutputs = outputs;
   const prevShown = shown;
@@ -212,7 +170,7 @@ async function loadFiles(filesPromise, signal, { exampleSettings } = {}) {
       $("register").checked = exampleSettings.register;
       $("detect").checked = exampleSettings.detect;
     }
-    $("imageInput").dispatchEvent(new CustomEvent("nd-files", { bubbles: true, detail: { files } }));
+    syncInputFiles("imageInput", files);
     $("fileInfo").hidden = false;
     $("fileInfo").textContent = `${stack.name} · ${stack.shape.join(" × ")} (z × y × x) · ${stack.dtype}`;
     $("dropZone").classList.add("has-files");
@@ -225,13 +183,12 @@ async function loadFiles(filesPromise, signal, { exampleSettings } = {}) {
         await show(prevOutputs.sample, overlayOf(prevShown)).catch(() => {});
       } else if (prevInput?.preview) {
         await show({ file: previewFileFor(prevInput.preview, prevInput.name, $("orientation").value, formVoxelSizeUm()) }, { stage: "preview" }).catch(() => {});
-      } else if (attached) {
+      } else if (nv.attached) {
         await show(null).catch(() => {});
       }
     }
     throw error;
   } finally {
-    loading = null;
     finish(operation);
   }
 }
@@ -253,50 +210,25 @@ function revealField(field) {
   $(field)?.focus();
 }
 
-function runWorker(job, signal) {
-  signal.throwIfAborted();
-  return new Promise((resolve, reject) => {
-    const worker = new Worker(WorkerUrl, { type: "module" });
-    const stop = () => {
-      signal.removeEventListener("abort", abort);
-      worker.terminate();
-    };
-    const abort = () => {
-      stop();
-      reject(signal.reason);
-    };
-    signal.addEventListener("abort", abort, { once: true });
-    worker.onerror = (event) => {
-      stop();
-      reject(new Error(event.message || "The analysis worker failed to start."));
-    };
-    worker.onmessage = ({ data }) => {
-      if (data.type === "progress") {
-        progress.setProgress(data.fraction, data.message);
-      } else if (data.type === "log") {
-        log.log(data.message, "info", "technical");
-      } else {
-        stop();
-        if (data.type === "error") reject(new Error(data.message));
-        else resolve(data);
-      }
-    };
-    worker.postMessage(job);
-  });
-}
-
 async function analyse(signal, settings = formSettings()) {
   if (!input) throw new Error("Load a stack before running the analysis.");
-  const operation = begin(`Analysing ${input.name}…`, signal);
-  running = operation.controller;
-  const current = operation.controller.signal;
-  progress.setCancellable(true);
+  const operation = begin(`Analysing ${input.name}…`, signal, { cancellable: true, channel: "technical" });
+  const current = operation.signal;
   clearOutputs();
   try {
     const steps = [settings.register && "atlas registration", settings.detect && "cell detection"].filter(Boolean).join(" and ");
     log.log(`${input.name}: ${steps}; voxel ${settings.voxelSizeUm.join(" × ")} µm (z × y × x), orientation ${settings.orientation}`, "info", "analysis");
     const started = performance.now();
-    const result = await runWorker({ files: input.files, voxelSizeUm: settings.voxelSizeUm, orientation: settings.orientation, register: settings.register, detect: settings.detect, detectOptions: settings.detection }, current);
+    const result = await runWorker(
+      WorkerUrl,
+      { files: input.files, voxelSizeUm: settings.voxelSizeUm, orientation: settings.orientation, register: settings.register, detect: settings.detect, detectOptions: settings.detection },
+      {
+        signal: current,
+        onProgress: (data) => progress.setProgress(data.fraction, data.message),
+        onLog: (message) => log.log(message, "info", "technical"),
+        errorMessage: "The analysis worker failed to start.",
+      },
+    );
     current.throwIfAborted();
     const names = outputNames(input.name, { register: settings.register });
     const nifti = (bytes, name) => gzipFile(bytes, name, current);
@@ -336,31 +268,15 @@ async function analyse(signal, settings = formSettings()) {
     progress.reset();
     throw error;
   } finally {
-    running = null;
     finish(operation);
   }
 }
 
-function report(error) {
-  status(error.name === "AbortError" ? "Cancelled" : error.message, error.name !== "AbortError");
-}
-
-function importFiles(files) {
-  exampleControl.cancel();
-  return loadFiles(files).catch(report);
-}
-
-$("cancelButton").onclick = () => {
-  exampleControl.cancel();
-  loading?.abort();
-  running?.abort();
-};
-for (const id of ["imageInput", "folderInput"]) $(id).addEventListener("change", (event) => {
+$("folderInput").addEventListener("change", (event) => {
   const files = Array.from(event.target.files);
   event.target.value = "";
-  if (files.length) void importFiles(Promise.resolve(files));
+  if (files.length) void shell.importFiles(Promise.resolve(files));
 });
-bindFileDrop($("dropZone"), importFiles);
 const PREVIEW_FIELDS = new Set(["voxelZ", "voxelY", "voxelX", "orientation"]);
 for (const id of FORM_IDS.slice(2)) $(id).addEventListener("change", () => {
   const hadOutputs = Object.keys(outputs).length > 0;
@@ -368,7 +284,7 @@ for (const id of FORM_IDS.slice(2)) $(id).addEventListener("change", () => {
     clearOutputs();
     status("Settings changed · run again for new results");
   }
-  if (!input?.preview || loading || running) return;
+  if (!input?.preview || shell.busy) return;
   if (id === "orientation") {
     try {
       parseOrientation($("orientation").value);
@@ -383,18 +299,6 @@ for (const id of FORM_IDS.slice(2)) $(id).addEventListener("change", () => {
     ).catch(() => {});
   }
 });
-
-const exampleControl = createExampleSelector({
-  examples,
-  onStatus: (message) => status(message, false, "technical"),
-  onLoad: async (example, { fetchFiles, assertCurrent, signal }) => {
-    const files = await fetchFiles();
-    assertCurrent();
-    await loadFiles(Promise.resolve(files), signal, { exampleSettings: EXAMPLE_SETTINGS[example.id] });
-    assertCurrent();
-  },
-});
-$("exampleControl").append(exampleControl);
 
 $("runButton").addEventListener("click", () => {
   let settings;
@@ -420,11 +324,6 @@ registerAppAutomation({
       return analyse(signal, formSettings());
     },
   },
-});
-window.addEventListener("pagehide", () => {
-  exampleControl.destroy();
-  loading?.abort();
-  running?.abort();
 });
 
 export default Object.freeze({ workspace, toolbar, log, info, results, outputs: () => outputs, shown: () => shown });

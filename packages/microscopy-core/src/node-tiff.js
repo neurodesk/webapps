@@ -6,6 +6,8 @@
 import { lstatSync, readlinkSync, realpathSync, statSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { inflateRawSync, inflateSync } from 'node:zlib';
+import { normaliseUnit, parseOmePlaneTimes, secondsPerUnit } from './metadata.js';
+export { parseOmePlaneTimes };
 
 const MAX_DECODED_BYTES = 512 * 1024 * 1024;
 const MAX_IFD_COUNT = 65536;
@@ -63,18 +65,6 @@ const MICROMETRES = {
   metre: 1e6,
 };
 
-const SECONDS = {
-  ns: 1e-9,
-  'µs': 1e-6,
-  us: 1e-6,
-  ms: 1e-3,
-  s: 1,
-  sec: 1,
-  second: 1,
-  seconds: 1,
-  min: 60,
-  h: 3600,
-};
 
 const ENTITIES = { lt: '<', gt: '>', amp: '&', quot: '"', apos: "'" };
 const INTEGER = /^\d+$/;
@@ -217,17 +207,11 @@ export function assertSafeReportPath(reportPath, inputPaths, plannedOutputPaths)
   }
 }
 
-function normaliseUnit(unit) {
-  return String(unit ?? '').trim().replace(/\\u00b5/gi, 'µ').replace(/μ/g, 'µ').toLowerCase();
-}
 
 function micrometresPerUnit(unit) {
   return MICROMETRES[normaliseUnit(unit)] ?? null;
 }
 
-function secondsPerUnit(unit) {
-  return SECONDS[normaliseUnit(unit)] ?? null;
-}
 
 function finitePos(value) {
   const n = Number(value);
@@ -333,43 +317,6 @@ export function parseImagejDescription(description, resolution = [null, null]) {
   };
 }
 
-export function parseOmePlaneTimes(description, expectedFrames) {
-  const xml = String(description ?? '');
-  if (!xml) return null;
-  const planes = [];
-  const re = /<(?:[\w.-]+:)?Plane\b([^>]*?)\/?>/g;
-  let m;
-  while ((m = re.exec(xml))) {
-    const attrs = m[1];
-    const tMatch = attrs.match(/\bTheT\s*=\s*["'](\d+)["']/);
-    const dtMatch = attrs.match(/\bDeltaT\s*=\s*["']([^"']+)["']/);
-    if (!tMatch || !dtMatch) continue;
-    const unitMatch = attrs.match(/\bDeltaTUnit\s*=\s*["']([^"']+)["']/);
-    const scale = secondsPerUnit(unitMatch?.[1] ?? 's');
-    const raw = Number(dtMatch[1]);
-    if (!Number.isFinite(raw) || !scale) return null;
-    planes.push({ idx: Number(tMatch[1]), sec: raw * scale });
-  }
-  if (planes.length === 0 || planes.length !== expectedFrames) return null;
-  planes.sort((a, b) => a.idx - b.idx);
-  const out = new Float64Array(expectedFrames);
-  for (let i = 0; i < expectedFrames; i += 1) {
-    if (planes[i].idx !== i) {
-      throw new Error(
-        `OME Plane DeltaT indices are incomplete or duplicated (expected TheT=${i}, got ${planes[i].idx}).`,
-      );
-    }
-    out[i] = planes[i].sec;
-  }
-  for (let i = 1; i < expectedFrames; i += 1) {
-    if (!(out[i] > out[i - 1])) {
-      throw new Error(
-        `OME Plane DeltaT timestamps are not strictly increasing at frame ${i} (${out[i]} s <= ${out[i - 1]} s).`,
-      );
-    }
-  }
-  return out;
-}
 
 function planeChannels(sizeC, channels, pageSamples) {
   const divides = (count) => Number.isInteger(count) && count > 1 && sizeC % count === 0;

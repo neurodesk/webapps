@@ -19,7 +19,7 @@ import { SHELL_COMPONENTS } from './standalone.mjs';
 
 export const SHARED_MODULE_PACKAGE = 'packages/components';
 export const RUNTIME_SUPPORT_PACKAGE = 'packages/runtime-support';
-export const SHARED_MODULE_PACKAGES = Object.freeze([SHARED_MODULE_PACKAGE, 'packages/genomics-core', RUNTIME_SUPPORT_PACKAGE]);
+export const SHARED_MODULE_PACKAGES = Object.freeze([SHARED_MODULE_PACKAGE, 'packages/genomics-core', 'packages/microscopy-core', RUNTIME_SUPPORT_PACKAGE]);
 
 // Root scripts that name a shared package's directory and read a fixed list
 // of modules from it. `expression` is the reference as the script writes it;

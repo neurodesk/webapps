@@ -7,7 +7,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { soumpasisPhi } from '../src/bessel.js';
-import { readTiffStackNode, writeTiffStackNode } from '../src/tiff-node.js';
+import { readTiffStackNode, writeTiffStackNode } from '@neurodesk/microscopy-core/tiff-node';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const defaultBin = resolve(here, '..', 'bin', 'frap-kinetics.js');

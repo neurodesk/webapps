@@ -8,6 +8,7 @@
     "node": ">=22"
   },
   "dependencies": {
+    "@neurodesk/microscopy-core": "workspace:*",
     "@neurodesk/webapp-components": "workspace:*",
     "fast-png": "8.0.0",
     "jpeg-js": "0.4.4",

@@ -45,6 +45,8 @@ jobs:
       portable_app_paths: |
         apps/frap-kinetics/automation.json
         apps/frap-kinetics/package.json
+      shared_paths: |
+        packages/microscopy-core/**
 
   portable:
     needs: gate

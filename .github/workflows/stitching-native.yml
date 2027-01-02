@@ -54,6 +54,7 @@ jobs:
         packages/components/package.json
         packages/components/src/fft/**
         packages/components/src/file-io/**
+        packages/microscopy-core/**
 
   portable:
     needs: gate

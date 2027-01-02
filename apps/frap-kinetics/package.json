@@ -14,6 +14,7 @@
   },
   "dependencies": {
     "@neurodesk/frap-kinetics": "workspace:*",
+    "@neurodesk/microscopy-core": "workspace:*",
     "@neurodesk/webapp-components": "workspace:*"
   },
   "devDependencies": {

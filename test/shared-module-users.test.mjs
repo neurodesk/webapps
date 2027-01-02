@@ -548,6 +548,29 @@ test('a change to one genomics-core module selects only the apps that load it', 
   assert.ok(!fixturesPlan.selected.some((entry) => entry.id === 'table-profile'));
 });
 
+test('a change to one microscopy-core module selects only the apps that load it', () => {
+  const microscopyCore = 'packages/microscopy-core';
+  assert.ok(SHARED_MODULE_PACKAGES.includes(microscopyCore));
+  // Node-only TIFF codec selects only the two apps whose workspace packages import it.
+  assert.deepEqual(selected(`${microscopyCore}/src/node-tiff.js`).sort(), ['flim-phasor', 'frap-kinetics']);
+  // Image-IO selects only its consumers and skips NIfTI/canvas-only microscopy apps.
+  const imageIo = selected(`${microscopyCore}/src/image-io.js`);
+  for (const app of ['stardist', 'cellpose', 'instanseg', 'microsam', 'structure-tensor', 'frap-kinetics', 'flim-phasor']) {
+    assert.ok(imageIo.includes(app), app);
+  }
+  for (const app of ['deconvolution', 'denoise', 'stitching', 'spot-detection', 'lightsheet-atlas', 'neuromorph', 'dcm2niix']) {
+    assert.ok(!imageIo.includes(app), app);
+  }
+  // NiiVue display helpers skip non-NiiVue microscopy apps (FRAP, FLIM, NeuroMorph).
+  const niivue = selected(`${microscopyCore}/src/niivue.js`);
+  for (const app of ['stardist', 'cellpose', 'deconvolution', 'denoise', 'calcium-imaging', 'stitching', 'spot-detection', 'lightsheet-atlas', 'omezarr-convert']) {
+    assert.ok(niivue.includes(app), app);
+  }
+  for (const app of ['frap-kinetics', 'flim-phasor', 'neuromorph', 'dcm2niix']) {
+    assert.ok(!niivue.includes(app), app);
+  }
+});
+
 test('every module behind a shared package import an app writes selects that app', async () => {
   const sources = async function* (dir) {
     for (const entry of await readdir(dir, { withFileTypes: true })) {

@@ -3,20 +3,21 @@
 // src/outputs.js and src/ome-zarr.js; this file is the workflow and the viewer.
 import "@neurodesk/webapp-components/styles/imaging-workspace.css";
 import NiiVue, { DRAG_MODE, SLICE_TYPE } from "@niivue/niivue";
-import { mountImagingWorkspace } from "@neurodesk/webapp-components/core/mount-imaging-workspace";
 import { createElement } from "@neurodesk/webapp-components/core";
 import {
-  createResultList,
   bindFileDrop,
-  createInfoDialog,
   createConsole,
+  createInfoDialog,
   createViewerToolbar,
-  createExampleSelector,
-  bindInfoTooltips,
-  ProgressManager,
 } from "@neurodesk/webapp-components/ui";
-import { downloadFile } from "@neurodesk/webapp-components/file-io/download";
 import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
+import { textFile } from "@neurodesk/microscopy-core/segmentation";
+import {
+  createNiivueController,
+  mountMicroscopyWorkspace,
+  runWorker,
+  syncInputFiles,
+} from "@neurodesk/microscopy-core/workspace";
 import { APP, DEFAULT_VALUES, LAYOUTS, MAX_FUSED_PIXELS, MAX_TILE_BYTES, SettingsError, guessGrid, readSettings } from "./config.js";
 import { checkPixelSizes, compareNames, gridPositions, parseTileConfiguration, positionsFromConfiguration, positionsFromStage } from "./core/tile-layout.js";
 import { planPairs } from "./core/pipeline.js";
@@ -34,22 +35,8 @@ const SETTING_IDS = ["layout", "columns", "rows", "overlap", "gridType", "gridSt
 const ADVANCED = new Set(["peaks", "threshold", "maxRatio", "maxAbsolute"]);
 const TIFF = /\.tiff?$/i;
 const LAYOUT_FILE = /\.txt$/i;
-// Cross-origin isolated pages decode tiles into SharedArrayBuffers that every worker reads
-// without a copy.
 const SHARED = globalThis.crossOriginIsolated === true && typeof SharedArrayBuffer === "function";
 
-const workspace = mountImagingWorkspace({
-  controls: "#controls",
-  viewer: "#viewer",
-  status: "#status",
-  title: APP.title,
-  subtitle: "Microscopy tile stitching",
-  controlsContract: { about: "#aboutBtn", privacy: "#privacyBtn" },
-});
-
-// Tile outlines are image annotations, coloured like overlay colormaps rather than interface
-// tokens: cyan at the layout positions, orange where stitching placed the tiles (a pair that
-// stays distinct with red-green colour blindness), as NiiVue RGBA in 0-1.
 const OUTLINES = {
   layout: { rgba: [0, 0.8, 1, 1], colour: "cyan", label: "layout" },
   registered: { rgba: [1, 0.6, 0, 1], colour: "orange", label: "stitched" },
@@ -77,36 +64,17 @@ const toolbar = createViewerToolbar({
   screenshot: false,
   actions: [outlineToggle],
 });
-$("viewer").prepend(toolbar);
-const log = createConsole({ id: "technicalLog", resizable: true, channels: [{ id: "analysis", label: "Analysis" }, { id: "technical", label: "Technical" }] });
-$("viewer").append(log);
-const progress = new ProgressManager();
-bindInfoTooltips(document);
-
+const log = createConsole({
+  id: "technicalLog",
+  resizable: true,
+  channels: [{ id: "analysis", label: "Analysis" }, { id: "technical", label: "Technical" }],
+});
 const info = createInfoDialog();
-$("aboutBtn").onclick = () => info.open(`About ${APP.title}`, $("aboutContent"));
-$("privacyBtn").onclick = () => info.open("Privacy", $("privacyContent"));
 
-// Right-drag pans and the wheel zooms at the pointer, as in slide viewers, so a seam can be
-// inspected closely.
 const viewer = new NiiVue({ isDragDropEnabled: false, secondaryDragMode: DRAG_MODE.pan, wheelZoomAnchor: "pointer" });
 toolbar.contrast?.attach(viewer);
-let attached = null;
-function viewerReady() {
-  attached ??= viewer.attachTo("gl1").then(() => {
-    viewer.isLegendVisible = false;
-    // Microscopy mosaics have no radiological patient axes.
-    viewer.isOrientationTextVisible = false;
-    viewer.isOrientCubeVisible = false;
-    viewer.createExtensionContext().on("locationChange", (event) => {
-      $("location").textContent = event.detail.string ?? "";
-    });
-  });
-  return attached;
-}
+const nv = createNiivueController({ viewer });
 
-// State: the loaded tiles, the layout file, the last run, the layout preview (the tiles fused
-// at their layout positions), the images the viewer shows and the operation in progress.
 let tiles = null;
 let layoutFile = null;
 let run = null;
@@ -115,100 +83,67 @@ let scene = null;
 let shown = null;
 let wanted = null;
 let rendering = null;
-let busy = null;
 
-function status(message, error = false, { warning = false } = {}) {
-  $("statusText").textContent = message;
-  $("statusText").classList.toggle("error", error);
-  log.log(message, error ? "error" : warning ? "warning" : "info", "analysis");
-}
+const shell = mountMicroscopyWorkspace({
+  app: APP,
+  subtitle: "Microscopy tile stitching",
+  toolbar,
+  log,
+  info,
+  defaultStatusChannel: "analysis",
+  examples,
+  exampleOptions: {
+    onStatus: (message, error) => status(message, error),
+    onLoad: async (_example, { fetchFiles, assertCurrent, signal }) => {
+      const files = await fetchFiles();
+      assertCurrent();
+      await loadTiles(files, signal);
+      assertCurrent();
+    },
+  },
+  resultsOptions: {
+    onView: (stage) => void show(stage).catch(report),
+  },
+  setBusy: (busy) => {
+    for (const id of ["tileInput", "layoutInput", ...SETTING_IDS]) $(id).disabled = busy;
+    $("runButton").disabled = busy || !tiles;
+    $("previewButton").disabled = busy || !tiles;
+  },
+  onError: (error) => {
+    if (error instanceof SettingsError) {
+      if (ADVANCED.has(error.field)) $("advancedSettings").open = true;
+      $(error.field)?.focus();
+    }
+  },
+  primaryInputId: "tileInput",
+  dropZoneId: "dropZone",
+  onPrimaryFiles: async (filesPromise) => loadTiles(await filesPromise),
+});
+const { workspace, progress, results, status, report } = shell;
 
 function technical(message) {
   log.log(message, "info", "technical");
 }
 
-const results = createResultList({
-  element: $("resultList"),
-  onView: (stage) => void show(stage).catch(report),
-  onDownload: (_stage, result) => downloadFile(result.file),
-});
-
-function updateButtons() {
-  const idle = !busy;
-  $("runButton").disabled = !idle || !tiles;
-  $("previewButton").disabled = !idle || !tiles;
+function operation(message, signal, work, { cancellable = true } = {}) {
+  return shell.runOperation(message, signal, work, { cancellable, resetOnError: true });
 }
 
-function setBusy(operation) {
-  busy = operation;
-  results.inert = Boolean(operation);
-  for (const id of ["tileInput", "layoutInput", ...SETTING_IDS]) $(id).disabled = Boolean(operation);
-  exampleControl?.setDisabled(Boolean(operation));
-  updateButtons();
-}
-
-/** Starts an operation that the footer × (or `signal`) cancels. */
-async function operation(message, signal, work, { cancellable = true } = {}) {
-  if (busy) throw new Error("Wait for the current operation to finish, or cancel it.");
-  signal?.throwIfAborted();
-  const controller = new AbortController();
-  const abort = () => controller.abort(signal.reason);
-  signal?.addEventListener("abort", abort, { once: true });
-  setBusy(controller);
-  progress.begin(message);
-  progress.setCancellable(cancellable);
-  status(message);
-  try {
-    return await work(controller.signal);
-  } catch (error) {
-    progress.reset();
-    throw error;
-  } finally {
-    signal?.removeEventListener("abort", abort);
-    progress.stopTimer();
-    progress.setCancellable(false);
-    setBusy(null);
-  }
-}
-
-/** One task in a fresh module worker; aborting terminates it. */
 function callWorker(message, { signal, onProgress, transfer = [] } = {}) {
-  signal?.throwIfAborted();
-  return new Promise((resolve, reject) => {
-    const worker = new Worker(new URL("./worker.js", import.meta.url), { type: "module" });
-    const stop = () => {
-      signal?.removeEventListener("abort", abort);
-      worker.terminate();
-    };
-    const abort = () => {
-      stop();
-      reject(signal.reason ?? new DOMException("Cancelled", "AbortError"));
-    };
-    signal?.addEventListener("abort", abort, { once: true });
-    worker.onerror = (event) => {
-      stop();
-      reject(new Error(event.message || "The worker failed to start."));
-    };
-    worker.onmessage = ({ data }) => {
-      if (data.progress !== undefined) {
-        onProgress?.(data.progress);
-        return;
-      }
-      stop();
-      if (data.error !== undefined) reject(new Error(data.error));
-      else resolve(data.result);
-    };
-    worker.postMessage(message, transfer);
-  });
+  return runWorker(
+    () => new Worker(new URL("./worker.js", import.meta.url), { type: "module" }),
+    message,
+    { signal, onProgress, transfer, protocol: "result" },
+  );
 }
 
 function clearRun() {
-  run = null;
-  scene = null;
-  results.render();
+  shell.clearOutputs(() => {
+    run = null;
+    scene = null;
+  });
   $("runWarning").textContent = "";
   $("runWarning").hidden = true;
-  $("outputSection").open = false;
   $("linkReport").replaceChildren();
   setView(shown?.image ?? "layout");
 }
@@ -224,7 +159,6 @@ function tileSummary() {
   return `${tiles.length} tiles · ${size} · ${first.dtype}${pixel}`;
 }
 
-/** Loads tiles (and a TileConfiguration.txt among them) through the normal input path. */
 async function loadTiles(files, signal) {
   const layouts = files.filter((file) => LAYOUT_FILE.test(file.name));
   const tiffs = files.filter((file) => TIFF.test(file.name)).sort((a, b) => compareNames(a.name, b.name));
@@ -260,7 +194,7 @@ async function loadTiles(files, signal) {
       $("columns").value = String(columns);
       $("rows").value = String(rows);
     }
-    $("tileInput").dispatchEvent(new CustomEvent("nd-files", { bubbles: true, detail: { files: tiffs } }));
+    syncInputFiles("tileInput", tiffs);
     $("fileInfo").hidden = false;
     $("fileInfo").textContent = tileSummary();
     $("dropZone").classList.add("has-files");
@@ -291,7 +225,7 @@ async function readLayoutFile(file) {
   $("layoutInfo").hidden = false;
   $("layoutInfo").textContent = `${file.name} · ${configuration.entries.length} tiles · ${configuration.dims}D`;
   $("layoutDrop").classList.add("has-files");
-  $("layoutInput").dispatchEvent(new CustomEvent("nd-files", { bubbles: true, detail: { files: [file] } }));
+  syncInputFiles("layoutInput", [file]);
   setLayout("file");
 }
 
@@ -302,7 +236,6 @@ function setLayout(layout) {
   $("stageFields").hidden = layout !== "stage";
 }
 
-/** Approximate tile positions (pixels) for the chosen layout. */
 function approximatePositions(settings) {
   const names = tiles.map((tile) => tile.name);
   if (settings.layout === "grid") return gridPositions({ count: tiles.length, ...settings.grid, shape: tiles[0].shape });
@@ -330,12 +263,6 @@ function samePositions(a, b) {
   return a.length === b.length && a.every((p, t) => p.every((v, d) => v === b[t][d]));
 }
 
-/**
- * The viewer's images on one frame: the layout preview, the stitched image after a run, and
- * the tile outlines at the layout and the registered positions as NiiVue vector annotations
- * (an overlay volume would exceed the GPU's 3D texture size on a large mosaic). Both images
- * share the preview's display window, so switching between them changes only the alignment.
- */
 function viewerScene() {
   if (scene) return scene;
   const shapes = tiles.map((tile) => tile.shape);
@@ -367,7 +294,6 @@ function viewerScene() {
   return scene;
 }
 
-/** Fuses the tiles at their approximate positions. */
 async function fusePreview(positions, signal, onProgress) {
   const image = await fuseInWorker(positions, signal, { onProgress });
   signal.throwIfAborted();
@@ -375,7 +301,6 @@ async function fusePreview(positions, signal, onProgress) {
   scene = null;
 }
 
-/** Fuses the tiles at their approximate positions and shows the result. */
 async function showPreview(signal, start = 0) {
   let settings;
   let positions;
@@ -443,11 +368,6 @@ function showAnnotations(annotations) {
   viewer.isAnnotationDrawn = outlinesVisible;
 }
 
-/**
- * Shows the layout preview or the stitched image with the tile outlines. Both share one frame,
- * and NiiVue keeps its pan, zoom and crosshair when a volume on the same grid replaces another,
- * so a seam stays in view while its ghosting appears or disappears.
- */
 async function show(stage) {
   if (["links", "configuration", "provenance"].includes(stage)) {
     if (stage === "links") setView("pairs");
@@ -463,10 +383,8 @@ async function show(stage) {
   await rendering;
 }
 
-// Loads one image at a time until the viewer holds the last one asked for, so quick switching
-// cannot leave an earlier, slower load on screen.
 async function renderWanted() {
-  await viewerReady();
+  await nv.ready();
   while (shown?.image !== wanted || shown.scene !== viewerScene()) {
     const image = wanted;
     const current = viewerScene();
@@ -519,10 +437,6 @@ function renderReport() {
   $("linkReport").replaceChildren(...nodes);
 }
 
-function textFile(text, name, type) {
-  return new File([text], name, { type });
-}
-
 let runCount = 0;
 async function stitchTiles(signal, settings) {
   if (!tiles) throw new Error("Load the tiles before stitching them.");
@@ -534,8 +448,8 @@ async function stitchTiles(signal, settings) {
     const pairs = planPairs(tiles.map((tile) => tile.shape), approximate);
     if (!pairs.length) throw new Error("No tiles overlap under this layout; check the grid size, order and overlap.");
     checkSolverMemory({ shapes: tiles.map((tile) => tile.shape), dtype: tiles[0].dtype, pairs });
-    const wanted = Math.max(1, Math.min(6, (navigator.hardwareConcurrency || 4) - 1, pairs.length));
-    const threads = registrationWorkers({ shapes: tiles.map((tile) => tile.shape), dtype: tiles[0].dtype, pairs, names: tiles.map((tile) => tile.name), shared: SHARED, wanted });
+    const targetWorkers = Math.max(1, Math.min(6, (navigator.hardwareConcurrency || 4) - 1, pairs.length));
+    const threads = registrationWorkers({ shapes: tiles.map((tile) => tile.shape), dtype: tiles[0].dtype, pairs, names: tiles.map((tile) => tile.name), shared: SHARED, wanted: targetWorkers });
     technical(`Registering ${pairs.length} overlapping pairs in ${threads} worker${threads > 1 ? "s" : ""}`);
     const shares = Array.from({ length: threads }, () => []);
     pairs.forEach((pair, k) => shares[k % threads].push(pair));
@@ -558,7 +472,6 @@ async function stitchTiles(signal, settings) {
     log.log(`Pairs: ${summary.used} of ${summary.links} used, ${summary.lowCorrelation} below r = ${settings.global.threshold}, ${summary.outliers} outliers; mean residual ${summary.meanResidual.toFixed(3)} px, largest ${summary.maxResidual.toFixed(3)} px`, "info", "analysis");
     if (summary.unlinkedGroups) log.log(`${summary.unlinkedGroups} tile group${summary.unlinkedGroups > 1 ? "s were" : " was"} not linked to the rest and kept the layout position`, "warning", "analysis");
     checkFusedSize(result.positions);
-    // The Layout view shows the tiles at the positions this run started from.
     if (!preview || !samePositions(preview.positions, approximate)) {
       progress.setProgress(0.76, "Preview of the layout…");
       await fusePreview(approximate, current);
@@ -617,20 +530,10 @@ async function stitchTiles(signal, settings) {
       warning
         ? `Stitched ${tiles.length} tiles · ${warning} · ${details}`
         : `Stitched ${tiles.length} tiles · ${details}`,
-      false,
       { warning: Boolean(warning) },
     );
     return { artifacts: Object.entries(run.files).map(([role, { file }]) => ({ role, file })), provenance: record };
   });
-}
-
-function report(error) {
-  const cancelled = error?.name === "AbortError";
-  status(cancelled ? "Cancelled" : error.message, !cancelled);
-  if (error instanceof SettingsError) {
-    if (ADVANCED.has(error.field)) $("advancedSettings").open = true;
-    $(error.field)?.focus();
-  }
 }
 
 function settingsOrReport() {
@@ -642,21 +545,6 @@ function settingsOrReport() {
   }
 }
 
-function importFiles(filesPromise) {
-  exampleControl.cancel();
-  return filesPromise.then((files) => loadTiles(files)).catch(report);
-}
-
-$("cancelButton").onclick = () => {
-  exampleControl.cancel();
-  busy?.abort();
-};
-$("tileInput").addEventListener("change", (event) => {
-  const files = Array.from(event.target.files);
-  event.target.value = "";
-  if (files.length) void importFiles(Promise.resolve(files));
-});
-bindFileDrop($("dropZone"), importFiles);
 $("layoutInput").addEventListener("change", (event) => {
   const [file] = event.target.files;
   event.target.value = "";
@@ -664,7 +552,7 @@ $("layoutInput").addEventListener("change", (event) => {
   void readLayoutFile(file)
     .then(() => {
       status(`${file.name} loaded`);
-      if (tiles && !busy) return operation("Preview of the layout…", undefined, (signal) => showPreview(signal)).then(() => progress.end("Layout preview ready"));
+      if (tiles && !shell.busy) return operation("Preview of the layout…", undefined, (signal) => showPreview(signal)).then(() => progress.end("Layout preview ready"));
     })
     .catch(report);
 });
@@ -672,22 +560,10 @@ bindFileDrop($("layoutDrop"), (filesPromise) => filesPromise.then((files) => rea
 $("layout").addEventListener("change", () => setLayout($("layout").value));
 setLayout(DEFAULT_VALUES.layout);
 
-const exampleControl = createExampleSelector({
-  examples,
-  onStatus: status,
-  onLoad: async (_example, { fetchFiles, assertCurrent, signal }) => {
-    const files = await fetchFiles();
-    assertCurrent();
-    await loadTiles(files, signal);
-    assertCurrent();
-  },
-});
-$("exampleControl").append(exampleControl);
-
 $("previewButton").addEventListener("click", () => {
   if (!settingsOrReport()) return;
   void operation("Preview of the layout…", undefined, (signal) => showPreview(signal))
-    .then((shown) => shown && progress.end("Layout preview ready"))
+    .then((ok) => ok && progress.end("Layout preview ready"))
     .catch(report);
 });
 $("runButton").addEventListener("click", () => {
@@ -706,10 +582,6 @@ registerAppAutomation({
       return stitchTiles(signal, settings);
     },
   },
-});
-window.addEventListener("pagehide", () => {
-  exampleControl.destroy();
-  busy?.abort();
 });
 
 export default Object.freeze({ workspace, toolbar, log, info, results, layouts: LAYOUTS, run: () => run });
