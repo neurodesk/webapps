@@ -1,0 +1,177 @@
+{
+  "schemaVersion": 2,
+  "app": "histoqc",
+  "title": "HistoQC",
+  "description": "Digital pathology whole-slide quality control: tissue detection, pen marking, blur, fold, and dark-artifact masking, contrast/color metrics, and H&E stain deconvolution.",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Run histology quality control",
+      "description": "Run HistoQC modular tissue foreground detection, artifact masking (pen marks, blur, tissue folds, dark artifacts, coverslip smoothness), brightness/contrast/YUV metrics, and Ruifrok & Johnston stain deconvolution on one histology slide.",
+      "mode": "batch",
+      "inputs": {
+        "image": {
+          "source": "files",
+          "type": "neuro:raster-image",
+          "formats": [
+            "tif",
+            "tiff",
+            "svs",
+            "png",
+            "jpg",
+            "jpeg"
+          ],
+          "description": "One 2D histology slide in TIFF, OME-TIFF, Aperio SVS, PNG, or JPEG format",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "tissueMethod": {
+          "type": "string",
+          "enum": [
+            "threshold",
+            "otsu"
+          ],
+          "default": "threshold",
+          "description": "Tissue foreground detection method: HistoQC luminance + RGB dispersion threshold or global Otsu"
+        },
+        "brightThreshold": {
+          "type": "number",
+          "minimum": 0.5,
+          "maximum": 1,
+          "default": 0.9,
+          "description": "Upper luminance cutoff (0–1) for excluding white glass background"
+        },
+        "brightLowerStd": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 50,
+          "default": 10,
+          "description": "Minimum per-pixel RGB channel standard deviation (0–255) to keep stained tissue"
+        },
+        "detectDark": {
+          "type": "boolean",
+          "default": true,
+          "description": "Exclude very dark artifacts below darkThreshold luminance"
+        },
+        "darkThreshold": {
+          "type": "number",
+          "minimum": 0.01,
+          "maximum": 0.5,
+          "default": 0.15,
+          "description": "Lower luminance cutoff (0–1) below which pixels are flagged as dark artifacts"
+        },
+        "detectPen": {
+          "type": "boolean",
+          "default": true,
+          "description": "Detect and exclude green, blue, red, and vivid pink felt-tip pen markings"
+        },
+        "detectFolds": {
+          "type": "boolean",
+          "default": true,
+          "description": "Detect and exclude dark high-saturation tissue folds"
+        },
+        "detectBlur": {
+          "type": "boolean",
+          "default": true,
+          "description": "Detect blurry / out-of-focus regions via Gaussian-smoothed 3x3 Laplacian magnitude"
+        },
+        "blurRadius": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50,
+          "default": 7,
+          "description": "Gaussian smoothing sigma (pixels) applied to |Laplace(gray)| for blur detection"
+        },
+        "blurThreshold": {
+          "type": "number",
+          "minimum": 0.001,
+          "maximum": 0.5,
+          "default": 0.015,
+          "description": "Upper smoothed Laplacian threshold below which tissue is flagged as blurry"
+        },
+        "detectSmoothness": {
+          "type": "boolean",
+          "default": false,
+          "description": "Flag flat coverslip or air-bubble regions via local box-mean smoothness"
+        },
+        "removeFatlike": {
+          "type": "boolean",
+          "default": false,
+          "description": "Remove adipose / fat-like tissue regions via morphological small-hole dilation"
+        },
+        "spurDiskRadius": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 25,
+          "default": 5,
+          "description": "Disk radius (pixels) for morphological opening spur removal"
+        },
+        "finalAreaThreshold": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100000,
+          "default": 1000,
+          "description": "Minimum connected component area (pixels) retained in the final usable tissue mask"
+        },
+        "stainMatrix": {
+          "type": "string",
+          "enum": [
+            "hed_from_rgb",
+            "hdx_from_rgb",
+            "hpx_from_rgb"
+          ],
+          "default": "hed_from_rgb",
+          "description": "Ruifrok & Johnston Beer-Lambert stain deconvolution matrix"
+        },
+        "maxDim": {
+          "type": "integer",
+          "enum": [
+            512,
+            1024,
+            2048,
+            4096
+          ],
+          "default": 2048,
+          "description": "Maximum working dimension (longest edge in pixels) for slide decoding"
+        }
+      },
+      "artifacts": {
+        "usableMask": {
+          "type": "neuro:label-map",
+          "mediaType": "image/png",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "artifactMask": {
+          "type": "neuro:label-map",
+          "mediaType": "image/png",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "overlay": {
+          "type": "neuro:raster-image",
+          "mediaType": "image/png",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "tsv": {
+          "type": "neuro:table",
+          "mediaType": "text/tab-separated-values",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "json": {
+          "type": "neuro:provenance",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

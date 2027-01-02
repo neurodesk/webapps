@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>HistoQC — NeuroDesk</title>
+  </head>
+  <body>
+    <header id="controls">
+      <details class="nd-sidebar-section" id="inputSection" open>
+        <summary class="nd-section-title">Input slide</summary>
+        <div class="nd-section-content">
+          <div id="exampleControl"></div>
+          <label class="nd-file" id="dropZone">
+            <input id="imageInput" type="file" data-neurodesk-input="image" multiple aria-label="Choose histology slide" />
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            <span>TIFF, OME-TIFF, SVS, PNG, or JPEG slide</span>
+          </label>
+          <p id="fileInfo" class="nd-file-info" hidden></p>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="taskSection" open>
+        <summary class="nd-section-title">Quality control</summary>
+        <div class="nd-section-content">
+          <div class="nd-field">
+            <label for="preset">QC profile
+              <span class="nd-info-icon" tabindex="0" aria-label="About QC profiles">i<span class="nd-info-tooltip">Choose a preset: Standard (balanced for H&amp;E slides at up to 2048 px), Strict WSI (adapted browser preset enabling smoothness, fat-like removal, blur σ=15 / 0.05, and 10,000 px² min area — intended for high-res clinical WSIs, not smooth low-mag whole mounts), or Adaptive Otsu foreground.</span></span>
+            </label>
+            <select id="preset">
+              <option value="standard" selected>H&amp;E standard (balanced)</option>
+              <option value="clinical">Strict WSI (adapted clinical)</option>
+              <option value="otsu">Adaptive Otsu foreground</option>
+            </select>
+          </div>
+          <label class="nd-check">
+            <input id="detectPen" type="checkbox" checked />
+            Pen markings — heuristic (G/B/R/P)
+          </label>
+          <label class="nd-check">
+            <input id="detectBlur" type="checkbox" checked />
+            Blurry / out-of-focus regions
+          </label>
+          <label class="nd-check">
+            <input id="detectFolds" type="checkbox" checked />
+            Tissue folds — heuristic
+          </label>
+          <label class="nd-check">
+            <input id="detectDark" type="checkbox" checked />
+            Dark artifacts
+          </label>
+          <label class="nd-check">
+            <input id="detectSmoothness" type="checkbox" />
+            Coverslip / flat areas
+          </label>
+
+          <details class="nd-sidebar-section" id="advancedSettings">
+            <summary class="nd-section-title">Advanced module parameters</summary>
+            <div class="nd-section-content">
+              <div class="nd-field">
+                <label for="tissueMethod">Tissue foreground method</label>
+                <select id="tissueMethod">
+                  <option value="threshold" selected>Intensity + RGB dispersion (HistoQC)</option>
+                  <option value="otsu">Global Otsu luminance</option>
+                </select>
+              </div>
+              <div class="nd-row">
+                <div class="nd-field">
+                  <label for="brightThreshold">White cutoff <small>0.5–1</small></label>
+                  <input id="brightThreshold" type="number" min="0.5" max="1" step="0.02" value="0.9" inputmode="decimal" />
+                </div>
+                <div class="nd-field">
+                  <label for="brightLowerStd">Min RGB std <small>0–50</small></label>
+                  <input id="brightLowerStd" type="number" min="0" max="50" step="1" value="10" inputmode="numeric" />
+                </div>
+              </div>
+              <div class="nd-row">
+                <div class="nd-field">
+                  <label for="darkThreshold">Dark cutoff <small>0.01–0.5</small></label>
+                  <input id="darkThreshold" type="number" min="0.01" max="0.5" step="0.01" value="0.15" inputmode="decimal" />
+                </div>
+                <div class="nd-field">
+                  <label for="blurThreshold">Blur cutoff <small>0.001–0.5</small></label>
+                  <input id="blurThreshold" type="number" min="0.001" max="0.5" step="0.005" value="0.015" inputmode="decimal" />
+                </div>
+              </div>
+              <div class="nd-row">
+                <div class="nd-field">
+                  <label for="blurRadius">Blur sigma <small>px</small></label>
+                  <input id="blurRadius" type="number" min="1" max="50" step="1" value="7" inputmode="numeric" />
+                </div>
+                <div class="nd-field">
+                  <label for="spurDiskRadius">Spur radius <small>px</small></label>
+                  <input id="spurDiskRadius" type="number" min="0" max="25" step="1" value="5" inputmode="numeric" />
+                </div>
+              </div>
+              <div class="nd-row">
+                <div class="nd-field">
+                  <label for="finalAreaThreshold">Min area <small>px²</small></label>
+                  <input id="finalAreaThreshold" type="number" min="0" max="100000" step="100" value="1000" inputmode="numeric" />
+                </div>
+                <div class="nd-field">
+                  <label for="maxDim">Work size <small>px</small></label>
+                  <select id="maxDim">
+                    <option value="512">512 px (fast)</option>
+                    <option value="1024">1024 px (compact)</option>
+                    <option value="2048" selected>2048 px (standard)</option>
+                    <option value="4096">4096 px (high detail)</option>
+                  </select>
+                </div>
+              </div>
+              <div class="nd-field">
+                <label for="stainMatrix">Stain deconvolution</label>
+                <select id="stainMatrix">
+                  <option value="hed_from_rgb" selected>H&amp;E + DAB (Ruifrok HED)</option>
+                  <option value="hdx_from_rgb">Hematoxylin + DAB (HDX)</option>
+                  <option value="hpx_from_rgb">Hematoxylin + PAS (HPX)</option>
+                </select>
+              </div>
+              <label class="nd-check">
+                <input id="removeFatlike" type="checkbox" />
+                Remove fat-like adipose holes
+              </label>
+            </div>
+          </details>
+
+          <button id="runButton" class="nd-btn nd-btn-primary" type="button" disabled>Run quality control</button>
+          <p class="nd-hint">Runs locally in a Web Worker; no slide pixels leave your browser.</p>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="overlaySection">
+        <summary class="nd-section-title">Mask overlays</summary>
+        <div class="nd-section-content">
+          <label class="nd-check">
+            <input id="showUsable" type="checkbox" checked />
+            Usable tissue (green)
+          </label>
+          <label class="nd-check">
+            <input id="showPen" type="checkbox" checked />
+            Pen markings — heuristic (cyan)
+          </label>
+          <label class="nd-check">
+            <input id="showBlur" type="checkbox" checked />
+            Blurry regions (orange)
+          </label>
+          <label class="nd-check">
+            <input id="showFold" type="checkbox" checked />
+            Tissue folds — heuristic (magenta)
+          </label>
+          <label class="nd-check">
+            <input id="showDark" type="checkbox" checked />
+            Dark artifacts (red)
+          </label>
+          <label class="nd-check">
+            <input id="showSmooth" type="checkbox" checked />
+            Coverslip / flat areas (amber)
+          </label>
+          <label class="nd-check">
+            <input id="showFatlike" type="checkbox" checked />
+            Fat-like adipose (indigo)
+          </label>
+          <p class="nd-hint">Toggle layers on the Overlay view; adjust opacity in the viewer bar.</p>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="outputSection">
+        <summary class="nd-section-title">Output</summary>
+        <div class="nd-section-content">
+          <div id="resultList"></div>
+        </div>
+      </details>
+
+      <button id="aboutBtn" type="button" hidden>About</button>
+      <button id="privacyBtn" type="button" hidden>Privacy</button>
+    </header>
+
+    <main id="viewer">
+      <div class="nd-viewer-canvas-wrapper">
+        <canvas id="canvas" class="histoqc-canvas" aria-label="Histology slide quality control viewer"></canvas>
+        <p id="emptyState" class="nd-viewer-empty">Drop a histology slide anywhere, or choose an example.</p>
+        <section id="report" class="nd-viewer-report" aria-label="HistoQC quality control report" hidden></section>
+      </div>
+      <div class="nd-viewer-info"><span id="location" class="nd-viewer-info-primary"></span></div>
+    </main>
+
+    <footer id="status">
+      <span class="nd-status-label">Status</span>
+      <span id="statusText" class="nd-status-text" role="status" aria-live="polite">Drag and drop files</span>
+      <span id="elapsed" class="nd-status-elapsed"></span>
+      <progress id="progress" max="1" value="0" aria-label="Processing progress"></progress>
+      <button id="cancelButton" class="nd-btn-cancel" type="button" title="Cancel processing" aria-label="Cancel processing" hidden>×</button>
+    </footer>
+
+    <template id="aboutContent">
+      <p>HistoQC performs automated digital pathology quality control and artifact detection locally in your browser. It implements the modular quality-control pipeline from <strong>choosehappy/HistoQC</strong> (Janowczyk et al., 2019) in pure JavaScript running inside a Web Worker, requiring no server uploads or ML weights.</p>
+      <p><strong>Supported inputs &amp; resampling.</strong> Opens pyramidal and single-plane 8-bit/16-bit unsigned TIFF, OME-TIFF, and Aperio SVS slides via range-read IFD pyramid inspection (tolerating Aperio thumbnail/macro/label pages), plus PNG, JPEG, and WebP thumbnails. Alpha transparency is composited onto white, and downsampling uses area-weighted box resampling to the chosen working size (default 2048 px). Exact 1:1 numerical parity with the Python HistoQC 2.0.0 container holds when evaluated on identical working pixels; pixel-scale thresholds (blur, spur, area) depend on working resolution.</p>
+      <p><strong>Modular QC pipeline.</strong> Detects tissue foreground via intensity + RGB channel dispersion thresholding (or global Otsu), flags dark artifacts, optional coverslip/flat areas, optional fat-like adipose tissue, and out-of-focus blur via Gaussian-smoothed 3×3 Laplacian magnitude. Browser-native heuristic detectors also flag multi-color felt-tip pen markings (green, blue, red, vivid pink) and high-OD tissue folds (heuristic classifiers tuned for H&amp;E; verify on IHC or blood-rich slides). Quantitative outputs report Tenengrad, Michelson, and RMS contrast, RGB/YUV brightness, 20-bin RGB density histograms, and Ruifrok &amp; Johnston Beer-Lambert stain deconvolution.</p>
+    </template>
+    <template id="privacyContent">
+      <p>Histology slides are decoded and analyzed entirely on your device inside a browser Web Worker. No slide image or quality-control report is uploaded to any server. Optional public example slides are fetched from the Neurodesk dataset on Hugging Face only when selected.</p>
+    </template>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
