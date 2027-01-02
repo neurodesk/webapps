@@ -1,18 +1,17 @@
 // synthsr: SynthSR v2 with ONNX Runtime, embedded model, no run-time dependencies.
 #[cfg(target_os = "macos")]
 mod metal;
-mod nifti;
-mod volume;
 
 use neurodesk_native_publish::publish;
 use neurodesk_synth_common::cli::{
-    check_output_paths, default_output, default_threads, encode_nifti, probe_device,
-    self_check_devices, strip_nii, Timings,
+    check_output_paths, default_output, default_threads, encode_nifti, parse_device,
+    parse_positive_threads, print_self_check_header, probe_device, self_check_devices, sha256_hex,
+    strip_nii, strip_verbatim_prefix, Timings,
 };
 use ort::session::{builder::GraphOptimizationLevel, Session};
 use ort::value::Tensor;
-use sha2::Digest;
 use std::{fs, path::PathBuf, process::exit};
+use synthsr_core::{nifti, volume};
 
 const MODEL: &[u8] = include_bytes!(env!("SYNTHSR_MODEL_PATH"));
 const MODEL_SHA256: &str = env!("SYNTHSR_MODEL_SHA256");
@@ -101,19 +100,8 @@ fn parse_args() -> Result<Args, String> {
             "--no-sharpen" => a.sharpen = false,
             "--force" => a.force = true,
             "--quiet" => a.quiet = true,
-            "--threads" => {
-                a.threads = it
-                    .next()
-                    .and_then(|s| s.parse().ok())
-                    .filter(|&n| n > 0)
-                    .ok_or("Threads must be a positive integer.")?
-            }
-            "--device" => {
-                a.device = match it.next().as_deref() {
-                    Some(d) if DEVICES.contains(&d) => d.into(),
-                    _ => return Err(format!("Device must be one of {}.", DEVICES.join(", "))),
-                }
-            }
+            "--threads" => a.threads = parse_positive_threads(it.next())?,
+            "--device" => a.device = parse_device(it.next().as_deref(), DEVICES)?,
             "--report" => {
                 a.report_path = Some(PathBuf::from(
                     it.next().ok_or("--report requires a file path.")?,
@@ -204,12 +192,14 @@ fn ort_session(threads: usize, device: &str) -> Result<Session, String> {
 // C++ exception in ORT, a missing GPU) must not take the report down with it.
 // Exit status follows the CPU baseline only; accelerators are reported, not required.
 fn self_check() -> ! {
-    println!(
-        "synthsr {VERSION}\ntarget: {}-{}\nmodel: synthsr-v2.onnx sha256 {MODEL_SHA256} ({} bytes)\nonnxruntime: {}\ndefault device: {DEFAULT_DEVICE}",
-        std::env::consts::ARCH,
-        std::env::consts::OS,
+    print_self_check_header(
+        "synthsr",
+        VERSION,
+        "synthsr-v2.onnx",
+        MODEL_SHA256,
         MODEL.len(),
-        ort_version()
+        &ort_version(),
+        DEFAULT_DEVICE,
     );
     exit(self_check_devices(DEVICES))
 }
@@ -218,10 +208,6 @@ fn probe(device: &str) -> ! {
     probe_device(device, DEVICES, |d| {
         create_session(1, d, [32, 32, 32]).map(|_| ())
     })
-}
-
-fn sha256_hex(bytes: &[u8]) -> String {
-    format!("{:x}", sha2::Sha256::digest(bytes))
 }
 
 fn ort_run(session: &mut Session, input: &[f32], dims: &[usize; 3]) -> Result<Vec<f32>, String> {
@@ -329,14 +315,7 @@ fn run(a: &Args) -> Result<(), String> {
     )?;
     if let Some(ref scanner_report) = a.report_path {
         let abs_output = fs::canonicalize(&output)
-            .map(|p| {
-                let s = p.to_string_lossy();
-                if let Some(stripped) = s.strip_prefix(r"\\?\") {
-                    PathBuf::from(stripped)
-                } else {
-                    p
-                }
-            })
+            .map(strip_verbatim_prefix)
             .unwrap_or_else(|_| output.clone());
         let payload = serde_json::json!({
             "schemaVersion": 1,
@@ -347,9 +326,12 @@ fn run(a: &Args) -> Result<(), String> {
             ],
             "metrics": provenance,
         });
-        fs::write(
-            scanner_report,
-            serde_json::to_string_pretty(&payload).unwrap() + "\n",
+        publish(
+            &[(
+                scanner_report.as_path(),
+                (serde_json::to_string_pretty(&payload).unwrap() + "\n").into_bytes(),
+            )],
+            a.force,
         )
         .map_err(|e| format!("failed to write --report {}: {e}", scanner_report.display()))?;
     }

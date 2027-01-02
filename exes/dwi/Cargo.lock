@@ -94,6 +94,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "dwi-common"
+version = "0.1.0"
+dependencies = [
+ "flate2",
+ "neurodesk-nifti",
+ "rayon",
+]
+
+[[package]]
 name = "dwi-degibbs"
 version = "0.1.0"
 dependencies = [
@@ -168,8 +177,10 @@ dependencies = [
 name = "dwi-pepolar"
 version = "0.1.0"
 dependencies = [
+ "dwi-common",
  "dwi-pe-field",
- "flate2",
+ "neurodesk-native-publish",
+ "neurodesk-nifti",
  "rayon",
 ]
 
@@ -191,11 +202,13 @@ dependencies = [
 name = "dwi-shoreline"
 version = "0.1.0"
 dependencies = [
+ "dwi-common",
  "dwi-ec-distortion",
+ "dwi-gp",
  "dwi-pe-field",
  "dwi-shore",
  "dwi-slice-outliers",
- "flate2",
+ "neurodesk-native-publish",
  "rayon",
 ]
 
@@ -299,6 +312,17 @@ checksum = "b63fbc4a50860e98e7b2aa7804ded1db5cbc3aff9193adaff57a6931bf7c4b4c"
 dependencies = [
  "adler2",
  "simd-adler32",
+]
+
+[[package]]
+name = "neurodesk-native-publish"
+version = "0.1.0"
+
+[[package]]
+name = "neurodesk-nifti"
+version = "0.1.0"
+dependencies = [
+ "flate2",
 ]
 
 [[package]]

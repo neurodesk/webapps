@@ -144,15 +144,43 @@ pub fn run(arguments: Arguments, log: &mut dyn FnMut(&str)) -> Result<(), String
         true,
         log,
     )?;
-    for (suffix, bytes) in [
-        ("field.nii.gz", files.field),
-        ("fieldcoef.nii.gz", files.fieldcoef),
-        ("corrected.nii.gz", files.corrected),
-        ("corrected_mean.nii.gz", files.corrected_mean),
-        ("movpar.txt", files.movpar.into_bytes()),
-    ] {
-        let path = format!("{}_{suffix}", arguments.out);
-        std::fs::write(&path, bytes).map_err(|e| format!("{path}: {e}"))?;
+    let outputs = [
+        (format!("{}_field.nii.gz", arguments.out), files.field),
+        (
+            format!("{}_fieldcoef.nii.gz", arguments.out),
+            files.fieldcoef,
+        ),
+        (
+            format!("{}_corrected.nii.gz", arguments.out),
+            files.corrected,
+        ),
+        (
+            format!("{}_corrected_mean.nii.gz", arguments.out),
+            files.corrected_mean,
+        ),
+        (
+            format!("{}_movpar.txt", arguments.out),
+            files.movpar.into_bytes(),
+        ),
+    ];
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let paths: Vec<std::path::PathBuf> = outputs
+            .iter()
+            .map(|(p, _)| std::path::PathBuf::from(p))
+            .collect();
+        let refs: Vec<(&std::path::Path, Vec<u8>)> = paths
+            .iter()
+            .zip(outputs.into_iter().map(|(_, bytes)| bytes))
+            .map(|(p, bytes)| (p.as_path(), bytes))
+            .collect();
+        neurodesk_native_publish::publish(&refs, true)?;
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        for (path, bytes) in outputs {
+            std::fs::write(&path, bytes).map_err(|e| format!("{path}: {e}"))?;
+        }
     }
     Ok(())
 }

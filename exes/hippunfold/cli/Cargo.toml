@@ -8,4 +8,5 @@ description = "Native parity-test CLI harness for hippunfold-core"
 
 [dependencies]
 hippunfold-core = { path = "../core" }
+neurodesk-native-publish = { path = "../../native-publish" }
 serde_json = "1"

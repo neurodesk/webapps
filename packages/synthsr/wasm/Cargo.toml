@@ -1,0 +1,21 @@
+# Browser pre/post-processing for SynthSR: `synthsr-core` compiled to wasm32.
+# Standalone workspace so `cargo build` here never joins a parent one.
+[package]
+name = "synthsr-wasm"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+neurodesk-nifti = { path = "../../../exes/nifti", features = ["gzip"] }
+synthsr-core = { path = "../../../exes/synthsr/core" }
+
+[profile.release]
+opt-level = 3
+lto = true
+panic = "abort"
+
+[workspace]

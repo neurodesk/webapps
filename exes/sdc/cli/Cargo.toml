@@ -7,7 +7,7 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
-flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
-neurodesk-nifti = { path = "../../nifti" }
+neurodesk-native-publish = { path = "../../native-publish" }
+neurodesk-nifti = { path = "../../nifti", features = ["gzip"] }
 sdc-core = { path = "../core" }
 serde_json = "1"

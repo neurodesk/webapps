@@ -31,9 +31,8 @@ pub mod cli;
 mod gp;
 pub mod lsr;
 pub mod mbs;
-pub mod nifti;
+pub use dwi_common::{nifti, rigid};
 mod peas;
-pub mod rigid;
 pub mod volume;
 
 use dwi_ec_distortion::{Field, Model, SecondLevel};

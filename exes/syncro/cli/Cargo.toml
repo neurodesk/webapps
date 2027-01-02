@@ -10,6 +10,7 @@ heal = ["syncro-core/heal"]
 
 [dependencies]
 syncro-core = { path = "../core" }
+neurodesk-native-publish = { path = "../../native-publish" }
 neurodesk-pipeline-host = { path = "../../pipeline-host", features = ["native"] }
 serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
 sha2 = "0.10"

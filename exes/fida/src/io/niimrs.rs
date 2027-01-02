@@ -50,7 +50,6 @@ fn parse_header(b: &Bytes) -> Res<NiftiHeader> {
     let i16_ = |off| -> Res<i16> { let v = rd(off, 2)?; Ok(i16::from_le_bytes([v[0], v[1]])) };
     let i32_ = |off| -> Res<i32> { let v = rd(off, 4)?; Ok(i32::from_le_bytes([v[0], v[1], v[2], v[3]])) };
     let i64_ = |off| -> Res<i64> { let v = rd(off, 8)?; Ok(i64::from_le_bytes(v.try_into().unwrap())) };
-    let f32_ = |off| -> Res<f32> { let v = rd(off, 4)?; Ok(f32::from_le_bytes([v[0], v[1], v[2], v[3]])) };
     let f64_ = |off| -> Res<f64> { let v = rd(off, 8)?; Ok(f64::from_le_bytes(v.try_into().unwrap())) };
     let mut dim = [0i64; 8];
     let mut pixdim = [0f64; 8];
@@ -64,12 +63,11 @@ fn parse_header(b: &Bytes) -> Res<NiftiHeader> {
         vox = i64_(168)?;
         ext_at = 540;
     } else {
-        datatype = i16_(70)?;
-        for k in 0..8 {
-            dim[k] = i16_(40 + 2 * k)? as i64;
-            pixdim[k] = f32_(76 + 4 * k)? as f64;
-        }
-        vox = f32_(108)? as i64;
+        let hdr = neurodesk_nifti::Nifti1Header::decode(b.slice(0, 348)?.try_into().unwrap());
+        datatype = hdr.datatype();
+        dim = hdr.dim.map(i64::from);
+        pixdim = hdr.pixdim.map(f64::from);
+        vox = hdr.vox_offset as i64;
         ext_at = 348;
     }
     if vox < 0 {

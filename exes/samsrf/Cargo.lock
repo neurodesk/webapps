@@ -167,6 +167,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "neurodesk-gifti"
+version = "0.1.0"
+dependencies = [
+ "base64",
+ "miniz_oxide",
+]
+
+[[package]]
 name = "neurodesk-nifti"
 version = "0.1.0"
 
@@ -263,6 +271,7 @@ dependencies = [
  "gif",
  "libm",
  "miniz_oxide",
+ "neurodesk-gifti",
  "neurodesk-nifti",
  "num-bigint",
  "num-complex",

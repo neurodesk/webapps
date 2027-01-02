@@ -50,18 +50,21 @@ version = "0.1.0"
 dependencies = [
  "flate2",
  "neurodesk-nifti",
- "neurodesk-synth-common",
+ "synthseg-core",
+ "synthsr-core",
 ]
 
 [[package]]
 name = "neurodesk-nifti"
 version = "0.1.0"
+dependencies = [
+ "flate2",
+]
 
 [[package]]
 name = "neurodesk-synth-common"
 version = "0.1.0"
 dependencies = [
- "flate2",
  "neurodesk-nifti",
 ]
 
@@ -70,6 +73,22 @@ name = "simd-adler32"
 version = "0.3.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3a219298ac11a56ea9a6d2120044824d6f01aeb034955e7af7bc16858527deea"
+
+[[package]]
+name = "synthseg-core"
+version = "0.1.0"
+dependencies = [
+ "neurodesk-nifti",
+ "neurodesk-synth-common",
+]
+
+[[package]]
+name = "synthsr-core"
+version = "0.1.0"
+dependencies = [
+ "neurodesk-nifti",
+ "neurodesk-synth-common",
+]
 
 [[package]]
 name = "zlib-rs"

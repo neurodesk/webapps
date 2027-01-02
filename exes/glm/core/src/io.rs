@@ -1,12 +1,12 @@
 //! NIfTI and TSV I/O on bytes and text (files are the caller's concern), plus glm.py's two analyses.
 
 use crate::{Event, design, gaussian_filter, mask, sigma, t_isf, tstat};
-use flate2::read::MultiGzDecoder;
-use flate2::write::GzEncoder;
-use neurodesk_nifti::Nifti1Header;
 use neurodesk_nifti::accept::parse;
+use neurodesk_nifti::affine::det3;
+use neurodesk_nifti::gzip::{compress_level, decompress};
+use neurodesk_nifti::volume::{HeaderSpec, ScalarType};
+use neurodesk_nifti::{Nifti1Header, put32};
 use serde_json::{Map, Value, json};
-use std::io::{Read, Write};
 
 pub const TASK_CONTRASTS: [(&str, [f64; 2]); 4] = [
     ("leftGreaterRight", [1.0, -1.0]),
@@ -25,18 +25,8 @@ pub struct Image {
 
 /// A 4D series from `.nii` or `.nii.gz` bytes, scaled as nibabel `get_fdata`.
 pub fn decode(bytes: &[u8]) -> Result<Image, String> {
-    let inflated;
-    let bytes = if bytes.starts_with(&[0x1f, 0x8b]) {
-        let mut out = vec![];
-        MultiGzDecoder::new(bytes)
-            .read_to_end(&mut out)
-            .map_err(|e| format!("corrupt gzip: {e}"))?;
-        inflated = out;
-        &inflated[..]
-    } else {
-        bytes
-    };
-    let h = parse(bytes)?;
+    let bytes = decompress(bytes, None, "").map_err(|e| format!("corrupt gzip: {e}"))?;
+    let h = parse(&bytes)?;
     let raw = Nifti1Header::decode(bytes[..348].try_into().unwrap());
     if h.shape.len() < 4 || h.shape[4..].iter().any(|&n| n != 1) {
         return Err(format!("expected a 4D series, got shape {:?}", h.shape));
@@ -59,8 +49,8 @@ pub fn decode(bytes: &[u8]) -> Result<Image, String> {
         return Err("voxel data is truncated or vox_offset is invalid".into());
     }
     // nibabel get_fdata: scl_slope applies when finite and non-zero
-    let (slope, inter) = (raw.scl_slope as f64, raw.scl_inter as f64);
-    let scaled = slope.is_finite() && slope != 0.0 && (slope != 1.0 || inter != 0.0);
+    let (slope, inter) = raw.effective_scaling();
+    let scaled = slope != 1.0 || inter != 0.0;
     let data = bytes[offset..offset + count * width]
         .chunks_exact(width)
         .map(|c| {
@@ -82,49 +72,28 @@ pub fn decode(bytes: &[u8]) -> Result<Image, String> {
 
 /// float32 NIfTI-1 as nibabel writes a new image: sform (aligned) from the affine, qform unset.
 pub fn encode(img: &Image, data: &[f32], intent_df: Option<f32>) -> Vec<u8> {
-    let mut b = vec![0u8; 352];
-    let put16 = |b: &mut Vec<u8>, o: usize, v: i16| b[o..o + 2].copy_from_slice(&v.to_le_bytes());
-    let put32 = |b: &mut Vec<u8>, o: usize, v: f32| b[o..o + 4].copy_from_slice(&v.to_le_bytes());
-    b[0..4].copy_from_slice(&348i32.to_le_bytes());
-    for (i, d) in [3, img.dims[0], img.dims[1], img.dims[2], 1, 1, 1, 1]
-        .iter()
-        .enumerate()
-    {
-        put16(&mut b, 40 + 2 * i, *d as i16);
-    }
+    let mut spec = HeaderSpec::new(&img.dims, ScalarType::F32, img.affine);
+    spec.xyzt_units = 0;
+    spec.sform_code = 2; // sform: aligned
     if let Some(df) = intent_df {
-        put32(&mut b, 56, df);
-        put16(&mut b, 68, 3); // NIFTI_INTENT_TTEST
+        spec.intent_p[0] = df;
+        spec.intent_code = 3; // NIFTI_INTENT_TTEST
     }
-    put16(&mut b, 70, 16); // float32
-    put16(&mut b, 72, 32);
-    let a = &img.affine;
-    let det = a[0][0] * (a[1][1] * a[2][2] - a[1][2] * a[2][1])
-        - a[0][1] * (a[1][0] * a[2][2] - a[1][2] * a[2][0])
-        + a[0][2] * (a[1][0] * a[2][1] - a[1][1] * a[2][0]);
-    put32(&mut b, 76, if det < 0.0 { -1.0 } else { 1.0 });
-    let zoom = |j: usize| (a[0][j].powi(2) + a[1][j].powi(2) + a[2][j].powi(2)).sqrt() as f32;
-    (0..3).for_each(|j| put32(&mut b, 80 + 4 * j, zoom(j)));
-    for j in 4..8 {
-        put32(&mut b, 76 + 4 * j, 1.0);
-    }
-    put32(&mut b, 108, 352.0);
-    put32(&mut b, 112, 1.0);
-    put16(&mut b, 254, 2); // sform: aligned
-    for (k, v) in a.iter().flatten().enumerate() {
-        put32(&mut b, 280 + 4 * k, *v as f32);
-    }
-    b[344..348].copy_from_slice(b"n+1\0");
+    let mut hdr = spec.encode().expect("valid 3D GLM image header");
+    put32(
+        &mut hdr,
+        76,
+        if det3(&img.affine) < 0.0 { -1.0 } else { 1.0 },
+    );
+    let mut b = Vec::with_capacity(hdr.len() + data.len() * 4);
+    b.extend_from_slice(&hdr);
     b.extend(data.iter().flat_map(|v| v.to_le_bytes()));
     b
 }
 
 /// gzip, for `.nii.gz` outputs (nibabel and FSL pick compression from the name).
 pub fn gzip(bytes: &[u8]) -> Vec<u8> {
-    let mut z = GzEncoder::new(Vec::new(), flate2::Compression::new(6));
-    z.write_all(bytes)
-        .and_then(|_| z.finish())
-        .expect("gzip into memory")
+    compress_level(bytes, 6).expect("gzip into memory")
 }
 
 /// Columns of a tab-separated file; 'n/a' and empty cells read as 0.

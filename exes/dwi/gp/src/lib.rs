@@ -24,7 +24,8 @@ pub mod gpr;
 pub mod kernel;
 pub mod lbfgsb;
 pub mod likelihood;
-mod linalg;
+pub mod linalg;
+pub mod multishell;
 mod numpy;
 
 pub use gpr::{Evaluation, Fit, FitError, GP_JITTER, GaussianProcess};

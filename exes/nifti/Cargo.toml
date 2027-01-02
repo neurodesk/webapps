@@ -5,4 +5,12 @@ edition = "2021"
 license = "Apache-2.0"
 publish = false
 
+[features]
+default = []
+gzip = ["dep:flate2", "flate2/rust_backend"]
+gzip-zlib-rs = ["dep:flate2", "flate2/zlib-rs"]
+
+[dependencies]
+flate2 = { version = "1", default-features = false, optional = true }
+
 [workspace]

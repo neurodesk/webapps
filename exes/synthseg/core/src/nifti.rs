@@ -1,10 +1,11 @@
 // ponytail: loops mirror the Python index for index; clamp differs from max/min only for NaN, which is rejected earlier.
 #![allow(clippy::needless_range_loop, clippy::manual_clamp)]
-// Minimal NIfTI-1 scalar volume I/O (shared helpers in exes/synth-common). Reads to f64 like
-// nibabel get_fdata, averages 4D channels like SynthSeg's preprocess(), writes int32 label maps
-// and float32 probability maps.
+// Minimal NIfTI-1 scalar volume I/O (shared helpers in exes/nifti and exes/synth-common). Reads to
+// f64 like nibabel get_fdata, averages 4D channels like SynthSeg's preprocess(), writes int32 label
+// maps and float32 probability maps.
+use neurodesk_nifti::affine::qform_from_header;
 use neurodesk_synth_common::nifti::{
-    decode_header, decompress, init_header, put16, put32, qform_affine, sform_affine,
+    decode_header, decompress, init_header, put16, put32, quaternion_from_affine, sform_affine,
     validate_affine,
 };
 pub use neurodesk_synth_common::nifti::{product, Affine};
@@ -64,7 +65,6 @@ pub fn read(bytes: &[u8]) -> Result<Volume<f64>, String> {
         data[i % n] += v / channels as f64;
     }
     // nibabel: sform when sform_code > 0, else qform when qform_code > 0, else pixdim.
-    let pixdim0 = header.pixdim[0] as f64;
     let spatial_pixdim = [
         header.pixdim[1] as f64,
         header.pixdim[2] as f64,
@@ -74,19 +74,7 @@ pub fn read(bytes: &[u8]) -> Result<Volume<f64>, String> {
     let affine = if scode > 0 {
         sform_affine(&header.srow)
     } else if qcode > 0 {
-        let (b, c, d) = (
-            header.quaternion[0] as f64,
-            header.quaternion[1] as f64,
-            header.quaternion[2] as f64,
-        );
-        let a = (1.0 - (b * b + c * c + d * d)).max(0.0).sqrt();
-        let qfac = if pixdim0 < 0.0 { -1.0 } else { 1.0 };
-        let qoffset = [
-            header.qoffset[0] as f64,
-            header.qoffset[1] as f64,
-            header.qoffset[2] as f64,
-        ];
-        qform_affine(a, b, c, d, &spatial_pixdim, qfac, qoffset)
+        qform_from_header(&header)
     } else {
         // nibabel fallback: shape_zoom_affine with x flipped, origin at the volume centre.
         let mut aff = [[0.0f64; 4]; 3];
@@ -114,71 +102,6 @@ pub fn read(bytes: &[u8]) -> Result<Volume<f64>, String> {
             header.xyzt_units
         }, // nibabel writes mm when the input has no units
     })
-}
-
-/// nibabel-style quaternion for an affine whose rotation part is orthonormal; None when it has shear.
-fn quaternion(affine: &Affine, pixdim: &[f64; 3]) -> Option<(f64, [f64; 3])> {
-    let mut r = [[0f64; 3]; 3];
-    for c in 0..3 {
-        for row in 0..3 {
-            r[row][c] = affine[row][c] / pixdim[c];
-        }
-    }
-    for i in 0..3 {
-        for j in 0..3 {
-            let dot: f64 = (0..3).map(|k| r[k][i] * r[k][j]).sum();
-            if (dot - if i == j { 1.0 } else { 0.0 }).abs() > 1e-4 {
-                return None;
-            }
-        }
-    }
-    let det = r[0][0] * (r[1][1] * r[2][2] - r[1][2] * r[2][1])
-        - r[0][1] * (r[1][0] * r[2][2] - r[1][2] * r[2][0])
-        + r[0][2] * (r[1][0] * r[2][1] - r[1][1] * r[2][0]);
-    let qfac = if det < 0.0 { -1.0 } else { 1.0 };
-    for row in r.iter_mut() {
-        row[2] *= qfac;
-    }
-    let mut a = (1.0 + r[0][0] + r[1][1] + r[2][2]).max(0.0).sqrt() / 2.0;
-    let (b, c, d) = if a > 0.5 {
-        (
-            (r[2][1] - r[1][2]) / (4.0 * a),
-            (r[0][2] - r[2][0]) / (4.0 * a),
-            (r[1][0] - r[0][1]) / (4.0 * a),
-        )
-    } else {
-        // nifti1 reference: pick the largest diagonal term.
-        let xd = 1.0 + r[0][0] - (r[1][1] + r[2][2]);
-        let yd = 1.0 + r[1][1] - (r[0][0] + r[2][2]);
-        let zd = 1.0 + r[2][2] - (r[0][0] + r[1][1]);
-        if xd > 1.0 {
-            let b = 0.5 * xd.sqrt();
-            a = (r[2][1] - r[1][2]) / (4.0 * b);
-            (
-                b,
-                0.25 * (r[0][1] + r[1][0]) / b,
-                0.25 * (r[0][2] + r[2][0]) / b,
-            )
-        } else if yd > 1.0 {
-            let c = 0.5 * yd.sqrt();
-            a = (r[0][2] - r[2][0]) / (4.0 * c);
-            (
-                0.25 * (r[0][1] + r[1][0]) / c,
-                c,
-                0.25 * (r[1][2] + r[2][1]) / c,
-            )
-        } else {
-            let d = 0.5 * zd.sqrt();
-            a = (r[1][0] - r[0][1]) / (4.0 * d);
-            (
-                0.25 * (r[0][2] + r[2][0]) / d,
-                0.25 * (r[1][2] + r[2][1]) / d,
-                d,
-            )
-        }
-    };
-    let sign = if a < 0.0 { -1.0 } else { 1.0 };
-    Some((qfac, [b * sign, c * sign, d * sign]))
 }
 
 /// A voxel type `write` stores: int32 labels or float32 probabilities, both 32 bits wide.
@@ -218,7 +141,7 @@ pub fn write<T: Sample>(v: &Volume<T>) -> Vec<u8> {
     }
     b[123] = v.units;
     // nibabel stores the quaternion even when qform_code is 0.
-    if let Some((qfac, q)) = quaternion(&v.affine, &pixdim) {
+    if let Some((qfac, q)) = quaternion_from_affine(&v.affine, &pixdim) {
         put32(&mut b, 76, qfac as f32);
         put16(&mut b, 252, v.codes[0]);
         for i in 0..3 {

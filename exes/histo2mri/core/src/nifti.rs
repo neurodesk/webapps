@@ -4,6 +4,9 @@
 
 use crate::geometry::Geometry;
 use crate::{Result, bail};
+use neurodesk_nifti::Nifti1Header;
+use neurodesk_nifti::affine::{qform_rotation_clamped, sform_affine};
+use neurodesk_nifti::gzip::decompress;
 
 /// A 3D float32 volume, x fastest (numpy (z, y, x) C order).
 #[derive(Debug, Clone)]
@@ -21,93 +24,9 @@ impl Volume {
 
 /// gunzip if the bytes are gzip, else return them unchanged.
 pub fn maybe_gunzip(bytes: &[u8]) -> Result<Vec<u8>> {
-    if bytes.len() < 18 || bytes[0] != 0x1f || bytes[1] != 0x8b {
-        return Ok(bytes.to_vec());
-    }
-    // Concatenated gzip members are allowed.
-    let mut out = Vec::new();
-    let mut at = 0usize;
-    while at + 18 <= bytes.len() && bytes[at] == 0x1f && bytes[at + 1] == 0x8b {
-        let flags = bytes[at + 3];
-        let mut p = at + 10;
-        if flags & 4 != 0 {
-            if p + 2 > bytes.len() {
-                bail!("Truncated gzip extra field");
-            }
-            let xlen = u16::from_le_bytes([bytes[p], bytes[p + 1]]) as usize;
-            p = p
-                .checked_add(2)
-                .and_then(|v| v.checked_add(xlen))
-                .ok_or_else(|| crate::Error("Invalid gzip extra field".into()))?;
-            if p > bytes.len() {
-                bail!("Truncated gzip extra field");
-            }
-        }
-        if flags & 8 != 0 {
-            while p < bytes.len() && bytes[p] != 0 {
-                p += 1;
-            }
-            if p >= bytes.len() {
-                bail!("Truncated gzip filename");
-            }
-            p += 1;
-        }
-        if flags & 16 != 0 {
-            while p < bytes.len() && bytes[p] != 0 {
-                p += 1;
-            }
-            if p >= bytes.len() {
-                bail!("Truncated gzip comment");
-            }
-            p += 1;
-        }
-        if flags & 2 != 0 {
-            p = p
-                .checked_add(2)
-                .ok_or_else(|| crate::Error("Invalid gzip header CRC".into()))?;
-        }
-        if p > bytes.len() {
-            bail!("Truncated gzip header");
-        }
-        let mut state =
-            miniz_oxide::inflate::stream::InflateState::new(miniz_oxide::DataFormat::Raw);
-        let start = out.len();
-        let mut chunk = vec![0u8; 1 << 20];
-        let mut input = &bytes[p..];
-        loop {
-            let res = miniz_oxide::inflate::stream::inflate(
-                &mut state,
-                input,
-                &mut chunk,
-                miniz_oxide::MZFlush::None,
-            );
-            input = &input[res.bytes_consumed..];
-            out.extend_from_slice(&chunk[..res.bytes_written]);
-            match res.status {
-                Ok(miniz_oxide::MZStatus::StreamEnd) => break,
-                Ok(_) => {
-                    if res.bytes_consumed == 0 && res.bytes_written == 0 {
-                        bail!("Truncated gzip stream");
-                    }
-                }
-                Err(e) => bail!("gzip error: {e:?}"),
-            }
-        }
-        let _ = start;
-        let consumed = bytes.len() - p - input.len();
-        at = match p.checked_add(consumed).and_then(|v| v.checked_add(8)) {
-            Some(next) if next <= bytes.len() => next,
-            _ => break,
-        }; // CRC32 + ISIZE
-    }
-    Ok(out)
-}
-
-fn f32le(b: &[u8], at: usize) -> f32 {
-    f32::from_le_bytes([b[at], b[at + 1], b[at + 2], b[at + 3]])
-}
-fn i16le(b: &[u8], at: usize) -> i16 {
-    i16::from_le_bytes([b[at], b[at + 1]])
+    decompress(bytes, None, "")
+        .map(|cow| cow.into_owned())
+        .map_err(crate::Error)
 }
 
 /// Read a NIfTI-1 file (.nii or .nii.gz bytes) as float32 with SimpleITK's geometry.
@@ -116,46 +35,23 @@ pub fn read_nifti(bytes: &[u8]) -> Result<Volume> {
     if b.len() < 348 {
         bail!("Not a NIfTI file");
     }
-    let mut h = b[..348].to_vec();
-    let sizeof_hdr = i32::from_le_bytes([h[0], h[1], h[2], h[3]]);
-    let swap = if sizeof_hdr == 348 {
-        false
-    } else if sizeof_hdr.swap_bytes() == 348 {
-        true
-    } else {
-        bail!("Not a NIfTI-1 file (NIfTI-2 is not supported)");
-    };
-    if swap {
-        // Swap the numeric header fields we read below.
-        let swap_n = |h: &mut [u8], at: usize, n: usize, w: usize| {
-            for k in 0..n {
-                h[at + k * w..at + (k + 1) * w].reverse();
-            }
-        };
-        swap_n(&mut h, 40, 8, 2); // dim
-        swap_n(&mut h, 70, 2, 2); // datatype, bitpix
-        swap_n(&mut h, 76, 8, 4); // pixdim
-        swap_n(&mut h, 108, 3, 4); // vox_offset, scl_slope, scl_inter
-        swap_n(&mut h, 252, 2, 2); // qform_code, sform_code
-        swap_n(&mut h, 256, 18, 4); // quatern, qoffset, srow
-    }
-    let ndim = i16le(&h, 40);
+    let hdr = Nifti1Header::decode_checked(&b)
+        .map_err(|_| crate::Error("Not a NIfTI-1 file (NIfTI-2 is not supported)".into()))?;
+    let ndim = hdr.dim[0];
     if !(2..=4).contains(&ndim) {
         bail!("Expected a 3D NIfTI volume, got {ndim} dimensions");
     }
-    let nx = i16le(&h, 42).max(1) as usize;
-    let ny = i16le(&h, 44).max(1) as usize;
+    let nx = hdr.dim[1].max(1) as usize;
+    let ny = hdr.dim[2].max(1) as usize;
     let nz = if ndim >= 3 {
-        i16le(&h, 46).max(1) as usize
+        hdr.dim[3].max(1) as usize
     } else {
         1
     };
-    if ndim == 4 && i16le(&h, 48) > 1 {
+    if ndim == 4 && hdr.dim[4] > 1 {
         bail!("Expected a 3D NIfTI volume, got a 4D one");
     }
-    let datatype = i16le(&h, 70);
-    let pixdim: Vec<f64> = (0..8).map(|k| f32le(&h, 76 + 4 * k) as f64).collect();
-    let vox_offset_raw = f32le(&h, 108);
+    let vox_offset_raw = hdr.vox_offset;
     if !vox_offset_raw.is_finite() || vox_offset_raw < 0.0 || vox_offset_raw > b.len() as f32 {
         bail!("Invalid NIfTI vox_offset");
     }
@@ -163,28 +59,17 @@ pub fn read_nifti(bytes: &[u8]) -> Result<Volume> {
     if vox_offset > b.len() {
         bail!("Truncated NIfTI data");
     }
-    let slope = f32le(&h, 112) as f64;
-    let inter = f32le(&h, 116) as f64;
-    let qform_code = i16le(&h, 252);
-    let sform_code = i16le(&h, 254);
     let n = nx
         .checked_mul(ny)
         .and_then(|v| v.checked_mul(nz))
         .ok_or_else(|| crate::Error("NIfTI dimensions overflow".into()))?;
     let data_bytes = &b[vox_offset..];
-    let (width, rd): (usize, fn(&[u8]) -> f64) = match datatype {
-        2 => (1, |s| s[0] as f64),
-        256 => (1, |s| s[0] as i8 as f64),
-        4 => (2, |s| i16::from_le_bytes([s[0], s[1]]) as f64),
-        512 => (2, |s| u16::from_le_bytes([s[0], s[1]]) as f64),
-        8 => (4, |s| i32::from_le_bytes([s[0], s[1], s[2], s[3]]) as f64),
-        768 => (4, |s| u32::from_le_bytes([s[0], s[1], s[2], s[3]]) as f64),
-        16 => (4, |s| f32::from_le_bytes([s[0], s[1], s[2], s[3]]) as f64),
-        64 => (8, |s| {
-            f64::from_le_bytes([s[0], s[1], s[2], s[3], s[4], s[5], s[6], s[7]])
-        }),
-        _ => bail!("NIfTI datatype {datatype} is not supported"),
-    };
+    let (width, decode) = hdr.scalar_decoder().map_err(|_| {
+        crate::Error(format!(
+            "NIfTI datatype {} is not supported",
+            hdr.datatype()
+        ))
+    })?;
     let needed = n
         .checked_mul(width)
         .ok_or_else(|| crate::Error("NIfTI data size overflow".into()))?;
@@ -192,18 +77,11 @@ pub fn read_nifti(bytes: &[u8]) -> Result<Volume> {
         bail!("Truncated NIfTI data");
     }
     // A zero or non-finite scl_slope means no scaling (NIfTI-1; nibabel and ITK read it so).
-    let scale = slope != 0.0 && slope.is_finite() && !(slope == 1.0 && inter == 0.0);
+    let (slope, inter) = hdr.effective_scaling();
+    let scale = slope != 1.0 || inter != 0.0;
     let mut data = Vec::with_capacity(n);
-    let mut tmp = [0u8; 8];
-    for k in 0..n {
-        let s = &data_bytes[k * width..(k + 1) * width];
-        let v = if swap {
-            tmp[..width].copy_from_slice(s);
-            tmp[..width].reverse();
-            rd(&tmp[..width])
-        } else {
-            rd(s)
-        };
+    for chunk in data_bytes[..needed].chunks_exact(width) {
+        let v = decode(chunk);
         data.push(if scale {
             (v * slope + inter) as f32
         } else {
@@ -211,66 +89,40 @@ pub fn read_nifti(bytes: &[u8]) -> Result<Volume> {
         });
     }
     let spacing = [
-        pixdim[1].abs(),
-        pixdim[2].abs(),
+        (hdr.pixdim[1] as f64).abs(),
+        (hdr.pixdim[2] as f64).abs(),
         if nz > 1 || ndim >= 3 {
-            pixdim[3].abs()
+            (hdr.pixdim[3] as f64).abs()
         } else {
             1.0
         },
     ];
-    let (origin, direction) = if sform_code > 0 && (qform_code <= 0 || sform_code > 0) {
-        let srow: Vec<f64> = (0..12).map(|k| f32le(&h, 280 + 4 * k) as f64).collect();
-        let lps = [-1.0, -1.0, 1.0];
+    let lps = [-1.0, -1.0, 1.0];
+    let (origin, direction) = if hdr.sform_code > 0 {
+        let s = sform_affine(&hdr.srow);
         let mut d = [0.0; 9];
         for i in 0..3 {
             for j in 0..3 {
-                d[3 * i + j] = lps[i] * srow[4 * i + j] / spacing[j];
+                d[3 * i + j] = lps[i] * s[i][j] / spacing[j];
             }
         }
-        ([-srow[3], -srow[7], srow[11]], d)
-    } else if qform_code > 0 {
-        let qb = f32le(&h, 256) as f64;
-        let qc = f32le(&h, 260) as f64;
-        let qd = f32le(&h, 264) as f64;
-        let qx = f32le(&h, 268) as f64;
-        let qy = f32le(&h, 272) as f64;
-        let qz = f32le(&h, 276) as f64;
-        let mut a = 1.0 - (qb * qb + qc * qc + qd * qd);
-        let (b_, c_, d_) = if a < 1e-7 {
-            let n = (qb * qb + qc * qc + qd * qd).sqrt();
-            a = 0.0;
-            (qb / n, qc / n, qd / n)
-        } else {
-            a = a.sqrt();
-            (qb, qc, qd)
-        };
-        let qfac = if pixdim[0] < 0.0 { -1.0 } else { 1.0 };
-        let r = [
-            [
-                a * a + b_ * b_ - c_ * c_ - d_ * d_,
-                2.0 * (b_ * c_ - a * d_),
-                2.0 * (b_ * d_ + a * c_) * qfac,
-            ],
-            [
-                2.0 * (b_ * c_ + a * d_),
-                a * a + c_ * c_ - b_ * b_ - d_ * d_,
-                2.0 * (c_ * d_ - a * b_) * qfac,
-            ],
-            [
-                2.0 * (b_ * d_ - a * c_),
-                2.0 * (c_ * d_ + a * b_),
-                (a * a + d_ * d_ - c_ * c_ - b_ * b_) * qfac,
-            ],
-        ];
-        let lps = [-1.0, -1.0, 1.0];
+        ([-s[0][3], -s[1][3], s[2][3]], d)
+    } else if hdr.qform_code > 0 {
+        let r = qform_rotation_clamped(&hdr);
         let mut d = [0.0; 9];
         for i in 0..3 {
             for j in 0..3 {
                 d[3 * i + j] = lps[i] * r[i][j];
             }
         }
-        ([-qx, -qy, qz], d)
+        (
+            [
+                -(hdr.qoffset[0] as f64),
+                -(hdr.qoffset[1] as f64),
+                hdr.qoffset[2] as f64,
+            ],
+            d,
+        )
     } else {
         ([0.0; 3], [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0])
     };

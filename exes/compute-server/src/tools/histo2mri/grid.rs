@@ -49,74 +49,21 @@ fn opposite(letter: u8) -> u8 {
 /// sform when `sform_code` > 0, else the qform when `qform_code` > 0, else
 /// `diag(pixdim)`.
 pub fn linear_affine(header: &[u8]) -> Option<[[f64; 3]; 3]> {
-    let parsed = nifti::Header::parse(header).ok()?;
-    let little = parsed.little_endian;
-    let i16_at = |offset: usize| {
-        let bytes = [header[offset], header[offset + 1]];
-        if little {
-            i16::from_le_bytes(bytes)
-        } else {
-            i16::from_be_bytes(bytes)
-        }
+    let hdr = neurodesk_nifti::Nifti1Header::decode_checked(header).ok()?;
+    let affine = if hdr.sform_code > 0 {
+        neurodesk_nifti::affine::sform_affine(&hdr.srow)
+    } else if hdr.qform_code > 0 {
+        neurodesk_nifti::affine::qform_from_header(&hdr)
+    } else {
+        [
+            [f64::from(hdr.pixdim[1]), 0.0, 0.0, 0.0],
+            [0.0, f64::from(hdr.pixdim[2]), 0.0, 0.0],
+            [0.0, 0.0, f64::from(hdr.pixdim[3]), 0.0],
+        ]
     };
-    let f32_at = |offset: usize| {
-        let bytes = [
-            header[offset],
-            header[offset + 1],
-            header[offset + 2],
-            header[offset + 3],
-        ];
-        f64::from(if little {
-            f32::from_le_bytes(bytes)
-        } else {
-            f32::from_be_bytes(bytes)
-        })
-    };
-    let pixdim = [f32_at(80), f32_at(84), f32_at(88)];
-    if i16_at(254) > 0 {
-        let mut rows = [[0.0; 3]; 3];
-        for (row, values) in rows.iter_mut().enumerate() {
-            for (column, value) in values.iter_mut().enumerate() {
-                *value = f32_at(280 + row * 16 + column * 4);
-            }
-        }
-        return Some(rows);
-    }
-    if i16_at(252) > 0 {
-        let (b, c, d) = (f32_at(256), f32_at(260), f32_at(264));
-        let a = (1.0 - (b * b + c * c + d * d)).max(0.0).sqrt();
-        let qfac = if f32_at(76) < 0.0 { -1.0 } else { 1.0 };
-        let rotation = [
-            [
-                a * a + b * b - c * c - d * d,
-                2.0 * (b * c - a * d),
-                2.0 * (b * d + a * c),
-            ],
-            [
-                2.0 * (b * c + a * d),
-                a * a + c * c - b * b - d * d,
-                2.0 * (c * d - a * b),
-            ],
-            [
-                2.0 * (b * d - a * c),
-                2.0 * (c * d + a * b),
-                a * a + d * d - c * c - b * b,
-            ],
-        ];
-        let scale = [pixdim[0], pixdim[1], pixdim[2] * qfac];
-        let mut rows = [[0.0; 3]; 3];
-        for row in 0..3 {
-            for column in 0..3 {
-                rows[row][column] = rotation[row][column] * scale[column];
-            }
-        }
-        return Some(rows);
-    }
-    Some([
-        [pixdim[0], 0.0, 0.0],
-        [0.0, pixdim[1], 0.0],
-        [0.0, 0.0, pixdim[2]],
-    ])
+    Some(std::array::from_fn(|r| {
+        [affine[r][0], affine[r][1], affine[r][2]]
+    }))
 }
 
 /// `mriViewGeometry` of `apps/histo2mri/src/section-geometry.js`:

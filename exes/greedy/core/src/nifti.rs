@@ -1,68 +1,14 @@
 use std::io::Write;
 
-#[cfg(feature = "gzip")]
-use std::io::Read;
+use neurodesk_nifti::affine::{
+    affine_from_mat4, mat4_from_affine, qform_from_header_clamped, ras_lps_flip, sform_affine,
+};
+use neurodesk_nifti::volume::{HeaderSpec, QformMode};
+use neurodesk_nifti::{Nifti1Header, is_gzip};
 
-#[cfg(feature = "gzip")]
-use flate2::{Compression, read::GzDecoder, write::GzEncoder};
+pub use neurodesk_nifti::volume::ScalarType;
 
 use crate::{Error, Grid, Mat4, Result};
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ScalarType {
-    U8,
-    I8,
-    I16,
-    U16,
-    I32,
-    U32,
-    I64,
-    U64,
-    F32,
-    F64,
-}
-
-impl ScalarType {
-    fn from_nifti(code: i16) -> Result<Self> {
-        match code {
-            2 => Ok(Self::U8),
-            256 => Ok(Self::I8),
-            4 => Ok(Self::I16),
-            512 => Ok(Self::U16),
-            8 => Ok(Self::I32),
-            768 => Ok(Self::U32),
-            1024 => Ok(Self::I64),
-            1280 => Ok(Self::U64),
-            16 => Ok(Self::F32),
-            64 => Ok(Self::F64),
-            _ => Err(Error(format!("unsupported NIfTI scalar datatype {code}"))),
-        }
-    }
-
-    fn nifti(self) -> i16 {
-        match self {
-            Self::U8 => 2,
-            Self::I8 => 256,
-            Self::I16 => 4,
-            Self::U16 => 512,
-            Self::I32 => 8,
-            Self::U32 => 768,
-            Self::I64 => 1024,
-            Self::U64 => 1280,
-            Self::F32 => 16,
-            Self::F64 => 64,
-        }
-    }
-
-    fn bytes(self) -> usize {
-        match self {
-            Self::U8 | Self::I8 => 1,
-            Self::I16 | Self::U16 => 2,
-            Self::I32 | Self::U32 | Self::F32 => 4,
-            Self::I64 | Self::U64 | Self::F64 => 8,
-        }
-    }
-}
 
 #[derive(Clone, Debug)]
 pub struct NiftiImage {
@@ -113,14 +59,11 @@ fn voxel_count(dims: [usize; 3]) -> Result<usize> {
 }
 
 fn unpack(bytes: &[u8]) -> Result<Vec<u8>> {
-    if bytes.starts_with(&[0x1f, 0x8b]) {
+    if is_gzip(bytes) {
         #[cfg(feature = "gzip")]
         {
-            let mut raw = Vec::new();
-            GzDecoder::new(bytes)
-                .read_to_end(&mut raw)
-                .map_err(|e| Error(format!("gzip read: {e}")))?;
-            Ok(raw)
+            neurodesk_nifti::gzip::decompress_owned(bytes)
+                .map_err(|e| Error(format!("gzip read: {e}")))
         }
         #[cfg(not(feature = "gzip"))]
         {
@@ -131,72 +74,43 @@ fn unpack(bytes: &[u8]) -> Result<Vec<u8>> {
     }
 }
 
-fn i16_at(b: &[u8], offset: usize, le: bool) -> i16 {
-    let raw = [b[offset], b[offset + 1]];
-    if le {
-        i16::from_le_bytes(raw)
-    } else {
-        i16::from_be_bytes(raw)
-    }
-}
-fn i32_at(b: &[u8], offset: usize, le: bool) -> i32 {
-    let raw = [b[offset], b[offset + 1], b[offset + 2], b[offset + 3]];
-    if le {
-        i32::from_le_bytes(raw)
-    } else {
-        i32::from_be_bytes(raw)
-    }
-}
-fn f32_at(b: &[u8], offset: usize, le: bool) -> f32 {
-    f32::from_bits(i32_at(b, offset, le) as u32)
-}
-
 fn parse_header(b: &[u8]) -> Result<Header> {
     if b.len() < 352 {
         return Err(Error("NIfTI-1 file is smaller than its header".into()));
     }
-    let le = match (i32_at(b, 0, true), i32_at(b, 0, false)) {
-        (348, _) => true,
-        (_, 348) => false,
-        _ => return Err(Error("expected a NIfTI-1 header (sizeof_hdr = 348)".into())),
-    };
+    let hdr = Nifti1Header::decode_checked(b)
+        .map_err(|_| Error("expected a NIfTI-1 header (sizeof_hdr = 348)".into()))?;
     let mut dims = [1usize; 8];
-    let ndim = i16_at(b, 40, le);
+    let ndim = hdr.dim[0];
     if !(3..=5).contains(&ndim) {
         return Err(Error(format!(
             "only 3-D NIfTI-1 images and 5-D vector fields are supported (got {ndim}-D)"
         )));
     }
     for (i, dim) in dims.iter_mut().enumerate().take(ndim as usize + 1) {
-        let value = i16_at(b, 40 + i * 2, le);
+        let value = hdr.dim[i];
         if value <= 0 {
             return Err(Error("NIfTI header has a non-positive dimension".into()));
         }
         *dim = value as usize;
     }
-    let datatype = ScalarType::from_nifti(i16_at(b, 70, le))?;
-    if i16_at(b, 72, le) as usize != datatype.bytes() * 8 {
+    let datatype = ScalarType::from_code(hdr.datatype()).map_err(Error)?;
+    if hdr.bitpix as usize != datatype.bytes() * 8 {
         return Err(Error("NIfTI datatype/bitpix mismatch".into()));
     }
-    let offset = f32_at(b, 108, le).max(352.0) as usize;
-    let mut pixdim = [0.0; 8];
-    for (i, value) in pixdim.iter_mut().enumerate() {
-        *value = f32_at(b, 76 + i * 4, le);
-    }
-    let slope = match f32_at(b, 112, le) {
+    let offset = hdr.vox_offset.max(352.0) as usize;
+    let slope = match hdr.scl_slope {
         x if x == 0.0 || !x.is_finite() => 1.0,
         x => x,
     };
-    let intercept = match f32_at(b, 116, le) {
+    let intercept = match hdr.scl_inter {
         x if x.is_finite() => x,
         _ => 0.0,
     };
-    let qform_code = i16_at(b, 252, le);
-    let sform_code = i16_at(b, 254, le);
     let spacing = [
-        pixdim[1].abs() as f64,
-        pixdim[2].abs() as f64,
-        pixdim[3].abs() as f64,
+        hdr.pixdim[1].abs() as f64,
+        hdr.pixdim[2].abs() as f64,
+        hdr.pixdim[3].abs() as f64,
     ];
     if spacing
         .iter()
@@ -206,8 +120,10 @@ fn parse_header(b: &[u8]) -> Result<Header> {
             "NIfTI voxel spacing must be positive and finite".into(),
         ));
     }
-    let qform = if qform_code > 0 {
-        qform_matrix(b, le, pixdim)
+    let qform = if hdr.qform_code > 0 {
+        Mat4(mat4_from_affine(&qform_from_header_clamped(
+            &hdr, true, false,
+        )))
     } else {
         // nifti1_io's qto_xyz when no qform is present.
         Mat4([
@@ -217,17 +133,12 @@ fn parse_header(b: &[u8]) -> Result<Header> {
             [0.0, 0.0, 0.0, 1.0],
         ])
     };
-    let mut sform = [[0.0; 4]; 4];
-    for (r, row) in sform.iter_mut().enumerate().take(3) {
-        for (c, value) in row.iter_mut().enumerate() {
-            *value = f32_at(b, 280 + (r * 4 + c) * 4, le) as f64;
-        }
-    }
-    sform[3][3] = 1.0;
-    let sform = Mat4(sform);
-    let ras = if sform_code > 0 && itk_prefers_sform(sform, qform, sform_code, qform_code) {
+    let sform = Mat4(mat4_from_affine(&sform_affine(&hdr.srow)));
+    let ras = if hdr.sform_code > 0
+        && itk_prefers_sform(sform, qform, hdr.sform_code, hdr.qform_code)
+    {
         sform
-    } else if sform_code > 0 && qform_code == 0 {
+    } else if hdr.sform_code > 0 && hdr.qform_code == 0 {
         // ITK throws here too; the diagonal fallback would drop the origin and the
         // left-right flip of a sheared (e.g. gantry-tilted CT) sform.
         return Err(Error(
@@ -235,7 +146,7 @@ fn parse_header(b: &[u8]) -> Result<Header> {
         ));
     } else {
         #[cfg(not(target_arch = "wasm32"))]
-        if sform_code > 0 && qform_code > 0 {
+        if hdr.sform_code > 0 && hdr.qform_code > 0 {
             eprintln!(
                 "Warning: NIfTI sform differs from qform or is sheared. Greedy is using qform per ITK. Check alignment and reconcile the transforms before registration."
             );
@@ -260,24 +171,15 @@ fn parse_header(b: &[u8]) -> Result<Header> {
             row[c] *= spacing[c] / norm;
         }
     }
-    for value in &mut lps[0] {
-        *value = -*value;
-    }
-    for value in &mut lps[1] {
-        *value = -*value;
-    }
-    let spatial_scale = match b[123] & 7 {
-        1 => 1000.0,
-        3 => 0.001,
-        _ => 1.0,
-    };
+    lps = ras_lps_flip(&lps);
+    let spatial_scale = hdr.spatial_unit_scale();
     for row in lps.iter_mut().take(3) {
         for value in row {
             *value *= spatial_scale;
         }
     }
     Ok(Header {
-        little: le,
+        little: hdr.is_little_endian(),
         dims,
         datatype,
         offset,
@@ -287,12 +189,12 @@ fn parse_header(b: &[u8]) -> Result<Header> {
             dims: [dims[1], dims[2], dims[3]],
             lps_from_voxel: Mat4(lps),
         },
-        time_spacing: if pixdim[4].is_finite() && pixdim[4] != 0.0 {
-            pixdim[4].abs()
+        time_spacing: if hdr.pixdim[4].is_finite() && hdr.pixdim[4] != 0.0 {
+            hdr.pixdim[4].abs()
         } else {
             1.0
         },
-        time_units: b[123] & 0x38,
+        time_units: hdr.xyzt_units & 0x38,
     })
 }
 
@@ -340,101 +242,10 @@ fn itk_prefers_sform(sform: Mat4, qform: Mat4, sform_code: i16, qform_code: i16)
         && offset_equal(1e-4)
 }
 
-fn qform_matrix(b: &[u8], le: bool, pixdim: [f32; 8]) -> Mat4 {
-    let (mut bq, mut cq, mut dq) = (
-        f32_at(b, 256, le) as f64,
-        f32_at(b, 260, le) as f64,
-        f32_at(b, 264, le) as f64,
-    );
-    let mut aq = 1.0 - bq * bq - cq * cq - dq * dq;
-    if aq < 1e-7 {
-        let scale = (bq * bq + cq * cq + dq * dq).sqrt();
-        bq /= scale;
-        cq /= scale;
-        dq /= scale;
-        aq = 0.0;
-    } else {
-        aq = aq.sqrt();
-    }
-    let dx = pixdim[1].abs() as f64;
-    let dy = pixdim[2].abs() as f64;
-    let dz = pixdim[3].abs() as f64 * if pixdim[0] < 0.0 { -1.0 } else { 1.0 };
-    Mat4([
-        [
-            (aq * aq + bq * bq - cq * cq - dq * dq) * dx,
-            2.0 * (bq * cq - aq * dq) * dy,
-            2.0 * (bq * dq + aq * cq) * dz,
-            f32_at(b, 268, le) as f64,
-        ],
-        [
-            2.0 * (bq * cq + aq * dq) * dx,
-            (aq * aq + cq * cq - bq * bq - dq * dq) * dy,
-            2.0 * (cq * dq - aq * bq) * dz,
-            f32_at(b, 272, le) as f64,
-        ],
-        [
-            2.0 * (bq * dq - aq * cq) * dx,
-            2.0 * (cq * dq + aq * bq) * dy,
-            (aq * aq + dq * dq - cq * cq - bq * bq) * dz,
-            f32_at(b, 276, le) as f64,
-        ],
-        [0.0, 0.0, 0.0, 1.0],
-    ])
-}
-
-fn sample(raw: &[u8], offset: usize, kind: ScalarType, le: bool) -> f32 {
-    match kind {
-        ScalarType::U8 => raw[offset] as f32,
-        ScalarType::I8 => raw[offset] as i8 as f32,
-        ScalarType::I16 => i16_at(raw, offset, le) as f32,
-        ScalarType::U16 => u16_at(raw, offset, le) as f32,
-        ScalarType::I32 => i32_at(raw, offset, le) as f32,
-        ScalarType::U32 => u32_at(raw, offset, le) as f32,
-        ScalarType::I64 => i64_at(raw, offset, le) as f32,
-        ScalarType::U64 => u64_at(raw, offset, le) as f32,
-        ScalarType::F32 => f32_at(raw, offset, le),
-        ScalarType::F64 => f64_at(raw, offset, le) as f32,
-    }
-}
-fn u16_at(b: &[u8], o: usize, le: bool) -> u16 {
-    let x = [b[o], b[o + 1]];
-    if le {
-        u16::from_le_bytes(x)
-    } else {
-        u16::from_be_bytes(x)
-    }
-}
-fn u32_at(b: &[u8], o: usize, le: bool) -> u32 {
-    let x = [b[o], b[o + 1], b[o + 2], b[o + 3]];
-    if le {
-        u32::from_le_bytes(x)
-    } else {
-        u32::from_be_bytes(x)
-    }
-}
-fn i64_at(b: &[u8], o: usize, le: bool) -> i64 {
-    let x = b[o..o + 8].try_into().unwrap();
-    if le {
-        i64::from_le_bytes(x)
-    } else {
-        i64::from_be_bytes(x)
-    }
-}
-fn u64_at(b: &[u8], o: usize, le: bool) -> u64 {
-    let x = b[o..o + 8].try_into().unwrap();
-    if le {
-        u64::from_le_bytes(x)
-    } else {
-        u64::from_be_bytes(x)
-    }
-}
-fn f64_at(b: &[u8], o: usize, le: bool) -> f64 {
-    f64::from_bits(u64_at(b, o, le))
-}
-
 fn decode_scalars(raw: &[u8], h: &Header, count: usize) -> Result<Vec<f32>> {
+    let width = h.datatype.bytes();
     let bytes = count
-        .checked_mul(h.datatype.bytes())
+        .checked_mul(width)
         .ok_or_else(|| Error("NIfTI data size overflow".into()))?;
     let end = h
         .offset
@@ -444,11 +255,8 @@ fn decode_scalars(raw: &[u8], h: &Header, count: usize) -> Result<Vec<f32>> {
         return Err(Error("NIfTI image data are truncated".into()));
     }
     let mut data = Vec::with_capacity(count);
-    for i in 0..count {
-        data.push(
-            sample(raw, h.offset + i * h.datatype.bytes(), h.datatype, h.little) * h.slope
-                + h.intercept,
-        );
+    for chunk in raw[h.offset..end].chunks_exact(width) {
+        data.push(h.datatype.decode_f32(chunk, h.little) * h.slope + h.intercept);
     }
     // Greedy derives masks from NaN voxels; v1 has no masks, so fail early
     // instead of letting NaN spread through the pyramid and the metrics.
@@ -517,9 +325,10 @@ pub fn decode_vector_field(bytes: &[u8]) -> Result<VectorField> {
         ));
     }
     let count = voxel_count(h.grid.dims)?;
+    let width = h.datatype.bytes();
     let bytes = count
         .checked_mul(3)
-        .and_then(|count| count.checked_mul(h.datatype.bytes()))
+        .and_then(|count| count.checked_mul(width))
         .ok_or_else(|| Error("NIfTI data size overflow".into()))?;
     let end = h
         .offset
@@ -531,13 +340,9 @@ pub fn decode_vector_field(bytes: &[u8]) -> Result<VectorField> {
     let mut data = vec![[0.0; 3]; count];
     for c in 0..3 {
         for (i, value) in data.iter_mut().enumerate() {
-            value[c] = sample(
-                &raw,
-                h.offset + (c * count + i) * h.datatype.bytes(),
-                h.datatype,
-                h.little,
-            ) * h.slope
-                + h.intercept;
+            let at = h.offset + (c * count + i) * width;
+            value[c] =
+                h.datatype.decode_f32(&raw[at..at + width], h.little) * h.slope + h.intercept;
         }
     }
     if data.iter().flatten().any(|value| !value.is_finite()) {
@@ -546,13 +351,6 @@ pub fn decode_vector_field(bytes: &[u8]) -> Result<VectorField> {
         ));
     }
     Ok(VectorField { grid: h.grid, data })
-}
-
-fn push_i16(out: &mut [u8], at: usize, value: i16) {
-    out[at..at + 2].copy_from_slice(&value.to_le_bytes());
-}
-fn push_f32(out: &mut [u8], at: usize, value: f32) {
-    out[at..at + 4].copy_from_slice(&value.to_le_bytes());
 }
 
 fn header(
@@ -566,81 +364,25 @@ fn header(
     if grid.dims.iter().any(|&d| d == 0 || d > i16::MAX as usize) {
         return Err(Error("NIfTI dimensions must be in 1..=32767".into()));
     }
-    let mut out = vec![0_u8; 352];
-    out[..4].copy_from_slice(&348_i32.to_le_bytes());
     if timepoints == 0 || timepoints > i16::MAX as usize {
         return Err(Error("NIfTI timepoints must be in 1..=32767".into()));
     }
-    push_i16(
-        &mut out,
-        40,
-        if components == 3 {
-            5
-        } else if timepoints > 1 {
-            4
-        } else {
-            3
-        },
-    );
-    for (i, dim) in grid.dims.iter().enumerate() {
-        push_i16(&mut out, 42 + i * 2, *dim as i16);
-    }
-    for i in 4..8 {
-        push_i16(&mut out, 40 + i * 2, 1);
-    }
-    push_i16(&mut out, 48, timepoints as i16);
-    if components == 3 {
-        push_i16(&mut out, 48, 1);
-        push_i16(&mut out, 50, 3);
-    }
-    push_i16(&mut out, 70, kind.nifti());
-    push_i16(&mut out, 72, (kind.bytes() * 8) as i16);
-    push_f32(&mut out, 108, 352.0);
-    push_f32(&mut out, 112, 1.0);
-    out[123] = 2 | (time_units & 0x38);
-    push_i16(&mut out, 254, 1);
-    push_f32(&mut out, 76, 1.0);
-    for c in 0..3 {
-        let norm = (0..3)
-            .map(|r| grid.lps_from_voxel.0[r][c].powi(2))
-            .sum::<f64>()
-            .sqrt();
-        push_f32(&mut out, 80 + c * 4, norm as f32);
-    }
-    push_f32(&mut out, 92, time_spacing);
-    let mut ras = grid.lps_from_voxel.0;
-    for value in &mut ras[0] {
-        *value = -*value;
-    }
-    for value in &mut ras[1] {
-        *value = -*value;
-    }
-    for (r, row) in ras.iter().enumerate().take(3) {
-        for (c, value) in row.iter().enumerate() {
-            push_f32(&mut out, 280 + (r * 4 + c) * 4, *value as f32);
-        }
-    }
-    if components == 3 {
-        push_i16(&mut out, 68, 1007);
-    }
-    out[344..348].copy_from_slice(b"n+1\0");
-    Ok(out)
-}
-
-fn write_scalar(out: &mut (impl Write + ?Sized), value: f32, kind: ScalarType) -> Result<()> {
-    match kind {
-        ScalarType::U8 => out.write_all(&[value as u8]),
-        ScalarType::I8 => out.write_all(&[value as i8 as u8]),
-        ScalarType::I16 => out.write_all(&(value as i16).to_le_bytes()),
-        ScalarType::U16 => out.write_all(&(value as u16).to_le_bytes()),
-        ScalarType::I32 => out.write_all(&(value as i32).to_le_bytes()),
-        ScalarType::U32 => out.write_all(&(value as u32).to_le_bytes()),
-        ScalarType::I64 => out.write_all(&(value as i64).to_le_bytes()),
-        ScalarType::U64 => out.write_all(&(value as u64).to_le_bytes()),
-        ScalarType::F32 => out.write_all(&value.to_le_bytes()),
-        ScalarType::F64 => out.write_all(&(value as f64).to_le_bytes()),
-    }
-    .map_err(|error| Error(format!("NIfTI write: {error}")))
+    let dims_vec: Vec<usize> = if components == 3 {
+        vec![grid.dims[0], grid.dims[1], grid.dims[2], 1, 3]
+    } else if timepoints > 1 {
+        vec![grid.dims[0], grid.dims[1], grid.dims[2], timepoints]
+    } else {
+        vec![grid.dims[0], grid.dims[1], grid.dims[2]]
+    };
+    let ras = affine_from_mat4(&ras_lps_flip(&grid.lps_from_voxel.0));
+    let mut spec = HeaderSpec::new(&dims_vec, kind, ras);
+    spec.time_spacing = time_spacing;
+    spec.trailing_pixdim = 0.0;
+    spec.xyzt_units = 2 | (time_units & 0x38);
+    spec.sform_code = 1;
+    spec.qform = QformMode::None;
+    spec.intent_code = if components == 3 { 1007 } else { 0 };
+    spec.encode().map(|h| h.to_vec()).map_err(Error)
 }
 
 pub fn write_scalars(
@@ -652,7 +394,8 @@ pub fn write_scalars(
         return Err(Error("NIfTI image contains non-finite voxels".into()));
     }
     for &value in values {
-        write_scalar(out, value, kind)?;
+        kind.write_f32(out, value)
+            .map_err(|error| Error(format!("NIfTI write: {error}")))?;
     }
     Ok(())
 }
@@ -663,10 +406,7 @@ fn maybe_gzip(raw: Vec<u8>, gzip: bool) -> Result<Vec<u8>> {
     }
     #[cfg(feature = "gzip")]
     {
-        let mut out = GzEncoder::new(Vec::new(), Compression::default());
-        out.write_all(&raw)
-            .map_err(|e| Error(format!("gzip write: {e}")))?;
-        out.finish().map_err(|e| Error(format!("gzip finish: {e}")))
+        neurodesk_nifti::gzip::compress(&raw).map_err(Error)
     }
     #[cfg(not(feature = "gzip"))]
     {

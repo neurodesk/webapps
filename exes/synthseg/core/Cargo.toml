@@ -1,0 +1,13 @@
+[package]
+name = "synthseg-core"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+description = "SynthSeg 2.0 NIfTI I/O, preprocessing and postprocessing shared by native CLI and WASM"
+
+[dependencies]
+neurodesk-nifti = { path = "../../nifti", features = ["gzip"] }
+neurodesk-synth-common = { path = "../../synth-common", default-features = false }
+
+[workspace]

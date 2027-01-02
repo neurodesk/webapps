@@ -333,3 +333,9 @@ fn force_replaces_every_existing_file_in_a_successful_batch() {
     assert!(!temp(&first).exists());
     assert!(!temp(&second).exists());
 }
+
+#[test]
+fn bare_relative_filename_has_empty_parent_and_succeeds() {
+    assert_eq!(Path::new("output.nii.gz").parent(), Some(Path::new("")));
+    assert!(ensure_parent_dir(Path::new("output.nii.gz")).is_ok());
+}

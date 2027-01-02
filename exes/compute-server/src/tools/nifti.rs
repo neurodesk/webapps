@@ -1,61 +1,19 @@
-//! Minimal NIfTI-1 header handling: magic detection and the few fields the
-//! simulated tool needs.
+//! Minimal NIfTI-1 header handling backed by `neurodesk-nifti`: magic detection
+//! and the few fields the simulated tool needs.
 
-use std::fs::File;
-use std::io::{self, Read};
+use std::io;
 use std::path::Path;
 
-use flate2::read::GzDecoder;
-
-/// Size of the NIfTI-1 header plus the four extension bytes.
-pub const HEADER_LEN: usize = 352;
-
-/// Byte offset of the magic string.
-pub const MAGIC_OFFSET: usize = 344;
+pub use neurodesk_nifti::{has_nifti1_magic, is_gzip, HEADER_LEN, MAGIC_OFFSET};
 
 /// Maximum voxels per input file (a 512³ volume).
 pub const MAX_VOXELS: u64 = 512 * 512 * 512;
-
-/// Returns `true` when `bytes` start with the gzip magic.
-pub fn is_gzip(bytes: &[u8]) -> bool {
-    bytes.len() >= 2 && bytes[0] == 0x1f && bytes[1] == 0x8b
-}
-
-/// Returns `true` when a (decompressed) header carries the NIfTI-1 magic
-/// `n+1\0` or `ni1\0` at byte 344.
-pub fn has_nifti1_magic(header: &[u8]) -> bool {
-    if header.len() < MAGIC_OFFSET + 4 {
-        return false;
-    }
-    let magic = &header[MAGIC_OFFSET..MAGIC_OFFSET + 4];
-    magic == b"n+1\0" || magic == b"ni1\0"
-}
 
 /// Reads the first 352 decompressed bytes of a file. `gzipped` selects
 /// whether the file is decompressed on the fly; only the bytes needed for
 /// the header are read from disk.
 pub fn read_header(path: &Path, gzipped: bool) -> io::Result<Vec<u8>> {
-    let file = File::open(path)?;
-    let mut header = vec![0u8; HEADER_LEN];
-    let read = if gzipped {
-        read_up_to(&mut GzDecoder::new(file), &mut header)?
-    } else {
-        read_up_to(&mut file.take(HEADER_LEN as u64), &mut header)?
-    };
-    header.truncate(read);
-    Ok(header)
-}
-
-fn read_up_to<R: Read>(reader: &mut R, buffer: &mut [u8]) -> io::Result<usize> {
-    let mut total = 0;
-    while total < buffer.len() {
-        let n = reader.read(&mut buffer[total..])?;
-        if n == 0 {
-            break;
-        }
-        total += n;
-    }
-    Ok(total)
+    neurodesk_nifti::gzip::read_prefix(path, gzipped, HEADER_LEN)
 }
 
 /// Fields of a parsed NIfTI-1 header.
@@ -80,51 +38,15 @@ pub struct Header {
 impl Header {
     /// Parses the header fields. Endianness is inferred from `sizeof_hdr`.
     pub fn parse(header: &[u8]) -> Result<Header, String> {
-        if header.len() < 348 {
-            return Err("header shorter than 348 bytes".to_string());
-        }
-        let sizeof_hdr_le = i32::from_le_bytes([header[0], header[1], header[2], header[3]]);
-        let sizeof_hdr_be = i32::from_be_bytes([header[0], header[1], header[2], header[3]]);
-        let little_endian = if sizeof_hdr_le == 348 {
-            true
-        } else if sizeof_hdr_be == 348 {
-            false
-        } else {
-            return Err("sizeof_hdr is not 348".to_string());
-        };
-        let i16_at = |offset: usize| -> i16 {
-            let bytes = [header[offset], header[offset + 1]];
-            if little_endian {
-                i16::from_le_bytes(bytes)
-            } else {
-                i16::from_be_bytes(bytes)
-            }
-        };
-        let f32_at = |offset: usize| -> f32 {
-            let bytes = [
-                header[offset],
-                header[offset + 1],
-                header[offset + 2],
-                header[offset + 3],
-            ];
-            if little_endian {
-                f32::from_le_bytes(bytes)
-            } else {
-                f32::from_be_bytes(bytes)
-            }
-        };
-        let mut dim = [0i16; 8];
-        for (index, entry) in dim.iter_mut().enumerate() {
-            *entry = i16_at(40 + index * 2);
-        }
+        let raw = neurodesk_nifti::Nifti1Header::decode_checked(header)?;
         Ok(Header {
-            little_endian,
-            dim,
-            datatype: i16_at(70),
-            bitpix: i16_at(72),
-            vox_offset: f32_at(108),
-            scl_slope: f32_at(112),
-            scl_inter: f32_at(116),
+            little_endian: raw.is_little_endian(),
+            dim: raw.dim,
+            datatype: raw.datatype(),
+            bitpix: raw.bitpix,
+            vox_offset: raw.vox_offset,
+            scl_slope: raw.scl_slope,
+            scl_inter: raw.scl_inter,
         })
     }
 

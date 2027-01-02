@@ -1,13 +1,26 @@
 pub mod accept;
 pub mod affine;
+#[cfg(any(feature = "gzip", feature = "gzip-zlib-rs"))]
+pub mod gzip;
+pub mod volume;
 
 /// Converts one unscaled scalar chunk to f64.
 pub type ScalarDecoder = fn(&[u8]) -> f64;
 
+/// Size of a NIfTI-1 header plus the four extension bytes.
+pub const HEADER_LEN: usize = 352;
+
+/// Byte offset of the NIfTI-1 magic string (`n+1\0` or `ni1\0`).
+pub const MAGIC_OFFSET: usize = 344;
+
 /// Raw NIfTI-1 fields, without image acceptance, scaling or geometry policy.
 /// Signed dimensions and unmodified f32 values retain malformed header values.
+#[derive(Clone, Debug)]
 pub struct Nifti1Header {
     pub dim: [i16; 8],
+    pub intent_p: [f32; 3],
+    pub intent_code: i16,
+    pub bitpix: i16,
     pub pixdim: [f32; 8],
     pub vox_offset: f32,
     pub scl_slope: f32,
@@ -46,6 +59,9 @@ impl Nifti1Header {
         };
         Self {
             dim: std::array::from_fn(|a| i16at(40 + 2 * a)),
+            intent_p: std::array::from_fn(|a| f32at(56 + 4 * a)),
+            intent_code: i16at(68),
+            bitpix: i16at(72),
             pixdim: std::array::from_fn(|a| f32at(76 + 4 * a)),
             vox_offset: f32at(108),
             scl_slope: f32at(112),
@@ -59,6 +75,67 @@ impl Nifti1Header {
             datatype: i16at(70),
             little_endian: le,
         }
+    }
+
+    /// Validates that `bytes` holds at least 348 bytes and has `sizeof_hdr == 348`
+    /// in either little- or big-endian byte order, then decodes the raw header.
+    pub fn decode_checked(bytes: &[u8]) -> Result<Self, String> {
+        if bytes.len() < 348 {
+            return Err("header shorter than 348 bytes".to_string());
+        }
+        let first: [u8; 4] = bytes[0..4].try_into().unwrap();
+        if i32::from_le_bytes(first) != 348 && i32::from_be_bytes(first) != 348 {
+            return Err("sizeof_hdr is not 348".to_string());
+        }
+        Ok(Self::decode(bytes[..348].try_into().unwrap()))
+    }
+
+    /// Raw NIfTI-1 datatype code (`offset 70`).
+    #[inline]
+    pub const fn datatype(&self) -> i16 {
+        self.datatype
+    }
+
+    /// Whether the header was decoded as little-endian.
+    #[inline]
+    pub const fn is_little_endian(&self) -> bool {
+        self.little_endian
+    }
+
+    /// NIfTI-1 intensity scaling: returns `(scl_slope, scl_inter)` when `scl_slope` is finite
+    /// and non-zero (treating non-finite `scl_inter` as `0.0`), else `(1.0, 0.0)`.
+    #[inline]
+    pub fn effective_scaling(&self) -> (f64, f64) {
+        if self.scl_slope.is_finite() && self.scl_slope != 0.0 {
+            let inter = if self.scl_inter.is_finite() {
+                self.scl_inter as f64
+            } else {
+                0.0
+            };
+            (self.scl_slope as f64, inter)
+        } else {
+            (1.0, 0.0)
+        }
+    }
+
+    /// Spatial unit multiplier to convert header coordinates into millimetres (`xyzt_units & 7`).
+    #[inline]
+    pub const fn spatial_unit_scale(&self) -> f64 {
+        match self.xyzt_units & 7 {
+            1 => 1000.0, // metres -> mm
+            3 => 0.001,  // micrometres -> mm
+            _ => 1.0,    // mm or unspecified
+        }
+    }
+
+    /// Total number of voxels across `dim[1..=dim[0]]` (saturating on overflow).
+    pub fn voxel_count(&self) -> u64 {
+        let ndim = self.dim[0].clamp(0, 7) as usize;
+        let mut count = 1u64;
+        for &entry in &self.dim[1..=ndim] {
+            count = count.saturating_mul(entry.max(1) as u64);
+        }
+        count
     }
 
     /// Selects the scalar conversion once, after caller dimension validation.
@@ -94,6 +171,23 @@ impl Nifti1Header {
     }
 }
 
+/// Returns `true` when `bytes` begin with the two-byte gzip magic (`0x1f 0x8b`).
+#[inline]
+pub fn is_gzip(bytes: &[u8]) -> bool {
+    bytes.len() >= 2 && bytes[0] == 0x1f && bytes[1] == 0x8b
+}
+
+/// Returns `true` when a (decompressed) header carries the NIfTI-1 magic
+/// `n+1\0` or `ni1\0` at byte offset 344.
+#[inline]
+pub fn has_nifti1_magic(header: &[u8]) -> bool {
+    if header.len() < MAGIC_OFFSET + 4 {
+        return false;
+    }
+    let magic = &header[MAGIC_OFFSET..MAGIC_OFFSET + 4];
+    magic == b"n+1\0" || magic == b"ni1\0"
+}
+
 /// Saturating voxel count so size caps still trip on wasm32 (32-bit `usize`).
 pub fn product(d: &[usize; 3]) -> usize {
     d[0].saturating_mul(d[1]).saturating_mul(d[2])
@@ -110,6 +204,11 @@ pub fn decode_nifti1(buf: &[u8]) -> Result<Nifti1Header, String> {
 #[inline]
 pub fn put16(b: &mut [u8], o: usize, x: i16) {
     b[o..o + 2].copy_from_slice(&x.to_le_bytes());
+}
+
+#[inline]
+pub fn put_i32(b: &mut [u8], o: usize, x: i32) {
+    b[o..o + 4].copy_from_slice(&x.to_le_bytes());
 }
 
 #[inline]
@@ -154,6 +253,177 @@ pub fn init_nifti1_header(
     }
     b[344..348].copy_from_slice(b"n+1\0");
     (b, pixdim)
+}
+
+/// Byte-swaps a 348-byte NIfTI-1 header field by field between big-endian and little-endian.
+pub fn swap_nifti1_header(h: &mut [u8]) {
+    let four = [0usize, 32, 56, 60, 64]
+        .into_iter()
+        .chain((76..108).step_by(4))
+        .chain([108, 112, 116, 124, 128, 132, 136, 140, 144])
+        .chain((256..328).step_by(4));
+    for o in four {
+        h[o..o + 4].reverse();
+    }
+    let two = [36usize]
+        .into_iter()
+        .chain((40..56).step_by(2))
+        .chain([68, 70, 72, 74, 120, 252, 254]);
+    for o in two {
+        h[o..o + 2].reverse();
+    }
+}
+
+/// Translates a 540-byte NIfTI-2 header into an equivalent 348-byte little-endian NIfTI-1 header.
+/// Dimensions must fit NIfTI-1's signed 16-bit fields.
+pub fn nifti2_to_nifti1_header(h2: &[u8], big_endian: bool) -> Result<Vec<u8>, String> {
+    if h2.len() < 540 {
+        return Err("NIfTI-2 header shorter than 540 bytes".into());
+    }
+    let take = |o: usize, n: usize| -> Vec<u8> {
+        let mut b = h2[o..o + n].to_vec();
+        if big_endian {
+            b.reverse();
+        }
+        b
+    };
+    let i16_ = |o: usize| i16::from_le_bytes(take(o, 2).try_into().unwrap());
+    let i32_ = |o: usize| i32::from_le_bytes(take(o, 4).try_into().unwrap());
+    let i64_ = |o: usize| i64::from_le_bytes(take(o, 8).try_into().unwrap());
+    let f64_ = |o: usize| f64::from_le_bytes(take(o, 8).try_into().unwrap());
+    let mut h = vec![0u8; 348];
+    put_i32(&mut h, 0, 348);
+    for i in 0..8 {
+        let d = i64_(16 + 8 * i);
+        let d =
+            i16::try_from(d).map_err(|_| format!("NIfTI-2 dimension {d} does not fit NIfTI-1."))?;
+        put16(&mut h, 40 + 2 * i, d);
+    }
+    for (i, o) in [80usize, 88, 96].into_iter().enumerate() {
+        put32(&mut h, 56 + 4 * i, f64_(o) as f32);
+    }
+    put16(&mut h, 68, i32_(504) as i16);
+    put16(&mut h, 70, i16_(12));
+    put16(&mut h, 72, i16_(14));
+    for i in 0..8 {
+        put32(&mut h, 76 + 4 * i, f64_(104 + 8 * i) as f32);
+    }
+    put32(&mut h, 108, i64_(168) as f32);
+    put32(&mut h, 112, f64_(176) as f32);
+    put32(&mut h, 116, f64_(184) as f32);
+    h[123] = i32_(500) as u8;
+    put16(&mut h, 252, i32_(344) as i16);
+    put16(&mut h, 254, i32_(348) as i16);
+    for i in 0..6 {
+        put32(&mut h, 256 + 4 * i, f64_(352 + 8 * i) as f32);
+    }
+    for i in 0..12 {
+        put32(&mut h, 280 + 4 * i, f64_(400 + 8 * i) as f32);
+    }
+    h[344..348].copy_from_slice(b"n+1\0");
+    Ok(h)
+}
+
+/// Converts a NIfTI-2 image buffer (`n+2\0`) to NIfTI-1 (`n+1\0`) preserving f64 quaternion
+/// resolution (baking a selected qform into sform so f32 narrowing never yields `|q| > 1`)
+/// and f64 intensity scaling (decoding scaled voxels into float64). Non-NIfTI-2 buffers pass
+/// through unchanged.
+pub fn nifti2_to_nifti1_bytes(raw: Vec<u8>) -> Result<Vec<u8>, String> {
+    if raw.len() < 540 || &raw[4..8] != b"n+2\0" {
+        return Ok(raw);
+    }
+    let le = i32::from_le_bytes(raw[0..4].try_into().unwrap()) == 540;
+    let order = |mut b: Vec<u8>| {
+        if !le {
+            b.reverse();
+        }
+        b
+    };
+    let int = |o: usize, n: usize| {
+        let b = order(raw[o..o + n].to_vec());
+        let mut w = [if b[n - 1] & 0x80 != 0 { 0xff } else { 0 }; 8];
+        w[..n].copy_from_slice(&b);
+        i64::from_le_bytes(w)
+    };
+    let real64 = |o: usize| f64::from_bits(int(o, 8) as u64);
+    let real = |o: usize| real64(o) as f32;
+    let mut h = vec![0u8; 352];
+    let put =
+        |h: &mut Vec<u8>, o: usize, b: &[u8]| h[o..o + b.len()].copy_from_slice(&order(b.to_vec()));
+    put(&mut h, 0, &348i32.to_le_bytes());
+    put(&mut h, 70, &(int(12, 2) as i16).to_le_bytes());
+    put(&mut h, 72, &(int(14, 2) as i16).to_le_bytes());
+    for a in 0..8 {
+        let d = i16::try_from(int(16 + 8 * a, 8)).map_err(|_| "Unsupported image dimensions.")?;
+        put(&mut h, 40 + 2 * a, &d.to_le_bytes());
+        put(&mut h, 76 + 4 * a, &real(104 + 8 * a).to_le_bytes());
+    }
+    put(&mut h, 108, &352f32.to_le_bytes());
+    put(&mut h, 112, &real(176).to_le_bytes());
+    put(&mut h, 116, &real(184).to_le_bytes());
+    put(&mut h, 252, &(int(344, 4) as i16).to_le_bytes());
+    put(&mut h, 254, &(int(348, 4) as i16).to_le_bytes());
+    for k in 0..18 {
+        put(&mut h, 256 + 4 * k, &real(352 + 8 * k).to_le_bytes());
+    }
+    // Bake a selected f64 qform into sform so f32 narrowing never pushes |q|^2 > 1.
+    let (qcode, scode) = (int(344, 4), int(348, 4));
+    if qcode > 0 && scode < qcode {
+        let [mut b, mut c, mut d] = [0, 1, 2].map(|k| real64(352 + 8 * k));
+        let norm = b * b + c * c + d * d;
+        let a = if 1.0 - norm < 1e-7 {
+            let s = norm.sqrt();
+            (b, c, d) = (b / s, c / s, d / s);
+            0.0
+        } else {
+            (1.0 - norm).sqrt()
+        };
+        let qfac = if real64(104) < 0.0 { -1.0 } else { 1.0 };
+        let pixdim = [0, 1, 2].map(|k| {
+            let s = real64(112 + 8 * k);
+            if s > 0.0 {
+                s
+            } else {
+                1.0
+            }
+        });
+        let qoffset = [0, 1, 2].map(|k| real64(376 + 8 * k));
+        let aff = affine::qform_affine(a, b, c, d, &pixdim, qfac, qoffset);
+        for (r, row) in aff.iter().enumerate() {
+            for (k, &v) in row.iter().enumerate() {
+                put(&mut h, 280 + 16 * r + 4 * k, &(v as f32).to_le_bytes());
+            }
+        }
+        put(&mut h, 254, &(qcode as i16).to_le_bytes());
+    }
+    h[123] = raw[500 + if le { 0 } else { 3 }];
+    h[344..348].copy_from_slice(b"n+1\0");
+    let offset = usize::try_from(int(168, 8)).map_err(|_| "The NIfTI voxel data is truncated.")?;
+    let voxels = raw
+        .get(offset..)
+        .ok_or("The NIfTI voxel data is truncated.")?;
+    let (slope, inter) = (real64(176), real64(184));
+    if slope == 0.0 || (slope == 1.0 && inter == 0.0) {
+        h.extend_from_slice(voxels);
+        return Ok(h);
+    }
+    let (width, decode) = Nifti1Header::decode(h[..348].try_into().unwrap()).scalar_decoder()?;
+    put(&mut h, 70, &64i16.to_le_bytes());
+    put(&mut h, 72, &64i16.to_le_bytes());
+    put(&mut h, 112, &1f32.to_le_bytes());
+    put(&mut h, 116, &0f32.to_le_bytes());
+    h.reserve(voxels.len() / width * 8);
+    let value = |c| decode(c) * slope + inter;
+    if le {
+        voxels
+            .chunks_exact(width)
+            .for_each(|c| h.extend_from_slice(&value(c).to_le_bytes()));
+    } else {
+        voxels
+            .chunks_exact(width)
+            .for_each(|c| h.extend_from_slice(&value(c).to_be_bytes()));
+    }
+    Ok(h)
 }
 
 #[cfg(test)]

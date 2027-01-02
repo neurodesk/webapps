@@ -10,6 +10,8 @@ on:
       - 'scripts/lib/linux_abi.py'
       - '.github/workflows/qiba-msk-native.yml'
       - 'exes/qiba-msk/**'
+      - 'exes/nifti/**'
+      - 'exes/native-publish/**'
   push:
     branches: [main]
     paths:
@@ -19,6 +21,8 @@ on:
       - 'scripts/lib/linux_abi.py'
       - '.github/workflows/qiba-msk-native.yml'
       - 'exes/qiba-msk/**'
+      - 'exes/nifti/**'
+      - 'exes/native-publish/**'
   workflow_dispatch:
     inputs:
       publish:

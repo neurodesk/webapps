@@ -143,22 +143,8 @@ fn stem_of(file: &str) -> String {
 }
 
 fn is_nifti(b: &[u8]) -> bool {
-    let head: std::borrow::Cow<[u8]> = if b.len() >= 2 && b[0] == 0x1f && b[1] == 0x8b {
-        // only the header is needed; decompress a prefix
-        use std::io::Read;
-        let mut out = vec![0u8; 552];
-        let mut d = flate2::read::MultiGzDecoder::new(b);
-        let mut got = 0;
-        while got < out.len() {
-            match d.read(&mut out[got..]) {
-                Ok(0) | Err(_) => break,
-                Ok(n) => got += n,
-            }
-        }
-        out.truncate(got);
-        std::borrow::Cow::Owned(out)
-    } else {
-        std::borrow::Cow::Borrowed(b)
+    let Ok(head) = neurodesk_nifti::gzip::decompress_prefix(b, 552) else {
+        return false;
     };
     if head.len() < 348 {
         return false;

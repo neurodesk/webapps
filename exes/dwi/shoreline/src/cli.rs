@@ -33,7 +33,14 @@ impl Files for FileSystem {
     }
 
     fn write(&mut self, path: &str, bytes: Vec<u8>) -> Result<(), String> {
-        std::fs::write(path, bytes).map_err(|e| format!("{path}: {e}"))
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            neurodesk_native_publish::publish(&[(std::path::Path::new(path), bytes)], true)
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            std::fs::write(path, bytes).map_err(|e| format!("{path}: {e}"))
+        }
     }
 }
 

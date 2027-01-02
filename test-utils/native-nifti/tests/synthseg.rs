@@ -1,11 +1,8 @@
 #![allow(dead_code)]
-#[path = "../../../exes/synthseg/src/nifti.rs"]
-mod nifti;
 mod support;
-#[path = "../../../exes/synthseg/src/volume.rs"]
-mod volume;
 use neurodesk_nifti::affine::{inverse3, ras_axes};
 use support::*;
+use synthseg_core::{nifti, volume};
 #[path = "support/spatial.rs"]
 mod spatial;
 

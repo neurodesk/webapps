@@ -37,6 +37,15 @@ impl Drop for Temporary {
     }
 }
 
+fn ensure_parent_dir(path: &Path) -> Result<(), String> {
+    if let Some(dir) = path.parent() {
+        if !dir.as_os_str().is_empty() {
+            fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+        }
+    }
+    Ok(())
+}
+
 fn publish_with_writer(
     files: &[(&Path, Vec<u8>)],
     force: bool,
@@ -46,9 +55,7 @@ fn publish_with_writer(
     let mut published = Vec::new();
     let result = (|| {
         for (path, data) in files {
-            if let Some(dir) = path.parent() {
-                fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-            }
+            ensure_parent_dir(path)?;
             let (temp, file) = Temporary::create(path)?;
             let stage = || {
                 let mut file = file;

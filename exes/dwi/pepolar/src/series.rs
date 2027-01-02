@@ -2,9 +2,9 @@
 //! `estimate` on NIfTI files held in memory: acquisition parameters in, output files out. The
 //! command line and the WebAssembly module both run this.
 
-use std::io::Write;
-
 use dwi_pe_field::{INTENT_TOPUP_CUBIC_SPLINE, fsl_flips_x};
+use neurodesk_nifti::gzip::compress_level;
+use neurodesk_nifti::volume::{HeaderSpec, ScalarType};
 
 use crate::nifti::{self, Image};
 use crate::{Encoding, Input, Options, Rigid, estimate};
@@ -175,33 +175,22 @@ fn encode_coefficients(
     voxel_size: [f64; 3],
     gzip: bool,
 ) -> Result<Vec<u8>, String> {
-    let mut bytes = vec![0u8; 352];
-    let mut put = |at: usize, value: &[u8]| bytes[at..at + value.len()].copy_from_slice(value);
-    put(0, &348i32.to_le_bytes());
-    put(40, &3i16.to_le_bytes());
-    for i in 0..7 {
-        let d = dims.get(i).map_or(1, |d| *d as i16);
-        put(42 + 2 * i, &d.to_le_bytes());
-    }
-    for a in 0..3 {
-        put(56 + 4 * a, &(voxel_size[a] as f32).to_le_bytes());
-        put(80 + 4 * a, &(knot_spacing[a] as f32).to_le_bytes());
-    }
-    put(68, &(INTENT_TOPUP_CUBIC_SPLINE as i16).to_le_bytes());
-    put(70, &16i16.to_le_bytes());
-    put(72, &32i16.to_le_bytes());
-    put(76, &1f32.to_le_bytes());
-    put(108, &352f32.to_le_bytes());
-    put(112, &1f32.to_le_bytes());
-    put(344, b"n+1\0");
+    let mut spec = HeaderSpec::new(&dims, ScalarType::F32, [[0.0; 4]; 3]);
+    spec.spatial_pixdim = Some(knot_spacing.map(|k| k as f32));
+    spec.time_spacing = 0.0;
+    spec.trailing_pixdim = 0.0;
+    spec.xyzt_units = 0;
+    spec.sform_code = 0;
+    spec.intent_code = INTENT_TOPUP_CUBIC_SPLINE as i16;
+    spec.intent_p = voxel_size.map(|v| v as f32);
+    let hdr = spec.encode()?;
+    let mut bytes = Vec::with_capacity(hdr.len() + data.len() * 4);
+    bytes.extend_from_slice(&hdr);
     bytes.extend(data.iter().flat_map(|v| v.to_le_bytes()));
     if !gzip {
         return Ok(bytes);
     }
-    let mut out = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::new(4));
-    out.write_all(&bytes)
-        .and_then(|()| out.finish())
-        .map_err(|e| format!("The field's coefficients: {e}"))
+    compress_level(&bytes, 4).map_err(|e| format!("The field's coefficients: {e}"))
 }
 
 #[cfg(test)]

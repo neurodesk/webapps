@@ -1,15 +1,8 @@
-// SynthSeg pre/post-processing for the browser: the native CLI's modules compiled to wasm32, so the
+// SynthSeg pre/post-processing for the browser: `synthseg-core` compiled to wasm32, so the
 // browser result is bit-identical to `exes/synthseg`. No wasm-bindgen; ../src/wasm.js drives this
 // C ABI over the exported `memory`. Inference itself happens in JS (WebGPU / onnxruntime).
-#[path = "../../../../exes/synthseg/src/nifti.rs"]
-mod nifti;
-#[path = "../../../../exes/synthseg/src/post.rs"]
-mod post;
-#[path = "../../../../exes/synthseg/src/volume.rs"]
-mod volume;
-
 use std::cell::RefCell;
-use std::io::Write;
+use synthseg_core::{nifti, post, volume};
 
 thread_local!(static ERROR: RefCell<String> = const { RefCell::new(String::new()) });
 
@@ -174,9 +167,7 @@ pub unsafe extern "C" fn seg_labels(seg: *mut Segmenter, fast: u32) -> *const u8
 }
 
 fn gzip(image: &[u8]) -> Vec<u8> {
-    let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
-    gz.write_all(image).expect("gzip into a Vec cannot fail");
-    gz.finish().expect("gzip into a Vec cannot fail")
+    neurodesk_nifti::gzip::compress(image).expect("gzip into a Vec cannot fail")
 }
 
 /// Gzipped NIfTI of tissue map `index` (`post::TISSUES` order), valid after `seg_labels`; null

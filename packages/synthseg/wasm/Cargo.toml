@@ -1,5 +1,5 @@
-# Browser pre/post-processing for SynthSeg: the CLI's Rust modules (../../../exes/synthseg/src)
-# compiled to wasm32. Standalone workspace so `cargo build` here never joins a parent one.
+# Browser pre/post-processing for SynthSeg: `synthseg-core` compiled to wasm32.
+# Standalone workspace so `cargo build` here never joins a parent one.
 [package]
 name = "synthseg-wasm"
 version = "0.1.0"
@@ -10,9 +10,8 @@ license = "Apache-2.0"
 crate-type = ["cdylib"]
 
 [dependencies]
-neurodesk-nifti = { path = "../../../exes/nifti" }
-neurodesk-synth-common = { path = "../../../exes/synth-common", default-features = false }
-flate2 = "1"
+neurodesk-nifti = { path = "../../../exes/nifti", features = ["gzip"] }
+synthseg-core = { path = "../../../exes/synthseg/core" }
 
 [profile.release]
 opt-level = 3

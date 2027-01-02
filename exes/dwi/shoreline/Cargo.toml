@@ -11,9 +11,13 @@ name = "shoreline"
 path = "src/main.rs"
 
 [dependencies]
+dwi-common = { path = "../common" }
+dwi-gp = { path = "../gp" }
 dwi-shore = { path = "../shore" }
 dwi-pe-field = { path = "../pe-field" }
 dwi-slice-outliers = { path = "../slice-outliers" }
 dwi-ec-distortion = { path = "../ec-distortion" }
-flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 rayon = "1"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+neurodesk-native-publish = { path = "../../native-publish" }

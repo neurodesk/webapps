@@ -1,7 +1,7 @@
 use std::{
     env, fs,
     io::{BufWriter, Write},
-    path::Path,
+    path::{Path, PathBuf},
 };
 
 use flate2::{Compression, write::GzEncoder};
@@ -465,7 +465,8 @@ fn run_affine(args: &[String], jitter: f64) {
         text.push_str(&format!("{} {} {} {}\n", row[0], row[1], row[2], row[3]));
     }
     let output = output.unwrap_or_else(|| fail("affine registration requires -o OUTPUT.mat"));
-    fs::write(&output, text).unwrap_or_else(|e| fail(format!("{output}: {e}")));
+    neurodesk_native_publish::publish(&[(Path::new(&output), text.into_bytes())], true)
+        .unwrap_or_else(|e| fail(e));
 }
 
 fn run_deform(args: &[String]) {
@@ -619,25 +620,30 @@ fn run_deform(args: &[String]) {
         dump,
     )
     .unwrap_or_else(|e| fail(e));
+    let mut files: Vec<(PathBuf, Vec<u8>)> = Vec::new();
     if let Some(output) = output {
-        fs::write(
-            &output,
+        let bytes =
             encode_vector_field_with_precision(&forward, output.ends_with(".gz"), warp_precision)
-                .unwrap_or_else(|e| fail(e)),
-        )
-        .unwrap_or_else(|e| fail(format!("{output}: {e}")));
+                .unwrap_or_else(|e| fail(e));
+        files.push((PathBuf::from(output), bytes));
     }
     if let (Some(inverse_output), Some(inverse)) = (inverse_output, inverse) {
-        fs::write(
-            &inverse_output,
-            encode_vector_field_with_precision(
-                &inverse,
-                inverse_output.ends_with(".gz"),
-                warp_precision,
-            )
-            .unwrap_or_else(|e| fail(e)),
+        let bytes = encode_vector_field_with_precision(
+            &inverse,
+            inverse_output.ends_with(".gz"),
+            warp_precision,
         )
-        .unwrap_or_else(|e| fail(format!("{inverse_output}: {e}")));
+        .unwrap_or_else(|e| fail(e));
+        files.push((PathBuf::from(inverse_output), bytes));
+    }
+    if !files.is_empty() {
+        let paths: Vec<PathBuf> = files.iter().map(|(p, _)| p.clone()).collect();
+        let refs: Vec<(&Path, Vec<u8>)> = paths
+            .iter()
+            .zip(files.into_iter().map(|(_, b)| b))
+            .map(|(p, b)| (p.as_path(), b))
+            .collect();
+        neurodesk_native_publish::publish(&refs, true).unwrap_or_else(|e| fail(e));
     }
 }
 
@@ -670,12 +676,11 @@ fn run_invert_warp(args: &[String]) {
     let output = output.unwrap_or_else(|| fail("-iw requires INWARP OUTWARP"));
     let field = decode_vector_field(&read(&input)).unwrap_or_else(|e| fail(e));
     let inverted = invert_warp(&field, 40).unwrap_or_else(|e| fail(e));
-    fs::write(
-        &output,
+    let bytes =
         encode_vector_field_with_precision(&inverted, output.ends_with(".gz"), warp_precision)
-            .unwrap_or_else(|e| fail(e)),
-    )
-    .unwrap_or_else(|e| fail(format!("{output}: {e}")));
+            .unwrap_or_else(|e| fail(e));
+    neurodesk_native_publish::publish(&[(Path::new(&output), bytes)], true)
+        .unwrap_or_else(|e| fail(e));
 }
 
 /// A small compatibility diagnostic for comparing a single affine objective
@@ -1042,8 +1047,8 @@ fn run_register(args: &[String], jitter: f64) {
     for row in affine.0 {
         mat_text.push_str(&format!("{} {} {} {}\n", row[0], row[1], row[2], row[3]));
     }
-    fs::write(&affine_path, mat_text)
-        .unwrap_or_else(|e| fail(format!("{}: {e}", affine_path.display())));
+    let mut staged: Vec<(std::path::PathBuf, Vec<u8>)> =
+        vec![(affine_path.clone(), mat_text.into_bytes())];
 
     let mut chain = Vec::new();
     let mut warp_path_opt: Option<String> = None;
@@ -1067,12 +1072,11 @@ fn run_register(args: &[String], jitter: f64) {
         )
         .unwrap_or_else(|e| fail(e));
         let warp_path = out_dir.join("warp.nii.gz");
-        fs::write(
-            &warp_path,
+        staged.push((
+            warp_path.clone(),
             encode_vector_field_with_precision(&forward, true, DEFAULT_WARP_PRECISION)
                 .unwrap_or_else(|e| fail(e)),
-        )
-        .unwrap_or_else(|e| fail(format!("{}: {e}", warp_path.display())));
+        ));
         warp_path_opt = Some(
             std::path::absolute(&warp_path)
                 .unwrap_or(warp_path)
@@ -1085,11 +1089,10 @@ fn run_register(args: &[String], jitter: f64) {
 
     let registered = reslice(&fixed.grid, &moving, &chain, None).unwrap_or_else(|e| fail(e));
     let reg_path = out_dir.join("registered.nii.gz");
-    fs::write(
-        &reg_path,
+    staged.push((
+        reg_path.clone(),
         encode_image(&registered, true).unwrap_or_else(|e| fail(e)),
-    )
-    .unwrap_or_else(|e| fail(format!("{}: {e}", reg_path.display())));
+    ));
 
     let reg_abs = std::path::absolute(&reg_path)
         .unwrap_or(reg_path)
@@ -1101,13 +1104,6 @@ fn run_register(args: &[String], jitter: f64) {
         .replace('\\', "/");
 
     if let Some(report_dest) = report_path {
-        let dest = Path::new(&report_dest);
-        if let Some(parent) = dest.parent() {
-            if !parent.as_os_str().is_empty() {
-                fs::create_dir_all(parent)
-                    .unwrap_or_else(|e| fail(format!("{}: {e}", parent.display())));
-            }
-        }
         let mut artifacts = vec![
             format!(
                 "    {{\n      \"role\": \"registered\",\n      \"path\": \"{}\",\n      \"mediaType\": \"application/gzip\"\n    }}",
@@ -1129,7 +1125,15 @@ fn run_register(args: &[String], jitter: f64) {
             json_escape(&method),
             artifacts.join(",\n")
         );
-        fs::write(dest, report_body).unwrap_or_else(|e| fail(format!("{}: {e}", dest.display())));
+        staged.push((
+            std::path::PathBuf::from(report_dest),
+            report_body.into_bytes(),
+        ));
     }
+    let publish_refs: Vec<(&Path, Vec<u8>)> = staged
+        .iter()
+        .map(|(p, b)| (p.as_path(), b.clone()))
+        .collect();
+    neurodesk_native_publish::publish(&publish_refs, true).unwrap_or_else(|e| fail(e));
     println!("{reg_abs}");
 }

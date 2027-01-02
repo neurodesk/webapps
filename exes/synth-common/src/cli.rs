@@ -1,11 +1,95 @@
 // Shared CLI shell helpers for native SynthSeg and SynthSR executables.
 use crate::nifti::gzip;
+use sha2::Digest;
 use std::{
     fs,
     path::{Path, PathBuf},
     process::exit,
     time::Instant,
 };
+
+/// Lowercase hex SHA-256 digest of `bytes`.
+pub fn sha256_hex(bytes: &[u8]) -> String {
+    format!("{:x}", sha2::Sha256::digest(bytes))
+}
+
+/// Verifies an embedded model file listed as `assets[0]` in `manifest_rel` (relative to
+/// `CARGO_MANIFEST_DIR`) against its pinned byte length and SHA-256, then emits
+/// `cargo:rerun-if-changed` and `cargo:rustc-env={env_prefix}_MODEL_PATH` /
+/// `{env_prefix}_MODEL_SHA256`. Shared by `exes/synthseg/build.rs` and `exes/synthsr/build.rs`.
+pub fn verify_embedded_model(manifest_rel: &str, env_prefix: &str) {
+    let dir = std::env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR");
+    let manifest_path = Path::new(&dir).join(manifest_rel);
+    let manifest: serde_json::Value = serde_json::from_str(
+        &fs::read_to_string(&manifest_path)
+            .unwrap_or_else(|e| panic!("cannot read {}: {e}", manifest_path.display())),
+    )
+    .expect("valid model manifest JSON");
+    let asset = &manifest["assets"][0];
+    let path = Path::new(&dir)
+        .join("models")
+        .join(asset["filename"].as_str().expect("asset filename"));
+    println!("cargo:rerun-if-changed={}", path.display());
+    println!("cargo:rerun-if-changed={manifest_rel}");
+    let bytes = fs::read(&path)
+        .unwrap_or_else(|_| panic!("missing {}; run `make check-model`", path.display()));
+    let hash = sha256_hex(&bytes);
+    assert_eq!(
+        bytes.len() as u64,
+        asset["bytes"].as_u64().expect("asset bytes"),
+        "model size mismatch"
+    );
+    assert_eq!(
+        hash,
+        asset["sha256"].as_str().expect("asset sha256"),
+        "model sha256 mismatch"
+    );
+    println!("cargo:rustc-env={env_prefix}_MODEL_PATH={}", path.display());
+    println!("cargo:rustc-env={env_prefix}_MODEL_SHA256={hash}");
+}
+
+/// Parses `--threads N`, requiring a positive integer.
+pub fn parse_positive_threads(value: Option<String>) -> Result<usize, String> {
+    value
+        .and_then(|s| s.parse().ok())
+        .filter(|&n| n > 0)
+        .ok_or_else(|| "Threads must be a positive integer.".into())
+}
+
+/// Parses `--device DEV`, validating membership in `devices`.
+pub fn parse_device(value: Option<&str>, devices: &[&str]) -> Result<String, String> {
+    match value {
+        Some(d) if devices.contains(&d) => Ok(d.into()),
+        _ => Err(format!("Device must be one of {}.", devices.join(", "))),
+    }
+}
+
+/// Strips a Windows extended-length verbatim prefix (`\\?\`) from a canonicalized path.
+pub fn strip_verbatim_prefix(path: PathBuf) -> PathBuf {
+    let s = path.to_string_lossy();
+    if let Some(stripped) = s.strip_prefix(r"\\?\") {
+        PathBuf::from(stripped)
+    } else {
+        path
+    }
+}
+
+/// Prints the standard `--self-check` build/model/runtime header line block.
+pub fn print_self_check_header(
+    app: &str,
+    version: &str,
+    model_file: &str,
+    model_sha256: &str,
+    model_bytes: usize,
+    ort_version: &str,
+    default_device: &str,
+) {
+    println!(
+        "{app} {version}\ntarget: {}-{}\nmodel: {model_file} sha256 {model_sha256} ({model_bytes} bytes)\nonnxruntime: {ort_version}\ndefault device: {default_device}",
+        std::env::consts::ARCH,
+        std::env::consts::OS,
+    );
+}
 
 /// Default CPU thread count: `SLURM_CPUS_PER_TASK` when positive, else all available cores.
 pub fn default_threads() -> usize {

@@ -1,51 +1,11 @@
 // Shared gzip framing and re-exported NIfTI-1 helpers for SynthSeg and SynthSR.
-// Pure header/affine helpers live in `neurodesk-nifti` so callers like `exes/syncro` that
-// include `exes/synthsr/src/nifti.rs` by path inherit them without an extra crate edge.
 pub use neurodesk_nifti::affine::{
-    column_spacing, qform_affine, sform_affine, validate_affine, Affine,
+    column_spacing, qform_affine, quaternion_from_affine, sform_affine, validate_affine, Affine,
 };
+pub use neurodesk_nifti::gzip::{compress as gzip, decompress};
 pub use neurodesk_nifti::{
     decode_nifti1 as decode_header, init_nifti1_header as init_header, product, put16, put32,
 };
-use std::borrow::Cow;
-use std::io::{Read, Write};
-
-/// Decompresses a gzip-encoded NIfTI buffer, or borrows an uncompressed slice without copying.
-/// When `max_bytes` is `Some(cap)`, refuses payloads that expand past `cap` before parsing headers.
-pub fn decompress<'a>(
-    bytes: &'a [u8],
-    max_bytes: Option<u64>,
-    limit_err: &str,
-) -> Result<Cow<'a, [u8]>, String> {
-    if !bytes.starts_with(&[0x1f, 0x8b]) {
-        return Ok(Cow::Borrowed(bytes));
-    }
-    let mut out = Vec::new();
-    match max_bytes {
-        Some(cap) => {
-            Read::take(flate2::read::MultiGzDecoder::new(bytes), cap + 1)
-                .read_to_end(&mut out)
-                .map_err(|e| format!("Cannot decompress NIfTI: {e}"))?;
-            if out.len() as u64 > cap {
-                return Err(limit_err.into());
-            }
-        }
-        None => {
-            flate2::read::MultiGzDecoder::new(bytes)
-                .read_to_end(&mut out)
-                .map_err(|e| format!("Cannot decompress NIfTI: {e}"))?;
-        }
-    }
-    Ok(Cow::Owned(out))
-}
-
-/// Gzip-compresses a byte buffer with default compression.
-pub fn gzip(image: &[u8]) -> Result<Vec<u8>, String> {
-    let mut enc = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
-    enc.write_all(image)
-        .and_then(|_| enc.finish())
-        .map_err(|e| e.to_string())
-}
 
 #[cfg(test)]
 mod tests {

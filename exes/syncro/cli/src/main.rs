@@ -330,6 +330,7 @@ fn start(a: Args) -> Result<(), String> {
         env: vec![],
         gpu_slots: 0,
         gpu_lock_dir: std::env::temp_dir(),
+        gpu_lock_prefix: "syncro-gpu".into(),
     };
     let mut o = Options {
         input: absolute(&a.input),
@@ -540,14 +541,9 @@ fn write_scanner_report(
         "artifacts": artifacts,
     });
     let dest = Path::new(report_dest);
-    if let Some(parent) = dest.parent()
-        && !parent.as_os_str().is_empty()
-    {
-        std::fs::create_dir_all(parent)
-            .map_err(|e| format!("{report_dest}: could not create parent directory: {e}"))?;
-    }
     let body = serde_json::to_string_pretty(&report).unwrap() + "\n";
-    std::fs::write(dest, body).map_err(|e| format!("{report_dest}: {e}"))
+    neurodesk_native_publish::publish(&[(dest, body.into_bytes())], true)
+        .map_err(|e| format!("{report_dest}: {e}"))
 }
 
 fn main() -> ExitCode {
