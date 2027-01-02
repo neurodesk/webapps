@@ -26,9 +26,15 @@ import { createReadStream } from 'node:fs';
 import { mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { homedir } from 'node:os';
-import { dirname, extname, join, normalize, resolve, sep } from 'node:path';
+import { dirname, join, normalize, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
+import {
+  mimeType,
+  safeRequestPathname,
+  sendPlainText,
+  staticResponseHeaders,
+} from '../packages/local-http/src/node-http.js';
 import { COMPUTE_SHELL_COMPONENTS, SHELL_COMPONENTS } from './lib/standalone.mjs';
 
 const args = process.argv.slice(2);
@@ -49,28 +55,6 @@ if (!Number.isInteger(port) || port <= 0) {
   console.error(`Invalid --port ${flagValue('--port', '8080')}`);
   process.exit(1);
 }
-
-const CONTENT_TYPES = new Map([
-  ['.html', 'text/html; charset=utf-8'],
-  ['.js', 'text/javascript; charset=utf-8'],
-  ['.mjs', 'text/javascript; charset=utf-8'],
-  ['.cjs', 'text/javascript; charset=utf-8'],
-  ['.css', 'text/css; charset=utf-8'],
-  ['.json', 'application/json; charset=utf-8'],
-  ['.map', 'application/json; charset=utf-8'],
-  ['.wasm', 'application/wasm'],
-  ['.svg', 'image/svg+xml'],
-  ['.png', 'image/png'],
-  ['.jpg', 'image/jpeg'],
-  ['.jpeg', 'image/jpeg'],
-  ['.gif', 'image/gif'],
-  ['.webp', 'image/webp'],
-  ['.ico', 'image/x-icon'],
-  ['.txt', 'text/plain; charset=utf-8'],
-  ['.md', 'text/markdown; charset=utf-8'],
-  ['.woff', 'font/woff'],
-  ['.woff2', 'font/woff2'],
-]);
 
 const pidFile = join(root, `.dev-server-${port}.pid`);
 
@@ -127,19 +111,19 @@ async function writeBuildInfo() {
 }
 
 function applySharedHeaders(res) {
-  res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
-  res.setHeader('Cross-Origin-Embedder-Policy', 'credentialless');
-  if (cachePolicy !== 'none') {
-    res.setHeader('Cache-Control', cachePolicy);
-    res.setHeader('Pragma', 'no-cache');
-    res.setHeader('Expires', '0');
+  const headers = staticResponseHeaders({
+    isolation: true,
+    security: false,
+    cacheControl: cachePolicy,
+    legacyNoCache: cachePolicy !== 'none',
+  });
+  for (const [name, value] of Object.entries(headers)) {
+    res.setHeader(name, value);
   }
 }
 
 function sendError(res, status, message) {
-  const body = `${message}\n`;
-  res.writeHead(status, { 'Content-Type': 'text/plain; charset=utf-8', 'Content-Length': Buffer.byteLength(body) });
-  res.end(body);
+  sendPlainText(res, status, `${message}\n`);
 }
 
 // Staged-download route: POST bodies are kept in memory (and optionally saved
@@ -266,7 +250,7 @@ async function serveStatic(req, res, pathname) {
     }
   }
   res.writeHead(200, {
-    'Content-Type': CONTENT_TYPES.get(extname(path).toLowerCase()) ?? 'application/octet-stream',
+    'Content-Type': mimeType(path),
     'Content-Length': metadata.size,
   });
   if (req.method === 'HEAD') return res.end();
@@ -319,28 +303,24 @@ async function themedIndex() {
 
 async function serveShell(req, res, pathname) {
   if (pathname === '/' || pathname === '/index.html') {
-    sendText(req, res, await themedIndex(), CONTENT_TYPES.get('.html'));
+    sendText(req, res, await themedIndex(), mimeType('index.html'));
     return true;
   }
   if (pathname === '/analytics.js') {
-    sendText(req, res, 'export function initAnalytics() {}\n', CONTENT_TYPES.get('.js'));
+    sendText(req, res, 'export function initAnalytics() {}\n', mimeType('analytics.js'));
     return true;
   }
   const file = SHELL_FILES.get(pathname)
     ?? (pathname.startsWith('/shell-adapters/') && !pathname.startsWith('/shell-adapters/components/') && !pathname.includes('..') ? join('site', pathname) : undefined);
   if (!file) return false;
-  sendText(req, res, await readFile(join(repoRoot, file), 'utf8'), CONTENT_TYPES.get(extname(file)));
+  sendText(req, res, await readFile(join(repoRoot, file), 'utf8'), mimeType(file));
   return true;
 }
 
 async function handleRequest(req, res) {
   applySharedHeaders(res);
-  let pathname;
-  try {
-    pathname = decodeURIComponent(new URL(req.url, `http://localhost:${port}`).pathname);
-  } catch {
-    return sendError(res, 400, 'Bad request');
-  }
+  const pathname = safeRequestPathname(req.url, `http://localhost:${port}`);
+  if (pathname === null) return sendError(res, 400, 'Bad request');
   if (stagingRoute && pathname.startsWith(stagingRoute)) {
     if (req.method === 'POST') return handleStagingPost(req, res, pathname);
     if (req.method === 'GET') return handleStagingGet(res, pathname);

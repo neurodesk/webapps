@@ -5958,9 +5958,12 @@ importers:
 
   packages/agent-server:
     dependencies:
-      '@modelcontextprotocol/sdk':
-        specifier: 1.32.1
-        version: 1.32.1(zod@4.6.6)
+      '@modelcontextprotocol/server':
+        specifier: 2.3.1
+        version: 2.3.1
+      '@neurodesk/local-http':
+        specifier: workspace:*
+        version: link:../local-http
       '@niivue/nv-mcp':
         specifier: 1.0.0-rc.301
         version: 1.0.0-rc.301(@niivue/niivue@1.0.0-rc.300(@webgpu/types@0.1.71))(@niivue/uikit@1.0.0-rc.258(@webgpu/types@0.1.71))
@@ -6444,6 +6447,9 @@ importers:
       '@modelcontextprotocol/server':
         specifier: 2.3.1
         version: 2.3.1
+      '@neurodesk/local-http':
+        specifier: workspace:*
+        version: link:../local-http
       '@neurodesk/webapp-components':
         specifier: workspace:*
         version: link:../components
@@ -6798,6 +6804,8 @@ importers:
       fflate:
         specifier: 0.8.3
         version: 0.8.3
+
+  packages/local-http: {}
 
   packages/lst-ai:
     dependencies:

@@ -337,9 +337,14 @@ test('browser runner errors keep masks retryable and report the failure', async 
 
 test('the SCT image pin is identical everywhere it is declared', async () => {
     const read = path => readFile(new URL(`../../../${path}`, import.meta.url), 'utf8');
+    const sharedSpec = JSON.parse(await read('apps/spinalcordtoolbox/web/js/app/analysis-spec.json'));
+    assert.equal(sharedSpec.image, SCT_IMAGE);
+    assert.equal(sharedSpec.version, SCT_VERSION);
     assert.equal(JSON.parse(await read('registry/neurocontainers.json')).containers.spinalcordtoolbox.image, SCT_IMAGE);
-    assert.ok((await read('exes/compute-server/src/tools/sct.rs')).includes(`pub const IMAGE: &str = "${SCT_IMAGE}";`));
-    assert.ok((await read('exes/compute-server/src/tools/sct.rs')).includes(`pub const VERSION: &str = "${SCT_VERSION}";`));
+    const rust = await read('exes/compute-server/src/tools/sct.rs');
+    assert.ok(rust.includes('include!(concat!(env!("OUT_DIR"), "/sct_spec.rs"));'));
+    assert.ok(rust.includes('analysis-spec.json'));
+    assert.equal(rust.includes('vnmd/spinalcordtoolbox_'), false, 'sct.rs must read its image from analysis-spec.json instead of duplicating it');
     for (const path of ['docs/architecture/remote-compute-protocol.md', 'exes/compute-server/README.md', 'apps/spinalcordtoolbox/README.md']) {
         assert.ok((await read(path)).includes(SCT_IMAGE), path);
     }

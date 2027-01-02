@@ -13,244 +13,10 @@ use super::{
     ReceivedPart, SpecError, Tool, ToolPaths, ValidatedJob,
 };
 
-/// The published Neurodesk container (tag `20261228`), pinned by digest. Keep it in sync with
-/// `registry/neurocontainers.json`, `docs/architecture/remote-compute-protocol.md` and
-/// `apps/histo2mri/src/remote-spec.js`.
-pub const IMAGE: &str =
-    "vnmd/histo2mri_0.2.0@sha256:834dbe6617a60b7789bd520f57f02863a54e09f4c1cb67e2c7e22c1294aaecfd";
-/// Python interpreter inside [`IMAGE`] used to verify `torch.cuda.is_available()`.
-pub const PYTHON: &str = "/opt/histo2mri/venv/bin/python";
-/// histo2mri release inside [`IMAGE`].
-pub const VERSION: &str = "0.2.0";
-/// Accepted commands.
-pub const COMMANDS: &[&str] = &["register", "preprocess-mri"];
-/// Accepted cutting planes (`histo2mri.io.ORIENTATION_PERMUTE`).
-pub const ORIENTATIONS: &[&str] = &["axial", "coronal", "sagittal"];
-/// Accepted flips; `none` maps to histo2mri's empty `--flip`.
-pub const FLIPS: &[&str] = &["none", "x", "y", "xy"];
-/// Accepted profiles (`histo2mri.pipeline.PROFILES`).
-pub const PROFILES: &[&str] = &["default", "he-cblock"];
-/// Largest accepted pixel size in µm.
-pub const MAX_PIXEL_SIZE_UM: f64 = 10000.0;
-/// Accepted RANSAC sample sizes.
-pub const RANSAC_SAMPLE_SIZE: (i64, i64) = (3, 100);
-/// Output prefix inside the job's `out/`: histo2mri writes `section_*`.
-pub const PREFIX: &str = "section";
-/// The steps histo2mri 0.1.0 prints as `[k/N] name` with `--verbose`
-/// (`histo2mri.pipeline._STEPS`).
-pub const STEPS: &[&str] = &[
-    "Load the section and its MRI",
-    "Histology to MRI spacing",
-    "Prepare the histology",
-    "Prepare the MRI slab",
-    "Find ROI: histology scale",
-    "Find ROI: patch size, strides and z centre",
-    "Fine patch matching",
-    "Outlier filtering",
-    "ROI plane",
-    "Common canvas",
-    "Global in-plane transform G",
-    "Robust TPS",
-    "Residual TPS on top of G",
-    "Histology on the initial surface",
-    "Fold check of the initial sheet",
-    "Curved-sheet refinement",
-    "QC figures in MRI space",
-    "Back to HR histology space",
-    "Save the transform",
-];
+/// Embedded shared spec (`apps/histo2mri/src/remote-spec.json`).
+pub const SPEC_JSON: &str = include_str!("../../../../../apps/histo2mri/src/remote-spec.json");
 
-const OPTION_KEYS: &[&str] = &[
-    "orientation",
-    "pixelSizeUm",
-    "rotation",
-    "flip",
-    "cleanslide",
-    "backgroundThreshold",
-    "preprocessMri",
-    "profile",
-    "ransacSampleSize",
-];
-
-const TRANSFORM: OutputSpec = OutputSpec {
-    name: "transform_grid.npz",
-    content_type: "application/octet-stream",
-    required: true,
-};
-const fn png(name: &'static str) -> OutputSpec {
-    OutputSpec {
-        name,
-        content_type: "image/png",
-        required: false,
-    }
-}
-
-const QC_00: OutputSpec = png("qc_00_cleanslide_stages.png");
-const CLEANSLIDE_PNG: OutputSpec = png("cleanslide_outputs.png");
-const QC_01: OutputSpec = png("qc_01_preprocessed_inputs.png");
-const QC_02: OutputSpec = png("qc_02_patch_matches.png");
-const QC_03: OutputSpec = png("qc_03_roi_plane_3d.png");
-const QC_04: OutputSpec = png("qc_04_roi_support.png");
-const QC_05: OutputSpec = png("qc_05_initial_surface.png");
-const QC_06: OutputSpec = png("qc_06_refined_sheet.png");
-const QC_07: OutputSpec = png("qc_07_sheet_in_mri_volume.png");
-const QC_08: OutputSpec = png("qc_08_mri_on_histology.png");
-const QC_09: OutputSpec = png("qc_09_mri_on_histology_rgb.png");
-const HISTO_IN_MRI_SPACE: OutputSpec = png("histo_in_mri_space.png");
-const MRI_ON_HISTO: OutputSpec = png("mri_on_histo.png");
-const LOG: OutputSpec = OutputSpec {
-    name: "log.txt",
-    content_type: "text/plain",
-    required: true,
-};
-const PREPROC_T1W: OutputSpec = OutputSpec {
-    name: "preproc_T1w.nii.gz",
-    content_type: "application/gzip",
-    required: true,
-};
-const BRAIN_MASK: OutputSpec = OutputSpec {
-    name: "brain_mask.nii.gz",
-    content_type: "application/gzip",
-    required: true,
-};
-const PREPROC_JSON: OutputSpec = OutputSpec {
-    name: "preproc_T1w.json",
-    content_type: "application/json",
-    required: true,
-};
-const QC_00_MRI: OutputSpec = png("qc_00_mri_preproc.png");
-const CLEAN_BF: OutputSpec = OutputSpec {
-    name: "clean_BF.tif",
-    content_type: "image/tiff",
-    required: false,
-};
-const TISSUE_MASK: OutputSpec = OutputSpec {
-    name: "tissue_mask.tif",
-    content_type: "image/tiff",
-    required: false,
-};
-const CLEAN_JSON: OutputSpec = OutputSpec {
-    name: "clean_BF.json",
-    content_type: "application/json",
-    required: false,
-};
-/// Outputs without cleanslide.
-pub const OUTPUTS: &[OutputSpec] = &[
-    TRANSFORM,
-    QC_01,
-    QC_02,
-    QC_03,
-    QC_04,
-    QC_05,
-    QC_06,
-    QC_07,
-    QC_08,
-    QC_09,
-    HISTO_IN_MRI_SPACE,
-    MRI_ON_HISTO,
-    LOG,
-];
-/// Outputs with cleanslide.
-pub const CLEANSLIDE_OUTPUTS: &[OutputSpec] = &[
-    TRANSFORM,
-    QC_00,
-    CLEANSLIDE_PNG,
-    QC_01,
-    QC_02,
-    QC_03,
-    QC_04,
-    QC_05,
-    QC_06,
-    QC_07,
-    QC_08,
-    QC_09,
-    HISTO_IN_MRI_SPACE,
-    MRI_ON_HISTO,
-    CLEAN_BF,
-    TISSUE_MASK,
-    CLEAN_JSON,
-    LOG,
-];
-/// Outputs of `register` with `preprocessMri`.
-pub const PREPROCESS_OUTPUTS: &[OutputSpec] = &[
-    TRANSFORM,
-    QC_00_MRI,
-    QC_01,
-    QC_02,
-    QC_03,
-    QC_04,
-    QC_05,
-    QC_06,
-    QC_07,
-    QC_08,
-    QC_09,
-    HISTO_IN_MRI_SPACE,
-    MRI_ON_HISTO,
-    PREPROC_T1W,
-    BRAIN_MASK,
-    PREPROC_JSON,
-    LOG,
-];
-/// Outputs of `register` with both cleanslide and `preprocessMri`.
-pub const CLEANSLIDE_PREPROCESS_OUTPUTS: &[OutputSpec] = &[
-    TRANSFORM,
-    QC_00,
-    CLEANSLIDE_PNG,
-    QC_00_MRI,
-    QC_01,
-    QC_02,
-    QC_03,
-    QC_04,
-    QC_05,
-    QC_06,
-    QC_07,
-    QC_08,
-    QC_09,
-    HISTO_IN_MRI_SPACE,
-    MRI_ON_HISTO,
-    CLEAN_BF,
-    TISSUE_MASK,
-    CLEAN_JSON,
-    PREPROC_T1W,
-    BRAIN_MASK,
-    PREPROC_JSON,
-    LOG,
-];
-/// Outputs of `preprocess-mri`.
-pub const PREPROCESS_MRI_OUTPUTS: &[OutputSpec] =
-    &[PREPROC_T1W, BRAIN_MASK, PREPROC_JSON, QC_00_MRI, LOG];
-/// Stage names take priority over their 0.1.0 aliases when both exist.
-pub const RENAMED: &[(&str, &str)] = &[
-    ("section_transform_grid.npz", TRANSFORM.name),
-    ("section_qc_00_cleanslide_stages.png", QC_00.name),
-    ("section_cleanslide_qc.png", QC_00.name),
-    ("section_cleanslide_outputs.png", CLEANSLIDE_PNG.name),
-    ("section_qc_01_preprocessed_inputs.png", QC_01.name),
-    ("section_qc_02_patch_matches.png", QC_02.name),
-    ("section_roi_pairs.png", QC_02.name),
-    ("section_qc_03_roi_plane_3d.png", QC_03.name),
-    ("section_roi_3d.png", QC_03.name),
-    ("section_qc_04_roi_support.png", QC_04.name),
-    ("section_roi_support.png", QC_04.name),
-    ("section_qc_05_initial_surface.png", QC_05.name),
-    ("section_qc_06_refined_sheet.png", QC_06.name),
-    ("section_histo_in_mri_space_all.png", QC_06.name),
-    ("section_qc_07_sheet_in_mri_volume.png", QC_07.name),
-    ("section_histo_in_mri_volume.png", QC_07.name),
-    ("section_qc_08_mri_on_histology.png", QC_08.name),
-    ("section_mri_on_histo_all.png", QC_08.name),
-    ("section_qc_09_mri_on_histology_rgb.png", QC_09.name),
-    ("section_mri_on_histo_rgb.png", QC_09.name),
-    ("section_histo_in_mri_space.png", HISTO_IN_MRI_SPACE.name),
-    ("section_mri_on_histo.png", MRI_ON_HISTO.name),
-    ("section_desc-clean_BF.tif", "clean_BF.tif"),
-    ("section_desc-tissue_mask.tif", "tissue_mask.tif"),
-    ("section_desc-clean_BF.json", "clean_BF.json"),
-    ("section_T1w.nii.gz", PREPROC_T1W.name),
-    ("section_desc-brain_mask.nii.gz", BRAIN_MASK.name),
-    ("section_T1w.json", PREPROC_JSON.name),
-    ("section_qc_00_mri_preproc.png", QC_00_MRI.name),
-];
+include!(concat!(env!("OUT_DIR"), "/histo2mri_spec.rs"));
 
 /// The stored input files of a validated job.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -307,7 +73,7 @@ impl Tool for Histo2mri {
     }
 
     fn label(&self) -> &'static str {
-        "Histology to MRI"
+        LABEL
     }
     fn version(&self) -> &'static str {
         VERSION
@@ -321,7 +87,7 @@ impl Tool for Histo2mri {
     /// RTX 50 series need 570.26 or newer):
     /// https://docs.nvidia.com/deploy/cuda-compatibility/
     fn min_cuda(&self) -> Option<&'static str> {
-        Some("12.0")
+        Some(MIN_CUDA)
     }
     fn uses_gpu(&self) -> bool {
         false
@@ -749,19 +515,6 @@ fn rank(level: LogLevel) -> u8 {
         LogLevel::Error => 2,
     }
 }
-
-/// Progress of a register job once cleanslide has cleaned the slide.
-pub const CLEANED_PROGRESS: f64 = 0.10;
-/// Progress of a register job once the MRI is prepared, without cleanslide.
-pub const PREPARED_PROGRESS: f64 = 0.25;
-/// Progress of a register job once the MRI is prepared, after cleanslide.
-pub const CLEANED_PREPARED_PROGRESS: f64 = 0.30;
-/// `preprocess-mri` stages (`    PREFIX: stage` under `--verbose`) and their progress.
-pub const PREPROCESS_STAGES: &[(&str, f64)] = &[
-    ("N4 bias-field correction", 0.15),
-    ("SynthSeg 2.0", 0.45),
-    ("crop and resample", 0.85),
-];
 
 /// The level and progress of one line; see "Progress mapping for
 /// `histo2mri`" in the protocol document.

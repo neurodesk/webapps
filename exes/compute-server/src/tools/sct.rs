@@ -4,9 +4,11 @@ use super::{
 };
 use serde_json::{Map, Value};
 
-pub const IMAGE: &str = "vnmd/spinalcordtoolbox_7.3.3@sha256:974f6019415df81465ac03102d27b8a23945155b96a45e7b5f525a3d0d55ab83";
-pub const VERSION: &str = "7.3";
-pub const COMMANDS: &[&str] = &["process_segmentation", "analyze_lesion"];
+/// Embedded shared spec (`apps/spinalcordtoolbox/web/js/app/analysis-spec.json`).
+pub const SPEC_JSON: &str =
+    include_str!("../../../../apps/spinalcordtoolbox/web/js/app/analysis-spec.json");
+
+include!(concat!(env!("OUT_DIR"), "/sct_spec.rs"));
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "command", rename_all = "snake_case")]
@@ -20,57 +22,6 @@ pub enum AnalysisInputs {
     },
 }
 
-const LOG: OutputSpec = OutputSpec {
-    name: "log.txt",
-    content_type: "text/plain",
-    required: true,
-};
-const MORPHOMETRY: &[OutputSpec] = &[
-    OutputSpec {
-        name: "morphometry.csv",
-        content_type: "text/csv",
-        required: true,
-    },
-    LOG,
-];
-const LESION_GZIP: &[OutputSpec] = &[
-    OutputSpec {
-        name: "lesion_analysis.xlsx",
-        content_type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        required: true,
-    },
-    OutputSpec {
-        name: "lesion_analysis.pkl",
-        content_type: "application/octet-stream",
-        required: true,
-    },
-    OutputSpec {
-        name: "lesion_label.nii.gz",
-        content_type: "application/gzip",
-        required: true,
-    },
-    LOG,
-];
-
-const LESION_NIFTI: &[OutputSpec] = &[
-    OutputSpec {
-        name: "lesion_analysis.xlsx",
-        content_type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        required: true,
-    },
-    OutputSpec {
-        name: "lesion_analysis.pkl",
-        content_type: "application/octet-stream",
-        required: true,
-    },
-    OutputSpec {
-        name: "lesion_label.nii",
-        content_type: "application/octet-stream",
-        required: true,
-    },
-    LOG,
-];
-
 #[derive(Debug, Default, Clone, Copy)]
 pub struct Sct;
 
@@ -80,7 +31,7 @@ impl Tool for Sct {
     }
 
     fn label(&self) -> &'static str {
-        "Spinal Cord Toolbox"
+        LABEL
     }
     fn version(&self) -> &'static str {
         VERSION
@@ -214,18 +165,14 @@ impl super::FileTool for Sct {
                 args
             }
         };
-        for (key, flag) in [
-            ("perSlice", "-perslice"),
-            ("angleCorrection", "-angle-corr"),
-            ("slices", "-z"),
-        ] {
-            if let Some(value) = job.options.get(key) {
+        for (key, flag) in OPTION_FLAGS {
+            if let Some(value) = job.options.get(*key) {
                 let text = if let Some(flag) = value.as_bool() {
                     if flag { "1" } else { "0" }.to_string()
                 } else {
                     value.as_str().unwrap().to_string()
                 };
-                argv.extend([flag.into(), text]);
+                argv.extend([(*flag).into(), text]);
             }
         }
         argv

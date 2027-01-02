@@ -15,13 +15,18 @@ Let running local jobs finish and save their results, then stop the old server; 
 ## Tool requirements and setup
 
 - **NeSVoR (`nesvor`):** Usually runs with Docker, an NVIDIA GPU, a compatible driver, and the NVIDIA Container Toolkit (Apptainer and a native installation are also supported). Without a GPU, start the server with `--cpu` to run on the processor instead (slowly: an estimated day or longer per job with the default settings). Pass `--cpu` to `doctor` as well when checking a CPU-only setup.
-- **Histology to MRI (`histo2mri`):** Requires Docker. Uses an NVIDIA GPU of the Turing generation (2018) or newer with Linux driver 525.60.13 or newer (tested with 535; Blackwell cards such as the RTX 50 series need 570.26 or newer, and individual models may need a newer driver) and the NVIDIA Container Toolkit; otherwise runs on the CPU, much more slowly. Start with `--allow-origin https://microscopyapps.sciget.org` when connecting from Microscopy Webapps.
+- **Histology to MRI (`histo2mri`):** Requires Docker. Uses an NVIDIA GPU of the Turing generation (2018) or newer with Linux driver 525.60.13 or newer (tested with 535; Blackwell cards such as the RTX 50 series need 570.26 or newer, and individual models may need a newer driver) and the NVIDIA Container Toolkit; otherwise runs on the CPU, much more slowly. Microscopy Webapps (`https://microscopyapps.sciget.org`) is now allowed out of the box without `--allow-origin`.
 - **Spinal Cord Toolbox (`sct`):** Requires Docker. Runs on the CPU; no GPU is needed.
 - **Cryo-EM (`relion`):** On a Slurm cluster with Apptainer, a GPU partition, and a data folder that all compute nodes can read and write, run `./neurodesk-compute cryo-em` on a named submit host (pass `--data-dir` to choose that folder). It writes `slurm.json` from `sinfo`, downloads the pinned RELION image and tutorial, checks the compute nodes, and prints the SSH tunnel command and pairing code. The webapp's Standalone dialog lists the steps.
 
 **Pull the container images first.** With Docker, pull the image of each tool you want (commands in `INSTALL.md`), then run `./neurodesk-compute doctor` (add `--cpu` if you will run without a GPU). The built-in `pull` command fetches NeSVoR only; if an image is missing, `doctor` reports that tool as not ready with its `docker pull` command.
 
 ## Changes
+
+### 0.9.20270102
+
+- **Built-in origins for every Neurodesk and SciGet catalogue:** The server's default CORS allowlist is now generated from the repository catalogue registry, admitting `https://webapps.neurodesk.org`, `https://neurodesk.github.io`, and all hosted `*.sciget.org` catalogues (including `https://microscopyapps.sciget.org` for Histology to MRI and Cryo-EM) without requiring `--allow-origin`.
+- **Single-source compute tool specifications:** Pinned container digests, option tables, progress stages, and output declarations for `nesvor`, `sct`, `histo2mri`, and `relion` are now generated at build time from the shared JSON specifications consumed by the web apps.
 
 ### 0.8.20261229
 

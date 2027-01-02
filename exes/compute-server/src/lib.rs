@@ -35,16 +35,7 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// Protocol major version implemented by this server.
 pub const PROTOCOL_VERSION: u32 = 1;
 
-/// Pinned docker image for the nesvor tool.
-pub const NESVOR_DOCKER_IMAGE: &str =
-    "vnmd/nesvor_0.5.0@sha256:4a9b346297bd5c10af4047745b6fa82f2912e06c8fecaab615f2adcb32599f64";
-
-/// File name of the apptainer image for the nesvor tool.
-pub const NESVOR_SIMG_NAME: &str = "nesvor_0.5.0_20260722.simg";
-
-/// Download location of the apptainer image.
-pub const NESVOR_SIMG_URL: &str =
-    "https://neurocontainers.neurodesk.workers.dev/nesvor_0.5.0_20260722.simg";
+include!(concat!(env!("OUT_DIR"), "/nesvor_lib_consts.rs"));
 
 pub mod durable;
 

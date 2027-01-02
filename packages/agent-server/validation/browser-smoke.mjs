@@ -5,9 +5,8 @@
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
-import { extname, join, resolve } from 'node:path';
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { join, resolve } from 'node:path';
+import { mimeType } from '@neurodesk/local-http';
 import { chromium, firefox, webkit } from 'playwright';
 import { hostedOrigin, startAgentServer } from '../src/server.js';
 
@@ -15,7 +14,6 @@ const root = resolve(import.meta.dirname, '../../..');
 const dist = join(root, 'apps/brain-extraction/dist');
 const fixture = join(root, 'exes/synthseg/test/fixtures/small.nii.gz');
 const shots = process.env.NEURODESK_SMOKE_SHOTS;
-const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.wasm': 'application/wasm' };
 assert.ok(existsSync(join(dist, 'index.html')), 'Build Brain Extraction first: pnpm --filter brain-extraction build');
 
 const lines = [];
@@ -23,6 +21,22 @@ const lines = [];
 const server = startAgentServer({ port: 4343, log: line => lines.push(line) });
 await server.listening;
 const results = [];
+
+async function mcpCall(url, method, params = {}, id = 1) {
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      accept: 'application/json, text/event-stream',
+      'mcp-protocol-version': '2025-11-25',
+    },
+    body: JSON.stringify(id === null ? { jsonrpc: '2.0', method, params } : { jsonrpc: '2.0', id, method, params }),
+  });
+  if (id === null) return null;
+  const payload = await response.json();
+  if (payload.error) throw new Error(`MCP error ${payload.error.code}: ${payload.error.message}`);
+  return payload.result;
+}
 
 async function drive(name, type, options) {
   if (!existsSync(type.executablePath())) return results.push(`${name}: skipped, not installed`);
@@ -38,7 +52,7 @@ async function drive(name, type, options) {
       if (!existsSync(path)) return route.fulfill({ status: 404 });
       await route.fulfill({
         body: await readFile(path),
-        contentType: types[extname(path)] ?? 'application/octet-stream',
+        contentType: mimeType(path),
         headers: { 'cross-origin-opener-policy': 'same-origin', 'cross-origin-embedder-policy': 'credentialless' },
       });
     });
@@ -54,25 +68,26 @@ async function drive(name, type, options) {
     } catch {
       return results.push(`${name} ${browser.version()}: did not connect: ${await status.textContent()}`);
     }
-    const agent = new Client({ name: 'browser-smoke', version: '0.0.0' });
-    await agent.connect(new StreamableHTTPClientTransport(new URL(server.url)));
-    try {
-      const call = async (tool, args = {}) => {
-        const reply = await agent.callTool({ name: tool, arguments: args });
-        assert.notEqual(reply.isError, true, `${tool}: ${JSON.stringify(reply.content)}`);
-        return reply;
-      };
-      const tabs = JSON.stringify((await call('list_tabs')).content);
-      assert.match(tabs, /Brain Extraction/i);
-      await call('set_view', { slice: 'axial' });
-      await call('go_to_point', { mm: [0, 0, 0] });
-      const shot = (await call('screenshot')).content.find(item => item.type === 'image');
-      assert.ok(shot, 'screenshot returns an image');
-      if (shots) await writeFile(join(shots, `${name}.png`), Buffer.from(shot.data, 'base64'));
-      results.push(`${name} ${browser.version()}: connected; list_tabs, set_view, go_to_point and screenshot answered`);
-    } finally {
-      await agent.close();
-    }
+    let nextId = 0;
+    await mcpCall(server.url, 'initialize', {
+      protocolVersion: '2025-11-25',
+      capabilities: {},
+      clientInfo: { name: 'browser-smoke', version: '0.0.0' },
+    }, ++nextId);
+    await mcpCall(server.url, 'notifications/initialized', {}, null);
+    const call = async (tool, args = {}) => {
+      const reply = await mcpCall(server.url, 'tools/call', { name: tool, arguments: args }, ++nextId);
+      assert.notEqual(reply.isError, true, `${tool}: ${JSON.stringify(reply.content)}`);
+      return reply;
+    };
+    const tabs = JSON.stringify((await call('list_tabs')).content);
+    assert.match(tabs, /Brain Extraction/i);
+    await call('set_view', { slice: 'axial' });
+    await call('go_to_point', { mm: [0, 0, 0] });
+    const shot = (await call('screenshot')).content.find(item => item.type === 'image');
+    assert.ok(shot, 'screenshot returns an image');
+    if (shots) await writeFile(join(shots, `${name}.png`), Buffer.from(shot.data, 'base64'));
+    results.push(`${name} ${browser.version()}: connected; list_tabs, set_view, go_to_point and screenshot answered`);
     await page.getByRole('button', { name: 'Disconnect agent' }).click();
   } finally {
     await browser.close();

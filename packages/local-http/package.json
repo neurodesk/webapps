@@ -1,0 +1,23 @@
+{
+  "name": "@neurodesk/local-http",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "description": "Shared canonical catalogue origins, loopback/origin validation, MIME types and security headers for local Neurodesk HTTP servers.",
+  "engines": {
+    "node": ">=22"
+  },
+  "exports": {
+    ".": "./src/node-http.js",
+    "./origins": "./src/origins.js",
+    "./catalog-origins.json": "./src/catalog-origins.json"
+  },
+  "files": [
+    "src"
+  ],
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "lint": "node --check src/origins.js && node --check src/node-http.js"
+  }
+}
