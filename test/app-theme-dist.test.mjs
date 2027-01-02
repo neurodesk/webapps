@@ -299,8 +299,6 @@ test('composite mode skips standalone theming churn and produces identical hoste
     description: app.description,
     version: '1.2.3',
     measurementId: 'G-4Z9774J59Y',
-    url: 'https://webapps.neurodesk.org/example-app/',
-    canonical: 'https://webapps.neurodesk.org/example-app/',
     standaloneHref: './standalone.json',
     componentsHref: './shell-adapters/components/',
     catalogInputs: 'nifti dicom',

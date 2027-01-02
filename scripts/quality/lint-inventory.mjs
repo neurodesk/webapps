@@ -1,6 +1,6 @@
+import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { listGitFiles } from '../lib/repo-inventory.mjs';
 import { promiseRules, typedProjectFor } from './typed-projects.mjs';
 
 // Exclude committed compiler output and third-party distributions by exact path.
@@ -32,7 +32,8 @@ export const exclusions = {
 };
 
 export function sourceInventory(cwd) {
-  return [...new Set(listGitFiles(cwd, { includeUntracked: true }))]
+  const files = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], { cwd, encoding: 'utf8' });
+  return [...new Set(files.split('\0'))]
     .filter((file) => /\.(?:[cm]?js|jsx|[cm]?ts|tsx)$/.test(file))
     // Declarations have no executable behavior. Type checking owns them.
     .filter((file) => !/\.d\.[cm]?ts$/.test(file) && !Object.hasOwn(exclusions, file))

@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { createRequire } from "node:module";
 import { syntheticNifti } from "../../../test-utils/nifti-fixture.mjs";
 import { readT1, correctFromT1 } from "../src/t1-node.js";
 
@@ -60,6 +61,12 @@ test("the app and CLI pin the MindGrab build covered by the CPU browser referenc
   const app = await json("../../../apps/lcmodel/package.json");
   const command = await json("../package.json");
   const reference = await json("../../node-drivers/validation/reference.json");
-  assert.equal(command.dependencies["@brainchop/core"], app.dependencies["@brainchop/core"]);
-  assert.equal(command.dependencies["@brainchop/core"], reference.mindgrab.version);
+  const installed = JSON.parse(await readFile(createRequire(import.meta.url).resolve("@brainchop/core/package.json"), "utf8"));
+  const workspace = await readFile(new URL("../../../pnpm-workspace.yaml", import.meta.url), "utf8");
+  const resolveCatalog = spec => spec === "catalog:"
+    ? workspace.match(/['"]@brainchop\/core['"]:\s*['"]?([^\s'"]+)/)?.[1]
+    : spec;
+  assert.equal(resolveCatalog(command.dependencies["@brainchop/core"]), resolveCatalog(app.dependencies["@brainchop/core"]));
+  assert.equal(resolveCatalog(command.dependencies["@brainchop/core"]), reference.mindgrab.version);
+  assert.equal(installed.version, reference.mindgrab.version);
 });

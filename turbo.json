@@ -18,6 +18,7 @@
     "scripts/lib/isolation-fallback-plugin.mjs",
     "scripts/lib/runtime-support.mjs",
     "scripts/lib/runtime-cache.mjs",
+    "scripts/lib/hash.mjs",
     "scripts/lib/app-theme-dist.mjs",
     "scripts/lib/vite-app-config.mjs"
   ],

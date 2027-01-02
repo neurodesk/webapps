@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 import { ESLint } from 'eslint';
+import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { realpathSync } from 'node:fs';
 import { relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { sha256 } from './lib/hash.mjs';
 import { assertCoverage, sourceInventory } from './quality/lint-inventory.mjs';
 import { assertTypedProjectsCompile } from './quality/typed-projects.mjs';
 
@@ -12,7 +12,7 @@ export const root = realpathSync(fileURLToPath(new URL('../', import.meta.url)))
 export function fingerprint(file, message, source) {
   const line = source.split(/\r?\n/)[message.line - 1] ?? '';
   const identity = [file, message.ruleId, message.message, line.trim()];
-  return sha256(JSON.stringify(identity));
+  return createHash('sha256').update(JSON.stringify(identity)).digest('hex');
 }
 
 export async function inspect(eslint, files, baseline) {
