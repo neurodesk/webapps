@@ -7,6 +7,7 @@ import type { ComputeOptions, NomisModelAsset, ParsedSubjectInput } from "./type
 let cachedModel: NomisModelAsset | null = null;
 let cachedIndex: Map<string, string[]> | null = null;
 let parsedSubjects: ParsedSubjectInput[] = [];
+let lastTableFiles: NamedFileBytes[] | null = null;
 
 async function loadModels(): Promise<{ model: NomisModelAsset; index: Map<string, string[]> }> {
   if (cachedModel && cachedIndex) {
@@ -46,9 +47,36 @@ self.addEventListener("message", async (event: MessageEvent<WorkerRequest>) => {
   const msg = event.data;
   try {
     if (msg.type === "parse") {
-      const { index } = await loadModels();
       self.postMessage({ type: "progress", progress: 0.7, message: "Parsing FreeSurfer inputs…" });
-      parsedSubjects = parseNomisInputs(msg.files, index);
+      lastTableFiles = null;
+      if (cachedIndex) {
+        parsedSubjects = parseNomisInputs(msg.files, cachedIndex);
+      } else {
+        // Parse FreeSurfer stats/ZIPs and prefixed tables without fetching the model JSON yet,
+        // so loading an example works completely offline before Compute Z-scores is clicked.
+        let needModelIndex = false;
+        try {
+          const tentative = parseNomisInputs(msg.files, new Map());
+          const hasIgnoredTable = tentative.some((s) =>
+            s.warnings.some((w) => w.startsWith("Ignored table ")),
+          );
+          if (hasIgnoredTable) {
+            needModelIndex = true;
+          } else {
+            parsedSubjects = tentative;
+            if (tentative.some((s) => s.sourceType === "table")) {
+              lastTableFiles = msg.files;
+            }
+          }
+        } catch {
+          needModelIndex = true;
+        }
+        if (needModelIndex) {
+          const { index } = await loadModels();
+          self.postMessage({ type: "progress", progress: 0.7, message: "Parsing FreeSurfer inputs…" });
+          parsedSubjects = parseNomisInputs(msg.files, index);
+        }
+      }
       const summary = parsedSubjects.map((s) => ({
         id: s.id,
         sourceType: s.sourceType,
@@ -73,7 +101,11 @@ self.addEventListener("message", async (event: MessageEvent<WorkerRequest>) => {
       if (parsedSubjects.length === 0) {
         throw new Error("Load FreeSurfer stats or a morphometry table before computing Z-scores.");
       }
-      const { model } = await loadModels();
+      const { model, index } = await loadModels();
+      if (lastTableFiles) {
+        parsedSubjects = parseNomisInputs(lastTableFiles, index);
+        lastTableFiles = null;
+      }
       self.postMessage({
         type: "progress",
         progress: 0.4,
