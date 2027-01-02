@@ -1,5 +1,13 @@
 # study-deidentify
 
+## 0.3.20270101
+
+### Patch Changes
+
+- Publish a versioned web archive for self-hosting through GitHub Releases.
+- @neurodesk/mri2vid@0.6.20270101
+- @neurodesk/study-deidentify@0.3.20270101
+
 ## 0.3.20261230
 
 ### Patch Changes

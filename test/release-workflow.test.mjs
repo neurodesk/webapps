@@ -5,7 +5,7 @@ import { existsSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { cp, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
@@ -236,7 +236,12 @@ test('app-plan --release refuses planner fallbacks (invalid base, zero base, equ
   t.after(() => rm(broken, { recursive: true, force: true }));
   await symlink(join(repoRoot, 'node_modules'), join(broken, 'node_modules'), 'junction');
   for (const rel of ['scripts', 'registry', '.github/workflows/ci.yml', '.github/actions/build-composite/action.yml', 'package.json', 'pnpm-workspace.yaml', 'pnpm-lock.yaml']) {
-    await cp(join(repoRoot, rel), join(broken, rel), { recursive: true });
+    // The fixture already has the workspace install. Copy only the source
+    // tree so pnpm's nested links do not require Windows symlink privileges.
+    await cp(join(repoRoot, rel), join(broken, rel), {
+      recursive: true,
+      filter: (source) => basename(source) !== 'node_modules',
+    });
   }
   const ciWorkflow = YAML.parse(await readFile(join(broken, '.github/workflows/ci.yml'), 'utf8'));
   delete ciWorkflow.jobs['app-tests'];

@@ -564,7 +564,7 @@ apps:
       toolchains: [node]
       shared_runtime: false
       browser_test: true
-      release: false
+      release: true
   - id: easy-mp2rage
     path: easy-mp2rage
     catalog: neuro
@@ -1225,7 +1225,7 @@ apps:
       shared_runtime: false
       browser_test: true
       hardware_gpu: true
-      release: false
+      release: true
   - id: noddi
     path: noddi
     catalog: neuro
@@ -1335,7 +1335,7 @@ apps:
       toolchains: [node]
       shared_runtime: false
       browser_test: true
-      release: false
+      release: true
   - id: dwidenoise
     path: dwidenoise
     catalog: neuro

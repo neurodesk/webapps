@@ -1,5 +1,12 @@
 # fastprep
 
+## 0.3.20270101
+
+### Patch Changes
+
+- Publish a versioned web archive for self-hosting through GitHub Releases.
+- @neurodesk/synthsr@0.7.20270101
+
 ## 0.3.20261230
 
 ### Patch Changes

@@ -1,5 +1,7 @@
 # @neurodesk/brainchomp
 
+## 0.3.20270101
+
 ## 0.3.20261230
 
 ### Patch Changes

@@ -1,5 +1,13 @@
 # syncro
 
+## 1.0.20270101
+
+### Patch Changes
+
+- @neurodesk/brain-extraction@0.7.20270101
+- @neurodesk/synthsr@0.7.20270101
+- @neurodesk/syncro@1.0.20270101
+
 ## 1.0.20261230
 
 ### Patch Changes

@@ -1,5 +1,11 @@
 # dicomview
 
+## 0.5.20270101
+
+### Patch Changes
+
+- @neurodesk/mri2vid@0.6.20270101
+
 ## 0.5.20261230
 
 ### Minor Changes

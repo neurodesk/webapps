@@ -1,5 +1,11 @@
 # nesvor
 
+## 0.4.20270101
+
+### Patch Changes
+
+- @neurodesk/nesvor@0.4.20270101
+
 ## 0.4.20261230
 
 ### Patch Changes

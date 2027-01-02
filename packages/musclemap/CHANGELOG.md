@@ -1,5 +1,7 @@
 # @neurodesk/musclemap
 
+## 1.5.20270101
+
 ## 1.5.20261230
 
 ### Minor Changes

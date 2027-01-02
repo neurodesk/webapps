@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
 """Export the pinned BrainNet 0.2 TopoFit program to browser ONNX stages.
 
-The export preserves the full order-6 program. It replaces only operations for
-which PyTorch 2.6 has no portable ONNX lowering: indexed reductions, Tensor.mT,
-and rank-5 grid sampling. The replacements are tested against the source model
-before any artifact is accepted.
+The export preserves the full order-6 program. It uses portable ONNX operations
+for indexed reductions, Tensor.mT and rank-5 grid sampling. The replacements
+are tested against the source model before any artifact is accepted.
 """
 
 import argparse
@@ -394,25 +393,33 @@ def export(model, inputs, path, input_names, output_names):
 
 
 def validate(model, inputs, path, names, tolerances):
+    # Each graph runs only once. Release large intermediates as the decoder
+    # advances instead of holding them in the CPU arena for a future run.
+    options = ort.SessionOptions()
+    options.enable_cpu_mem_arena = False
+    session = ort.InferenceSession(str(path), options, providers=["CPUExecutionProvider"])
+    feeds = {name: value.detach().cpu().numpy() for name, value in zip(names, inputs)}
+    actual = session.run(None, feeds)
+    del session
     with torch.no_grad():
         expected = model(*inputs)
     if isinstance(expected, torch.Tensor):
         expected = (expected,)
-    session = ort.InferenceSession(str(path), providers=["CPUExecutionProvider"])
-    feeds = {name: value.detach().cpu().numpy() for name, value in zip(names, inputs)}
-    actual = session.run(None, feeds)
     cases = []
     for source, converted in zip(expected, actual):
         source = source.detach().cpu().numpy()
-        error = np.abs(source - converted)
-        cases.append({"maxAbs": float(error.max()), "meanAbs": float(error.mean())})
+        # Reuse the disposable runtime output instead of allocating two more
+        # full-resolution feature maps just to measure the absolute error.
+        np.subtract(source, converted, out=converted)
+        np.abs(converted, out=converted)
+        cases.append({"maxAbs": float(converted.max()), "meanAbs": float(converted.mean())})
     passed = all(
         case["maxAbs"] <= tolerances[0] and case["meanAbs"] <= tolerances[1]
         for case in cases
     )
     if not passed:
         raise ValueError(f"ONNX parity failed for {path.name}: {cases}")
-    del session, expected, actual
+    del expected, actual
     gc.collect()
     return cases
 
@@ -483,6 +490,8 @@ def surface_fixture(contrast, target_order):
     return graph, features, vertices, uncertainty, registration
 
 
+# Tracing the full mesh otherwise retains intermediate tensors for backward passes.
+@torch.no_grad()
 def export_one(asset, output, skip_validation):
     """Export one graph so the parent process can reclaim all trace memory."""
     torch.manual_seed(0)

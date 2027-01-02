@@ -1,5 +1,12 @@
 # lst-ai
 
+## 0.3.20270101
+
+### Patch Changes
+
+- @neurodesk/synthsr@0.7.20270101
+- @neurodesk/lst-ai@0.3.20270101
+
 ## 0.3.20261230
 
 ### Patch Changes
