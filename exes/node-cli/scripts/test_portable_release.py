@@ -173,6 +173,30 @@ class PortableReleaseTests(unittest.TestCase):
             portable_release._flatten_node_modules(app, "@neurodesk/tool")
             self.assertEqual(list((app / "node_modules").iterdir()), [])
 
+    def test_load_target_resolves_pnpm_catalog_onnx_runtime_specs(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            repo = pathlib.Path(temporary)
+            (repo / "apps/tool").mkdir(parents=True)
+            (repo / "packages/tool/bin").mkdir(parents=True)
+            (repo / "pnpm-workspace.yaml").write_text(
+                "packages:\n  - 'packages/*'\ncatalog:\n  onnxruntime-node: 1.29.0\ncatalogs:\n  alt:\n    onnxruntime-node: '1.30.1'\n",
+                encoding="utf8",
+            )
+            release = {"displayName": "Tool", "app": "tool", "run": "", "readme": {"run": "Run", "notes": []}, "validation": "check.mjs", "targets": {"linux-x64": {"archive": "tar.gz", "executable": "tool"}}}
+            (repo / "packages/tool/release.json").write_text(json.dumps(release), encoding="utf8")
+            app_pkg = {"name": "tool", "version": "0.1.20261005"}
+            (repo / "apps/tool/package.json").write_text(json.dumps(app_pkg), encoding="utf8")
+
+            for spec, expected in [("catalog:", "1.29.0"), ("catalog:alt", "1.30.1")]:
+                pkg = {"name": "@neurodesk/tool", "version": "0.1.20261005", "bin": {"tool": "bin/tool.js"}, "dependencies": {"onnxruntime-node": spec}}
+                (repo / "packages/tool/package.json").write_text(json.dumps(pkg), encoding="utf8")
+                self.assertEqual(portable_release.load_target(repo, "packages/tool", "linux-x64").onnx_runtime, expected)
+
+            pkg = {"name": "@neurodesk/tool", "version": "0.1.20261005", "bin": {"tool": "bin/tool.js"}, "dependencies": {"onnxruntime-node": "catalog:missing"}}
+            (repo / "packages/tool/package.json").write_text(json.dumps(pkg), encoding="utf8")
+            with self.assertRaisesRegex(ValueError, "unresolved pnpm catalog spec"):
+                portable_release.load_target(repo, "packages/tool", "linux-x64")
+
     def test_qsmbly_ships_native_executables_and_downloads_models_on_first_use(self):
         linux = portable_release.load_target(ROOT, "packages/qsmbly", "linux-x64")
         self.assertFalse(linux.bundle_models)

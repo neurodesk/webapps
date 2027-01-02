@@ -405,7 +405,7 @@
       "version": "0.38.0",
       "target": "ngff-codecs/0.38.0",
       "deduplicate": true,
-      "consumers": ["dicompare", "elastix", "lightsheet-atlas", "omezarr-convert", "simcortex", "stitching", "surfannotate", "zarro"],
+      "consumers": ["dicompare", "elastix", "lightsheet-atlas", "niimath", "omezarr-convert", "simcortex", "stitching", "surfannotate", "zarro"],
       "match_by": "sha256",
       "reason": "Identical Blosc and Zstd codec chunks shared by apps using numcodecs; embedded WASM stays with its loader.",
       "files": [
