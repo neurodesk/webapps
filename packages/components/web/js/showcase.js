@@ -1,4 +1,4 @@
-import { generateQsmxtCommand, mountImagingWorkspace } from '../../src/index.js';
+import { mountImagingWorkspace } from '../../src/index.js';
 
 const root = document.getElementById('app');
 const controls = document.createElement('aside');
@@ -15,7 +15,7 @@ const sections = [
   ['Pipeline Outputs', 'PipelineExecutor emits reusable stage results.'],
   ['Viewer Controls', 'ViewerController owns NiiVue volume lifetimes and display controls.'],
   ['Worker Toolkit', 'Module workers share routing, transfer, model-fetch, and cache plumbing.'],
-  ['QSM Pipeline', generateQsmxtCommand({ dipoleInversion: 'tv', tv: { lambda: 0.01 } })],
+  ['QSM Pipeline', 'Bucketed multi-echo file triage, viewer controls, and worker sessions.'],
   ['Validation Report', 'Validation renderers surface acquisition checks before inference.']
 ];
 for (const [title, text] of sections) {

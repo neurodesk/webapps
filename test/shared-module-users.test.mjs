@@ -320,19 +320,17 @@ test('each listed read still describes its script', async () => {
     .map((entry) => entry.source.replace(/^src\//, ''));
   const runtimeAssetsListed = RUNTIME_SUPPORT_LISTED_READS.find(({ file }) => file === 'scripts/lib/runtime-assets.mjs');
   assert.deepEqual([...runtimeAssetsListed.modules].sort(), [...runtimeAssetsExpected].sort());
-  // vendor-runtime-support.mjs copies src/nifti-js, resolves package.json, and builds src/freebrowse-viewer.
+  // vendor-runtime-support.mjs resolves package.json and builds src/freebrowse-viewer.
   const vendorListed = RUNTIME_SUPPORT_LISTED_READS.find(({ file }) => file === 'scripts/vendor-runtime-support.mjs');
   const vendorText = await readFile(join(repoRoot, vendorListed.file), 'utf8');
   const vendorUses = vendorText.split('\n').filter((line) => /\bruntimeSupport\b/.test(line) && !/^\s*\/\//.test(line)).map((line) => line.trim());
   assert.deepEqual(vendorUses, [
     "const runtimeSupport = join(repoRoot, 'packages', 'runtime-support');",
-    "await cp(join(runtimeSupport, 'src', 'nifti-js'), niftiJs, { recursive: true });",
     "const dcm2niixDist = join(dirname(createRequire(join(runtimeSupport, 'package.json')).resolve('@niivue/dcm2niix/package.json')), 'dist');",
   ]);
   const freebrowseBuilder = await readFile(join(repoRoot, RUNTIME_SUPPORT_PACKAGE, 'scripts/build-freebrowse-viewer.mjs'), 'utf8');
   assert.ok(freebrowseBuilder.includes("const sourceDir = join(packageRoot, 'src', 'freebrowse-viewer');"));
   const vendorExpected = [
-    ...(await readdir(join(repoRoot, RUNTIME_SUPPORT_PACKAGE, 'src/nifti-js'))).map((name) => `nifti-js/${name}`),
     ...(await readdir(join(repoRoot, RUNTIME_SUPPORT_PACKAGE, 'src/freebrowse-viewer'))).map((name) => `freebrowse-viewer/${name}`),
   ];
   assert.deepEqual([...vendorListed.modules].sort(), vendorExpected.sort());

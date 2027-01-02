@@ -15,7 +15,13 @@
 
 import * as ort from '../wasm/ort.webgpu.bundle.min.mjs';
 import { cacheStorageCache, createWorkerEmitter, fetchModel as fetchModelAsset, installWorkerRouter, prepareRasWorkerInput, resolveWasmThreads } from '../vendor/webapp-components/src/worker/index.js';
-import { createNiftiFromData, extractAffine, extractNiftiHeader, parseNiftiVolume } from '../vendor/webapp-components/src/file-io/NiftiUtils.js';
+import {
+  createNiftiFromData,
+  decodeNiftiBuffer,
+  extractAffine,
+  isValidNifti1,
+  parseNiftiVolume,
+} from '../vendor/webapp-components/src/file-io/NiftiUtils.js';
 import {
   inverseOrient,
   resampleLabelsNearest,
@@ -46,25 +52,6 @@ import {
 } from './modules/inference-numerics.js';
 import { adcFromB0, segmentSeals } from './modules/seals.js';
 import { trimBrainMaskByRange } from './modules/ct.js';
-
-// nifti-reader-js is a UMD bundle that installs `self.nifti` as a side-
-// effect. We do NOT await its import at module top level: Chromium drops
-// any message posted while a module worker is suspended on top-level
-// await, instead of queueing it (the spec-mandated behaviour). Loading
-// nifti-js lazily and setting up onmessage immediately keeps the queue
-// working.
-let niftiReady;
-let nifti = null;
-function loadNifti() {
-  niftiReady ||= import('../nifti-js/index.js').then(() => {
-    if (!globalThis.nifti) {
-      throw new Error('nifti-reader-js failed to install globalThis.nifti at worker boot');
-    }
-    nifti = globalThis.nifti;
-    return nifti;
-  });
-  return niftiReady;
-}
 
 const MODEL_CACHE_NAME = 'lnm-models-v1';
 const MAX_PROCESSING_VOXELS = 100 * 1024 * 1024;
@@ -146,12 +133,8 @@ function emitSegmentationStateArtifact() {
 
 // ==================== NIfTI Parsing ====================
 
-function parseNiftiInput(arrayBuffer) {
-  return parseNiftiVolume(arrayBuffer, { decompress: buffer => nifti.decompress(buffer) });
-}
-
-function copyNiftiHeaderBytes(buffer) {
-  return extractNiftiHeader(buffer);
+async function parseNiftiInput(arrayBuffer) {
+  return parseNiftiVolume(await decodeNiftiBuffer(arrayBuffer));
 }
 
 function affineFromHeaderBytes(headerBytes) {
@@ -247,12 +230,12 @@ async function fetchModel(url, modelName, progressBase, progressSpan, localFallb
 
 // ==================== Step Functions ====================
 
-function prepareInputState(inputData, { emitUpdates = false } = {}) {
+async function prepareInputState(inputData, { emitUpdates = false } = {}) {
   if (emitUpdates) {
     postLog('Parsing input volume...');
     postProgress(0.02, 'Reading NIfTI...');
   }
-  const prepared = prepareRasWorkerInput(parseNiftiInput(inputData));
+  const prepared = prepareRasWorkerInput(await parseNiftiInput(inputData));
   Object.assign(workerState, prepared);
   if (emitUpdates) {
     postLog(`Volume: ${prepared.origDims.join('x')}, spacing: ${prepared.rasSpacing.map(value => value.toFixed(3)).join('x')}mm`);
@@ -275,8 +258,8 @@ function prepareInputState(inputData, { emitUpdates = false } = {}) {
     rasSpacing: [...prepared.rasSpacing],
   };
 }
-function stepLoad(inputData) {
-  prepareInputState(inputData, { emitUpdates: true });
+async function stepLoad(inputData) {
+  await prepareInputState(inputData, { emitUpdates: true });
 
   postProgress(1.0, 'Volume loaded');
   postStepComplete('load');
@@ -284,7 +267,7 @@ function stepLoad(inputData) {
 
 async function restoreWorkerState(data) {
   resetState();
-  prepareInputState(data.inputData, { emitUpdates: false });
+  await prepareInputState(data.inputData, { emitUpdates: false });
 
   const hiddenArtifacts = data.hiddenArtifacts || {};
   workerState.segLabelsRAS = hiddenArtifacts.segmentationState?.segLabelsRAS
@@ -481,11 +464,11 @@ async function stepDeepIslesInference(params) {
 
   postProgress(0.02, 'Reading DeepISLES inputs...');
   // SEALS sees volumes in the file's own axis order, as nnU-Net does.
-  const dwi = parseNiftiInput(dwiBuffer);
+  const dwi = await parseNiftiInput(dwiBuffer);
   const dims = [...dwi.dims];
   const affine = affineFromHeaderBytes(dwi.headerBytes);
-  const onDwiGrid = (buffer, label, mode = 'trilinear') => {
-    const other = parseNiftiInput(buffer);
+  const onDwiGrid = async (buffer, label, mode = 'trilinear') => {
+    const other = await parseNiftiInput(buffer);
     const otherAffine = affineFromHeaderBytes(other.headerBytes);
     if (dimsEqual(other.dims, dims) && affinesClose(otherAffine, affine, 1e-3)) return other.imageData;
     postLog(`Resampling ${label} onto the DWI/TRACE grid.`);
@@ -494,16 +477,16 @@ async function stepDeepIslesInference(params) {
   // ADC keeps its own grid; SEALS samples it once onto the 1 mm grid.
   let adc;
   if (adcBuffer) {
-    const parsed = parseNiftiInput(adcBuffer);
+    const parsed = await parseNiftiInput(adcBuffer);
     adc = { data: parsed.imageData, dims: [...parsed.dims], affine: affineFromHeaderBytes(parsed.headerBytes) };
   } else {
     postLog('No ADC: computing it from b0 and DWI/TRACE as ln(b0 / TRACE) / b.');
-    adc = { data: adcFromB0(onDwiGrid(b0Buffer, 'b0'), dwi.imageData), dims, affine };
+    adc = { data: adcFromB0(await onDwiGrid(b0Buffer, 'b0'), dwi.imageData), dims, affine };
   }
 
   let brainMask;
   if (brainMaskBuffer) {
-    brainMask = Uint8Array.from(onDwiGrid(brainMaskBuffer, 'brain mask', 'nearest'), v => (v > 0 ? 1 : 0));
+    brainMask = Uint8Array.from(await onDwiGrid(brainMaskBuffer, 'brain mask', 'nearest'), v => (v > 0 ? 1 : 0));
   } else {
     postLog('Brain extraction on DWI/TRACE (SynthStrip)...');
     const ras = prepareRasWorkerInput(dwi);
@@ -617,7 +600,7 @@ async function stepSynthStrip(params = {}) {
   let brainMask = mask;
   let brainVoxels = voxelCount;
   if (brainRangeBuffer) {
-    const range = prepareRasWorkerInput(parseNiftiInput(brainRangeBuffer));
+    const range = prepareRasWorkerInput(await parseNiftiInput(brainRangeBuffer));
     if (range.rasDims.some((value, axis) => value !== workerState.rasDims[axis])) {
       throw new Error('The CT density map is not on the grid of the loaded image.');
     }
@@ -702,24 +685,15 @@ async function stepRegister(params = {}) {
   postProgress(0.10, 'Fetching MNI reference...');
   self._modelCacheKey = referenceCacheKey || `${referenceAssetId}:${self._appVersion || ''}`;
   const refBytes = await fetchModel(referenceUrl, 'lnm-mni160.nii.gz', 0.10, 0.10, null, { checksum: params.referenceChecksum, sizeBytes: params.referenceSizeBytes });
-  const refUint8 = new Uint8Array(refBytes);
-  let refBuf = refBytes;
-  if (refUint8[0] === 0x1f && refUint8[1] === 0x8b) {
-    refBuf = nifti.decompress(refBytes);
-  }
-  if (!nifti.isNIFTI(refBuf)) {
+  const refBuf = await decodeNiftiBuffer(refBytes);
+  if (!isValidNifti1(refBuf)) {
     throw new Error('MNI reference is not a valid NIfTI');
   }
-  const refHeader = nifti.readHeader(refBuf);
-  workerState.referenceHeaderBytes = copyNiftiHeaderBytes(refBuf);
-  workerState.referenceDims = [
-    Number(refHeader.dims[1]),
-    Number(refHeader.dims[2]),
-    Number(refHeader.dims[3])
-  ];
-  const refImage = nifti.readImage(refHeader, refBuf);
+  const refParsed = parseNiftiVolume(refBuf);
+  workerState.referenceHeaderBytes = refParsed.headerBytes;
+  workerState.referenceDims = [...refParsed.dims];
   // Reference was saved as float32 by the build pipeline.
-  let targetData = new Float32Array(refImage);
+  let targetData = refParsed.imageData;
   if (targetData.length !== 160 * 160 * 192) {
     throw new Error(`MNI reference has ${targetData.length} voxels; expected ${160 * 160 * 192}`);
   }
@@ -992,19 +966,8 @@ async function stepInverseWarpMask(params = {}) {
 
 installWorkerRouter({
   scope: self,
-  getServices: async () => ({ nifti: await loadNifti() }),
   onError: message => postError(`Worker boot failed: ${message}`),
   handle: async ({ type, data, ...message }) => {
-  // nifti-reader-js is loaded lazily (see top-of-file comment) so the
-  // module-worker's first messages don't get dropped during a top-level
-  // await. Wait once per message so handlers can safely read `nifti`.
-  try {
-    await loadNifti();
-  } catch (err) {
-    postError(`Worker boot failed: ${err.message}`);
-    return;
-  }
-
   switch (type) {
     case 'init':
       try {
@@ -1027,7 +990,7 @@ installWorkerRouter({
 
     case 'load':
       try {
-        stepLoad(data.inputData);
+        await stepLoad(data.inputData);
       } catch (error) {
         console.error('Load error:', error);
         postError(error?.message || String(error));

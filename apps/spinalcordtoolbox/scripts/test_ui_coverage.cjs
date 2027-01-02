@@ -120,7 +120,7 @@ assert.equal((appJs.match(/\.showVolumes\(/g) || []).length, 1, 'one call site d
 assert.ok(!/\.(loadVolumes|addVolume|removeVolume|removeAllVolumes)\(/.test(appJs), 'the app never changes the NiiVue volume list directly');
 assert.ok(appJs.includes("this.disableViewer(error?.message || 'Viewer initialization failed.')"), 'app disables viewer instead of aborting startup when the viewer cannot initialize');
 assert.ok(/VIEWER_UNAVAILABLE_GUIDANCE[\s\S]*WebGL2[\s\S]*hardware acceleration/i.test(appJs), 'viewer-unavailable message names the WebGL2 cause and the hardware-acceleration remedy');
-assert.ok(indexHtml.includes('<script src="nifti-js/index.js"></script>'), 'NIfTI parser is loaded for the non-WebGL fallback preview');
+assert.ok(indexHtml.includes('"@neurodesk/webapp-components/file-io/nifti"'), 'NIfTI parser importmap entry is present for the non-WebGL fallback preview');
 assert.ok(appJs.includes('FallbackNiftiPreview'), 'app wires the non-WebGL NIfTI preview fallback');
 assert.ok(appJs.includes('this.renderFallbackPreview()'), 'viewer render path falls back to a 2D NIfTI preview');
 assert.match(effectiveStyles, /\.viewer-unavailable-message\[hidden\]\s*{\s*display:\s*none\s*!important;\s*}/, 'hidden viewer fallback message does not paint over a working canvas');

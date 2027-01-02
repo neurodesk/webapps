@@ -1,4 +1,4 @@
-import { canvasToPngBlob, readGenomicsPalette } from '@neurodesk/genomics-core/plots';
+import { canvasToPngBlob, readThemePalette } from '@neurodesk/webapp-components/canvas';
 import { paintChart } from './charts.js';
 
 // One 8 × 5 inch page containing a 400 dpi JPEG. Only ASCII PDF syntax and
@@ -40,7 +40,7 @@ async function figurePdf(canvas) {
 export async function downloadChart(app, plot, extension) {
   const width = 800;
   const height = 500;
-  const palette = readGenomicsPalette();
+  const palette = readThemePalette();
   let blob;
   if (extension === 'svg') {
     const { Context } = await import('svgcanvas');

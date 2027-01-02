@@ -4,6 +4,7 @@ import {
   suppressSmallCell,
   toCsv,
 } from './privacy.js';
+import { sqlCommentSafe, sqlIdent } from './sql-utils.js';
 
 /**
  * Official OHDSI CommonDataModel v5.3.1 <-> v5.4 column-level migration rules.
@@ -206,21 +207,6 @@ const NON_PATIENT_CDM_TABLES = new Set([
   'attribute_definition',
 ]);
 const MAX_ZIP_ROWS_PER_TABLE = 500_000;
-
-function stripControlChars(text, replacement) {
-  return Array.from(String(text ?? ''), ch => {
-    const code = ch.charCodeAt(0);
-    return (code <= 31 || code === 127 || code === 0x2028 || code === 0x2029) ? replacement : ch;
-  }).join('');
-}
-
-function sqlIdent(name) {
-  return `"${stripControlChars(name, '').replace(/"/g, '""')}"`;
-}
-
-function sqlCommentSafe(text) {
-  return stripControlChars(text, ' ').replace(/\s+/g, ' ').trim();
-}
 
 function suppressRowCount(n, minCellCount) {
   if (minCellCount <= 0) return String(n);

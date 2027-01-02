@@ -2,6 +2,7 @@ import { buildConceptLookup, tableAccessor } from './loader.js';
 import {
   formatSuppressedPercent,
   isSuppressedCount,
+  suppressPartition,
   suppressSmallCell,
   toCsv,
 } from './privacy.js';
@@ -1807,42 +1808,6 @@ const PHI_TEXT_RULES = [
 ];
 
 const MAX_SCRUBBED_EXPORT_ROWS = 50_000;
-
-function suppressPartition(counts, minCellCount) {
-  const supIdx = new Set();
-  if (minCellCount <= 0) return { supIdx, suppressTotal: false };
-  counts.forEach((v, idx) => {
-    if (isSuppressedCount(v, minCellCount)) supIdx.add(idx);
-  });
-  let supSum = 0;
-  let posCount = 0;
-  for (const idx of supIdx) {
-    supSum += counts[idx];
-    if (counts[idx] > 0) posCount += 1;
-  }
-  const needsMore = () => {
-    if (supIdx.size === 0) return false;
-    if (supIdx.size === 1) return true;
-    if (posCount > 0 && supSum < minCellCount + posCount - 1) return true;
-    return isSuppressedCount(supSum, minCellCount);
-  };
-  while (needsMore()) {
-    let minVal = Infinity;
-    let minIdx = -1;
-    counts.forEach((v, idx) => {
-      if (!supIdx.has(idx) && v > 0 && v < minVal) {
-        minVal = v;
-        minIdx = idx;
-      }
-    });
-    if (minIdx < 0) break;
-    supIdx.add(minIdx);
-    supSum += counts[minIdx];
-    posCount += 1;
-  }
-  const total = counts.reduce((a, b) => a + b, 0);
-  return { supIdx, suppressTotal: isSuppressedCount(total, minCellCount) || needsMore() };
-}
 
 /**
  * Scan and scrub a single clinical note string against HIPAA Safe Harbor patterns.

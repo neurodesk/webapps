@@ -1,12 +1,12 @@
 #!/usr/bin/env node --no-warnings
-// Behavior tests for the adopted shared SimpleFileIOController.
+// Behavior tests for the adopted shared FileIOController (simple mode).
 //
 // Covers: NIfTI vs DICOM detection, file dispatch via onFileLoaded,
 // state tracking (getActiveFile/hasValidData/clearFiles), drop-item
 // handling with mixed payloads.
 
 import assert from 'node:assert/strict';
-import { SimpleFileIOController as FileIOController } from '../../../packages/components/src/file-io/SimpleFileIOController.js';
+import { FileIOController } from '../../../packages/components/src/file-io/FileIOController.js';
 
 // FileIOController._updateUI / clearFiles touch the DOM. Stub document
 // minimally so they no-op cleanly in Node.

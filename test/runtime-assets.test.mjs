@@ -143,7 +143,7 @@ test('composite references shared runtimes from the root store', async () => {
       throw error;
     }
     workers += 1;
-    assert.match(source, /_runtime\/(?:ort-web|nifti-reader)\//, `${app.id} worker does not use shared runtime`);
+    assert.match(source, /_runtime\/(?:ort-web|webapp-components)\//, `${app.id} worker does not use shared runtime`);
     if (app.app_scoped_runtime_families.some(id => id === 'ort-web' || id.startsWith('ort-web-'))) {
       assert.match(source, /\.\.\/wasm\/ort\.webgpu\.bundle\.min\.mjs/);
       assert.doesNotMatch(source, /_runtime\/ort-web/);

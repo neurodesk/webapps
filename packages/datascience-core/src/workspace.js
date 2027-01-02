@@ -1,8 +1,8 @@
-import { createResultList, createExampleSelector, ProgressManager, showFieldError, clearFieldError } from '@neurodesk/webapp-components/ui';
+import { showFieldError, clearFieldError } from '@neurodesk/webapp-components/ui';
 import { downloadFile } from '@neurodesk/webapp-components/file-io/download';
 import { registerAppAutomation } from '@neurodesk/webapp-components/automation';
-import { buildProvenanceReport, escapeHtml, renderDataTable, renderStatCards } from '@neurodesk/genomics-core/report';
-import { bindCanvasHoverInspector, getCanvasHitRegions, watchThemeChange } from '@neurodesk/genomics-core/plots';
+import { buildProvenanceReport, escapeHtml, renderDataTable, renderStatCards } from '@neurodesk/webapp-components/report';
+import { createReportToolbar, createTabularWorkspaceShell } from '@neurodesk/webapp-components/tabular-workspace';
 import {
   availableColumns,
   checkColumns,
@@ -14,25 +14,15 @@ import {
 } from './columns.js';
 export { validationError };
 import { isMostlyMissing } from './column-defaults.js';
-import { createTableRunController } from './runner.js';
 import { installSettings, installOutputActions } from './actions.js';
 import { downloadChart } from './export.js';
 import { buildKeyboardSteps, drawChart, format } from './charts.js';
 export { buildKeyboardSteps };
 
-const byId = id => document.getElementById(id);
+const byId = (id) => document.getElementById(id);
 
 export function tableToolbar(plot) {
-  return {
-    views: [
-      { id: 'data', label: 'Input', active: true },
-      { id: 'table', label: 'Results', disabled: true },
-      { id: 'summary', label: 'Summary', disabled: true },
-    ],
-    viewsLabel: 'Table view',
-    contrast: false, window: false, overlay: false, colormap: false, download: false,
-    screenshot: plot, screenshotLabel: 'PNG', screenshotAriaLabel: 'Download plot as PNG',
-  };
+  return createReportToolbar({ dataLabel: 'Input', viewsLabel: 'Table view', hasPlot: plot });
 }
 
 function updateFeatureCount() {
@@ -123,6 +113,7 @@ export function mountTableWorkspace({
   examples,
   workerUrl,
   tableLabel,
+  plot = true,
   toolbar,
   log,
   info,
@@ -134,44 +125,41 @@ export function mountTableWorkspace({
   const { app, title, operations: { analyze: { parameters: schema } } } = contract;
   const dataset = contract.operations.analyze.inputs.dataset;
   const optional = dataset.minimum === 0;
-  let validatorPromise;
-  // Zod is large and only validation needs it, so it loads on first use.
-  function loadValidator() {
-    validatorPromise ??= import('@neurodesk/webapp-components/automation/parameters').then(
-      ({ operationParametersSchema }) => operationParametersSchema(schema),
-      error => {
-        validatorPromise = undefined;
-        throw error;
-      },
-    );
-    return validatorPromise;
-  }
   const empty = { columns: [], secondary: [], headers: [], rows: [], files: [], count: 0, counts: [], previews: [] };
-  byId('viewer').prepend(toolbar);
-  byId('viewer').append(log);
-  byId('privacyBtn').onclick = () => info.open('Privacy', byId('privacyContent'));
-  const input = byId('datasetInput');
-  const runButton = byId('runButton');
-  const report = byId('report');
-  const progress = new ProgressManager();
-  const runner = createTableRunController({
-    fileInput: input,
-    createWorker: () => new Worker(workerUrl, { type: 'module' }),
-  });
-  const results = createResultList({
-    element: byId('resultList'),
-    onView: stage => show(stage),
-    onDownload: (_, entry) => downloadFile(entry.file),
-  });
+
   let source = optional ? empty : null;
   let outcome;
   let previewIndex = 0;
-  let stopHover = null;
   let stagedFiles = [];
   let pendingReplace = false;
   const previousExcluded = { target: '', group: '' };
   const autoExcluded = new Set();
   const userChoices = new Map();
+
+  const shell = createTabularWorkspaceShell({
+    title,
+    schema,
+    examples,
+    workerUrl,
+    toolbar,
+    toolbarOptions: { dataLabel: 'Input', viewsLabel: 'Table view', hasPlot: plot },
+    log,
+    info,
+    onView: (stage) => show(stage),
+    onScreenshot: () => saveFigure('png'),
+    onRedraw: () => {
+      const canvas = byId('chart');
+      if (canvas && outcome?.plot) drawChart(canvas, outcome.plot);
+    },
+    onLoadExample: async (example, { signal, fetchFiles, assertCurrent }) => {
+      await load(fetchFiles(), { signal, assertCurrent, requested: example.automation?.parameters, reset: true });
+    },
+    canRun: () => Boolean(source && !source.incomplete),
+  });
+
+  const { input, runButton, report, progress, runner, results, picker, loadValidator, redraw, runTask } = shell;
+  const resolvedLog = shell.log;
+
   let tableActions = null;
   let swapButton = null;
   if (dataset.maximum > 1) {
@@ -222,14 +210,6 @@ export function mountTableWorkspace({
     byId('fileInfo').after(tableActions);
   }
   const actions = installOutputActions({ exportChart: saveFigure });
-  const shot = toolbar.control('screenshotViewer');
-  const redraw = () => {
-    const canvas = byId('chart');
-    if (canvas && outcome?.plot) drawChart(canvas, outcome.plot);
-  };
-  const resize = new ResizeObserver(redraw);
-  resize.observe(report);
-  const stopWatching = watchThemeChange(redraw);
 
   function clearTaskErrors() {
     const section = byId('taskSection');
@@ -263,20 +243,14 @@ export function mountTableWorkspace({
   }
 
   function show(view) {
-    toolbar.setActive(view);
-    for (const tab of toolbar.querySelectorAll('[data-view]')) {
-      tab.disabled = tab.dataset.view !== 'data' && !outcome;
-    }
-    if (shot) shot.hidden = view !== 'table' || !outcome?.plot;
     const shown = source && (source.files.length || view !== 'data');
-    report.hidden = !shown;
-    byId('emptyState').hidden = Boolean(shown);
-    stopHover?.();
-    stopHover = null;
-    report.replaceChildren();
-    report.scrollTop = 0;
     const caption = source?.files.map((file, i) => file.name + ' · ' + source.counts[i] + ' rows').join('  /  ') ?? '';
-    byId('viewerInfo').textContent = caption;
+    shell.prepareView(view, {
+      hasOutcome: Boolean(outcome),
+      hasPlot: Boolean(outcome?.plot),
+      shown,
+      caption,
+    });
     if (!shown) return;
     if (view === 'data') {
       if (source.files.length > 1 && source.previews?.length > 1) {
@@ -309,10 +283,7 @@ export function mountTableWorkspace({
         report.innerHTML = displayTable(source);
       }
     } else if (view === 'summary') {
-      const pre = document.createElement('pre');
-      pre.className = 'nd-sequence-block';
-      pre.textContent = JSON.stringify(outcome.provenance, null, 2);
-      report.append(pre);
+      shell.renderSummary(outcome.provenance);
     } else {
       const cards = Object.entries(outcome.stats).map(([label, value]) => ({ label, value: format(value) }));
       const chart = outcome.plot
@@ -324,47 +295,14 @@ export function mountTableWorkspace({
         (extra ? displayTable(extra) : '') +
         '<p class="nd-report-lead">' + escapeHtml(tableLabel) + '</p>' + displayTable(outcome);
       redraw();
-      const canvas = byId('chart');
-      const hit = canvas ? getCanvasHitRegions(canvas) : null;
-      if (canvas && hit?.regions.length) {
-        const targetEl = byId('viewerInfo');
-        stopHover = bindCanvasHoverInspector(canvas, { targetEl, getIdleText: () => caption });
-        if (buildKeyboardSteps(hit.regions)) {
-          canvas.tabIndex = 0;
-          let index = -1;
-          canvas.addEventListener('keydown', event => {
-            if (!['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
-            const current = getCanvasHitRegions(canvas)?.regions ?? [];
-            const steps = buildKeyboardSteps(current);
-            if (!steps || !steps.count) return;
-            event.preventDefault();
-            const delta = event.key === 'ArrowRight' ? 1 : -1;
-            let label = '';
-            const attempts = Math.min(steps.count, 64);
-            for (let i = 0; i < attempts; i++) {
-              index = index < 0
-                ? (delta > 0 ? 0 : steps.count - 1)
-                : (index + delta + steps.count) % steps.count;
-              label = steps.labelAt(index);
-              if (label) break;
-            }
-            targetEl.textContent = label || caption;
-          });
-          canvas.addEventListener('blur', () => {
-            targetEl.textContent = caption;
-          });
-        }
-      }
+      shell.attachChartInspector(byId('chart'), caption, { buildSteps: buildKeyboardSteps });
     }
   }
 
-  toolbar.addEventListener('nd-view-change', ({ detail }) => show(detail.value));
-  toolbar.addEventListener('nd-screenshot', () => saveFigure('png'));
-
-  async function saveFigure(format) {
+  async function saveFigure(ext) {
     const active = outcome;
     try {
-      const file = await downloadChart(app, active.plot, format);
+      const file = await downloadChart(app, active.plot, ext);
       if (active === outcome) downloadFile(file);
     } catch (error) {
       if (active === outcome) progress.setError(error.message);
@@ -392,53 +330,29 @@ export function mountTableWorkspace({
     clearOutput();
   }
 
-  // All entry points share one owner. Neither a late worker nor an older
-  // example fetch may publish results under a replacement file.
-  async function task(message, signal, work) {
-    const run = runner.beginRun(signal);
-    progress.begin(message);
-    runButton.disabled = true;
-    try {
-      run.signal.throwIfAborted();
-      return await work(run);
-    } catch (error) {
-      if (run.isOwner()) {
-        const cancelled = error.name === 'AbortError';
-        const text = cancelled ? 'Cancelled' : error.message;
-        progress.end(text, { success: false });
-        if (!cancelled) progress.setError(text);
-        log.log(text, cancelled ? 'info' : 'error');
-      }
-      throw error;
-    } finally {
-      run.dispose();
-      if (run.isOwner()) runButton.disabled = !source || Boolean(source.incomplete);
-    }
-  }
-
   function logTableNotices(preview, parameters) {
     for (const notice of preview.notices ?? []) {
-      log.log(notice);
+      resolvedLog.log(notice);
     }
     const almostNumeric = preview.columns.filter(column => column.mostlyNumeric);
     if (almostNumeric.length) {
       const summary = almostNumeric
         .map(column => column.name + ' (' + column.nonNumeric + (column.nonNumeric === 1 ? ' cell is' : ' cells are') + ' not numbers)')
         .join(', ');
-      log.log('Treated as text: ' + summary + '.');
+      resolvedLog.log('Treated as text: ' + summary + '.');
     }
     if (schema.features && parameters?.features) {
       const skippedIds = preview.columns
         .filter(column => column.numeric && column.identifier && !parameters.features.includes(column.name))
         .map(column => column.name);
       if (skippedIds.length) {
-        log.log('Left identifier columns unchecked: ' + skippedIds.join(', ') + '.');
+        resolvedLog.log('Left identifier columns unchecked: ' + skippedIds.join(', ') + '.');
       }
       const skippedSparse = preview.columns
         .filter(column => column.numeric && !column.identifier && isMostlyMissing(column) && !parameters.features.includes(column.name))
         .map(column => column.name);
       if (skippedSparse.length) {
-        log.log('Left mostly missing numeric columns unchecked: ' + skippedSparse.join(', ') + '.');
+        resolvedLog.log('Left mostly missing numeric columns unchecked: ' + skippedSparse.join(', ') + '.');
       }
     }
   }
@@ -462,7 +376,7 @@ export function mountTableWorkspace({
       if (previousColumn) current.column = previousColumn;
     }
     clearInput();
-    return task('Reading table…', signal, async run => {
+    return runTask('Reading table…', signal, async run => {
       const selected = await files;
       run.signal.throwIfAborted();
       if (selected.length > dataset.maximum) {
@@ -484,7 +398,7 @@ export function mountTableWorkspace({
             ' (' + selected.length + ' of ' + dataset.minimum + ')';
           byId('fileInfo').hidden = false;
           show('data');
-          log.log('Read ' + preview.count + ' rows and ' + preview.headers.length + ' columns.');
+          resolvedLog.log('Read ' + preview.count + ' rows and ' + preview.headers.length + ' columns.');
           logTableNotices(preview, null);
           progress.reset('Loaded ' + selected.length + ' of ' + dataset.minimum + ' tables. Drop or choose ' + remaining + ' more.');
           return null;
@@ -510,7 +424,7 @@ export function mountTableWorkspace({
       byId('fileInfo').textContent = selected.map(file => file.name).join(' · ');
       byId('fileInfo').hidden = !selected.length;
       show('data');
-      log.log('Read ' + preview.count + ' rows and ' + preview.headers.length + ' columns.');
+      resolvedLog.log('Read ' + preview.count + ' rows and ' + preview.headers.length + ' columns.');
       logTableNotices(preview, parameters);
       progress.reset(readyStatus(preview));
       return parameters;
@@ -520,7 +434,7 @@ export function mountTableWorkspace({
   function execute(parameters, signal) {
     clearTaskErrors();
     clearOutput();
-    return task('Analysing table…', signal, async run => {
+    return runTask('Analysing table…', signal, async run => {
       const { files } = source;
       const file = files[0] ?? { name: 'generated' };
       await validate(parameters, { signal: run.signal });
@@ -587,30 +501,13 @@ export function mountTableWorkspace({
       results.setActive('table');
       actions.show(result);
       byId('outputSection').open = true;
-      log.log(createdLog);
+      resolvedLog.log(createdLog);
       progress.end(provisional ? 'Iteration limit reached. Results are provisional.' : 'Analysis complete');
       const artifacts = Object.entries(entries).map(([role, entry]) => ({ role, file: entry.file }));
       return { artifacts, provenance };
     });
   }
 
-  const picker = createExampleSelector({
-    examples,
-    footerStatus: true,
-    onLoad: async (example, { signal, fetchFiles, assertCurrent, setMessage }) => {
-      await load(fetchFiles(), { signal, assertCurrent, requested: example.automation?.parameters, reset: true });
-      setMessage('Ready', { inline: false });
-    },
-  });
-  byId('exampleControl').append(picker);
-  picker.addEventListener('nd-example-status', ({ detail }) => {
-    if (detail.state === 'loading') progress.setText(detail.message);
-    if (detail.state === 'error') progress.setError(detail.message);
-  });
-  byId('cancelButton').onclick = () => {
-    picker.cancel();
-    runner.cancelActive();
-  };
   input.addEventListener('change', () => {
     const isReplace = pendingReplace;
     pendingReplace = false;
@@ -748,13 +645,4 @@ export function mountTableWorkspace({
   });
   syncControls?.({ parameters: readControls(schema), source: source ?? empty });
   show('data');
-  window.addEventListener('pagehide', event => {
-    if (event.persisted) return;
-    stopHover?.();
-    stopHover = null;
-    picker.destroy();
-    runner.destroy();
-    resize.disconnect();
-    stopWatching();
-  });
 }

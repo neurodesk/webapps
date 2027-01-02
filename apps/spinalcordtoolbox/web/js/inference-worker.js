@@ -10,19 +10,8 @@
 
 import * as ort from '../wasm/ort.webgpu.bundle.min.mjs';
 import { createWorkerEmitter, fetchModel as fetchModelAsset, getOptimalWasmThreads, installWorkerRouter } from '../vendor/webapp-components/src/worker/index.js';
+import { decodeNiftiBuffer } from '../vendor/webapp-components/src/file-io/NiftiUtils.js';
 import { prepareInput, segmentPrepared } from '../vendor/spinalcordtoolbox/src/segment.js';
-
-let nifti;
-let dependenciesReady;
-
-function loadDependencies() {
-  dependenciesReady ||= import('../nifti-js/index.js').then(() => {
-    nifti = globalThis.nifti;
-    if (!nifti) throw new Error('SCT worker dependencies failed to initialize');
-    return { nifti };
-  });
-  return dependenciesReady;
-}
 
 // ==================== Shared Worker State ====================
 
@@ -115,15 +104,16 @@ async function fetchModel({ url, modelName, sha256, bytes }, progressBase, progr
 
 // ==================== Step Functions ====================
 
-function prepareInputState(inputData, { emitUpdates = false } = {}) {
+async function prepareInputState(inputData, { emitUpdates = false } = {}) {
   const events = emitUpdates ? pipelineEvents : {};
-  prepared = prepareInput(inputData, { decompress: buffer => nifti.decompress(buffer), events });
+  const decoded = await decodeNiftiBuffer(inputData);
+  prepared = prepareInput(decoded, { events });
   segmentationState = null;
   postVolumeInfo({ rasDims: [...prepared.rasDims], rasSpacing: [...prepared.rasSpacing], totalSlices: prepared.rasDims[2] });
 }
 
-function stepLoad(inputData) {
-  prepareInputState(inputData, { emitUpdates: true });
+async function stepLoad(inputData) {
+  await prepareInputState(inputData, { emitUpdates: true });
 
   postProgress(1.0, 'Volume loaded');
   postStepComplete('load');
@@ -131,7 +121,7 @@ function stepLoad(inputData) {
 
 async function restoreWorkerState(data) {
   resetState();
-  prepareInputState(data.inputData, { emitUpdates: false });
+  await prepareInputState(data.inputData, { emitUpdates: false });
 
   const restored = data.hiddenArtifacts?.segmentationState;
   segmentationState = restored?.segLabelsRAS
@@ -195,7 +185,6 @@ async function stepInference(params) {
 
 installWorkerRouter({
   scope: self,
-  getServices: loadDependencies,
   handle: async ({ type, data, ...message }) => {
 
   switch (type) {
@@ -215,7 +204,7 @@ installWorkerRouter({
 
     case 'load':
       try {
-        stepLoad(data.inputData);
+        await stepLoad(data.inputData);
       } catch (error) {
         console.error('Load error:', error);
         postError(error?.message || String(error));
@@ -250,7 +239,7 @@ installWorkerRouter({
       try {
         // Decompose the old single-run into steps for backwards compat
         const { inputData, settings } = data;
-        stepLoad(inputData);
+        await stepLoad(inputData);
         await stepInference({
           overlap: settings.overlap,
           taskId: settings.taskId,

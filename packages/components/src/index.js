@@ -6,4 +6,3 @@ export * from './inference/index.js';
 export * from './pipeline/index.js';
 export * from './volume/index.js';
 export * from './worker/index.js';
-export * from './qsm/index.js';

@@ -12,7 +12,7 @@ const SKIP_DIRECTORIES = new Set([
   'legacy-ci', 'node_modules', 'test-results', 'vendor',
 ]);
 const SOURCE_EXTENSIONS = new Set(['.js', '.mjs', '.ts', '.tsx', '.html']);
-const IMPORT_PATTERN = /@neurodesk\/webapp-components(\/[\w./-]*)?/g;
+const IMPORT_PATTERN = /@neurodesk\/webapp-components(?:\/[\w-]+(?:\/[\w.-]*[\w-])*)?/g;
 
 async function collectFiles(directory) {
   const files = [];
@@ -28,7 +28,7 @@ async function collectFiles(directory) {
 }
 
 function subpathOf(specifier) {
-  const suffix = specifier.replace('@neurodesk/webapp-components', '');
+  const suffix = specifier.replace(/\.+$/, '').replace('@neurodesk/webapp-components', '');
   if (!suffix || suffix === '/') return '(root)';
   return suffix.replace(/^\//, '').replace(/\.js$/, '');
 }
@@ -41,9 +41,11 @@ for (const app of registry.apps) {
   const used = new Map();
   for (const path of await collectFiles(join(repoRoot, 'apps', app.id))) {
     let source = await readFile(path, 'utf8');
-    // Import-map declarations alias the package; only count real usage.
+    // Import-map declarations alias the package and HTML comments hold prose; only count real usage.
     if (path.endsWith('.html')) {
-      source = source.replace(/<script type="importmap">[\s\S]*?<\/script>/gi, '');
+      source = source
+        .replace(/<script type="importmap">[\s\S]*?<\/script>/gi, '')
+        .replace(/<!--[\s\S]*?-->/g, '');
     }
     for (const match of source.matchAll(IMPORT_PATTERN)) {
       const subpath = subpathOf(match[0]);

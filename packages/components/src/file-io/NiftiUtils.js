@@ -319,6 +319,13 @@ export function parseNiftiVolume(bufferLike, options = {}) {
   };
 }
 
+export async function parseNiftiVolumeAsync(bufferLike, options = {}) {
+  const buffer = typeof options.decompress === 'function'
+    ? bufferLike
+    : await decodeNiftiBuffer(bufferLike);
+  return parseNiftiVolume(buffer, options);
+}
+
 /**
  * Read a NIfTI-1 header using a slice or a gzip stream stopped after the header.
  * Without streaming support, gzip retains the full-buffer compatibility fallback.

@@ -27,7 +27,7 @@ const FULL = process.env.SMOKE_FULL === '1'
 // be evaluated to a truthy function object and pass immediately (a silent no-op).
 const waitStatus = (page, m, timeout) =>
   page.waitForFunction(
-    (needle) => (document.getElementById('statusMsg')?.textContent || '').includes(needle),
+    (needle) => (document.getElementById('statusText')?.textContent || '').includes(needle),
     m,
     { timeout },
   )
@@ -76,7 +76,7 @@ await runVitePreviewSmoke({
     // allowlisted; everything else stays fatal.
     if (expectWebGpuFallback) {
       await page.waitForFunction(
-        () => /can.t start the image viewer/.test(document.getElementById('statusMsg')?.textContent || ''),
+        () => /can.t start the image viewer/.test(document.getElementById('statusText')?.textContent || ''),
         undefined,
         { timeout: 30000 },
       ).catch(() => fail('no-graphics message did not appear', page))

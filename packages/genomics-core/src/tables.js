@@ -1,3 +1,9 @@
+import {
+  escapeTabularCell as sharedEscapeTabularCell,
+  isDecimal,
+  serializeDelimited as sharedSerializeDelimited,
+  splitDelimitedLine as sharedSplitDelimitedLine,
+} from '@neurodesk/webapp-components/table';
 import { GenomicsFormatError, GenomicsLimitError, streamLines } from './io.js';
 import {
   detectDelimitedSep,
@@ -8,7 +14,7 @@ import {
   trimTrailingEmptyHeaders,
 } from './table-helpers.js';
 
-export { detectRStyleHeader };
+export { detectRStyleHeader, isDecimal };
 
 export const DEFAULT_MAX_TABLE_ROWS = 1_000_000;
 export const DEFAULT_MAX_TABLE_CELLS = 25_000_000;
@@ -16,81 +22,12 @@ export const MAX_TABLE_COLUMNS = 512;
 
 /** Parse a single RFC 4180 CSV/TSV or whitespace-delimited line respecting quoted fields and escaped quotes. */
 export function splitDelimitedLine(line, delimiter, { strict = false } = {}) {
-  if (delimiter === 'whitespace') {
-    const fields = [];
-    let i = 0;
-    const len = line.length;
-    while (i < len) {
-      while (i < len && /\s/.test(line[i])) i += 1;
-      if (i >= len) break;
-      let cur = '';
-      if (line[i] === '"') {
-        i += 1;
-        let closed = false;
-        while (i < len) {
-          if (line[i] === '"') {
-            if (line[i + 1] === '"') {
-              cur += '"';
-              i += 2;
-            } else {
-              i += 1;
-              closed = true;
-              break;
-            }
-          } else {
-            cur += line[i];
-            i += 1;
-          }
-        }
-        if (strict && !closed) {
-          throw new GenomicsFormatError('Unterminated quoted field in delimited row');
-        }
-      } else {
-        while (i < len && !/\s/.test(line[i])) {
-          cur += line[i];
-          i += 1;
-        }
-      }
-      fields.push(cur);
-      if (fields.length > MAX_TABLE_COLUMNS) {
-        throw new GenomicsLimitError(`Delimited row exceeds ${MAX_TABLE_COLUMNS} column cap`);
-      }
-    }
-    return fields;
-  }
-  const fields = [];
-  let cur = '';
-  let inQuotes = false;
-  for (let i = 0; i < line.length; i++) {
-    const ch = line[i];
-    if (inQuotes) {
-      if (ch === '"') {
-        if (line[i + 1] === '"') {
-          cur += '"';
-          i += 1;
-        } else {
-          inQuotes = false;
-        }
-      } else {
-        cur += ch;
-      }
-    } else if (ch === '"' && cur.length === 0) {
-      inQuotes = true;
-    } else if (ch === delimiter) {
-      fields.push(cur);
-      cur = '';
-      if (fields.length >= MAX_TABLE_COLUMNS) {
-        throw new GenomicsLimitError(`Delimited row exceeds ${MAX_TABLE_COLUMNS} column cap`);
-      }
-    } else {
-      cur += ch;
-    }
-  }
-  if (strict && inQuotes) {
-    throw new GenomicsFormatError('Unterminated quoted field in delimited row');
-  }
-  fields.push(cur);
-  return fields;
+  return sharedSplitDelimitedLine(line, delimiter, {
+    strict,
+    maxColumns: MAX_TABLE_COLUMNS,
+    createFormatError: (msg) => new GenomicsFormatError(msg),
+    createLimitError: (msg) => new GenomicsLimitError(msg),
+  });
 }
 
 export function detectDelimiter(headerLine) {
@@ -1592,41 +1529,19 @@ export async function analyzeGwasStream(
   return collector.finish({ truncated, maxRowsLimit: maxRows });
 }
 
-// Recognize the same signed decimal forms on import and on spreadsheet-safe
-// export. In particular, +2 and -.5 are measurements, whereas +2+3 is a formula.
-export function isDecimal(text) {
-  return /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(text.trim());
-}
-
 /**
  * Formula-injection-safe CSV/TSV cell escaping (prefixes leading =, +, -, @ with ',
  * including after leading whitespace or NBSP, while preserving ordinary numeric literals).
  */
 export function escapeTabularCell(value, delimiter = ',') {
-  if (value === null || value === undefined) return '';
-  let str = String(value);
-  const isBareStrand = str === '+' || str === '-';
-  if (!isDecimal(str) && !isBareStrand && (/^[\s\u00a0]*[=+\-@]/.test(str) || /^[\t\r\n]/.test(str))) {
-    str = `'${str}`;
-  }
-  if (str.includes(delimiter) || str.includes('"') || str.includes('\n') || str.includes('\r')) {
-    return `"${str.replaceAll('"', '""')}"`;
-  }
-  return str;
+  return sharedEscapeTabularCell(value, delimiter, { spreadsheetSafe: true, preserveBareStrand: true });
 }
 
 export function serializeDelimited(headers, rows, delimiter = ',') {
-  if (rows.length > DEFAULT_MAX_TABLE_ROWS) {
-    throw new GenomicsLimitError(`Export exceeds ${DEFAULT_MAX_TABLE_ROWS} row limit`);
-  }
-  const nCols = headers.length;
-  const lines = [headers.map((h) => escapeTabularCell(h, delimiter)).join(delimiter)];
-  for (const row of rows) {
-    const out = new Array(Math.max(nCols, row.length));
-    for (let c = 0; c < out.length; c++) {
-      out[c] = escapeTabularCell(row[c] ?? '', delimiter);
-    }
-    lines.push(out.join(delimiter));
-  }
-  return `${lines.join('\n')}\n`;
+  return sharedSerializeDelimited(headers, rows, delimiter, {
+    spreadsheetSafe: true,
+    preserveBareStrand: true,
+    maxRows: DEFAULT_MAX_TABLE_ROWS,
+    createLimitError: (msg) => new GenomicsLimitError(msg),
+  });
 }

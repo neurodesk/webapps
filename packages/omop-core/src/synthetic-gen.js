@@ -8,6 +8,9 @@ import {
   toCsv,
 } from './privacy.js';
 import { OMOP_TABLES } from './schema.js';
+import { normalCdf, quantileSorted as baseQuantileSorted } from './stats.js';
+
+const quantileSorted = (sorted, q) => baseQuantileSorted(sorted, q, { empty: 0, clamp: true });
 
 function mulberry32(seed) {
   let a = seed >>> 0;
@@ -39,14 +42,6 @@ function makeNormalRng(rng) {
 }
 
 // Standard normal CDF (Abramowitz & Stegun 7.1.26, max error < 1.5e-7)
-function normalCdf(x) {
-  const sign = x < 0 ? -1 : 1;
-  const z = Math.abs(x) / Math.SQRT2;
-  const t = 1 / (1 + 0.3275911 * z);
-  const erf = 1 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-z * z);
-  return 0.5 * (1 + sign * erf);
-}
-
 // Inverse standard normal CDF (Acklam rational approximation, max error < 1.15e-9)
 function normalInvCdf(pRaw) {
   const p = Math.min(1 - 1e-12, Math.max(1e-12, pRaw));
@@ -101,16 +96,6 @@ function choleskyDecompose(mat) {
     }
   }
   return L;
-}
-
-function quantileSorted(sorted, q) {
-  if (!sorted.length) return 0;
-  const clamped = Math.min(1, Math.max(0, q));
-  const pos = (sorted.length - 1) * clamped;
-  const lo = Math.floor(pos);
-  const hi = Math.ceil(pos);
-  if (lo === hi) return sorted[lo];
-  return sorted[lo] + (sorted[hi] - sorted[lo]) * (pos - lo);
 }
 
 /**

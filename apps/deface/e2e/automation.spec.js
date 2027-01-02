@@ -49,7 +49,7 @@ test('cancel terminates the worker and retry returns the actual native-grid defa
   await dispatch(page, 'start', { operation: 'deface', parameters: { method: 'allineate_hel' } });
   const worker = await workerCreated;
   const closed = new Promise(resolve => worker.once('close', resolve));
-  await expect(page.locator('#statusMsg')).toContainText(/Hellinger.*20 min/);
+  await expect(page.locator('#statusText')).toContainText(/Hellinger.*20 min/);
   await expect(page.locator('#loadingCircle:indeterminate')).toBeVisible();
   await dispatch(page, 'cancel');
   await closed;
@@ -112,7 +112,7 @@ for (const capability of ['API unavailable', 'adapter unavailable', 'adapter rej
     await page.goto('./');
     expect(await page.evaluate(() => Boolean(navigator.gpu))).toBe(capability !== 'API unavailable');
     await expect(page.locator('[data-neurodesk-example]')).toBeEnabled();
-    await expect(page.locator('#statusMsg')).toHaveText('Drag and drop files', { timeout: 60_000 });
+    await expect(page.locator('#statusText')).toHaveText('Drag and drop files', { timeout: 60_000 });
     await page.locator('#neurodesk-input-transfer').setInputFiles(fixture);
     await dispatch(page, 'adopt', { role: 'image' });
     await dispatch(page, 'start', { operation: 'deface', parameters: { method: 'allineate' } });
@@ -149,13 +149,13 @@ test('a teardown failure reaches the status bar instead of an unhandled rejectio
   page.on('pageerror', error => pageErrors.push(error.message));
   await page.goto('./');
   // Initialization has settled, so no later status update can replace the failure.
-  await expect(page.locator('#statusMsg')).toHaveText(/Drag and drop files|start the image viewer/);
+  await expect(page.locator('#statusText')).toHaveText(/Drag and drop files|start the image viewer/);
   await page.evaluate(() => {
     const selector = document.querySelector('#exampleControl nd-example-selector');
     selector.destroy = () => { throw new Error('teardown canary'); };
     window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: false }));
   });
-  await expect(page.locator('#statusMsg')).toHaveText('Failed: teardown canary');
+  await expect(page.locator('#statusText')).toHaveText('Failed: teardown canary');
   await expect(page.locator('#consoleOutput')).toContainText('Failed: teardown canary');
   // Teardown continued past the failing first step: the workspace listeners are gone.
   const dragAccepted = await page.evaluate(() => !document.dispatchEvent(new DragEvent('dragover', { cancelable: true })));

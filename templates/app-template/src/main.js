@@ -4,7 +4,7 @@ import "@neurodesk/webapp-components/styles/imaging-workspace.css";
 import { mountImagingWorkspace } from "@neurodesk/webapp-components/core/mount-imaging-workspace";
 import {
   createResultList,
-  bindFileDrop,
+  createFileField,
   createInfoDialog,
   createConsole,
   createViewerToolbar,
@@ -66,7 +66,7 @@ async function loadFiles(filesPromise, signal) {
   signal?.throwIfAborted();
   signal?.addEventListener("abort", abort, { once: true });
   loading = controller;
-  $("imageInput").disabled = true;
+  fileField.disabled = true;
   exampleControl.setDisabled(true);
   $("runButton").disabled = true;
   progress.begin("Loading image…");
@@ -83,13 +83,13 @@ async function loadFiles(filesPromise, signal) {
     progress.setProgress(0);
     $("fileInfo").hidden = false;
     $("fileInfo").textContent = source.name;
-    $("dropZone").classList.add("has-files");
+    fileField.setHasFiles(true);
     $("emptyState").hidden = true;
     status(`${source.name} loaded`);
   } finally {
     signal?.removeEventListener("abort", abort);
     loading = null;
-    $("imageInput").disabled = false;
+    fileField.disabled = false;
     exampleControl.setDisabled(false);
     $("runButton").disabled = !source;
     progress.stopTimer();
@@ -107,12 +107,15 @@ $("cancelButton").onclick = () => {
   exampleControl.cancel();
   loading?.abort();
 };
-$("imageInput").addEventListener("change", (event) => {
-  const files = Array.from(event.target.files);
-  event.target.value = "";
-  if (files.length) void importFiles(Promise.resolve(files));
+const fileField = createFileField({
+  id: "imageInput",
+  rootId: "dropZone",
+  kind: "image",
+  text: "Drop NIfTI or DICOM files or folder",
+  label: "Choose NIfTI or DICOM files",
 });
-bindFileDrop($("dropZone"), importFiles);
+fileField.onFiles((files) => { void importFiles(files); });
+$("fileField").replaceWith(fileField);
 const exampleControl = createExampleSelector({
   examples,
   onStatus: status,

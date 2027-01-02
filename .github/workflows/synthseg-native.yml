@@ -48,6 +48,7 @@ jobs:
       shared_paths: |
         packages/components/package.json
         packages/components/src/automation/**
+        packages/components/src/core/**
         packages/components/src/file-io/**
 
   verify:

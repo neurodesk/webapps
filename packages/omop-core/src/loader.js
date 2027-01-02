@@ -1,4 +1,5 @@
 import { unzipSync, gunzipSync } from 'fflate';
+import { countUnquoted } from '@neurodesk/webapp-components/table';
 import { detectCdmVersion, isKnownOmopTable, normalizeTableName, OMOP_TABLES } from './schema.js';
 import { normalizeId, parseIsoDate, toValidUtcDateMs } from './privacy.js';
 
@@ -119,27 +120,6 @@ export function decodeTextBytes(bytes) {
   return new TextDecoder('utf-8').decode(buf);
 }
 
-function countDelimiterUnquoted(line, sep) {
-  let count = 0;
-  let inQuotes = false;
-  for (let i = 0; i < line.length; i += 1) {
-    const ch = line[i];
-    if (inQuotes) {
-      if (ch === '"') {
-        if (line[i + 1] === '"') i += 1;
-        else inQuotes = false;
-      }
-      continue;
-    }
-    if (ch === '"') {
-      inQuotes = true;
-    } else if (ch === sep) {
-      count += 1;
-    }
-  }
-  return count;
-}
-
 function countDelimiterRaw(line, sep) {
   let count = 0;
   for (let i = 0; i < line.length; i += 1) {
@@ -163,8 +143,8 @@ export function sniffDelimiter(text, fallback = ',') {
   const scored = [];
   for (const sep of DELIMITER_CANDIDATES) {
     const headerCount = sep === '\t'
-      ? Math.max(countDelimiterUnquoted(firstLine, sep), countDelimiterRaw(firstLine, sep))
-      : countDelimiterUnquoted(firstLine, sep);
+      ? Math.max(countUnquoted(firstLine, sep), countDelimiterRaw(firstLine, sep))
+      : countUnquoted(firstLine, sep);
     if (headerCount <= 0) continue;
 
     let exactMatches = 0;
@@ -172,7 +152,7 @@ export function sniffDelimiter(text, fallback = ',') {
     for (const line of dataLines) {
       const cnt = sep === '\t'
         ? countDelimiterRaw(line, sep)
-        : countDelimiterUnquoted(line, sep);
+        : countUnquoted(line, sep);
       if (cnt === headerCount) exactMatches += 1;
       if (cnt > 0) positiveMatches += 1;
     }

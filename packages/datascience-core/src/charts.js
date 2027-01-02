@@ -1,6 +1,6 @@
 import { drawSpecial } from './figures.js';
 import { formatTick, niceScale, projectRatio } from './ticks.js';
-import { prepareCanvas, readGenomicsPalette, setCanvasHitRegions } from '@neurodesk/genomics-core/plots';
+import { prepareCanvas, readThemePalette, setCanvasHitRegions } from '@neurodesk/webapp-components/canvas';
 
 export function buildKeyboardSteps(regions) {
   const grids = regions
@@ -135,7 +135,7 @@ export function drawChart(canvas, plot) {
   const aspect = plot.type === 'matrix' || plot.type === 'confusion' ? 0.8 : 0.44;
   const height = Math.min(480, Math.max(250, Math.round(available * aspect)));
   const { ctx, width } = prepareCanvas(canvas, { width: available, height });
-  const regions = paintChart(ctx, width, height, plot, readGenomicsPalette());
+  const regions = paintChart(ctx, width, height, plot, readThemePalette());
   if (regions) setCanvasHitRegions(canvas, regions, { width, height });
 }
 

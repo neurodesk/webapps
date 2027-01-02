@@ -1,9 +1,10 @@
 import { GENDER_LABELS } from './schema.js';
 import { buildConceptLookup, tableAccessor } from './loader.js';
 import {
-  expandConceptSetWithStatus,
+  expandValidIds as expandIds,
   formatMissingConceptAncestorWarning,
   getConceptAncestorStatus,
+  parseIdList,
 } from './cohort.js';
 import {
   daysBetween,
@@ -48,25 +49,6 @@ const OUTCOME_TABLES = [
   { table: 'measurement', c: 'measurement_concept_id', s: 'measurement_date' },
   { table: 'observation', c: 'observation_concept_id', s: 'observation_date' },
 ];
-
-function parseIdList(text) {
-  if (Array.isArray(text)) return [...new Set(text.map(Number).filter(n => Number.isInteger(n) && n > 0))];
-  if (!text) return [];
-  return [...new Set(
-    String(text)
-      .split(/[\s,;]+/)
-      .map(s => Number(s.trim()))
-      .filter(n => Number.isInteger(n) && n > 0),
-  )];
-}
-
-function expandIds(tables, seedIds, includeDescendants = true, warnings = null) {
-  const exp = expandConceptSetWithStatus(tables, seedIds, { includeDescendants, includeMapped: false });
-  if (exp.warning && warnings && !warnings.includes(exp.warning)) {
-    warnings.push(exp.warning);
-  }
-  return exp.ids;
-}
 
 function meanStd(values) {
   const n = values.length;

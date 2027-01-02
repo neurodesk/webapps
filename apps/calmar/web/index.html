@@ -32,6 +32,7 @@
       "@neurodesk/webapp-components/viewer": "./vendor/webapp-components/src/viewer/index.js",
       "@neurodesk/webapp-components/inference": "./vendor/webapp-components/src/inference/index.js",
       "@neurodesk/webapp-components/file-io": "./vendor/webapp-components/src/file-io/index.js",
+      "@neurodesk/webapp-components/file-io/nifti": "./vendor/webapp-components/src/file-io/NiftiUtils.js",
       "@neurodesk/webapp-components/volume": "./vendor/webapp-components/src/volume/index.js",
       "@neurodesk/webapp-components/fetch": "./vendor/webapp-components/src/net/fetchWithRetry.js",
       "@neurodesk/webapp-components/": "./vendor/webapp-components/src/"
@@ -46,8 +47,6 @@
   <title>CALMaR | Co-designed Automated Lesion Mapping and Reporting</title>
   <script defer src="wasm/ort.min.js"></script>
   <script defer src="wasm/niivue.umd.js"></script>
-  <!-- nifti-reader-js UMD; populates window.nifti, used by atlas-loader.js for atlas + lesion decode. -->
-  <script defer src="nifti-js/index.js"></script>
   <link rel="stylesheet" href="vendor/webapp-components/src/styles/inference-workspace.css">
   <link rel="stylesheet" href="css/styles.css">
 </head>

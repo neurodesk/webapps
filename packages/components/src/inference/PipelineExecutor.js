@@ -1,5 +1,5 @@
 import { downloadFile } from '../file-io/download.js';
-import { collectTransferables, WorkerEventType, WorkerRequestType } from './workerProtocol.js';
+import { collectTransferables, WorkerEventType, WorkerRequestType } from '../core/workerProtocol.js';
 import { WorkerSession } from '../worker/WorkerSession.js';
 
 export class PipelineExecutor {

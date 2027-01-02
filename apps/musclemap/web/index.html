@@ -21,6 +21,7 @@
       "@neurodesk/webapp-components/viewer": "./vendor/webapp-components/src/viewer/index.js",
       "@neurodesk/webapp-components/inference": "./vendor/webapp-components/src/inference/index.js",
       "@neurodesk/webapp-components/file-io": "./vendor/webapp-components/src/file-io/index.js",
+      "@neurodesk/webapp-components/file-io/nifti": "./vendor/webapp-components/src/file-io/NiftiUtils.js",
       "@neurodesk/webapp-components/": "./vendor/webapp-components/src/"
     }
   }
@@ -445,9 +446,6 @@
 
 <!-- NiiVue -->
 <script defer src="wasm/niivue.umd.js"></script>
-
-<!-- NIfTI parsing for non-WebGL preview fallback -->
-<script src="nifti-js/index.js"></script>
 
 <!-- Main app -->
 <button id="standaloneButton" type="button" data-neurodesk-control="standalone" hidden>Run offline</button>

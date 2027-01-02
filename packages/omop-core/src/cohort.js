@@ -26,7 +26,7 @@ const CIRCE_KEY_TO_DOMAIN = Object.fromEntries(
 const SUPPORTED_CRITERION_KEYS = new Set(['CodesetId', 'First']);
 const DAY_MS = 86_400_000;
 
-function parseIdList(text) {
+export function parseIdList(text) {
   if (Array.isArray(text)) return [...new Set(text.map(Number).filter(n => Number.isInteger(n) && n > 0))];
   if (!text) return [];
   return [...new Set(
@@ -35,6 +35,14 @@ function parseIdList(text) {
       .map(s => Number(s.trim()))
       .filter(n => Number.isInteger(n) && n > 0),
   )];
+}
+
+export function expandValidIds(tables, seedIds, includeDescendants = true, warnings = null) {
+  const exp = expandConceptSetWithStatus(tables, seedIds, { includeDescendants, includeMapped: false });
+  if (exp.warning && warnings && !warnings.includes(exp.warning)) {
+    warnings.push(exp.warning);
+  }
+  return exp.ids;
 }
 
 export function getConceptAncestorStatus(tables) {

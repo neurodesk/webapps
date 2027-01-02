@@ -32,6 +32,12 @@ test('static app More Apps links return to the composite start page', async () =
 // The link the shared shell renders is asserted in packages/components/test/imaging-workspace.test.js
 // and clicked in every app by test/composite-site.smoke.mjs.
 test('shared imaging-workspace apps mount the shared shell', async () => {
+  const tabularShell = await readFile(
+    join(repoRoot, 'packages', 'components', 'src', 'tabular-workspace', 'index.js'),
+    'utf8',
+  );
+  assert.ok(tabularShell.includes('mountImagingWorkspace({'), 'shared tabular workspace shell must mount shared imaging chrome');
+
   const registry = await loadAppsRegistry();
   for (const app of registry.apps.filter(({ shell }) => shell === 'imaging-workspace')) {
     const appRoot = join(repoRoot, 'apps', app.id);
@@ -45,7 +51,10 @@ test('shared imaging-workspace apps mount the shared shell', async () => {
       }
     }
     await visit(appRoot);
-    assert.ok(sources.some(source => source.includes('mountImagingWorkspace({')), `${app.id} must use shared imaging chrome`);
+    assert.ok(
+      sources.some(source => /mount(?:Imaging|Table|Omop)Workspace\(\{/.test(source)),
+      `${app.id} must use shared imaging chrome`,
+    );
   }
 });
 

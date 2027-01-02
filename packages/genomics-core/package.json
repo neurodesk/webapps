@@ -49,6 +49,7 @@
     "lint": "node ../../scripts/lint.mjs --workspace"
   },
   "dependencies": {
+    "@neurodesk/webapp-components": "workspace:*",
     "fflate": "0.8.3"
   },
   "repository": {

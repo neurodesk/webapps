@@ -1,4 +1,5 @@
 import { toCsv } from './privacy.js';
+import { stripControlChars } from './sql-utils.js';
 
 const KNOWN_STRATEGUS_MODULES = [
   'CohortGeneratorModule',
@@ -36,13 +37,6 @@ const PRIVACY_FLOOR_KEYS = [
   'minCaseSize',
   'minSubjectCount',
 ];
-
-function stripControlChars(text, replacement = ' ') {
-  return Array.from(String(text ?? ''), ch => {
-    const code = ch.charCodeAt(0);
-    return (code <= 31 || code === 127 || code === 0x2028 || code === 0x2029) ? replacement : ch;
-  }).join('');
-}
 
 function safeRString(text, fallback = 'strategus_study') {
   const cleaned = stripControlChars(text, '')

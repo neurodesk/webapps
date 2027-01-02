@@ -464,9 +464,9 @@ assert.deepEqual(
   const scripts = $$('script[src]').map(script => [script.getAttribute('src'), script.type]);
   assert.deepEqual(scripts.at(-1), ['js/lnm-app.js', 'module'], 'the orchestrator is the last script and an ES module');
   assert.ok(scripts.some(([src]) => src === 'coi-serviceworker.js'), 'the isolation service worker stays loaded');
-  assert.ok(scripts.some(([src]) => src === 'nifti-js/index.js'));
   const importMap = JSON.parse($('script[type="importmap"]').textContent);
   assert.equal(importMap.imports['@neurodesk/webapp-components'], './vendor/webapp-components/src/index.js');
+  assert.equal(importMap.imports['@neurodesk/webapp-components/file-io/nifti'], './vendor/webapp-components/src/file-io/NiftiUtils.js');
 }
 
 // =========================================================================

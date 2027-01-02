@@ -51,13 +51,12 @@ export const RUNTIME_SUPPORT_LISTED_READS = Object.freeze([
   {
     file: 'scripts/lib/runtime-assets.mjs',
     expression: "join(repoRoot, 'packages', 'runtime-support', file.source)",
-    modules: ['nifti-js/index.js'],
+    modules: [],
   },
   {
     file: 'scripts/vendor-runtime-support.mjs',
     expression: "join(repoRoot, 'packages', 'runtime-support')",
     modules: [
-      'nifti-js/index.js',
       'freebrowse-viewer/accessibility.js',
       'freebrowse-viewer/drawing-lock.js',
       'freebrowse-viewer/index.js',

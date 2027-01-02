@@ -59,9 +59,6 @@ test('composite rewrite gives ONNX Runtime an absolute WASM base URL', async (t)
     await writeFile(join(siteDist, app.path, 'wasm', 'ort.webgpu.bundle.min.mjs'), 'placeholder ort.webgpu.bundle.min.mjs');
   }
 
-  await mkdir(join(repoRoot, 'packages', 'runtime-support', 'src', 'nifti-js'), { recursive: true });
-  await writeFile(join(repoRoot, 'packages', 'runtime-support', 'src', 'nifti-js', 'index.js'), 'export {};\n');
-
   await writeFile(join(repoRoot, 'runtime-assets', 'manifest.json'), JSON.stringify({
     schema_version: 1,
     families: [{
@@ -78,10 +75,6 @@ test('composite rewrite gives ONNX Runtime an absolute WASM base URL', async (t)
       id: 'ort-web-seedseg', version: '1.30.0', target: 'ort-web/1.30.0',
       files: [{ name: 'ort.webgpu.bundle.min.mjs', source_app: 'seedseg', source: 'wasm/ort.webgpu.bundle.min.mjs',
         sha256: createHash('sha256').update('placeholder ort.webgpu.bundle.min.mjs').digest('hex') }],
-    }, {
-      id: 'nifti-reader', version: '0.8.0', target: 'nifti-reader/0.8.0',
-      files: [{ name: 'index.js', source_package: 'runtime-support', source: 'src/nifti-js/index.js',
-        sha256: createHash('sha256').update('export {};\n').digest('hex') }],
     }],
   }));
 

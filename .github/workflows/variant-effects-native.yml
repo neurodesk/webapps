@@ -48,6 +48,12 @@ jobs:
       workflow: variant-effects-native
       shared_paths: |
         packages/genomics-core/**
+        packages/components/package.json
+        packages/components/src/canvas/**
+        packages/components/src/math/**
+        packages/components/src/report/**
+        packages/components/src/runner/**
+        packages/components/src/table/**
 
   portable:
     needs: gate

@@ -14,9 +14,6 @@ if (!staticRoot) throw new Error('--dest requires a directory');
 const destinationRoot = join(appDir, staticRoot);
 
 const runtimeSupport = join(repoRoot, 'packages', 'runtime-support');
-const niftiJs = join(destinationRoot, 'nifti-js');
-await rm(niftiJs, { recursive: true, force: true });
-await cp(join(runtimeSupport, 'src', 'nifti-js'), niftiJs, { recursive: true });
 
 // The JPEG build of @niivue/dcm2niix, pinned by runtime-support: worker, glue and WebAssembly side by side.
 const dcm2niixDist = join(dirname(createRequire(join(runtimeSupport, 'package.json')).resolve('@niivue/dcm2niix/package.json')), 'dist');

@@ -31,6 +31,7 @@ import {
   parseIsoDate,
   toCsv,
 } from './privacy.js';
+import { normalTwoSidedP as twoSidedNormalP } from './stats.js';
 
 const Z_95 = 1.959963984540054;
 
@@ -58,19 +59,6 @@ function tCrit95(df) {
     + (z3 + z) / (4 * d)
     + (5 * z5 + 16 * z3 + 3 * z) / (96 * d * d)
     + (3 * z7 + 19 * z5 + 17 * z3 - 15 * z) / (384 * d * d * d);
-}
-
-function erfApprox(x) {
-  const sign = x < 0 ? -1 : 1;
-  const ax = Math.abs(x);
-  const t = 1 / (1 + 0.3275911 * ax);
-  const y = 1 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-ax * ax);
-  return sign * y;
-}
-
-function twoSidedNormalP(z) {
-  if (!Number.isFinite(z)) return NaN;
-  return Math.max(0, Math.min(1, 1 - erfApprox(Math.abs(z) / Math.SQRT2)));
 }
 
 function logGamma(z) {

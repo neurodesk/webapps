@@ -20,8 +20,10 @@ import {
   isSuppressedCount,
   normalizeId,
   parseIsoDate,
+  suppressPartition,
   toCsv,
 } from './privacy.js';
+import { quantileSorted as quantile } from './stats.js';
 
 const UNIT_CONCEPT_MAP = {
   '8576': 'mg',
@@ -39,67 +41,22 @@ const RXNORM_QUANTIFIED_PREFIX_RE = /^\d+(?:\.\d+)?\s*(?:ML|HR|ACTUAT)\s+/i;
 const RXNORM_CONC_RE = /\b(\d+(?:\.\d+)?)\s*(MG\/ML|MCG\/ML|MG\/ACTUAT|MG\/HR|MCG\/HR|UNT\/ML|IU\/ML|MEQ\/ML)(?=$|[\s/,;)\]])/i;
 const RXNORM_SINGLE_RE = /\b(\d+(?:\.\d+)?)\s*(MG|MCG|UG|G|UNT|UNIT|UNITS|IU|MEQ|MMOL|%)(?=$|[\s/,;)\]])/i;
 
-function suppressPartition(values, minCellCount, forceSuppressed = new Set()) {
-  const sup = new Set();
-  if (minCellCount <= 0) return { sup, hideTotal: false };
-  for (let i = 0; i < values.length; i += 1) {
-    const v = Number(values[i] ?? 0);
-    if (forceSuppressed.has(i) || isSuppressedCount(v, minCellCount)) {
-      sup.add(i);
-    }
-  }
-  const posIndices = values
-    .map((v, i) => ({ v: Number(v ?? 0), i }))
-    .filter(x => x.v > 0);
-
-  const supPos = posIndices.filter(x => sup.has(x.i));
-  if (supPos.length === 0) return { sup, hideTotal: false };
-
-  const candidates = posIndices
-    .filter(x => !sup.has(x.i))
-    .sort((a, b) => a.v - b.v);
-
-  let supSum = supPos.reduce((acc, x) => acc + x.v, 0);
-  while (
-    candidates.length > 0
-    && (supPos.length < 2 || supSum < minCellCount + supPos.length - 1)
-  ) {
-    const next = candidates.shift();
-    sup.add(next.i);
-    supPos.push(next);
-    supSum += next.v;
-  }
-
-  const hideTotal = supPos.length < 2 || supSum < minCellCount + supPos.length - 1;
-  return { sup, hideTotal };
-}
-
 function coupleSuppression(recVals, perVals, eraVals, minCellCount) {
   if (minCellCount <= 0) {
     return { sup: new Set(), hideTotal: false };
   }
   let forced = new Set();
   for (let iter = 0; iter < 8; iter += 1) {
-    const p = suppressPartition(perVals, minCellCount, forced);
-    const r = suppressPartition(recVals, minCellCount, p.sup);
-    const e = suppressPartition(eraVals, minCellCount, r.sup);
-    const merged = new Set([...p.sup, ...r.sup, ...e.sup]);
+    const p = suppressPartition(perVals, minCellCount, forced, { positiveOnly: true });
+    const r = suppressPartition(recVals, minCellCount, p.supIdx, { positiveOnly: true });
+    const e = suppressPartition(eraVals, minCellCount, r.supIdx, { positiveOnly: true });
+    const merged = new Set([...p.supIdx, ...r.supIdx, ...e.supIdx]);
     if (merged.size === forced.size) {
-      return { sup: merged, hideTotal: p.hideTotal || r.hideTotal || e.hideTotal };
+      return { sup: merged, hideTotal: p.suppressTotal || r.suppressTotal || e.suppressTotal };
     }
     forced = merged;
   }
   return { sup: forced, hideTotal: true };
-}
-
-function quantile(sorted, q) {
-  if (!sorted.length) return null;
-  if (sorted.length === 1) return sorted[0];
-  const pos = (sorted.length - 1) * q;
-  const lo = Math.floor(pos);
-  const hi = Math.ceil(pos);
-  if (lo === hi) return sorted[lo];
-  return sorted[lo] + (sorted[hi] - sorted[lo]) * (pos - lo);
 }
 
 function parseNumericDose(raw) {
@@ -594,16 +551,16 @@ export function runDoseProfiler(dataset, params = {}) {
         tierRows.push([d.drugId, d.drugName, d.unit, '[suppressed]', '[suppressed]', '[suppressed]', '[suppressed]']);
       } else {
         const tiers = [d.lowTier, d.stdTier, d.highTier];
-        const tierPart = suppressPartition(tiers, minCellCount);
-        const hideAllTiers = tierPart.hideTotal || isSuppressedCount(d.exposures - d.doses.length, minCellCount);
+        const tierPart = suppressPartition(tiers, minCellCount, null, { positiveOnly: true });
+        const hideAllTiers = tierPart.suppressTotal || isSuppressedCount(d.exposures - d.doses.length, minCellCount);
         tierRows.push([
           d.drugId,
           d.drugName,
           d.unit,
           formatDose(d.med),
-          hideAllTiers || tierPart.sup.has(0) ? '[suppressed]' : d.lowTier,
-          hideAllTiers || tierPart.sup.has(1) ? '[suppressed]' : d.stdTier,
-          hideAllTiers || tierPart.sup.has(2) ? '[suppressed]' : d.highTier,
+          hideAllTiers || tierPart.supIdx.has(0) ? '[suppressed]' : d.lowTier,
+          hideAllTiers || tierPart.supIdx.has(1) ? '[suppressed]' : d.stdTier,
+          hideAllTiers || tierPart.supIdx.has(2) ? '[suppressed]' : d.highTier,
         ]);
       }
     }

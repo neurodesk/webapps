@@ -1,17 +1,14 @@
-import { readGenomicsPalette, setCanvasHitRegions } from '@neurodesk/genomics-core/plots';
+import {
+  canvasToPngBlob,
+  measureLabelWidth,
+  prepareCanvas,
+  readThemePalette,
+  setCanvasHitRegions,
+  truncateTextToWidth,
+} from '@neurodesk/webapp-components/canvas';
 
 function setupCanvas(canvas, height) {
-  const rect = canvas.getBoundingClientRect();
-  const cssWidth = Math.max(320, Math.round(rect.width || 720));
-  const cssHeight = Math.max(220, height);
-  const view = canvas.ownerDocument?.defaultView ?? globalThis;
-  const dpr = Math.min(view.devicePixelRatio || 1, 2);
-  canvas.width = Math.round(cssWidth * dpr);
-  canvas.height = Math.round(cssHeight * dpr);
-  if (canvas.style) canvas.style.height = `${cssHeight}px`;
-  const ctx = canvas.getContext('2d');
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  return { ctx, width: cssWidth, height: cssHeight };
+  return prepareCanvas(canvas, { height, minWidth: 320, minHeight: 220, setStyleHeight: true });
 }
 
 function truncate(text, max) {
@@ -20,28 +17,11 @@ function truncate(text, max) {
 }
 
 function measureTextWidth(ctx, text) {
-  if (typeof ctx?.measureText === 'function') {
-    const w = ctx.measureText(text)?.width;
-    if (Number.isFinite(w)) return w;
-  }
-  return String(text ?? '').length * 6.5;
+  return measureLabelWidth(ctx, text, 6.5);
 }
 
 function truncateToWidth(ctx, text, maxPx) {
-  const s = String(text ?? '');
-  if (!s || maxPx <= 0) return '';
-  if (measureTextWidth(ctx, s) <= maxPx) return s;
-  const ellipsis = '…';
-  const ellipsisW = measureTextWidth(ctx, ellipsis);
-  if (ellipsisW >= maxPx) return ellipsis;
-  let lo = 0;
-  let hi = s.length - 1;
-  while (lo < hi) {
-    const mid = Math.ceil((lo + hi) / 2);
-    if (measureTextWidth(ctx, s.slice(0, mid)) + ellipsisW <= maxPx) lo = mid;
-    else hi = mid - 1;
-  }
-  return lo > 0 ? `${s.slice(0, lo).trimEnd()}${ellipsis}` : ellipsis;
+  return truncateTextToWidth(ctx, text, maxPx);
 }
 
 function drawHbar(canvas, plot, palette) {
@@ -766,7 +746,7 @@ function drawRocCalibration(canvas, plot, palette) {
 
 export function drawOmopChart(canvas, plot) {
   if (!canvas || !plot) return;
-  const palette = readGenomicsPalette(canvas.ownerDocument);
+  const palette = readThemePalette(canvas.ownerDocument);
   if (plot.kind === 'love') drawLovePlot(canvas, plot, palette);
   else if (plot.kind === 'timeline') drawTimeline(canvas, plot, palette);
   else if (plot.kind === 'forest') drawForestPlot(canvas, plot, palette);
@@ -776,8 +756,6 @@ export function drawOmopChart(canvas, plot) {
 }
 
 export async function exportChartPng(canvas, appName) {
-  const blob = await new Promise((resolve, reject) => {
-    canvas.toBlob(b => (b ? resolve(b) : reject(new Error('Could not export plot PNG.'))), 'image/png');
-  });
+  const blob = await canvasToPngBlob(canvas);
   return new File([blob], `${appName}_plot.png`, { type: 'image/png' });
 }

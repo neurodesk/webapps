@@ -1,4 +1,4 @@
-import { collectTransferables } from '../inference/workerProtocol.js';
+import { collectTransferables } from '../core/workerProtocol.js';
 
 export function createWorkerEmitter(scope = globalThis) {
   if (!scope || typeof scope.postMessage !== 'function') throw new Error('createWorkerEmitter requires a worker scope');

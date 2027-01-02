@@ -5,6 +5,7 @@ import {
   suppressSmallCell,
   toCsv,
 } from './privacy.js';
+import { quantile } from './stats.js';
 
 const NON_SERUM_CONC_EXCLUDE = /\bratio\b|\/(?:creatinine|hdl|ldl|albumin)|c[- ]reactive|\bcrp\b|a1c|glycat|glycohemoglobin|urine|urinary|csf|stool|feces|ascites|pleural|peritoneal|joint|synovial|body fluid|clearance|egfr|\bgfr\b|microalbumin|fetal|percent|%/i;
 
@@ -262,15 +263,6 @@ export function convertClinicalUnit(value, fromUnit, analyteName, targetSystem =
   }
 
   return { value, unit: fromUnit, converted: false, spec };
-}
-
-function quantile(sorted, p) {
-  if (!sorted.length) return NaN;
-  const idx = p * (sorted.length - 1);
-  const lo = Math.floor(idx);
-  const hi = Math.ceil(idx);
-  if (lo === hi) return sorted[lo];
-  return sorted[lo] + (sorted[hi] - sorted[lo]) * (idx - lo);
 }
 
 /**

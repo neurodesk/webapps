@@ -63,7 +63,6 @@ function hasScopedOrt(app) {
 
 async function rewriteFile(file, runtimeRoot, app, relativePath) {
   const ortDir = join(runtimeRoot, 'ort-web', '1.21.0');
-  const niftiReader = join(runtimeRoot, 'nifti-reader', '0.8.0', 'index.js');
   const sharedSource = join(runtimeRoot, 'webapp-components', '0.1.2', 'src');
   let source = await readFile(file, 'utf8');
   const original = source;
@@ -207,8 +206,6 @@ async function rewriteFile(file, runtimeRoot, app, relativePath) {
     source = source.replace(/(['"])(?:\.\.?\/)*wasm\/\1/g, (_match, quote) =>
       `${quote}${moduleReference(file, ortDir)}/${quote}`);
   }
-  source = source.replace(/(['"])(?:\.\.?\/)*nifti-js\/index\.js\1/g, (_match, quote) =>
-    `${quote}${moduleReference(file, niftiReader)}${quote}`);
   source = source.replace(
     /(?<=['"])(?:\.\.\/|\.\/)*vendor\/webapp-components\/src(?=\/|['"])/g,
     moduleReference(file, sharedSource),
@@ -220,7 +217,6 @@ async function rewriteFile(file, runtimeRoot, app, relativePath) {
 async function removeAppCopies(siteDist, registry) {
   for (const app of registry.apps) {
     const appDist = join(siteDist, app.path);
-    await rm(join(appDist, 'nifti-js'), { recursive: true, force: true });
     await rm(join(appDist, 'vendor', 'webapp-components'), { recursive: true, force: true });
     if (hasScopedOrt(app)) continue;
     const wasmDir = join(appDist, 'wasm');

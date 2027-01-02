@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { runAbortable } from '../src/automation/abort.js';
+import { runAbortable } from '../src/core/abort.js';
 
 test('abort releases the owned worker and rejects a pending operation without exposing its late output', { timeout: 1000 }, async () => {
   const controller = new AbortController();

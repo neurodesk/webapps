@@ -91,7 +91,6 @@ async function main() {
 // an error and treat 'complete' as the failure mode.
 async function runErrorCase() {
   const ort = require('onnxruntime-node');
-  const nifti = loadClassicScript(path.resolve(ROOT, '../../packages/runtime-support/src/nifti-js/index.js'));
   const WORKER_PATH = path.join(ROOT, 'web/js/inference-worker.js');
   const workerSource = prepareModuleWorkerSource(fs.readFileSync(WORKER_PATH, 'utf8'));
   const sharedBindings = await loadSharedWorkerBindings();
@@ -117,7 +116,6 @@ async function runErrorCase() {
       InferenceSession: { create: async () => ({ run: async () => ({}) }) },
       env: { wasm: { numThreads: 1, wasmPaths: '' } }
     },
-    nifti,
     fetch: async () => { throw new Error('no model fetch on error path'); },
     performance: { now: () => Date.now() },
     console, Math, Number, Array, Uint8Array, Uint16Array, Int16Array, Int32Array,

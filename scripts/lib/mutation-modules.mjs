@@ -108,8 +108,8 @@ export const modules = [
   },
   {
     id: 'automation-abort',
-    file: 'packages/components/src/automation/abort.js',
-    mutate: 'packages/components/src/automation/abort.js',
+    file: 'packages/components/src/core/abort.js',
+    mutate: 'packages/components/src/core/abort.js',
     files: ['packages/components/package.json', 'packages/components/test/automation-abort.test.js'],
     command: 'node --test packages/components/test/automation-abort.test.js',
   },

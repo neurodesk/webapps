@@ -1,4 +1,5 @@
 import { resolveShellAdapter } from './shell-adapters/index.js';
+import { createInfoDialog } from '../packages/components/src/ui/renderInfoDialog.js';
 
 (() => {
   const shellScript = document.querySelector('script[data-neurodesk-app-shell]');
@@ -353,34 +354,29 @@ import { resolveShellAdapter } from './shell-adapters/index.js';
     return `<p>Imaging files are processed in your browser unless the app clearly states otherwise.${hostingAnalytics}</p>${appPrivacy}${agentPrivacyHtml()}`;
   }
 
+  const fallbackDialogs = new Map();
+
   function openFallbackDialog(kind) {
-    let dialog = document.querySelector(`.nd-app-dialog[data-dialog="${kind}"]`);
-    if (!dialog) {
-      dialog = element('dialog', { className: 'nd-app-dialog' });
-      dialog.dataset.dialog = kind;
-      const headings = { about: `About ${metadata.title}`, cite: `Cite ${metadata.title}`, privacy: 'Privacy' };
-      const panel = element('div', { className: 'nd-app-dialog__panel' });
-      const header = element('div', { className: 'nd-app-dialog__header' });
-      const heading = element('h2', { text: headings[kind] });
-      const close = element('button', { className: 'nd-app-dialog__close', text: '×', title: 'Close' });
-      close.type = 'button';
-      close.setAttribute('aria-label', 'Close');
-      close.addEventListener('click', () => dialog.close());
-      header.append(heading, close);
-      const body = element('div', { className: 'nd-app-dialog__body', html: fallbackBodyHtml(kind) });
-      const source = createLink('View source on GitHub', 'github', metadata.sourceHref, 'View source on GitHub');
-      source.classList.add('nd-app-dialog__source');
-      body.append(source);
-      panel.append(header, body);
-      dialog.append(panel);
-      dialog.addEventListener('click', (event) => {
-        if (event.target === dialog) dialog.close();
+    const headings = { about: `About ${metadata.title}`, cite: `Cite ${metadata.title}`, privacy: 'Privacy' };
+    let info = fallbackDialogs.get(kind);
+    if (!info) {
+      info = createInfoDialog({
+        id: `ndAppDialog-${kind}`,
+        className: 'nd-app-dialog',
+        panelClass: 'nd-app-dialog__panel',
+        headerClass: 'nd-app-dialog__header',
+        bodyClass: 'nd-app-dialog__body',
+        closeClass: 'nd-app-dialog__close',
+        dataset: { dialog: kind },
       });
-      document.body.append(dialog);
+      fallbackDialogs.set(kind, info);
     }
-    if (typeof dialog.showModal === 'function') dialog.showModal();
-    else dialog.setAttribute('open', '');
-    dialog.querySelector('.nd-app-dialog__body')?.scrollTo?.(0, 0);
+    const content = document.createElement('div');
+    content.innerHTML = fallbackBodyHtml(kind);
+    const source = createLink('View source on GitHub', 'github', metadata.sourceHref, 'View source on GitHub');
+    source.classList.add('nd-app-dialog__source');
+    info.open(headings[kind], [...content.childNodes, source]);
+    info.body.scrollTo?.(0, 0);
   }
 
   const openDialogSelector = 'dialog[open], .modal-overlay.active .modal, .nd-modal-overlay.active .nd-modal, [role="dialog"]:not([hidden])';
@@ -629,19 +625,6 @@ import { resolveShellAdapter } from './shell-adapters/index.js';
     }
   }
 
-  function syncOptionalActions() {
-    const registered = true;
-    document.querySelectorAll('.nd-app-bar__navigation').forEach((navigation) => {
-      const existing = navigation.querySelector('[data-neurodesk-shell-control="standalone"]');
-      if (!registered && existing) existing.remove();
-      if (registered && !existing) {
-        const action = createControlAction('standalone', 'Standalone', 'standalone');
-        const privacy = navigation.querySelector('[data-neurodesk-shell-control="privacy"]');
-        navigation.insertBefore(action, privacy);
-      }
-    });
-  }
-
   function syncScientificVersion() {
     const candidates = document.querySelectorAll(versionSelector);
     const scientificVersion = [...candidates]
@@ -676,7 +659,6 @@ import { resolveShellAdapter } from './shell-adapters/index.js';
     requestAnimationFrame(() => {
       scheduled = false;
       installBars();
-      syncOptionalActions();
       syncScientificVersion();
       fitBars();
     });
@@ -686,9 +668,9 @@ import { resolveShellAdapter } from './shell-adapters/index.js';
   // Viewer redraws, progress updates and result lists need no bar measurements.
   // Check both sides of replacements so a framework can remount the whole header.
   const barSelector = [
-    '.nd-app-bar', 'header', 'nd-imaging-app-header', '.start-header', '.app-header',
-    '[data-neurodesk-top-bar-host]', '[data-neurodesk-top-bar-overlay]', '#landingPage',
-    '[data-neurodesk-utility]', '[data-neurodesk-shell-link]', '[data-neurodesk-control]', versionSelector,
+    '.nd-app-bar', 'header', 'nd-imaging-app-header', '.app-header',
+    '[data-neurodesk-top-bar-host]',
+    '[data-neurodesk-shell-link]', '[data-neurodesk-control]', versionSelector,
   ].join(', ');
   function affectsBars(record) {
     if (record.type === 'attributes') return true; // Only data-neurodesk-control is observed.
@@ -703,7 +685,6 @@ import { resolveShellAdapter } from './shell-adapters/index.js';
   }
 
   installBars();
-  syncOptionalActions();
   syncScientificVersion();
   fitBars();
   window.addEventListener('resize', refresh);

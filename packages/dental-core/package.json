@@ -37,6 +37,7 @@
     "lint": "node ../../scripts/lint.mjs --workspace"
   },
   "dependencies": {
+    "@neurodesk/webapp-components": "workspace:*",
     "fast-png": "8.0.0"
   },
   "repository": {

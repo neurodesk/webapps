@@ -87,7 +87,7 @@ test('maintainability report separates first-party and upstream apps with separa
 });
 
 test('production filter excludes test, e2e, validation, docs, workflow and template sources', () => {
-  assert.equal(isProductionSource('packages/components/src/automation/abort.js'), true);
+  assert.equal(isProductionSource('packages/components/src/core/abort.js'), true);
   assert.equal(isProductionSource('packages/components/test/automation-abort.test.js'), false);
   assert.equal(isProductionSource('apps/zarro/e2e/smoke.spec.js'), false);
   assert.equal(isProductionSource('templates/app-template/src/main.js'), false);

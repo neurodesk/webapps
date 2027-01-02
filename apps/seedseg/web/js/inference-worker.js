@@ -1,14 +1,13 @@
 import * as ort from '../wasm/ort.webgpu.bundle.min.mjs';
 import { createWorkerEmitter, fetchModel, getOptimalWasmThreads, installWorkerRouter } from '../vendor/webapp-components/src/worker/index.js';
+import { decodeNiftiBuffer } from '../vendor/webapp-components/src/file-io/NiftiUtils.js';
 import { runInference } from '../vendor/seedseg/src/pipeline.js';
 import runtime from '../vendor/seedseg/browser-runtime.manifest.json' with { type: 'json' };
 import { runWithFallback } from '../vendor/seedseg/src/session.js';
 
 const messages = createWorkerEmitter(self);
 const observedGpuDevices = new WeakSet();
-let niftiReady;
 let qsm;
-const loadDependencies = () => niftiReady ||= import('../nifti-js/index.js');
 
 function observeGpuDevice() {
   Promise.resolve().then(() => ort.env.webgpu.device).then(device => {
@@ -33,7 +32,6 @@ function observeGpuDevice() {
 
 installWorkerRouter({
   scope: self,
-  getServices: loadDependencies,
   handle: async ({ type, data }) => {
     if (type === 'init') {
       ort.env.wasm.numThreads = Math.min(4, getOptimalWasmThreads());
@@ -58,11 +56,11 @@ installWorkerRouter({
       const software = adapter?.info?.isFallbackAdapter ?? adapter?.isFallbackAdapter;
       let backend = adapter && !software ? 'webgpu' : 'wasm';
       if (software) messages.log('Using WebAssembly for inference on a software graphics adapter.');
-      const result = await runInference(data.inputData, {
+      const inputData = await decodeNiftiBuffer(data.inputData);
+      const result = await runInference(inputData, {
         ...settings,
         Tensor: ort.Tensor,
         qsm,
-        decompress: bytes => globalThis.nifti.decompress(bytes),
         createSession: bytes => ort.InferenceSession.create(bytes, {
           executionProviders: ['wasm'], graphOptimizationLevel: 'all',
         }),

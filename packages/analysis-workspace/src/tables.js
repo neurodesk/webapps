@@ -1,3 +1,5 @@
+import { serializeDelimited } from '@neurodesk/webapp-components/table';
+
 const PLAIN_NUMBER_RE = /^\s*[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?\s*$/;
 const DECIMAL_COMMA_RE = /^\s*[+-]?\d+,\d+(?:[eE][+-]?\d+)?\s*$/;
 const MISSING_TOKEN_RE = /^(?:|na|n\/a|nan|null|none|\.|—|-)$/i;
@@ -8,22 +10,17 @@ const SEPARATOR_NAMES = {
   ";": "semicolon",
 };
 
-// Numeric CSV cells round-trip at full precision. Do not interpret non-numeric labels as formulas.
-function cell(value, protect) {
-  if (value == null || (typeof value === "number" && !Number.isFinite(value))) {
-    return "";
-  }
-  const formulaStart = typeof value === "string" && /^\s*[=+@-]/.test(value) && !PLAIN_NUMBER_RE.test(value);
-  const text = protect && formulaStart ? "'" + value : String(value);
-  return /[",\n\r]/.test(text) ? '"' + text.replaceAll('"', '""') + '"' : text;
-}
-
 export function table(title, columns, rows) {
   return { title, columns, rows };
 }
 
+// Numeric CSV cells round-trip at full precision. Do not interpret non-numeric labels as formulas.
 export function csv(result, { protect = true } = {}) {
-  return [result.columns, ...result.rows].map((row) => row.map((value) => cell(value, protect)).join(",")).join("\n") + "\n";
+  return serializeDelimited(result.columns, result.rows, ',', {
+    spreadsheetSafe: protect,
+    preserveBareStrand: false,
+    nullOnNonFinite: true,
+  });
 }
 
 // Only the in-browser transfer uses the original labels. Downloads keep spreadsheet protection.

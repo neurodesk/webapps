@@ -8,7 +8,7 @@ bindSectionDisclosures(document);
  * Pipeline is split into interactive steps that the user runs sequentially.
  */
 
-import { SimpleFileIOController, isNiftiFile } from '@neurodesk/webapp-components/file-io';
+import { FileIOController, isNiftiFile } from '@neurodesk/webapp-components/file-io';
 import { VesselBoostViewer } from './controllers/VesselBoostViewer.js';
 import { VesselBoostPipeline } from './controllers/VesselBoostPipeline.js';
 import { ConsoleOutput, bindWindowControls } from '@neurodesk/webapp-components/ui';
@@ -100,7 +100,8 @@ class VesselBoostApp {
     if (aboutVersionEl) aboutVersionEl.textContent = `v${Config.VERSION}`;
 
     // Controllers
-    this.fileIOController = new SimpleFileIOController({
+    this.fileIOController = new FileIOController({
+      mode: 'simple',
       dcm2niixModuleUrl: new URL('../dcm2niix/index.jpeg.js', import.meta.url).href,
       updateOutput: (msg) => this.updateOutput(msg),
       onFileLoaded: (file) => this.onFileLoaded(file, { signal: this._activeLoadSignal })
@@ -221,7 +222,7 @@ class VesselBoostApp {
           this._loadingExample = true;
           this._activeLoadSignal = signal || null;
           try {
-            await this.fileIOController._acceptFile(files[0], true);
+            await this.fileIOController.setFile(files[0]);
           } finally {
             this._loadingExample = false;
             this._activeLoadSignal = null;

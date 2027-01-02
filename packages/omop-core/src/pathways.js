@@ -1,4 +1,5 @@
 import { buildConceptLookup, tableAccessor } from './loader.js';
+import { expandValidIds, parseIdList } from './cohort.js';
 import {
   daysBetween,
   formatSuppressedPercent,
@@ -23,40 +24,6 @@ const EVENT_DOMAINS = {
   drug_exposure: { table: 'drug_exposure', conceptCol: 'drug_concept_id', startCol: 'drug_exposure_start_date', endCol: 'drug_exposure_end_date', daysSupplyCol: 'days_supply' },
   procedure_occurrence: { table: 'procedure_occurrence', conceptCol: 'procedure_concept_id', startCol: 'procedure_date', endCol: null },
 };
-
-function parseIdList(text) {
-  if (Array.isArray(text)) return [...new Set(text.map(Number).filter(n => Number.isInteger(n) && n > 0))];
-  if (!text) return [];
-  return [...new Set(String(text).split(/[\s,;]+/).map(s => Number(s.trim())).filter(n => Number.isInteger(n) && n > 0))];
-}
-
-function expandValidIds(tables, seedIds, includeDescendants = true) {
-  const out = new Set(seedIds);
-  if (!includeDescendants || !seedIds.length) return out;
-  const anc = tableAccessor(tables.concept_ancestor);
-  if (!anc) return out;
-  const concept = tableAccessor(tables.concept);
-  const invalidIds = new Set();
-  if (concept) {
-    const idIdx = concept.index('concept_id');
-    const invIdx = concept.index('invalid_reason');
-    if (idIdx >= 0 && invIdx >= 0) {
-      for (const r of concept.rows) {
-        if (r[invIdx]) invalidIds.add(Number(r[idIdx]));
-      }
-    }
-  }
-  const aIdx = anc.index('ancestor_concept_id');
-  const dIdx = anc.index('descendant_concept_id');
-  if (aIdx < 0 || dIdx < 0) return out;
-  for (const r of anc.rows) {
-    if (out.has(Number(r[aIdx]))) {
-      const d = Number(r[dIdx]);
-      if (Number.isFinite(d) && !invalidIds.has(d)) out.add(d);
-    }
-  }
-  return out;
-}
 
 /**
  * Build an individual person's ordered treatment pathway (OHDSI TreatmentPatterns / Hripcsak 2016):

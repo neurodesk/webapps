@@ -1,6 +1,7 @@
 import { strToU8, zipSync } from 'fflate';
 import {
   isSuppressedCount,
+  suppressPartition,
   suppressSmallCell,
   toCsv,
 } from './privacy.js';
@@ -305,47 +306,6 @@ function extractUsCoreCode(extensions, profileSubstr) {
     }
   }
   return { code: '', display: '' };
-}
-
-function suppressPartition(counts, minCellCount, forcedIdx = null) {
-  const supIdx = new Set();
-  if (minCellCount <= 0) return { supIdx, suppressTotal: false };
-  if (forcedIdx) {
-    for (const i of forcedIdx) {
-      if (i >= 0 && i < counts.length) supIdx.add(i);
-    }
-  }
-  counts.forEach((v, idx) => {
-    if (isSuppressedCount(v, minCellCount)) supIdx.add(idx);
-  });
-  let supSum = 0;
-  let posCount = 0;
-  for (const idx of supIdx) {
-    supSum += counts[idx];
-    if (counts[idx] > 0) posCount += 1;
-  }
-  const needsMore = () => {
-    if (supIdx.size === 0) return false;
-    if (supIdx.size === 1) return true;
-    if (posCount > 0 && supSum < minCellCount + posCount - 1) return true;
-    return isSuppressedCount(supSum, minCellCount);
-  };
-  while (needsMore()) {
-    let minVal = Infinity;
-    let minIdx = -1;
-    counts.forEach((v, idx) => {
-      if (!supIdx.has(idx) && v > 0 && v < minVal) {
-        minVal = v;
-        minIdx = idx;
-      }
-    });
-    if (minIdx < 0) break;
-    supIdx.add(minIdx);
-    supSum += counts[minIdx];
-    posCount += 1;
-  }
-  const total = counts.reduce((a, b) => a + b, 0);
-  return { supIdx, suppressTotal: isSuppressedCount(total, minCellCount) || needsMore() };
 }
 
 /**

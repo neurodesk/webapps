@@ -1,8 +1,22 @@
 import * as ort from '../wasm/ort.webgpu.bundle.min.mjs';
 import { createWorkerEmitter, fetchModel as fetchModelAsset, getOptimalWasmThreads, installWorkerRouter } from '../vendor/webapp-components/src/worker/index.js';
+import { decodeNiftiBuffer } from '../vendor/webapp-components/src/file-io/NiftiUtils.js';
 import { createMuscleMapPipeline } from '../vendor/musclemap/src/pipeline.js';
 import './asset-integrity.js';
-import '../nifti-js/index.js';
+
+async function decodeMuscleMapPayload(payload) {
+  if (!payload || typeof payload !== 'object') return payload;
+  const decoded = { ...payload };
+  for (const key of ['inputData', 'metricSourceData', 'dixonFatData', 'dixonWaterData']) {
+    if (decoded[key]) decoded[key] = await decodeNiftiBuffer(decoded[key]);
+  }
+  if (Array.isArray(decoded.inputs)) {
+    decoded.inputs = await Promise.all(decoded.inputs.map(async (entry) => (
+      entry?.data ? { ...entry, data: await decodeNiftiBuffer(entry.data) } : entry
+    )));
+  }
+  return decoded;
+}
 const MuscleMapAssetIntegrity = globalThis.MuscleMapAssetIntegrity;
 const workerMessages = createWorkerEmitter(self);
 const { log: postLog, progress: postProgress, error: postError } = workerMessages;
@@ -106,7 +120,6 @@ installWorkerRouter({
         graphOptimizationLevel: 'all'
       }),
       loadModel: fetchModel,
-      decompress: buffer => globalThis.nifti.decompress(buffer),
       events: {
         log: postLog,
         progress: postProgress,
@@ -116,7 +129,7 @@ installWorkerRouter({
       }
     });
     try {
-      await pipeline[operation](data);
+      await pipeline[operation](await decodeMuscleMapPayload(data));
       workerMessages.complete();
     } catch (error) {
       postError(error.message);

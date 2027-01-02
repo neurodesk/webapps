@@ -4,10 +4,12 @@ import { DicomController } from './DicomController.js';
 const DEFAULT_BUCKETS = ['magnitude', 'phase', 'totalField', 'localField', 'json', 'mask', 'extra'];
 const EXCLUSIVE_BUCKETS = ['phase', 'totalField', 'localField'];
 const SINGLE_FILE_BUCKETS = ['totalField', 'localField', 'mask'];
+const SIDECAR_PATTERN = /\.(json|bval|bvec)$/i;
 
 export class FileIOController {
   constructor(options = {}) {
     this.mode = options.mode || 'simple';
+    this.throwOnError = options.throwOnError ?? (this.mode !== 'simple');
     this.updateOutput = options.updateOutput || (() => {});
     this.onFileLoaded = options.onFileLoaded || (() => {});
     this.onFilesChanged = options.onFilesChanged || (() => {});
@@ -16,12 +18,14 @@ export class FileIOController {
     this.buckets = Object.fromEntries((options.buckets || DEFAULT_BUCKETS).map(bucket => [bucket, []]));
     this.dicomController = options.dicomController || new DicomController({
       moduleUrl: options.dcm2niixModuleUrl,
-      updateOutput: this.updateOutput,
+      throwOnError: this.throwOnError,
+      requireSingle: options.requireSingle ?? (this.mode === 'simple'),
+      updateOutput: message => this.updateOutput(message),
       onDicomFiles: options.onDicomFiles,
       onConversionComplete: niftiFile => {
-        if (this.mode === 'simple') this.setFile(niftiFile);
-        else this.addFiles([niftiFile]);
-      }
+        if (this.mode === 'simple') return this.setFile(niftiFile, { announce: false });
+        return this.addFiles([niftiFile]);
+      },
     });
   }
 
@@ -53,13 +57,23 @@ export class FileIOController {
     const list = Array.from(files || []);
     if (!list.length) return;
     if (this.mode === 'simple') {
-      const nifti = list.find(isNiftiFile);
-      if (nifti) {
-        this.setFile(nifti);
+      const inputFiles = list.filter(file => !SIDECAR_PATTERN.test(file.name));
+      if (!inputFiles.length) return;
+      try {
+        const nifti = inputFiles.find(isNiftiFile);
+        if (nifti) {
+          if (inputFiles.length > 1) {
+            throw new Error('Choose one NIfTI image or one DICOM series for this field.');
+          }
+          return await this.setFile(nifti, { announce: true });
+        }
+        this.updateOutput(`Detected DICOM input (${inputFiles.length} files)`);
+        return await this.dicomController.convertFiles(inputFiles);
+      } catch (error) {
+        this.updateOutput(error.message);
+        if (this.throwOnError) throw error;
         return;
       }
-      await this.dicomController.convertFiles(list);
-      return;
     }
     const dicom = list.filter(file => categorizeNeuroFile(file) === 'dicom');
     const nonDicom = list.filter(file => categorizeNeuroFile(file) !== 'dicom');
@@ -67,22 +81,79 @@ export class FileIOController {
     if (dicom.length) await this.dicomController.convertFiles(dicom);
   }
 
-  async handleDropItems(items) {
-    const files = await filesFromDataTransferItems(items);
-    return this.handleFiles(files);
+  handleDropItems(items) {
+    if (!items?.length) return;
+    if (this.mode === 'simple') {
+      const files = Array.from(items, item => item.getAsFile?.()).filter(Boolean);
+      if (files.some(isNiftiFile)) return this.handleFiles(files);
+      return this.dicomController.convertDropItems(items);
+    }
+    return filesFromDataTransferItems(items).then(files => this.handleFiles(files));
   }
 
-  setFile(file) {
+  async setFile(file, { announce = true } = {}) {
     this.file = file;
-    this.updateOutput(`Loaded: ${file.name}`);
-    this.onFileLoaded(file);
+    if (this.mode === 'simple') this._updateSimpleUI(file.name);
+    if (announce) this.updateOutput(`Loaded: ${file.name}`);
+    await this.onFileLoaded(file);
     this.onFilesChanged({ mode: this.mode, file });
+    if (this.mode === 'simple') this._resetNativeInput();
     return file;
   }
 
   clearFile() {
     this.file = null;
+    if (this.mode === 'simple') {
+      this._clearSimpleUI();
+      this._resetNativeInput();
+    }
     this.onFilesChanged({ mode: this.mode, file: null });
+  }
+
+  clearFiles() {
+    this.clearFile();
+  }
+
+  _updateSimpleUI(filename) {
+    if (typeof document === 'undefined') return;
+    const dropZone = document.getElementById('inputDropZone');
+    const fileList = document.getElementById('fileList');
+    if (dropZone) {
+      dropZone.classList.add('has-files');
+      const label = dropZone.querySelector('.file-drop-label span');
+      if (label) label.textContent = filename;
+    }
+    if (fileList) {
+      fileList.innerHTML = '';
+      const fileItem = document.createElement('div');
+      fileItem.className = 'file-item';
+      const name = document.createElement('span');
+      name.textContent = filename;
+      const remove = document.createElement('button');
+      remove.className = 'file-remove';
+      remove.textContent = '\u00d7';
+      remove.addEventListener('click', () => this.clearFiles());
+      fileItem.append(name, remove);
+      fileList.appendChild(fileItem);
+    }
+  }
+
+  _clearSimpleUI() {
+    if (typeof document === 'undefined') return;
+    const dropZone = document.getElementById('inputDropZone');
+    const fileList = document.getElementById('fileList');
+    if (dropZone) {
+      dropZone.classList.remove('has-files');
+      const label = dropZone.querySelector('.file-drop-label span');
+      if (label) label.textContent = 'Drop NIfTI or DICOM files';
+    }
+    if (fileList) fileList.innerHTML = '';
+  }
+
+  _resetNativeInput() {
+    if (typeof document === 'undefined') return;
+    const fileInput = document.getElementById('fileInput');
+    if (fileInput) fileInput.value = '';
   }
 
   addFiles(files) {

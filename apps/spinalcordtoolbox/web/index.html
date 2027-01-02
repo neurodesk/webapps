@@ -16,6 +16,7 @@
       "@neurodesk/webapp-components/inference": "./vendor/webapp-components/src/inference/index.js",
       "@neurodesk/webapp-components/pipeline": "./vendor/webapp-components/src/pipeline/index.js",
       "@neurodesk/webapp-components/file-io": "./vendor/webapp-components/src/file-io/index.js",
+      "@neurodesk/webapp-components/file-io/nifti": "./vendor/webapp-components/src/file-io/NiftiUtils.js",
       "@neurodesk/webapp-components/volume": "./vendor/webapp-components/src/volume/index.js",
       "@neurodesk/webapp-components/": "./vendor/webapp-components/src/"
     }
@@ -274,9 +275,6 @@
 
 <!-- COOP/COEP service worker for cross-origin isolation (enables multi-threaded WASM) -->
 <script src="coi-serviceworker.js"></script>
-
-<!-- NIfTI parsing for non-WebGL preview fallback -->
-<script src="nifti-js/index.js"></script>
 
 <!-- Main app -->
 <script type="module" src="js/spinalcordtoolbox-app.js"></script>

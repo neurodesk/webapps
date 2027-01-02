@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { strToU8, zipSync } from 'fflate';
-import { findCanvasHit, getCanvasHitRegions } from '@neurodesk/genomics-core/plots';
+import { findCanvasHit, getCanvasHitRegions } from '@neurodesk/webapp-components/canvas';
 import { drawOmopChart } from '../src/charts.js';
 import { loadOmopFiles } from '../src/loader.js';
 import { defaultPreview } from '../src/worker.js';
