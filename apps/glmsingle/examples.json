@@ -1,0 +1,45 @@
+[
+  {
+    "id": "ds000102-flanker-2run",
+    "label": "3T human event-related Flanker fMRI (2 runs, 48 trials)",
+    "description": "Two 5-minute 3T human event-related Eriksen Flanker BOLD runs (OpenNeuro ds000102 sub-01, PDDL, central 44 × 52 × 8 axial slab, TR 2.0 s, stimdur 2.0 s) paired with BIDS events.tsv (24 congruent and 24 incongruent trials repeated across runs).",
+    "expectedResult": "Single-trial % BOLD beta maps (4D), R² map, voxel-wise 20-HRF index map, GLMdenoise noise pool and cross-validation curve (peaking at 5 PCs), and per-voxel fractional ridge levels.",
+    "license": "PDDL",
+    "automation": {
+      "parameters": {
+        "tr": 2,
+        "stimdur": 2
+      }
+    },
+    "files": [
+      {
+        "role": "bold",
+        "name": "sub-01_task-flanker_run-1_bold.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f10b201f346a87fdd76ec91b4976e128fc8add7a/glmsingle/ds000102-flanker-slab/sub-01_task-flanker_run-1_bold.nii.gz",
+        "sha256": "f3cd85c7047f9513e78a376a258e7e37c7a9de203609e199d298a2fc4b45114f",
+        "bytes": 3869593
+      },
+      {
+        "role": "bold",
+        "name": "sub-01_task-flanker_run-2_bold.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f10b201f346a87fdd76ec91b4976e128fc8add7a/glmsingle/ds000102-flanker-slab/sub-01_task-flanker_run-2_bold.nii.gz",
+        "sha256": "12b33c745aef858ed891490e2ea5da135f2908fd04bfaeb981f82ca48ae8f0f5",
+        "bytes": 3877847
+      },
+      {
+        "role": "events",
+        "name": "sub-01_task-flanker_run-1_events.tsv",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f10b201f346a87fdd76ec91b4976e128fc8add7a/glmsingle/ds000102-flanker-slab/sub-01_task-flanker_run-1_events.tsv",
+        "sha256": "9991b967ff34c76e8db6faa5f85756f080607b9b6e6122d5e4300db5a0e49b8c",
+        "bytes": 1653
+      },
+      {
+        "role": "events",
+        "name": "sub-01_task-flanker_run-2_events.tsv",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f10b201f346a87fdd76ec91b4976e128fc8add7a/glmsingle/ds000102-flanker-slab/sub-01_task-flanker_run-2_events.tsv",
+        "sha256": "cafba698a188c98906250d6eb164e09b488cfead38280fda042ad842e491dec2",
+        "bytes": 1655
+      }
+    ]
+  }
+]
