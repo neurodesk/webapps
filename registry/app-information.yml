@@ -8438,3 +8438,37 @@ apps:
         reference: "Mason D. SU-E-T-33: pydicom: An Open Source DICOM Library. Medical Physics. 2011;38(6Part10):3493."
         doi: 10.1118/1.3611983
         code: https://github.com/pydicom/dicom-validator
+
+  pcntoolkit:
+    about:
+      - "Fit Bayesian Linear Regression (BLR) normative models to neuroimaging image-derived phenotypes (IDPs) such as cortical thickness and subcortical volumes. Supports B-spline, polynomial, and linear basis expansions, site/sex fixed effects, and optional SinhArcsinh likelihood warping (W-BLR) to model non-Gaussian distributions."
+      - "Ported directly from PCNtoolkit v1.4.1 (predictive-clinical-neuroscience/PCNtoolkit, GPL-3.0-only), including an in-browser port of SciPy's L-BFGS-B (v3.0, BSD-3-Clause) and Nelder-Mead optimizers. All fitting and evaluation run locally in your browser."
+    packages:
+      - { name: PCNtoolkit, url: https://github.com/predictive-clinical-neuroscience/PCNtoolkit, role: "Bayesian linear regression (BLR) normative modelling reference (v1.4.1, GPL-3.0-only)" }
+      - { name: SciPy L-BFGS-B, url: https://github.com/scipy/scipy, role: "L-BFGS-B v3.0 bound-constrained optimizer reference (BSD-3-Clause)" }
+      - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local CSV/TSV table parsing and missing-value handling" }
+      - { name: csv-parse, url: https://csv.js.org/parse/, role: "CSV and TSV parsing" }
+    citations:
+      - group: Normative modelling
+        title: Understanding heterogeneity in clinical cohorts using normative models
+        reference: "Marquand AF, Rezek I, Buitelaar J, Beckmann CF. Understanding heterogeneity in clinical cohorts using normative models: beyond case-control studies. Biological Psychiatry. 2016;80(7):552–561."
+        doi: 10.1016/j.biopsych.2015.12.023
+        code: https://github.com/predictive-clinical-neuroscience/PCNtoolkit
+      - group: Warped Bayesian linear regression
+        title: Warped Bayesian linear regression for normative modelling of big data
+        reference: "Fraza CJ, Dinga R, Beckmann CF, Marquand AF. Warped Bayesian linear regression for normative modelling of big data. NeuroImage. 2021;245:118715."
+        doi: 10.1016/j.neuroimage.2021.118715
+        code: https://github.com/predictive-clinical-neuroscience/PCNtoolkit
+      - group: PCNtoolkit protocol
+        title: The normative modeling framework for computational psychiatry
+        reference: "Rutherford S, Kia SM, Wolfers T, Fraza C, Zabihi M, Dinga R, Berthet P, Worker A, Verdi S, Ruhe HG, Beckmann CF, Marquand AF. The normative modeling framework for computational psychiatry. Nature Protocols. 2022;17(7):1711–1734."
+        doi: 10.1038/s41596-022-00696-5
+        code: https://github.com/predictive-clinical-neuroscience/PCNtoolkit
+      - group: Optimization
+        title: A limited memory algorithm for bound constrained optimization (L-BFGS-B)
+        reference: "Byrd RH, Lu P, Nocedal J, Zhu C. A limited memory algorithm for bound constrained optimization. SIAM Journal on Scientific Computing. 1995;16(5):1190–1208."
+        doi: 10.1137/0916069
+      - group: Example data
+        title: 1000 Functional Connectomes Project (FCON1000)
+        reference: "Biswal BB, Mennes M, Zuo XN, Gohel S, Kelly C, Smith SM, Beckmann CF, Adelstein JS, Buckner RL, Colcombe S, et al. Toward discovery science of human brain function. Proceedings of the National Academy of Sciences. 2010;107(10):4734–4739."
+        doi: 10.1073/pnas.0911855107

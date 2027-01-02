@@ -7570,3 +7570,30 @@ apps:
       shared_runtime: false
       browser_test: true
       release: false
+  - id: pcntoolkit
+    path: pcntoolkit
+    catalog: neuro
+    title: PCNtoolkit
+    description: Fit Bayesian normative models and centiles to brain IDPs.
+    categories: [statistical-models]
+    keywords: [normative modelling, Bayesian linear regression, BLR, centiles, Z-scores, brain charts, B-spline, SinhArcsinh, PCNtoolkit]
+    anatomy: [brain]
+    modalities: [tabular]
+    inputs: [csv, tsv]
+    result_inputs: [csv, tsv]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: GPL-3.0-only
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false

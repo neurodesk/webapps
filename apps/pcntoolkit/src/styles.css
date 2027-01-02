@@ -1,0 +1,40 @@
+/* Minimal app-scoped styles for PCNtoolkit scientific widgets (tokens only, <= 40 lines). */
+.pcn-checklist {
+  max-height: 104px;
+  overflow-y: auto;
+  border: 1px solid var(--nd-color-border);
+  border-radius: var(--nd-radius);
+  padding: 5px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.pcn-chart-wrap {
+  position: relative;
+  width: 100%;
+  padding: 8px 0;
+}
+
+.pcn-chart-svg {
+  width: 100%;
+  max-width: 860px;
+  height: auto;
+  display: block;
+}
+
+.pcn-tooltip {
+  position: absolute;
+  pointer-events: none;
+  background: var(--nd-color-surface);
+  color: var(--nd-color-text);
+  border: 1px solid var(--nd-color-border);
+  border-radius: var(--nd-radius);
+  padding: 4px 8px;
+  font-size: 0.75rem;
+  z-index: 4;
+}
+
+.pcn-row-active {
+  background: var(--nd-color-surface-hover);
+}

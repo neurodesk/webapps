@@ -172,6 +172,10 @@ canonical source commit and declared licence for each app are recorded in
 - `apps/shim-toolbox` and `packages/shim-toolbox`: GPL-3.0-only (`apps/shim-toolbox/LICENSE`,
   `apps/shim-toolbox/NOTICE`, `packages/shim-toolbox/LICENSE`, `packages/shim-toolbox/NOTICE`):
   browser-native port of B0 shimming algorithms from Shimming Toolbox v1.5.0 (NeuroPoly Lab, GPL-3.0)
+- `apps/pcntoolkit`: GPL-3.0-only (`apps/pcntoolkit/LICENSE`, `apps/pcntoolkit/NOTICE`):
+  browser-native port of Bayesian Linear Regression (BLR) normative modelling from PCNtoolkit v1.4.1
+  (predictive-clinical-neuroscience/PCNtoolkit, GPL-3.0-only), with an in-browser port of SciPy's
+  L-BFGS-B v3.0 optimizer (BSD-3-Clause)
 - `packages/niftyreg`: BSD-3-Clause (`packages/niftyreg/LICENSE`, `packages/niftyreg/NOTICE`), compiled from upstream NiftyReg (`reg_aladin`) in single-threaded WebAssembly
 - `packages/niimath`: BSD-2-Clause (`packages/niimath/LICENSE`); niimath attribution in `packages/niimath/NOTICE`
 - `apps/me-ica`: LGPL-2.1-only (`apps/me-ica/LICENSE`, `apps/me-ica/NOTICE`), as the `@niivue/meica` package it ships (LGPL-2.1-only, from
@@ -282,6 +286,7 @@ Complete inventory of every application in `registry/apps.yml` and every workspa
 | `apps/samsrf` | `BSD-3-Clause` | `packages/samsrf/LICENSE`, `packages/samsrf/NOTICE` |
 | `apps/sdc` | `GPL-3.0-or-later` | `packages/sdc/LICENSE`, `packages/sdc/NOTICE` |
 | `apps/shim-toolbox` | `GPL-3.0-only` | `apps/shim-toolbox/LICENSE`, `apps/shim-toolbox/NOTICE` |
+| `apps/pcntoolkit` | `GPL-3.0-only` | `apps/pcntoolkit/LICENSE`, `apps/pcntoolkit/NOTICE` |
 | `apps/simcortex` | `Apache-2.0` | `apps/simcortex/LICENSE` |
 | `apps/spinalcordtoolbox` | `MIT AND LGPL-3.0-only` | `apps/spinalcordtoolbox/LICENSE`, `apps/spinalcordtoolbox/NOTICE` |
 | `apps/spot-detection` | `BSD-3-Clause` | `apps/spot-detection/LICENSE`, `apps/spot-detection/NOTICE` |

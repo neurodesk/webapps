@@ -1,0 +1,24 @@
+{
+  "name": "pcntoolkit",
+  "version": "0.0.20270102",
+  "private": true,
+  "type": "module",
+  "license": "GPL-3.0-only",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build && node ../../scripts/theme-app-dist.mjs --app pcntoolkit",
+    "preview": "vite preview",
+    "test": "node ../../scripts/check-app-js.mjs . && node --test test/*.test.mjs && node test/reference-parity.mjs",
+    "test:reference": "node test/reference-parity.mjs",
+    "test:e2e": "playwright test",
+    "lint": "node ../../scripts/lint.mjs --workspace"
+  },
+  "dependencies": {
+    "@neurodesk/datascience-core": "workspace:*",
+    "@neurodesk/webapp-components": "workspace:*"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.44.0",
+    "vite": "^6.4.6"
+  }
+}

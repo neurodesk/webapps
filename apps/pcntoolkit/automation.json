@@ -1,0 +1,87 @@
+{
+  "schemaVersion": 2,
+  "app": "pcntoolkit",
+  "title": "PCNtoolkit",
+  "description": "Fit Bayesian normative models and centiles to brain IDPs.",
+  "defaultOperation": "fit-normative-model",
+  "operations": {
+    "fit-normative-model": {
+      "title": "Fit normative BLR model",
+      "description": "Fit Bayesian Linear Regression (BLR) normative models with B-spline basis expansion and optional SinhArcsinh warping to neuroimaging IDP tables, producing normative Z-scores, centiles, and evaluation metrics.",
+      "mode": "batch",
+      "inputs": {
+        "dataset": {
+          "source": "files",
+          "type": "file:table",
+          "formats": [
+            "csv",
+            "tsv"
+          ],
+          "description": "Cohort CSV or TSV table with covariates, batch effects, and brain IDPs.",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "testDataset": {
+          "source": "files",
+          "type": "file:table",
+          "formats": [
+            "csv",
+            "tsv"
+          ],
+          "description": "Optional separate test CSV or TSV table.",
+          "minimum": 0,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "basisType": {
+          "type": "string",
+          "enum": ["bspline", "polynomial", "linear"],
+          "default": "bspline",
+          "description": "Basis expansion for the primary covariate."
+        },
+        "warpName": {
+          "type": "string",
+          "enum": ["none", "WarpSinhArcsinh"],
+          "default": "none",
+          "description": "Optional likelihood warping function."
+        },
+        "optimizer": {
+          "type": "string",
+          "enum": ["l-bfgs-b", "nelder-mead"],
+          "default": "l-bfgs-b",
+          "description": "Hyperparameter optimizer."
+        }
+      },
+      "artifacts": {
+        "zscores": {
+          "type": "file:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "metrics": {
+          "type": "file:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "centiles": {
+          "type": "file:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "model": {
+          "type": "file:json",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

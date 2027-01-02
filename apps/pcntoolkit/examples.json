@@ -1,0 +1,20 @@
+[
+  {
+    "id": "fcon1000-idps",
+    "label": "FCON1000 neuroimaging cohort · 1,078 subjects (23 sites, 2.1 MB online)",
+    "description": "1000 Functional Connectomes Project (Biswal et al., 2010) FreeSurfer cortical thickness and subcortical volume IDPs across 23 sites (1,078 subjects, age, sex, site, 218 numeric measurements) provided in PCNtoolkit-demo.",
+    "expectedResult": "Fit B-spline BLR normative models on 5 representative brain IDPs with 80/20 stratified split, inspect centile curves (5th–95th) and Z-score distributions, and export Z-scores and evaluation metrics.",
+    "source": "https://github.com/predictive-clinical-neuroscience/PCNtoolkit-demo/tree/4a8c71f98a8c9ce8285fe89bec6d14080691c359",
+    "license": "PCNtoolkit-demo · GPL-3.0 project (FCON1000, Biswal et al. 2010)",
+    "files": [
+      {
+        "role": "dataset",
+        "name": "fcon1000.csv",
+        "url": "https://raw.githubusercontent.com/predictive-clinical-neuroscience/PCNtoolkit-demo/4a8c71f98a8c9ce8285fe89bec6d14080691c359/data/fcon1000.csv",
+        "sha256": "6cff2415da82466f5b3cac197947fd30ab2891a2427adedc590fb403844c73fc",
+        "bytes": 2087292,
+        "publisher": "pcntoolkit"
+      }
+    ]
+  }
+]
