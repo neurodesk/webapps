@@ -268,10 +268,23 @@ try {
 
   // 5. OME-Zarr Converter mounted-folder select & DICOM View local export wiring.
   await page.goto(`${site.origin}/omezarr-convert/`, { waitUntil: 'domcontentloaded' });
+  await page.evaluate(async () => {
+    const opfs = await navigator.storage.getDirectory();
+    const out = await opfs.getDirectoryHandle('zarr_exports', { create: true });
+    window.__omezarrPickerCalls = 0;
+    window.showDirectoryPicker = async () => {
+      window.__omezarrPickerCalls += 1;
+      return out;
+    };
+  });
   await page.locator('#advancedSettings > summary').click();
   await page.locator('#destination').selectOption('folder');
   await expect(page.locator('#mountedFolderField')).toBeVisible();
-  await expect(page.locator('#mountedFolderSelect option')).toHaveText(['Choose folder…']);
+  await expect(page.locator('#mountedFolderSelect')).toHaveValue('');
+  await expect(page.locator('#mountedFolderSelect option')).toHaveText(['Select a folder…', 'Choose folder…']);
+  await page.locator('#mountedFolderSelect').selectOption('__pick__');
+  await expect(page.locator('#mountedFolderSelect option:checked')).toHaveText('zarr_exports');
+  assert.equal(await page.evaluate(() => window.__omezarrPickerCalls), 1);
   console.log('PASS omezarr-convert mounted-folder selector');
 
   await page.goto(`${site.origin}/dicomview/`, { waitUntil: 'domcontentloaded' });

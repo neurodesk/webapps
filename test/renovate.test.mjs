@@ -87,23 +87,43 @@ test('Renovate opens limited numbers of drafts within the update window', () => 
   checkOverrides(config);
 });
 
-test('every upstream-synced app is excluded from extraction', async () => {
+const securityOnly = rules.find((rule) => rule.enabled === false && rule.matchFileNames);
+
+function assertSecurityUpdatesOnly(fileName, manager) {
+  assert.ok(!config.ignorePaths.some((pattern) => matchesGlob(fileName, pattern)), `${fileName} must be extracted`);
+  for (const updateType of ['patch', 'minor', 'major', 'digest']) {
+    const result = effectiveRuleFields({ manager, depType: 'dependencies', name: 'example', updateType, fileName, lockFiles: [] });
+    assert.equal(result.enabled, false, `${fileName} routine ${updateType}`);
+  }
+}
+
+test('every upstream-synced app takes security updates only', async () => {
   for await (const path of glob('apps/*/upstream.json', { cwd: repoRoot })) {
-    assert.ok(config.ignorePaths.includes(path.replace('upstream.json', '**')), path);
+    const app = path.replaceAll('\\', '/').replace('/upstream.json', '');
+    assert.ok(securityOnly.matchFileNames.includes(`${app}/**`), app);
+    assertSecurityUpdatesOnly(`${app}/package.json`, 'npm');
   }
 });
 
-test('Renovate excludes compiled workflows, reviewed pins, validation, vendor and conversion environments', () => {
+test('pinned conversion, reference and export requirements take security updates only', () => {
   for (const path of [
-    '.github/workflows/*.lock.yml',
-    '.github/aw/**',
-    '**/validation/**',
-    '**/vendor/**',
     'apps/musclemap/scripts/requirements-conversion.txt',
     'apps/musclemap/scripts/requirements-reference.txt',
     'apps/synthsr/scripts/requirements-convert.txt',
     'apps/zarro/scripts/nextbrain/requirements.txt',
     'packages/topofit/requirements-export.txt',
+  ]) {
+    assert.ok(securityOnly.matchFileNames.includes(path), path);
+    assertSecurityUpdatesOnly(path, 'pip_requirements');
+  }
+});
+
+test('Renovate excludes compiled workflows, validation and vendor trees', () => {
+  for (const path of [
+    '.github/workflows/*.lock.yml',
+    '.github/aw/**',
+    '**/validation/**',
+    '**/vendor/**',
   ]) {
     assert.ok(config.ignorePaths.includes(path), path);
   }
@@ -206,11 +226,10 @@ test('monthly lockfile maintenance refreshes pnpm and excludes Cargo locks', () 
   assert.ok(rules.some((rule) => rule.enabled === false && rule.matchManagers?.includes('cargo') && rule.matchUpdateTypes?.includes('lockFileMaintenance')));
 });
 
-test('security alerts cap concurrency, respect pnpm release age, do not force-enable disabled rules, and keep OSV dashboard-only', () => {
+test('security alerts cap concurrency, respect pnpm release age, override disabled rules, and keep OSV dashboard-only', () => {
   assert.equal(config.osvVulnerabilityAlerts, false);
   assert.equal(config.dependencyDashboard?.osvVulnerabilitySummary, 'unresolved');
-  assert.notEqual(config.vulnerabilityAlerts.enabled, true, 'explicit enabled: true forces disabled rules back on');
-  assert.notEqual(config.vulnerabilityAlerts.enabled, false);
+  assert.equal(config.vulnerabilityAlerts.enabled, true, 'alerts must override disabled rules, or security-only paths get no fixes');
   assert.equal(config.vulnerabilityAlerts.dependencyDashboardApproval, false);
   assert.ok(Number(/^(\d+) days?$/.exec(config.vulnerabilityAlerts.minimumReleaseAge)?.[1]) >= 1, 'security release age must satisfy pnpm 24h cooldown');
   for (const key of ['prConcurrentLimit', 'branchConcurrentLimit']) {
