@@ -17,22 +17,20 @@ mountImagingWorkspace({
   controlsContract: { about: "#aboutBtn", privacy: "#privacyBtn" },
 });
 
-const paramsSpec = contract.operations.analyze.parameters;
-const fieldOf = (id) => document.getElementById(id)?.closest(".nd-field");
+const usesBaseline = ({ params }) => params.signalMode === "spgr" || params.signalMode === "relative";
+const usesSpgr = ({ params }) => params.signalMode === "spgr";
+const usesAif = ({ params }) => params.model !== "iAUC";
+const usesParker = (ctx) => usesAif(ctx) && ctx.params.aifSource === "parker";
+const usesTofts = ({ params }) => params.model === "ExtendedTofts" || params.model === "Tofts";
+const usesPatlak = ({ params }) => params.model === "Patlak";
+const usesIauc = ({ params }) => params.model === "iAUC";
 
-function syncVisibleParameters() {
-  const model = document.getElementById("model").value;
-  const signalMode = document.getElementById("signalMode").value;
-  const aifSource = document.getElementById("aifSource").value;
-  const usesBaseline = signalMode === "spgr" || signalMode === "relative";
-  const usesSpgr = signalMode === "spgr";
-  const usesAif = model !== "iAUC";
-  const usesParker = usesAif && aifSource === "parker";
-  const usesTofts = model === "ExtendedTofts" || model === "Tofts";
-  const usesPatlak = model === "Patlak";
-  const usesIauc = model === "iAUC";
-
-  const show = {
+createAnalysis({
+  app: APP,
+  readImageFiles,
+  contract,
+  examples,
+  visibleWhen: {
     skipFrames: usesBaseline,
     baselineFrames: usesBaseline,
     baselineFloor: usesBaseline,
@@ -49,40 +47,9 @@ function syncVisibleParameters() {
     patlakEndS: usesPatlak,
     iaucWindowS: usesIauc,
     minR2: usesAif,
-  };
-  for (const [id, visible] of Object.entries(show)) {
-    const field = fieldOf(id);
-    if (field) field.hidden = !visible;
-    if (!visible) {
-      const input = document.getElementById(id);
-      if (input && paramsSpec[id].default != null && paramsSpec[id].type !== "string" && !Number.isFinite(input.valueAsNumber)) {
-        input.value = String(paramsSpec[id].default);
-      }
-    }
-  }
-}
-
-document.getElementById("taskSection").addEventListener("input", syncVisibleParameters);
-document.getElementById("taskSection").addEventListener("change", syncVisibleParameters);
-document.getElementById("inputSection").addEventListener("click", () => queueMicrotask(syncVisibleParameters));
-new MutationObserver(syncVisibleParameters).observe(document.getElementById("inputSection"), {
-  subtree: true,
-  attributes: true,
-  attributeFilter: ["data-example-state"],
-});
-new MutationObserver(syncVisibleParameters).observe(document.getElementById("statusText"), {
-  childList: true,
-  characterData: true,
-  subtree: true,
-});
-
-createAnalysis({
-  app: APP,
-  readImageFiles,
-  contract,
-  examples,
+  },
   scanParameters: { dce: ["trMs", "flipAngleDeg"] },
-  sidecarParameters: (role, metadata) => spgrSettings(metadata),
+  sidecarParameters: (_role, metadata) => spgrSettings(metadata),
   makeWorker: () => new Worker(new URL("./worker.js", import.meta.url), {
     type: "module",
     name: document.getElementById("signalMode").value,
@@ -99,5 +66,3 @@ createAnalysis({
   info: createInfoDialog(),
   log: createConsole({ id: "technicalLog", resizable: true }),
 });
-
-syncVisibleParameters();

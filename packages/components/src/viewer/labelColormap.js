@@ -39,3 +39,15 @@ export async function applyLabelColormap(nv, volumeIndex, cmap, name = defaultCo
   await nv.setVolume(volumeIndex, { colormap: canonical });
   return canonical;
 }
+
+/** Standard single-class cyan binary brain-mask label colormap for NiiVue 1.0. */
+export function brainMaskColormap(label = 'Brain mask') {
+  return {
+    R: [0, 64],
+    G: [0, 180],
+    B: [0, 255],
+    A: [0, 255],
+    I: [0, 1],
+    labels: ['', label],
+  };
+}

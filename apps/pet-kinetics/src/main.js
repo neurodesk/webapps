@@ -16,45 +16,24 @@ mountImagingWorkspace({
   controlsContract: { about: "#aboutBtn", privacy: "#privacyBtn" },
 });
 
-const paramsSpec = contract.operations.analyze.parameters;
-const fieldOf = (id) => document.getElementById(id)?.closest(".nd-field");
-
-function syncVisibleParameters() {
-  const model = document.getElementById("model").value;
-  const weighting = document.getElementById("weighting").value;
-  const k2primeMode = document.getElementById("k2primeMode").value;
-  const usesBasis = model === "SRTM" || model === "SRTM2";
-  const usesGraphical = model === "LoganRef" || model === "PatlakRef";
-  const usesK2prime = model === "SRTM2" || model === "LoganRef";
-  const show = {
-    weighting: usesBasis,
-    halfLifeMin: usesBasis && weighting === "duration-decay",
-    tStarMin: usesGraphical,
-    k2primeMode: usesK2prime,
-    k2prime: usesK2prime && k2primeMode === "fixed",
-    theta3Min: usesBasis,
-    theta3Max: usesBasis,
-  };
-  for (const [id, visible] of Object.entries(show)) {
-    const field = fieldOf(id);
-    if (field) field.hidden = !visible;
-    if (!visible) {
-      const input = document.getElementById(id);
-      if (input && paramsSpec[id].type !== "string" && !Number.isFinite(input.valueAsNumber)) {
-        input.value = String(paramsSpec[id].default);
-      }
-    }
-  }
-}
-
-document.getElementById("taskSection").addEventListener("input", syncVisibleParameters);
-document.getElementById("taskSection").addEventListener("change", syncVisibleParameters);
+const usesBasis = ({ params }) => params.model === "SRTM" || params.model === "SRTM2";
+const usesGraphical = ({ params }) => params.model === "LoganRef" || params.model === "PatlakRef";
+const usesK2prime = ({ params }) => params.model === "SRTM2" || params.model === "LoganRef";
 
 createAnalysis({
   app: APP,
   readImageFiles,
   contract,
   examples,
+  visibleWhen: {
+    weighting: usesBasis,
+    halfLifeMin: (ctx) => usesBasis(ctx) && ctx.params.weighting === "duration-decay",
+    tStarMin: usesGraphical,
+    k2primeMode: usesK2prime,
+    k2prime: (ctx) => usesK2prime(ctx) && ctx.params.k2primeMode === "fixed",
+    theta3Min: usesBasis,
+    theta3Max: usesBasis,
+  },
   makeWorker: () => new Worker(new URL("./worker.js", import.meta.url), { type: "module" }),
   toolbar: createViewerToolbar({
     views: [],
@@ -68,5 +47,3 @@ createAnalysis({
   info: createInfoDialog(),
   log: createConsole({ id: "technicalLog", resizable: true }),
 });
-
-syncVisibleParameters();

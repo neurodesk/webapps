@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import vm from "node:vm";
+import { createNiivueWorkspace } from "@neurodesk/webapp-components/ui";
 
 const source = await readFile(new URL("../src/main.js", import.meta.url), "utf8");
 
@@ -13,11 +14,12 @@ function section(start, end) {
 }
 
 // Runs main.js's own show, jumpToLesion and setOverlayVisible against a NiiVue whose load waits.
-function viewerWithPendingLoad({ previousFlair } = {}) {
+async function viewerWithPendingLoad({ previousFlair } = {}) {
   let finishLoad;
   const nv = {
     volumes: [{}, { opacity: 0.7 }],
     crosshair: [0, 0, 0],
+    async attachTo() {},
     loadVolumes(layers) {
       return new Promise((resolve) => {
         finishLoad = () => {
@@ -34,11 +36,22 @@ function viewerWithPendingLoad({ previousFlair } = {}) {
   };
   const element = () => ({ hidden: false, textContent: "", classList: { toggle() {} }, children: [], setAttribute() {} });
   const elements = new Map();
+  const $ = (id) => elements.get(id) ?? elements.set(id, element()).get(id);
   const flair = { name: "flair.nii" };
+  const viewerWorkspace = createNiivueWorkspace({
+    viewer: nv,
+    canvas: "gl1",
+    locationEl: "location",
+    noticeEl: "viewerNotice",
+    document: { getElementById: $ },
+    initialBaseKey: previousFlair ?? flair,
+    onError() {},
+  });
+  await viewerWorkspace.ensureReady();
   const context = vm.createContext({
     nv,
-    ensureViewer: async () => nv,
-    $: (id) => elements.get(id) ?? elements.set(id, element()).get(id),
+    viewerWorkspace,
+    $,
     log: { log() {} },
     toolbar: { contrast: { setAvailable() {} } },
     overlayToggle: element(),
@@ -46,7 +59,6 @@ function viewerWithPendingLoad({ previousFlair } = {}) {
     renderLesionNavigator() {},
   });
   vm.runInContext(`
-    let viewQueue = Promise.resolve(), viewRevision = 0, viewer = nv, shownFlair = previousFlair ?? flair;
     let overlayVisible = true, lesionIndex = -1;
     const OVERLAY_OPACITY = 0.7;
     const source = flair;
@@ -57,38 +69,38 @@ function viewerWithPendingLoad({ previousFlair } = {}) {
       probability: { file: { name: "probability.nii" } },
     };
     ${section("function setLesions(", "\nasync function editResult(")}
-    ${section("function show(stage)", "\nasync function loadFiles(")}
+    ${section("function show(stage)", "\n// files is called")}
   `, Object.assign(context, { flair, previousFlair }));
-  return { context, nv, finishLoad: () => finishLoad() };
+  return { context, nv, viewerWorkspace, finishLoad: () => finishLoad() };
 }
 
-const settle = (context) => vm.runInContext("viewQueue", context);
+const settle = (viewerWorkspace) => viewerWorkspace.queue(() => {});
 
 test("hiding the overlay while a result loads hides the result that arrives", async () => {
-  const { context, nv, finishLoad } = viewerWithPendingLoad();
+  const { context, nv, viewerWorkspace, finishLoad } = await viewerWithPendingLoad();
   vm.runInContext('show("probability")', context);
   await new Promise((resolve) => setImmediate(resolve));
   vm.runInContext("setOverlayVisible(false)", context);
   await new Promise((resolve) => setImmediate(resolve));
   finishLoad();
-  await settle(context);
+  await settle(viewerWorkspace);
   assert.equal(nv.volumes[1].name, "probability.nii");
   assert.equal(nv.volumes[1].opacity, 0);
 });
 
 test("a lesion chosen while a result loads is where the crosshair ends", async () => {
-  const { context, nv, finishLoad } = viewerWithPendingLoad();
+  const { context, nv, viewerWorkspace, finishLoad } = await viewerWithPendingLoad();
   vm.runInContext('show("mask")', context);
   await new Promise((resolve) => setImmediate(resolve));
   vm.runInContext("jumpToLesion(1)", context);
   await new Promise((resolve) => setImmediate(resolve));
   finishLoad();
-  await settle(context);
+  await settle(viewerWorkspace);
   assert.deepEqual([...nv.crosshair], [-0.5, -0.5, -0.5]);
 });
 
 test("a view superseded while loading still keeps the crosshair for the view after it", async () => {
-  const { context, nv, finishLoad } = viewerWithPendingLoad();
+  const { context, nv, viewerWorkspace, finishLoad } = await viewerWithPendingLoad();
   nv.crosshair = [-0.5, -0.5, -0.5];
   vm.runInContext('show("mask")', context);
   await new Promise((resolve) => setImmediate(resolve));
@@ -96,13 +108,13 @@ test("a view superseded while loading still keeps the crosshair for the view aft
   finishLoad();
   await new Promise((resolve) => setImmediate(resolve));
   finishLoad();
-  await settle(context);
+  await settle(viewerWorkspace);
   assert.equal(nv.volumes[1].name, "probability.nii");
   assert.deepEqual([...nv.crosshair], [-0.5, -0.5, -0.5]);
 });
 
 test("a lesion chosen while the first results load on a resampled FLAIR survives switching results", async () => {
-  const { context, nv, finishLoad } = viewerWithPendingLoad({ previousFlair: { name: "original.nii" } });
+  const { context, nv, viewerWorkspace, finishLoad } = await viewerWithPendingLoad({ previousFlair: { name: "original.nii" } });
   vm.runInContext('show("mask")', context);
   await new Promise((resolve) => setImmediate(resolve));
   vm.runInContext("jumpToLesion(1)", context);
@@ -110,7 +122,7 @@ test("a lesion chosen while the first results load on a resampled FLAIR survives
   finishLoad();
   await new Promise((resolve) => setImmediate(resolve));
   finishLoad();
-  await settle(context);
+  await settle(viewerWorkspace);
   assert.equal(nv.volumes[1].name, "probability.nii");
   assert.deepEqual([...nv.crosshair], [-0.5, -0.5, -0.5]);
 });

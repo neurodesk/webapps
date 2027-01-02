@@ -10,6 +10,9 @@ import {
   createConsole,
   createViewerToolbar,
   createExampleSelector,
+  createNiivueWorkspace,
+  createStatusReporter,
+  NIIVUE_4_VIEWS,
   bindInfoTooltips,
   ProgressManager,
 } from "@neurodesk/webapp-components/ui";
@@ -36,27 +39,10 @@ const workspace = mountImagingWorkspace({
   controlsContract: { privacy: "#privacyBtn" },
 });
 
-let viewer;
-let viewerReady;
-let viewQueue = Promise.resolve();
-let viewRevision = 0;
 let editor = null;
 let editing = null;
-let shownSource = null;
 let overlayVisible = true;
-let overlayOpacity = 0.6;
 let activeView = "multiplanar";
-
-const layouts = {
-  multiplanar: () => {
-    viewer.sliceType = SLICE_TYPE.MULTIPLANAR;
-    viewer.multiplanarType = MULTIPLANAR_TYPE.GRID;
-    viewer.showRender = SHOW_RENDER.ALWAYS;
-  },
-  axial: () => { viewer.sliceType = SLICE_TYPE.AXIAL; },
-  coronal: () => { viewer.sliceType = SLICE_TYPE.CORONAL; },
-  sagittal: () => { viewer.sliceType = SLICE_TYPE.SAGITTAL; },
-};
 
 function setViewMode(id) {
   activeView = id;
@@ -64,10 +50,7 @@ function setViewMode(id) {
   $("reportView").hidden = !isReport;
   toolbar.contrast?.setAvailable(!isReport);
   toolbar.setActive(id);
-  if (!isReport && viewer) {
-    layouts[id]();
-    viewer.drawScene();
-  }
+  if (!isReport) viewerWorkspace.setLayout(id);
 }
 
 const toolbar = createViewerToolbar({
@@ -77,23 +60,16 @@ const toolbar = createViewerToolbar({
   download: false,
   screenshot: false,
   views: [
-    { id: "multiplanar", label: "3-Plane", active: true },
-    { id: "axial", label: "Axial" },
-    { id: "coronal", label: "Coronal" },
-    { id: "sagittal", label: "Sagittal" },
+    ...NIIVUE_4_VIEWS,
     { id: "results", label: "Results" },
-  ].map((view) => ({
-    ...view,
-    onClick: () => setViewMode(view.id),
-  })),
+  ],
 });
 $("viewer").prepend(toolbar);
-toolbar.control("overlayOpacity").value = String(overlayOpacity);
-toolbar.control("overlayOpacityValue").textContent = `${Math.round(overlayOpacity * 100)}%`;
 
 const log = createConsole({ id: "technicalLog", resizable: true });
 $("viewer").append(log);
 const progress = new ProgressManager();
+const status = createStatusReporter({ progress, log });
 bindInfoTooltips(document);
 
 const info = createInfoDialog();
@@ -105,6 +81,70 @@ let seriesList = [];
 let outputs = {};
 let lastResult = null;
 let job = null;
+
+const viewerWorkspace = createNiivueWorkspace({
+  createViewer: () => new NiiVue({ isDragDropEnabled: false }),
+  canvas: "gl1",
+  toolbar,
+  locationEl: "location",
+  noticeEl: "viewerNotice",
+  enums: { SLICE_TYPE, MULTIPLANAR_TYPE, SHOW_RENDER },
+  overlayOpacity: 0.6,
+  onViewChange: setViewMode,
+  onOverlayOpacityChange: async (opacity, nv) => {
+    if (nv?.volumes?.length > 1) {
+      await nv.setVolume(1, { opacity: overlayVisible ? opacity : 0 });
+    }
+  },
+  unavailableNotice: (error) => `Could not display the image: ${error?.message || error}`,
+  configure: (nv) => {
+    editor = createMaskEditor({
+      nv,
+      onApply: async (_stage, editedFile) => {
+        const session = editing;
+        const targetResult = lastResult;
+        const edited = readVolume(await editedFile.arrayBuffer(), { maxVoxels: MAX_INPUT_VOXELS });
+        if (editing !== session || !targetResult || lastResult !== targetResult) return;
+        const labels = Uint8Array.from(edited.data, (v) => Math.max(0, Math.min(255, Math.round(v))));
+        const modality = taskById(targetResult.task).modality;
+        const built = segmentationResults({
+          labels,
+          imageData: targetResult.imageData,
+          dims: edited.dims,
+          affine: edited.affine,
+          task: targetResult.task,
+          modality,
+        }, targetResult.sourceFile.name);
+        const segFile = await gzipFile(built.segmentation.bytes, `${built.segmentation.name}.gz`, "application/gzip");
+        const tableFile = new File([built.table.text], built.table.name, { type: "text/tab-separated-values" });
+        if (editing !== session || lastResult !== targetResult) return;
+        lastResult = { ...targetResult, rows: built.rows, segFile, tableFile };
+        outputs = {
+          input: { description: "Input scan", isInput: true, file: targetResult.sourceFile },
+          segmentation: { description: "Segmentation mask", file: segFile, editable: true },
+          statistics: { description: "Structure statistics (TSV)", file: tableFile },
+        };
+        editing = null;
+        populateReportGroups(built.rows);
+        renderOutputs();
+        status(`Mask updated · ${built.rows.length} structures`);
+        await show();
+      },
+      onCancel: () => {
+        if (!editing) return;
+        editing = null;
+        status("Edit discarded");
+      },
+      onError: (_stage, error) => status(error.message, true),
+    });
+    editor.addEventListener("nd-mask-edit-end", () => {
+      editing = null;
+      results.setEditingEnabled(true);
+    });
+    editor.addEventListener("nd-mask-edit-start", ({ detail }) => status(detail.message));
+    toolbar.after(editor);
+  },
+});
 
 const results = createResultList({
   element: $("resultList"),
@@ -124,12 +164,6 @@ const results = createResultList({
   onDownload: (_stage, entry) => downloadFile(entry.file),
   onEdit: (stage, entry) => void editResult(stage, entry),
 });
-
-function status(message, error = false) {
-  $("statusText").textContent = message;
-  $("statusText").classList.toggle("error", error);
-  log.log(message, error ? "error" : "info");
-}
 
 function selectedTaskParams() {
   const task = $("taskSelect").value;
@@ -275,92 +309,29 @@ function clearResults() {
   renderOutputs();
 }
 
-async function ensureViewer() {
-  viewerReady ??= (async () => {
-    viewer = new NiiVue({ isDragDropEnabled: false });
-    await viewer.attachTo("gl1");
-    toolbar.contrast?.attach(viewer);
-    layouts.multiplanar();
-    viewer.isLegendVisible = false;
-    editor = createMaskEditor({
-      nv: viewer,
-      onApply: async (_stage, editedFile) => {
-        const session = editing;
-        const targetResult = lastResult;
-        const edited = readVolume(await editedFile.arrayBuffer(), { maxVoxels: MAX_INPUT_VOXELS });
-        if (editing !== session || !targetResult || lastResult !== targetResult) return;
-        const labels = Uint8Array.from(edited.data, (v) => Math.max(0, Math.min(255, Math.round(v))));
-        const modality = taskById(targetResult.task).modality;
-        const built = segmentationResults({
-          labels,
-          imageData: targetResult.imageData,
-          dims: edited.dims,
-          affine: edited.affine,
-          task: targetResult.task,
-          modality,
-        }, targetResult.sourceFile.name);
-        const segFile = await gzipFile(built.segmentation.bytes, `${built.segmentation.name}.gz`, "application/gzip");
-        const tableFile = new File([built.table.text], built.table.name, { type: "text/tab-separated-values" });
-        if (editing !== session || lastResult !== targetResult) return;
-        lastResult = { ...targetResult, rows: built.rows, segFile, tableFile };
-        outputs = {
-          input: { description: "Input scan", isInput: true, file: targetResult.sourceFile },
-          segmentation: { description: "Segmentation mask", file: segFile, editable: true },
-          statistics: { description: "Structure statistics (TSV)", file: tableFile },
-        };
-        editing = null;
-        populateReportGroups(built.rows);
-        renderOutputs();
-        status(`Mask updated · ${built.rows.length} structures`);
-        await show();
-      },
-      onCancel: () => {
-        if (!editing) return;
-        editing = null;
-        status("Edit discarded");
-      },
-      onError: (_stage, error) => status(error.message, true),
-    });
-    editor.addEventListener("nd-mask-edit-end", () => {
-      editing = null;
-      results.setEditingEnabled(true);
-    });
-    editor.addEventListener("nd-mask-edit-start", ({ detail }) => status(detail.message));
-    toolbar.after(editor);
-    viewer.createExtensionContext().on("locationChange", (event) => {
-      $("location").textContent = event.detail.string;
-    });
-    return viewer;
-  })();
-  return viewerReady;
-}
-
 function show() {
-  const revision = ++viewRevision;
   renderOutputs();
-  viewQueue = viewQueue.then(async () => {
-    if (revision !== viewRevision) return;
-    if (!source?.file) return;
-    const nv = await ensureViewer();
-    const layers = [{ url: source.file, name: source.file.name }];
-    const segFile = overlayVisible && outputs.segmentation?.file;
-    if (segFile) {
-      layers.push({ url: segFile, name: segFile.name, opacity: overlayOpacity, isColorbarVisible: false });
-    }
-    const crosshair = shownSource === source.file ? nv.getCrosshairPos() : null;
-    await nv.loadVolumes(layers);
-    if (segFile && lastResult) {
-      await applyLabelColormap(nv, 1, colormapForTask(lastResult.task));
-    }
-    if (crosshair) nv.setCrosshairPos(crosshair);
-    shownSource = source.file;
-    $("viewerNotice").hidden = true;
-  }).catch((error) => {
-    if (revision !== viewRevision) return;
-    $("viewerNotice").textContent = `Could not display the image: ${error.message || error}`;
-    $("viewerNotice").hidden = false;
+  if (!source?.file) return Promise.resolve();
+  const base = source.file;
+  const segFile = overlayVisible && outputs.segmentation?.file;
+  const layers = [{ url: base, name: base.name }];
+  if (segFile) {
+    layers.push({
+      url: segFile,
+      name: segFile.name,
+      opacity: viewerWorkspace.getOverlayOpacity(),
+      isColorbarVisible: false,
+    });
+  }
+  return viewerWorkspace.loadLayers(layers, {
+    baseKey: base,
+    preserveCrosshair: true,
+    afterLoad: async (nv) => {
+      if (segFile && lastResult) {
+        await applyLabelColormap(nv, 1, colormapForTask(lastResult.task));
+      }
+    },
   });
-  return viewQueue;
 }
 
 async function editResult(stage, entry) {
@@ -630,14 +601,6 @@ $("runButton").addEventListener("click", () => {
 });
 $("cancelButton").addEventListener("click", () => cancelJob());
 
-toolbar.control("overlayOpacity").addEventListener("input", (event) => {
-  overlayOpacity = Number(event.target.value);
-  toolbar.control("overlayOpacityValue").textContent = `${Math.round(overlayOpacity * 100)}%`;
-  if (viewer?.volumes.length > 1) {
-    void viewer.setVolume(1, { opacity: overlayVisible ? overlayOpacity : 0 });
-  }
-});
-
 $("reportGroupFilter").addEventListener("change", () => renderReportTable());
 $("reportSearch").addEventListener("input", () => renderReportTable());
 $("downloadStatsBtn").addEventListener("click", () => {
@@ -704,6 +667,7 @@ registerAppAutomation({
 window.addEventListener("pagehide", () => {
   exampleControl.destroy();
   cancelJob();
+  viewerWorkspace.destroy();
 });
 
 export default Object.freeze({ workspace, toolbar, log, info, results });

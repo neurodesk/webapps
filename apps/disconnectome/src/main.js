@@ -1,7 +1,7 @@
 import NiiVue, { lookupColorMap, MULTIPLANAR_TYPE, SHOW_RENDER, SLICE_TYPE } from '@niivue/niivue';
 import '@neurodesk/webapp-components/styles/imaging-workspace.css';
 import { mountImagingWorkspace } from '@neurodesk/webapp-components/core/mount-imaging-workspace';
-import { bindFileDrop, bindInfoTooltips, createConsole, createExampleSelector, createInfoDialog, createViewerToolbar } from '@neurodesk/webapp-components/ui';
+import { applyNiivueLayout, bindFileDrop, bindInfoTooltips, bindViewerToolbar, createConsole, createExampleSelector, createInfoDialog, createViewerToolbar, ProgressManager } from '@neurodesk/webapp-components/ui';
 import { downloadBlob } from '@neurodesk/webapp-components/file-io/download';
 import { fetchModel } from '@neurodesk/webapp-components/worker';
 import { readImageFiles, runDcm2niix } from '@neurodesk/runtime-support/dcm2niix-client';
@@ -28,6 +28,7 @@ mountImagingWorkspace({
 });
 
 const log = createConsole({ id: 'technicalLog' });
+const progress = new ProgressManager();
 bindInfoTooltips(document);
 $('viewer').append(log);
 const info = createInfoDialog({ id: 'infoDialog' });
@@ -43,15 +44,16 @@ const toolbar = createViewerToolbar({
   views: [
     { id: 'multiplanar', label: '3-Plane', active: true },
     { id: 'render', label: '3D' },
-  ].map((view) => ({
-    ...view,
-    onClick: () => {
-      if (!ready) return;
-      viewer.sliceType = view.id === 'render' ? SLICE_TYPE.RENDER : SLICE_TYPE.MULTIPLANAR;
-      viewer.drawScene();
-      toolbar.setActive(view.id);
-    },
-  })),
+  ],
+});
+bindViewerToolbar(toolbar, viewer, {
+  enums: { SLICE_TYPE, MULTIPLANAR_TYPE, SHOW_RENDER },
+  gridMultiplanar: false,
+  onViewChange: (viewId) => {
+    if (!ready) return;
+    applyNiivueLayout(viewer, viewId, { enums: { SLICE_TYPE, MULTIPLANAR_TYPE, SHOW_RENDER }, gridMultiplanar: false });
+    toolbar.setActive(viewId);
+  },
 });
 $('viewer').prepend(toolbar);
 
@@ -83,7 +85,6 @@ let result = null;    // { tracts, fractions, id, atlas }
 let drawnAtlas = null; // which atlas's geometry the viewer currently holds
 let atlas = DEFAULT_ATLAS;
 let worker = null;
-let timer;
 
 // Viridis straight from NiiVue, so the tract colours and the colorbar are the same ramp the
 // rest of the catalog uses rather than an approximation of it. The LUT is four control points
@@ -117,8 +118,8 @@ function statusLine(message) {
 }
 
 function status(message, error = false) {
-  $('statusText').textContent = statusLine(message);
-  $('statusText').classList.toggle('error', error);
+  if (error) progress.setError(statusLine(message));
+  else progress.setText(statusLine(message));
   log.log(message, error ? 'error' : 'info');
 }
 
@@ -134,15 +135,13 @@ function setBusy(value) {
   for (const id of ['imageInput', 'threshold', 'atlasSelect']) $(id).disabled = value;
   exampleControl.setDisabled(value);
   refreshActions();
-  if (!value) { clearInterval(timer); $('elapsed').textContent = ''; }
+  if (!value) progress.stopTimer(true);
 }
 
 async function attachViewer() {
   if (ready) return;
   await viewer.attachTo('gl1');
-  viewer.multiplanarType = MULTIPLANAR_TYPE.GRID;
-  viewer.sliceType = SLICE_TYPE.MULTIPLANAR;
-  viewer.showRender = SHOW_RENDER.ALWAYS;
+  applyNiivueLayout(viewer, 'multiplanar', { enums: { SLICE_TYPE, MULTIPLANAR_TYPE, SHOW_RENDER }, redraw: false });
   viewer.isLegendVisible = false;
   viewer.createExtensionContext().on('locationChange', (event) => { $('location').textContent = event.detail.string; });
   ready = true;
@@ -303,7 +302,7 @@ async function loadTracts(source, signal) {
 
 /** One worker for the session: it holds each opened atlas, so switching back and forth does
  *  not inflate and parse the same file again. */
-function runDisconnectome(scored, job, signal, progress = () => {}) {
+function runDisconnectome(scored, job, signal, reportProgress = () => {}) {
   signal?.throwIfAborted();
   worker ??= new Worker(new URL('./disconnect-worker.js', import.meta.url), { type: 'module' });
   const active = worker;
@@ -325,9 +324,9 @@ function runDisconnectome(scored, job, signal, progress = () => {}) {
     active.onmessage = ({ data }) => {
       if (closed) return;
       if (data.type === 'progress') {
-        $('progress').value = data.value;
+        progress.setProgress(data.value);
         status(data.message);
-        progress({ message: data.message, value: data.value });
+        reportProgress({ message: data.message, value: data.value });
       }
       if (data.type === 'error') finish(new Error(data.message));
       if (data.type === 'result') finish(null, data);
@@ -340,16 +339,16 @@ function runDisconnectome(scored, job, signal, progress = () => {}) {
   });
 }
 
-async function analyze({ scored = lesion, runAtlas = atlas, signal, progress } = {}) {
+async function analyze({ scored = lesion, runAtlas = atlas, signal, progress: reportProgress } = {}) {
   signal?.throwIfAborted();
   const started = performance.now();
-  timer = setInterval(() => { $('elapsed').textContent = `${Math.round((performance.now() - started) / 1000)} s`; }, 1000);
-  $('progress').value = 0;
+  progress.begin('Starting…', { cancellable: false });
+  progress.setProgress(0);
   // Pin the inputs for this run: an example can finish downloading while it is in flight, and
   // labelling one lesion's fractions with another lesion's name is worse than any crash.
   let data;
   try {
-    data = await runDisconnectome(scored, runAtlas.tvx, signal, progress);
+    data = await runDisconnectome(scored, runAtlas.tvx, signal, reportProgress);
     signal?.throwIfAborted();
   } catch (error) {
     // The core reports a grid mismatch by name; say what to do about it.
@@ -384,7 +383,7 @@ async function analyze({ scored = lesion, runAtlas = atlas, signal, progress } =
   $('colorbar').hidden = false;
   $('outputSection').open = true;
   await paintTracts();
-  $('progress').value = 1;
+  progress.setProgress(1);
   const damaged = damagedBundles(result.tracts, result.fractions, Number.EPSILON);
   signal?.throwIfAborted();
   const noteSuffix = data.thresholded ? ' (thresholded > 0.5)' : '';
@@ -424,7 +423,7 @@ async function init() {
   setBusy(false);
 }
 
-window.addEventListener('pagehide', () => { worker?.terminate(); clearInterval(timer); });
+window.addEventListener('pagehide', () => { worker?.terminate(); progress.stopTimer(true); });
 const initialization = init();
 
 registerAppAutomation({

@@ -29,6 +29,7 @@ async function load(dims) {
     renderOutputs() {},
     end: (_current, message, options) => finished.push({ message, options }),
     show: async stage => shown.push(stage),
+    viewerWorkspace: { clear() {} },
     toolbar: { contrast: { setAvailable: value => contrastAvailability.push(value) } },
     $: id => {
       if (!elements.has(id)) elements.set(id, { hidden: true, textContent: '', classList: { add() {}, remove() {} } });

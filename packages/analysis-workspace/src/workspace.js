@@ -8,6 +8,7 @@ import {
 } from "@neurodesk/webapp-components/ui";
 import { downloadFile } from "@neurodesk/webapp-components/file-io/download";
 import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
+import { bindPrimaryCompanionGuard } from "./companions.js";
 import { withTableHandoff } from "./tables.js";
 import { buildInputPreview, hasPreviewableInput } from "./preview.js";
 import { showImagePreview, showReport, showSlices } from "./view.js";
@@ -91,8 +92,14 @@ export function createAnalysis({
   readImageFiles,
   makeWorker,
   inputRequirements,
+  visibleWhen = null,
+  canRun = null,
+  onSync = null,
+  roleConfig = {},
+  resultTransfers = null,
   defaultWhenBlank = [],
   companionRoles = [],
+  companions = null,
   scanParameters = {},
   sidecarParameters,
   pairedParameters,
@@ -104,8 +111,77 @@ export function createAnalysis({
   const operation = contract.operations.analyze;
   const fields = {};
   const progress = new ProgressManager();
+  const allRoles = Object.keys(operation.inputs);
+  const primaryRoles = companions?.primaryRoles?.length
+    ? [...companions.primaryRoles]
+    : companions && allRoles.length
+    ? [allRoles[0]]
+    : [];
+  const effectiveCompanionRoles = Array.from(
+    new Set([
+      ...companionRoles,
+      ...(companions?.preserveExampleOnCompanionEdit
+        ? allRoles.filter((role) => !primaryRoles.includes(role))
+        : []),
+    ])
+  );
+  const undoParamIds = companions?.undoParameters === true
+    ? Object.keys(operation.parameters)
+    : Array.isArray(companions?.undoParameters)
+    ? companions.undoParameters
+    : [];
   let inputs = {};
   let beforeExample;
+  let undoParamsSnapshot = null;
+  let activeParamsSnapshot = null;
+  let undoRestoring = false;
+  let undoPendingCount = 0;
+  let inputsTrustedForUndo = true;
+  let batchPending = false;
+  let batchTouchedRoles = new Set();
+  let batchPrevInputs = {};
+  let batchPrevParams = null;
+  let slotDropPending = false;
+  let companionGuard = null;
+
+  const hasInput = (role) => Boolean(inputs[role]?.length);
+  const reportInputFiles = (role, files, extra = {}) => {
+    const input = fields[role]?.input;
+    if (!input || typeof input.dispatchEvent !== "function") return;
+    input.dispatchEvent(new CustomEvent("nd-files", { bubbles: true, detail: { files, ...extra } }));
+  };
+  const captureParamSnapshot = (ids = undoParamIds) => {
+    if (!ids.length) return null;
+    const snap = {};
+    for (const id of ids) {
+      const el = $(id);
+      if (el) snap[id] = el.value;
+    }
+    return snap;
+  };
+  const applyParamSnapshot = (snap) => {
+    if (!snap) return;
+    for (const [id, value] of Object.entries(snap)) {
+      const el = $(id);
+      if (el && value !== undefined && el.value !== value) {
+        el.value = value;
+      }
+    }
+  };
+  const applyParamResets = () => {
+    const resets = companions?.resetParametersOnPrimaryChange;
+    if (!resets) return;
+    for (const [id, value] of Object.entries(resets)) {
+      const el = $(id);
+      if (el && el.value !== String(value)) {
+        el.value = String(value);
+      }
+    }
+  };
+  const withdrawUndo = () => {
+    undoParamsSnapshot = null;
+    document.querySelector(".nd-status-undo")?.remove();
+  };
 
   function setParameters(parameters = {}) {
     for (const [key, spec] of Object.entries(operation.parameters))
@@ -320,10 +396,18 @@ export function createAnalysis({
     );
   }
   function activeInputRules(params = currentParameters()) {
-    const custom = inputRequirements?.(params);
+    const custom = inputRequirements?.(params, { inputs, hasInput });
     const activeRoles = custom?.activeRoles ? new Set(custom.activeRoles) : null;
     const requiredRoles = custom?.requiredRoles ? new Set(custom.requiredRoles) : null;
-    const activeParameters = custom?.activeParameters ? new Set(custom.activeParameters) : null;
+    let activeParameters = custom?.activeParameters ? new Set(custom.activeParameters) : null;
+    if (!activeParameters && visibleWhen) {
+      const ctx = { params, inputs, hasInput, activeRoles, requiredRoles };
+      activeParameters = new Set(
+        Object.keys(operation.parameters).filter(
+          (key) => !Object.hasOwn(visibleWhen, key) || Boolean(visibleWhen[key](ctx))
+        )
+      );
+    }
     return { activeRoles, requiredRoles, activeParameters };
   }
   function filterActiveInputs(sourceInputs, activeRoles) {
@@ -442,7 +526,8 @@ export function createAnalysis({
   }
   function sync() {
     const busy = !!controller;
-    const { activeRoles, requiredRoles } = activeInputRules();
+    const params = currentParameters();
+    const { activeRoles, requiredRoles, activeParameters } = activeInputRules(params);
     const missing = [];
     for (const [role, spec] of Object.entries(operation.inputs)) {
       const active = !activeRoles || activeRoles.has(role);
@@ -451,7 +536,7 @@ export function createAnalysis({
       const host = $(role + "Slot")?.closest(".nd-field");
       if (host && activeRoles) {
         host.hidden = !active;
-        host.inert = !active;
+        host.inert = !active && roleConfig[role]?.inertWhenInactive !== false;
       }
       field.disabled = busy;
       field.setHasFiles(selected.length > 0);
@@ -480,13 +565,53 @@ export function createAnalysis({
       const clear = $(role + "Clear");
       if (clear) clear.hidden = !selected.length || busy;
     }
+    const syncCtx = { params, inputs, hasInput, activeRoles, requiredRoles, activeParameters, missing, busy };
+    if (visibleWhen || activeParameters) {
+      for (const [key, spec] of Object.entries(operation.parameters)) {
+        const visible =
+          visibleWhen && Object.hasOwn(visibleWhen, key)
+            ? Boolean(visibleWhen[key](syncCtx))
+            : activeParameters
+            ? activeParameters.has(key)
+            : true;
+        const fieldEl = $(key)?.closest?.(".nd-field");
+        if (fieldEl && fieldEl.hidden !== !visible) fieldEl.hidden = !visible;
+        if (!visible && spec.type !== "string" && spec.default != null) {
+          const inputEl = $(key);
+          if (inputEl) {
+            const val = inputEl.valueAsNumber;
+            const outOfRange =
+              !Number.isFinite(val) ||
+              (spec.minimum !== undefined && val < spec.minimum) ||
+              (spec.maximum !== undefined && val > spec.maximum);
+            if (outOfRange) inputEl.value = String(spec.default);
+          }
+        }
+      }
+      if (visibleWhen) {
+        for (const [key, rule] of Object.entries(visibleWhen)) {
+          if (Object.hasOwn(operation.parameters, key)) continue;
+          const el = $(key);
+          if (el) {
+            const visible = Boolean(rule(syncCtx));
+            if (el.hidden !== !visible) el.hidden = !visible;
+          }
+        }
+      }
+    }
+    onSync?.(syncCtx);
     exampleControl.setDisabled(busy);
     for (const key of Object.keys(operation.parameters)) $(key).disabled = busy;
     const runBtn = $("runButton");
     const validatingCompanions = $("inputSection")?.dataset?.companionValidationPending === "1";
-    runBtn.disabled = busy || imports.size > 0 || missing.length > 0 || validatingCompanions;
+    const runCheck = canRun ? canRun(syncCtx) : true;
+    const runReady = runCheck === true;
+    const runReason = typeof runCheck === "string" ? runCheck : null;
+    runBtn.disabled = busy || imports.size > 0 || missing.length > 0 || validatingCompanions || undoRestoring || !runReady;
     if (missing.length) {
       runBtn.title = "Choose " + missing[0];
+    } else if (runReason) {
+      runBtn.title = runReason;
     } else {
       runBtn.removeAttribute("title");
     }
@@ -535,15 +660,22 @@ export function createAnalysis({
       invalidate();
       loadError = false;
       inputs = next;
+      inputsTrustedForUndo = true;
+      undoParamsSnapshot = null;
       beforeExample ??= Object.fromEntries(Object.keys(operation.parameters).map((key) => [key, $(key).value]));
       setParameters(example.automation?.parameters);
+      if (companions && !companions.verifySamePrimary) {
+        for (const role of allRoles) reportInputFiles(role, next[role] ?? []);
+      }
+      activeParamsSnapshot = captureParamSnapshot();
       sync();
       void showInputPreview();
     },
   });
+  const managedCompanions = Boolean(companions && !companions.verifySamePrimary);
   for (const [role, spec] of Object.entries(operation.inputs)) {
     const scan = spec.type === "neuro:volume";
-    const kind =
+    const defaultKind =
       spec.type === "neuro:table"
         ? role === "tables"
           ? "dataset"
@@ -553,6 +685,8 @@ export function createAnalysis({
         : spec.type === "neuro:displacement-field"
         ? "dataset"
         : "image";
+    const cfg = roleConfig[role] ?? {};
+    const kind = cfg.kind ?? defaultKind;
     const field = createFileField({
       id: role + "Input",
       label: spec.description,
@@ -561,18 +695,41 @@ export function createAnalysis({
         ? "NIfTI / DICOM"
         : spec.formats.map((format) => (format === "nifti" ? "NIfTI" : format.toUpperCase())).join(" / "),
       kind,
+      ...(cfg.accept ? { accept: cfg.accept } : {}),
     });
     fields[role] = field;
     let revision = 0;
     let undo = false;
     let previousSettings;
     const keys = scanParameters[role] ?? [];
-    if (keys.length) {
+    if (keys.length || managedCompanions) {
       field.addEventListener("nd-replace", (event) => {
         undo = Boolean(event.detail?.undo);
       });
     }
-    async function setFiles(pending) {
+    if (managedCompanions && primaryRoles.includes(role)) {
+      field.addEventListener(
+        "drop",
+        () => {
+          slotDropPending = true;
+        },
+        true
+      );
+    }
+    if (managedCompanions) {
+      field.addEventListener(
+        "change",
+        (event) => {
+          if (event.target !== field.input || event.isTrusted) return;
+          if ((field.input.files?.length ?? 0) === 0 && inputs[role]?.length) {
+            void setFiles(Promise.resolve([]), { fromAutoClear: true });
+          }
+        },
+        true
+      );
+    }
+    async function setFiles(pending, { fromClear = false, fromAutoClear = false } = {}) {
+      const isUndoEvent = undo || undoRestoring;
       // A guard can clear a companion after the new primary has already
       // changed their shared settings. Snapshot the pair before either read.
       const restore = undo ? (beforePairDrop?.filter(({ param }) => keys.includes(param)) ?? previousSettings) : null;
@@ -585,6 +742,59 @@ export function createAnalysis({
       imports.get(role)?.abort();
       imports.delete(role);
       exampleControl.cancel();
+
+      if (managedCompanions && !fromClear && !fromAutoClear && !isUndoEvent) {
+        if (!batchPending) {
+          batchPending = true;
+          batchTouchedRoles = new Set();
+          batchPrevInputs = Object.fromEntries(allRoles.map((r) => [r, [...(inputs[r] ?? [])]]));
+          batchPrevParams = activeParamsSnapshot ? { ...activeParamsSnapshot } : captureParamSnapshot();
+          queueMicrotask(() => {
+            const touched = batchTouchedRoles;
+            const prevInputs = batchPrevInputs;
+            const prevParams = batchPrevParams;
+            const wasSlotDrop = slotDropPending;
+            batchTouchedRoles = new Set();
+            batchPrevInputs = {};
+            batchPrevParams = null;
+            slotDropPending = false;
+            batchPending = false;
+
+            const replacedPrimaryRole = primaryRoles.find((r) => prevInputs[r]?.length > 0 && touched.has(r));
+            if (replacedPrimaryRole) {
+              const prevPrimaryFiles = prevInputs[replacedPrimaryRole] ?? [];
+              const trusted = inputsTrustedForUndo && prevPrimaryFiles.length > 0;
+              undoParamsSnapshot = trusted && prevParams ? prevParams : null;
+              beforeExample = undefined;
+              applyParamResets();
+              const shouldOfferSlotUndo =
+                companions.offerUndoOnPrimaryReplace || (companions.offerUndoOnSlotDrop && wasSlotDrop);
+              if (trusted && shouldOfferSlotUndo && !document.querySelector(".nd-status-undo")) {
+                fields[replacedPrimaryRole]?.input?.dispatchEvent(
+                  new CustomEvent("nd-slot-drop", {
+                    bubbles: true,
+                    detail: { previousFiles: prevPrimaryFiles },
+                  })
+                );
+              } else if (!trusted) {
+                document.querySelector(".nd-status-undo")?.remove();
+              }
+              for (const other of allRoles) {
+                if (!touched.has(other) && prevInputs[other]?.length > 0) {
+                  delete inputs[other];
+                  userOrdered.delete(other);
+                  orderWarnings.delete(other);
+                  reportInputFiles(other, [], { restoreWithUndo: trusted });
+                }
+              }
+              sync();
+            }
+          });
+        }
+        batchTouchedRoles.add(role);
+      }
+
+      if (undoRestoring) undoPendingCount += 1;
       try {
         let files = await pending;
         if (own !== revision || current !== generation || controller) return;
@@ -598,8 +808,10 @@ export function createAnalysis({
         if (replacing && keys.length) {
           previousSettings = keys.map((param) => ({ param, value: $(param).value }));
         }
-        if (beforeExample && !isClearingOptional && !companionRoles.includes(role)) {
-          setParameters(beforeExample);
+        if (beforeExample && !isClearingOptional && !effectiveCompanionRoles.includes(role)) {
+          if (!managedCompanions || !companions.resetParametersOnPrimaryChange) {
+            setParameters(beforeExample);
+          }
           beforeExample = undefined;
           inputs = {};
           for (const keys of Object.values(scanParameters)) {
@@ -623,6 +835,10 @@ export function createAnalysis({
         validate(role, files);
         if (files.length) {
           inputs[role] = applyInitialOrder(role, files);
+          if (managedCompanions) {
+            inputsTrustedForUndo = true;
+            reportInputFiles(role, files);
+          }
         } else {
           userOrdered.delete(role);
           orderWarnings.delete(role);
@@ -635,7 +851,9 @@ export function createAnalysis({
         }
         loadError = false;
         if (beforeExample && !Object.keys(inputs).length) {
-          setParameters(beforeExample);
+          if (!managedCompanions || !companions.resetParametersOnPrimaryChange) {
+            setParameters(beforeExample);
+          }
           beforeExample = undefined;
         }
         if (!imports.size) {
@@ -652,10 +870,29 @@ export function createAnalysis({
         if (own === revision && current === generation) failure(error);
       } finally {
         if (own === revision) imports.delete(role);
+        if (undoRestoring) {
+          undoPendingCount = Math.max(0, undoPendingCount - 1);
+          if (undoPendingCount === 0) {
+            queueMicrotask(() => {
+              if (undoRestoring && undoPendingCount === 0) {
+                if (pendingUndoSnap) {
+                  applyParamSnapshot(pendingUndoSnap);
+                  pendingUndoSnap = null;
+                }
+                undoRestoring = false;
+                activeParamsSnapshot = captureParamSnapshot();
+                sync();
+              }
+            });
+          }
+        }
         if (beforeExample && !Object.keys(inputs).length && !imports.size) {
-          setParameters(beforeExample);
+          if (!managedCompanions || !companions.resetParametersOnPrimaryChange) {
+            setParameters(beforeExample);
+          }
           beforeExample = undefined;
         }
+        activeParamsSnapshot = captureParamSnapshot();
         sync();
         if (own === revision && current === generation && !imports.size && !controller) {
           void showInputPreview();
@@ -665,17 +902,127 @@ export function createAnalysis({
     field.onFiles(setFiles);
     $(role + "Slot").append(field);
     const clear = $(role + "Clear");
-    if (clear) clear.onclick = () => setFiles(Promise.resolve([]));
+    if (clear) {
+      clear.onclick = () => {
+        if (managedCompanions) {
+          reportInputFiles(role, [], { cancelPending: true });
+          if (primaryRoles.includes(role)) {
+            beforeExample = undefined;
+            withdrawUndo();
+            applyParamResets();
+            if (companions.clearCompanionsOnPrimaryClear) {
+              for (const other of allRoles) {
+                if (!primaryRoles.includes(other) && inputs[other]?.length) {
+                  delete inputs[other];
+                  userOrdered.delete(other);
+                  orderWarnings.delete(other);
+                  reportInputFiles(other, [], { cancelPending: true });
+                }
+              }
+            }
+          }
+        }
+        void setFiles(Promise.resolve([]), { fromClear: true });
+      };
+    }
   }
   $("exampleControl").append(exampleControl);
+  let pendingUndoSnap = null;
+  if (companions?.verifySamePrimary) {
+    const guardRoles = allRoles.map((role) => ({
+      role,
+      label: companions.roleLabels?.[role] ?? role,
+      isPrimary: primaryRoles.includes(role),
+      input: fields[role]?.input,
+      field: fields[role],
+      filesInfo: $(role + "Files"),
+      clearBtn: $(role + "Clear"),
+    }));
+    companionGuard = bindPrimaryCompanionGuard({
+      roles: guardRoles,
+      inputSection: $("inputSection"),
+      exampleSelector: exampleControl,
+      isExampleLoading: () => exampleControl.getAttribute("data-example-state") === "loading",
+      log,
+      getStatusEl: () => $("statusText"),
+      clearCompanionsOnPrimaryClear: Boolean(companions.clearCompanionsOnPrimaryClear),
+      syncUndoEmptyChange: Boolean(companions.syncUndoEmptyChange),
+      onBeforePrimaryReplace: ({ primary, prevPrimaryFiles, wasSlotDrop }) => {
+        if (undoParamIds.length) {
+          undoParamsSnapshot = activeParamsSnapshot ? { ...activeParamsSnapshot } : captureParamSnapshot();
+        }
+        if (companions.offerUndoOnSlotDrop && wasSlotDrop && !document.querySelector(".nd-status-undo") && prevPrimaryFiles.length) {
+          primary.input?.dispatchEvent(
+            new CustomEvent("nd-slot-drop", {
+              bubbles: true,
+              detail: { previousFiles: prevPrimaryFiles },
+            })
+          );
+        }
+        companions.onBeforePrimaryReplace?.({ primary, prevPrimaryFiles, wasSlotDrop });
+      },
+      onPrimaryClear: () => {
+        undoParamsSnapshot = null;
+        companions.onPrimaryClear?.();
+      },
+      onPrimaryLoaded: companions.onPrimaryLoaded ?? null,
+      onAfterUpdate: (info) => {
+        sync();
+        activeParamsSnapshot = captureParamSnapshot();
+        companions.onAfterUpdate?.(info);
+      },
+    });
+  }
+  if (undoParamIds.length) {
+    $("status")?.addEventListener(
+      "click",
+      (event) => {
+        if (!event.target?.closest?.(".nd-status-undo") || !undoParamsSnapshot) return;
+        if (controller) return;
+        const snap = undoParamsSnapshot;
+        undoParamsSnapshot = null;
+        if (companions?.verifySamePrimary) {
+          setTimeout(() => {
+            applyParamSnapshot(snap);
+            activeParamsSnapshot = captureParamSnapshot();
+            sync();
+          }, 0);
+          return;
+        }
+        pendingUndoSnap = snap;
+        undoPendingCount = 0;
+        undoRestoring = true;
+        applyParamSnapshot(snap);
+        sync();
+        setTimeout(() => {
+          if (undoRestoring && undoPendingCount === 0) {
+            if (pendingUndoSnap) {
+              applyParamSnapshot(pendingUndoSnap);
+              pendingUndoSnap = null;
+            }
+            undoRestoring = false;
+            activeParamsSnapshot = captureParamSnapshot();
+            sync();
+          }
+        }, 0);
+      },
+      true
+    );
+  }
   $("inputSection")?.addEventListener("nd-companion-validation-settled", () => sync());
-  $("taskSection").addEventListener("input", () => {
+  const onTaskParamUpdate = () => {
     invalidate();
     if (!loadError || Object.keys(inputs).length) {
       progress.reset("Settings changed");
     }
+    activeParamsSnapshot = captureParamSnapshot();
     sync();
     void showInputPreview({ allowTable: false });
+  };
+  $("taskSection").addEventListener("input", onTaskParamUpdate);
+  $("taskSection").addEventListener("change", () => {
+    activeParamsSnapshot = captureParamSnapshot();
+    sync();
   });
   let runStarting = false;
   async function awaitCompanionValidation(signal) {
@@ -702,8 +1049,9 @@ export function createAnalysis({
     }
   }
   async function run(request = {}) {
-    if (controller || runStarting) throw new Error("An analysis is in progress.");
+    if (controller || runStarting || undoRestoring) throw new Error("An analysis is in progress.");
     request.signal?.throwIfAborted();
+    withdrawUndo();
     runStarting = true;
     try {
       await awaitCompanionValidation(request.signal);
@@ -719,6 +1067,7 @@ export function createAnalysis({
     if (request.inputs) {
       inputs = {};
       beforeExample = undefined;
+      inputsTrustedForUndo = false;
       setParameters(request.parameters);
     }
     loadError = false;
@@ -770,14 +1119,11 @@ export function createAnalysis({
       signal.throwIfAborted();
       output = result;
       results.render(Object.fromEntries(Object.entries(result.results).map(([role, item]) => [role, withTableHandoff(item)])));
-      const actions = [];
-      if (app.id === "roi-statistics") {
-        actions.push({
-          target: "radiomics",
-          title: "Radiomics",
-          files: [inputs.image[0], inputs.labels[0]],
-        });
-      }
+      const actions = typeof resultTransfers === "function"
+        ? (resultTransfers({ inputs: runInputs, output: result, parameters: runParameters }) ?? [])
+        : Array.isArray(resultTransfers)
+        ? resultTransfers
+        : [];
       transfers.render(actions);
       for (const [role, r] of Object.entries(result.results)) {
         if (r.viewable) resultSelector.add(new Option(r.description, role));
@@ -821,12 +1167,14 @@ export function createAnalysis({
     controller?.abort();
     cancelImports();
     exampleControl.cancel();
+    companionGuard?.dispose?.();
   });
   registerAppAutomation({
     app: app.id,
     convertDicom: readImageFiles,
     operations: { analyze: run },
   });
+  activeParamsSnapshot = captureParamSnapshot();
   sync();
   if (receive) {
     const initial = generation;

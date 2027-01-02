@@ -21,6 +21,13 @@ createAnalysis({
   readImageFiles,
   contract,
   examples,
+  resultTransfers: ({ inputs }) => [
+    {
+      target: "radiomics",
+      title: "Radiomics",
+      files: [inputs.image[0], inputs.labels[0]],
+    },
+  ],
   makeWorker: () => new Worker(new URL("./worker.js", import.meta.url), { type: "module" }),
   toolbar: createViewerToolbar({
     views: [],

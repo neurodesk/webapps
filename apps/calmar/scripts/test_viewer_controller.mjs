@@ -203,15 +203,15 @@ function fakeFile(name) {
   assert.equal(calls.setSliceType.length, 3);
 }
 
-// ---- Test 7: registerSctColormap installs once + survives second call ----
+// ---- Test 7: registerColormap installs once + survives second call ----
 {
   const { nv, calls } = makeNv();
   const vc = new ViewerController({ nv });
-  vc.registerSctColormap({ R: [0], G: [0], B: [0], A: [0] }, 'lnm-yeo7');
-  vc.registerSctColormap({ R: [1], G: [1], B: [1], A: [1] }, 'lnm-yeo7');
+  vc.registerColormap('lnm-yeo7', { R: [0], G: [0], B: [0], A: [0] });
+  vc.registerColormap('lnm-yeo7', { R: [1], G: [1], B: [1], A: [1] });
   assert.equal(calls.addColormap.length, 2,
-    'registerSctColormap must always call addColormap (NiiVue overwrites)');
-  assert.equal(vc.sctColormapsRegistered.has('lnm-yeo7'), true);
+    'registerColormap must always call addColormap (NiiVue overwrites)');
+  assert.equal(vc.registeredColormaps.has('lnm-yeo7'), true);
 }
 
 // ---- Test 8: getVolumeIndexForStage returns null for stale/missing ----

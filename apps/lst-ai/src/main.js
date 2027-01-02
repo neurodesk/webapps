@@ -10,6 +10,9 @@ import {
   createFileField,
   createViewerToolbar,
   createExampleSelector,
+  createNiivueWorkspace,
+  createStatusReporter,
+  NIIVUE_4_VIEWS,
   bindInfoTooltips,
   detectScanContrast,
   LabelLegend,
@@ -51,27 +54,11 @@ mountImagingWorkspace({
   controlsContract: { privacy: "#privacyBtn" },
 });
 
-let viewer;
-let viewerReady;
-let viewQueue = Promise.resolve();
-let viewRevision = 0;
 let editor = null;
 let editing = null;
-let shownBaseKey = null;
 let overlayVisible = true;
 let lesions = [];
 let lesionIndex = -1;
-
-const layouts = {
-  multiplanar: () => {
-    viewer.sliceType = SLICE_TYPE.MULTIPLANAR;
-    viewer.multiplanarType = MULTIPLANAR_TYPE.GRID;
-    viewer.showRender = SHOW_RENDER.ALWAYS;
-  },
-  axial: () => { viewer.sliceType = SLICE_TYPE.AXIAL; },
-  coronal: () => { viewer.sliceType = SLICE_TYPE.CORONAL; },
-  sagittal: () => { viewer.sliceType = SLICE_TYPE.SAGITTAL; },
-};
 
 const previousLesion = createElement("button", { type: "button", className: "nd-tool-btn", text: "‹", "aria-label": "Previous lesion", onClick: () => jumpToLesion(-1) });
 const nextLesion = createElement("button", { type: "button", className: "nd-tool-btn", text: "›", "aria-label": "Next lesion", onClick: () => jumpToLesion(1) });
@@ -93,20 +80,7 @@ const toolbar = createViewerToolbar({
   colormap: false,
   download: false,
   screenshot: false,
-  views: [
-    { id: "multiplanar", label: "3-Plane", active: true },
-    { id: "axial", label: "Axial" },
-    { id: "coronal", label: "Coronal" },
-    { id: "sagittal", label: "Sagittal" },
-  ].map((view) => ({
-    ...view,
-    onClick: () => {
-      if (!viewer) return;
-      layouts[view.id]();
-      viewer.drawScene();
-      toolbar.setActive(view.id);
-    },
-  })),
+  views: NIIVUE_4_VIEWS,
   actions: [lesionNavigator, overlayToggle],
 });
 $("viewer").prepend(toolbar);
@@ -119,6 +93,7 @@ const log = createConsole({
 $("viewer").append(log);
 
 const progress = new ProgressManager();
+const status = createStatusReporter({ progress, log, channel: "technical", errorChannel: "analysis" });
 bindInfoTooltips(document);
 
 const info = createInfoDialog();
@@ -154,11 +129,53 @@ function logMessage(message, { level = "info", channel = "technical" } = {}) {
   log.log(message, level, channel);
 }
 
-function status(message, error = false) {
-  $("statusText").textContent = message;
-  $("statusText").classList.toggle("error", error);
-  logMessage(message, { level: error ? "error" : "info", channel: error ? "analysis" : "technical" });
-}
+const viewerWorkspace = createNiivueWorkspace({
+  createViewer: () => new NiiVue({ isDragDropEnabled: false }),
+  canvas: "gl1",
+  toolbar,
+  locationEl: "location",
+  noticeEl: "viewerNotice",
+  enums: { SLICE_TYPE, MULTIPLANAR_TYPE, SHOW_RENDER },
+  onError: (error) => logMessage(error.message, { level: "error" }),
+  configure: (nv) => {
+    editor = createMaskEditor({
+      nv,
+      onApply: async (stage, file) => {
+        const session = editing;
+        if (session === null || !inputs.flair) return;
+        const names = outputNames(inputs.flair.file.name, { annotated: Boolean(outputs.annotated) });
+        const updated = await recomputeFromEditedMask(file, outputs.annotated?.file ?? null, names);
+        if (editing !== session) return;
+        outputs.mask = {
+          ...outputs.mask,
+          description: `Lesion mask · ${lesionSummary(updated.summary)}`,
+          file,
+          lesions: updated.lesions,
+          regions: updated.summary.regions,
+          edited: true,
+        };
+        outputs.stats = { ...outputs.stats, file: updated.statsFile, edited: true };
+        outputs.table = { ...outputs.table, file: updated.tableFile, edited: true };
+        if (updated.annotatedStatsFile && outputs.annotatedStats) {
+          outputs.annotatedStats = { ...outputs.annotatedStats, file: updated.annotatedStatsFile, edited: true };
+        }
+        renderOutputs();
+        closeEdit();
+        status(`${outputs.mask.description} · edited`);
+        await show(stage);
+        logMessage(`Updated mask: ${lesionSummary(updated.summary)}`, { channel: "analysis" });
+      },
+      onCancel: () => {
+        if (!editing) return;
+        closeEdit();
+        status("Edit discarded");
+      },
+    });
+    editor.addEventListener("nd-mask-edit-end", () => results.setEditingEnabled(true));
+    editor.addEventListener("nd-mask-edit-start", ({ detail }) => status(detail.message));
+    toolbar.after(editor);
+  },
+});
 
 function refreshControls() {
   const busy = job !== null;
@@ -246,8 +263,13 @@ function renderLesionNavigator() {
 }
 
 function inViewer(change) {
-  viewQueue = viewQueue.then(change).catch((error) => logMessage(error.message, { level: "error" }));
-  return viewQueue;
+  return viewerWorkspace.queue(async () => {
+    try {
+      await change();
+    } catch (error) {
+      logMessage(error.message, { level: "error" });
+    }
+  });
 }
 
 function jumpToLesion(step) {
@@ -258,7 +280,7 @@ function jumpToLesion(step) {
   renderLesionNavigator();
   const { world } = lesions[lesionIndex];
   inViewer(async () => {
-    const nv = await ensureViewer();
+    const nv = await viewerWorkspace.ensureReady();
     nv.setCrosshairPos(world);
     nv.drawScene();
   });
@@ -268,7 +290,8 @@ function setOverlayVisible(visible) {
   overlayVisible = visible;
   overlayToggle.setAttribute("aria-pressed", String(visible));
   inViewer(async () => {
-    if (viewer?.volumes.length > 1) await viewer.setVolume(1, { opacity: overlayVisible ? OVERLAY_OPACITY : 0 });
+    const nv = viewerWorkspace.getViewer();
+    if (nv?.volumes.length > 1) await nv.setVolume(1, { opacity: overlayVisible ? OVERLAY_OPACITY : 0 });
   });
 }
 
@@ -297,89 +320,33 @@ function renderOutputs() {
   $("outputSection").open = Boolean(outputs.mask);
 }
 
-async function ensureViewer() {
-  viewerReady ??= (async () => {
-    viewer = new NiiVue({ isDragDropEnabled: false });
-    await viewer.attachTo("gl1");
-    toolbar.contrast?.attach(viewer);
-    layouts.multiplanar();
-    viewer.isLegendVisible = false;
-    editor = createMaskEditor({
-      nv: viewer,
-      onApply: async (stage, file) => {
-        const session = editing;
-        if (session === null || !inputs.flair) return;
-        const names = outputNames(inputs.flair.file.name, { annotated: Boolean(outputs.annotated) });
-        const updated = await recomputeFromEditedMask(file, outputs.annotated?.file ?? null, names);
-        if (editing !== session) return;
-        outputs.mask = {
-          ...outputs.mask,
-          description: `Lesion mask · ${lesionSummary(updated.summary)}`,
-          file,
-          lesions: updated.lesions,
-          regions: updated.summary.regions,
-          edited: true,
-        };
-        outputs.stats = { ...outputs.stats, file: updated.statsFile, edited: true };
-        outputs.table = { ...outputs.table, file: updated.tableFile, edited: true };
-        if (updated.annotatedStatsFile && outputs.annotatedStats) {
-          outputs.annotatedStats = { ...outputs.annotatedStats, file: updated.annotatedStatsFile, edited: true };
-        }
-        renderOutputs();
-        closeEdit();
-        status(`${outputs.mask.description} · edited`);
-        await show(stage);
-        logMessage(`Updated mask: ${lesionSummary(updated.summary)}`, { channel: "analysis" });
-      },
-      onCancel: () => {
-        if (!editing) return;
-        closeEdit();
-        status("Edit discarded");
-      },
-    });
-    editor.addEventListener("nd-mask-edit-end", () => results.setEditingEnabled(true));
-    editor.addEventListener("nd-mask-edit-start", ({ detail }) => status(detail.message));
-    toolbar.after(editor);
-    viewer.createExtensionContext().on("locationChange", (event) => {
-      $("location").textContent = event.detail.string || "";
-    });
-    return viewer;
-  })();
-  return viewerReady;
-}
-
 function overlayLayer(stage, file) {
   return overlayLayerOptions(stage, file, overlayVisible ? OVERLAY_OPACITY : 0);
 }
 
 async function show(stage) {
-  const revision = ++viewRevision;
   const target = outputs[stage];
   if (!target?.file) return;
   const isBase = stage === "flair" || stage === "t1";
   const baseKey = isBase ? stage : "flair";
   const baseEntry = outputs[baseKey];
   if (!baseEntry?.file) return;
-  return inViewer(async () => {
-    if (revision !== viewRevision) return;
-    const nv = await ensureViewer();
-    if (revision !== viewRevision) return;
-    const layers = [{ url: baseEntry.file, name: baseEntry.file.name }];
-    if (!isBase) layers.push(overlayLayer(stage, target.file));
-    const crosshair = shownBaseKey === baseKey && nv.volumes.length > 0 && nv.getCrosshairPos();
-    await nv.loadVolumes(layers);
-    if (stage === "annotated" && layers.length > 1) await applyLabelColormap(nv, 1, mcdonaldColormap());
-    if (crosshair) nv.setCrosshairPos(crosshair);
-    shownBaseKey = baseKey;
-    if (revision !== viewRevision) return;
-    overlayToggle.hidden = layers.length < 2;
-    $("gl1").hidden = false;
-    toolbar.contrast?.setAvailable(true);
-    $("emptyState").hidden = true;
-    $("viewerNotice").hidden = true;
-    for (const [index, key] of Object.keys(outputs).entries()) {
-      $("resultList").children[index]?.querySelector(".nd-view-btn")?.classList.toggle("active", key === stage);
-    }
+  const layers = [{ url: baseEntry.file, name: baseEntry.file.name }];
+  if (!isBase) layers.push(overlayLayer(stage, target.file));
+  return viewerWorkspace.loadLayers(layers, {
+    baseKey,
+    preserveCrosshair: true,
+    showUnavailableNotice: false,
+    afterLoad: async (nv) => {
+      if (stage === "annotated" && layers.length > 1) await applyLabelColormap(nv, 1, mcdonaldColormap());
+      overlayToggle.hidden = layers.length < 2;
+      $("gl1").hidden = false;
+      toolbar.contrast?.setAvailable(true);
+      $("emptyState").hidden = true;
+      for (const [index, key] of Object.keys(outputs).entries()) {
+        $("resultList").children[index]?.querySelector(".nd-view-btn")?.classList.toggle("active", key === stage);
+      }
+    },
   });
 }
 
@@ -400,7 +367,7 @@ function setSlot(slot, file, summary) {
   outputs = {};
   if (inputs.flair) outputs.flair = { description: "FLAIR", isInput: true, file: inputs.flair.file };
   if (inputs.t1) outputs.t1 = { description: "T1-weighted", isInput: true, file: inputs.t1.file };
-  shownBaseKey = null;
+  viewerWorkspace.resetBaseKey();
   renderOutputs();
   refreshControls();
   void show(slot);

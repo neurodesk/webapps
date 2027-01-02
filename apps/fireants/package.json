@@ -16,6 +16,7 @@
     "@brainchop/core": "1.0.0",
     "@fireants/fireants": "0.1.20260913",
     "@neurodesk/fireants": "workspace:*",
+    "@neurodesk/registration": "workspace:*",
     "@neurodesk/runtime-support": "workspace:*",
     "@neurodesk/webapp-components": "workspace:*",
     "@niivue/niivue": "1.0.0-rc.300"

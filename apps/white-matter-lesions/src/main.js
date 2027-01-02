@@ -8,6 +8,9 @@ import {
   createConsole,
   createViewerToolbar,
   createExampleSelector,
+  createNiivueWorkspace,
+  createStatusReporter,
+  NIIVUE_4_VIEWS,
   bindInfoTooltips,
   ProgressManager,
 } from "@neurodesk/webapp-components/ui";
@@ -34,30 +37,14 @@ const workspace = mountImagingWorkspace({
   controlsContract: { privacy: "#privacyBtn" },
 });
 
-let viewer;
-let viewerReady;
-let viewQueue = Promise.resolve();
-let viewRevision = 0;
 let editor = null;
 // A token for the open edit, so a reset that discards it also ignores its late callbacks.
 let editing = null;
-// The FLAIR on screen, so switching results keeps the crosshair, and whether the Overlay toggle shows results.
-let shownFlair = null;
 let overlayVisible = true;
 const OVERLAY_OPACITY = 0.7;
 // The lesions of the current mask, largest first, and the one the crosshair was sent to.
 let lesions = [];
 let lesionIndex = -1;
-const layouts = {
-  multiplanar: () => {
-    viewer.sliceType = SLICE_TYPE.MULTIPLANAR;
-    viewer.multiplanarType = MULTIPLANAR_TYPE.GRID;
-    viewer.showRender = SHOW_RENDER.ALWAYS;
-  },
-  axial: () => { viewer.sliceType = SLICE_TYPE.AXIAL; },
-  coronal: () => { viewer.sliceType = SLICE_TYPE.CORONAL; },
-  sagittal: () => { viewer.sliceType = SLICE_TYPE.SAGITTAL; },
-};
 const previousLesion = createElement("button", { type: "button", className: "nd-tool-btn", text: "‹", "aria-label": "Previous lesion", onClick: () => jumpToLesion(-1) });
 const nextLesion = createElement("button", { type: "button", className: "nd-tool-btn", text: "›", "aria-label": "Next lesion", onClick: () => jumpToLesion(1) });
 const lesionLabel = createElement("span", { className: "nd-viewer-label", "aria-live": "polite" });
@@ -77,26 +64,14 @@ const toolbar = createViewerToolbar({
   colormap: false,
   download: false,
   screenshot: false,
-  views: [
-    { id: "multiplanar", label: "3-Plane", active: true },
-    { id: "axial", label: "Axial" },
-    { id: "coronal", label: "Coronal" },
-    { id: "sagittal", label: "Sagittal" },
-  ].map((view) => ({
-    ...view,
-    onClick: () => {
-      if (!viewer) return;
-      layouts[view.id]();
-      viewer.drawScene();
-      toolbar.setActive(view.id);
-    },
-  })),
+  views: NIIVUE_4_VIEWS,
   actions: [lesionNavigator, overlayToggle],
 });
 $("viewer").prepend(toolbar);
 const log = createConsole({ id: "technicalLog" });
 $("viewer").append(log);
 const progress = new ProgressManager();
+const status = createStatusReporter({ progress, log });
 bindInfoTooltips(document);
 
 const info = createInfoDialog();
@@ -117,11 +92,39 @@ const results = createResultList({
   onEdit: (stage, result) => void editResult(stage, result),
 });
 
-function status(message, error = false) {
-  $("statusText").textContent = message;
-  $("statusText").classList.toggle("error", error);
-  log.log(message, error ? "error" : "info");
-}
+const viewerWorkspace = createNiivueWorkspace({
+  createViewer: () => new NiiVue({ isDragDropEnabled: false }),
+  canvas: "gl1",
+  toolbar,
+  locationEl: "location",
+  noticeEl: "viewerNotice",
+  enums: { SLICE_TYPE, MULTIPLANAR_TYPE, SHOW_RENDER },
+  onError: (error) => log.log(error.message, "error"),
+  configure: (nv) => {
+    editor = createMaskEditor({
+      nv,
+      onApply: async (stage, file, { original }) => {
+        const session = editing;
+        const volume = readVolume(await file.arrayBuffer());
+        if (editing !== session) return;
+        closeEdit();
+        outputs = applyMaskEdit(outputs, file, original, volume);
+        renderOutputs();
+        status(`${outputs.mask.description} · edited`);
+        await show(stage);
+      },
+      onCancel: () => {
+        if (!editing) return;
+        status("Edit discarded");
+        closeEdit();
+      },
+      onError: (_stage, error) => status(error.message, true),
+    });
+    editor.addEventListener("nd-mask-edit-end", () => results.setEditingEnabled(true));
+    editor.addEventListener("nd-mask-edit-start", ({ detail }) => status(detail.message));
+    toolbar.after(editor);
+  },
+});
 
 function refreshControls() {
   const busy = job !== null;
@@ -187,7 +190,13 @@ function renderLesionNavigator() {
 
 // Queued behind show(), so a result still loading cannot undo the change.
 function inViewer(change) {
-  viewQueue = viewQueue.then(change).catch((error) => log.log(error.message, "error"));
+  return viewerWorkspace.queue(async () => {
+    try {
+      await change();
+    } catch (error) {
+      log.log(error.message, "error");
+    }
+  });
 }
 
 // Steps through the lesions, largest first, wrapping at either end, and centres the crosshair on one.
@@ -199,7 +208,7 @@ function jumpToLesion(step) {
   renderLesionNavigator();
   const { world } = lesions[lesionIndex];
   inViewer(async () => {
-    const nv = await ensureViewer();
+    const nv = await viewerWorkspace.ensureReady();
     nv.setCrosshairPos(world);
     nv.drawScene();
   });
@@ -209,7 +218,8 @@ function setOverlayVisible(visible) {
   overlayVisible = visible;
   overlayToggle.setAttribute("aria-pressed", String(visible));
   inViewer(async () => {
-    if (viewer?.volumes.length > 1) await viewer.setVolume(1, { opacity: overlayVisible ? OVERLAY_OPACITY : 0 });
+    const nv = viewerWorkspace.getViewer();
+    if (nv?.volumes.length > 1) await nv.setVolume(1, { opacity: overlayVisible ? OVERLAY_OPACITY : 0 });
   });
 }
 
@@ -237,84 +247,35 @@ function renderOutputs() {
   $("outputSection").open = Object.keys(outputs).length > 1;
 }
 
-async function ensureViewer() {
-  viewerReady ??= (async () => {
-    viewer = new NiiVue({ isDragDropEnabled: false });
-    await viewer.attachTo("gl1");
-    toolbar.contrast?.attach(viewer);
-    layouts.multiplanar();
-    viewer.isLegendVisible = false;
-    editor = createMaskEditor({
-      nv: viewer,
-      onApply: async (stage, file, { original }) => {
-        const session = editing;
-        const volume = readVolume(await file.arrayBuffer());
-        if (editing !== session) return;
-        closeEdit();
-        outputs = applyMaskEdit(outputs, file, original, volume);
-        renderOutputs();
-        status(`${outputs.mask.description} · edited`);
-        await show(stage);
-      },
-      onCancel: () => {
-        if (!editing) return;
-        status("Edit discarded");
-        closeEdit();
-      },
-      onError: (_stage, error) => status(error.message, true),
-    });
-    editor.addEventListener("nd-mask-edit-end", () => results.setEditingEnabled(true));
-    editor.addEventListener("nd-mask-edit-start", ({ detail }) => status(detail.message));
-    toolbar.after(editor);
-    viewer.createExtensionContext().on("locationChange", (event) => {
-      $("location").textContent = event.detail.string;
-    });
-    return viewer;
-  })();
-  return viewerReady;
-}
-
 // The FLAIR stays underneath, on the results' grid once they exist; a result is drawn over it.
 function show(stage) {
-  const revision = ++viewRevision;
-  viewQueue = viewQueue.then(async () => {
-    if (revision !== viewRevision || !source) return;
-    const nv = await ensureViewer();
-    const flair = outputs.flair.file;
-    const layers = [{ url: flair, name: flair.name }];
-    const opacity = overlayVisible ? OVERLAY_OPACITY : 0;
-    if (stage === "mask") layers.push({ url: outputs.mask.file, name: outputs.mask.file.name, colormap: "red", opacity });
-    if (stage === "probability") layers.push({
-      url: outputs.probability.file,
-      name: outputs.probability.file.name,
-      colormap: "warm",
-      calMin: 0.1,
-      calMax: 1,
-      isTransparentBelowCalMin: true,
-      opacity,
-    });
-    // Reloading recentres the slices; keep the crosshair where it was, e.g. on a lesion, even when
-    // a newer view supersedes this load, since that view starts from where this one leaves it.
-    const crosshair = shownFlair === flair && nv.getCrosshairPos();
-    await nv.loadVolumes(layers);
-    if (crosshair) nv.setCrosshairPos(crosshair);
-    shownFlair = flair;
-    if (revision !== viewRevision) return;
-    overlayToggle.hidden = layers.length < 2;
-    $("gl1").hidden = false;
-    toolbar.contrast?.setAvailable(true);
-    $("emptyState").hidden = true;
-    $("viewerNotice").hidden = true;
-    for (const [index, key] of Object.keys(outputs).entries()) {
-      $("resultList").children[index]?.querySelector(".nd-view-btn")?.classList.toggle("active", key === stage);
-    }
-  }).catch((error) => {
-    if (revision !== viewRevision) return;
-    $("viewerNotice").hidden = false;
-    $("viewerNotice").textContent = `Visualization unavailable. ${error.message}. Downloads remain available.`;
-    log.log(error.message, "error");
+  if (!source || !outputs.flair?.file) return Promise.resolve();
+  const flair = outputs.flair.file;
+  const layers = [{ url: flair, name: flair.name }];
+  const opacity = overlayVisible ? OVERLAY_OPACITY : 0;
+  if (stage === "mask") layers.push({ url: outputs.mask.file, name: outputs.mask.file.name, colormap: "red", opacity });
+  if (stage === "probability") layers.push({
+    url: outputs.probability.file,
+    name: outputs.probability.file.name,
+    colormap: "warm",
+    calMin: 0.1,
+    calMax: 1,
+    isTransparentBelowCalMin: true,
+    opacity,
   });
-  return viewQueue;
+  return viewerWorkspace.loadLayers(layers, {
+    baseKey: flair,
+    preserveCrosshair: true,
+    afterLoad: () => {
+      overlayToggle.hidden = layers.length < 2;
+      $("gl1").hidden = false;
+      toolbar.contrast?.setAvailable(true);
+      $("emptyState").hidden = true;
+      for (const [index, key] of Object.keys(outputs).entries()) {
+        $("resultList").children[index]?.querySelector(".nd-view-btn")?.classList.toggle("active", key === stage);
+      }
+    },
+  });
 }
 
 // files is called with the job's signal, so the footer × reaches a copy still in progress.
@@ -327,7 +288,7 @@ async function loadFiles(files, signal, loaded = () => "FLAIR loaded · ready to
   const cancelled = closeEdit();
   outputs = {};
   renderOutputs();
-  ++viewRevision;
+  void viewerWorkspace.clear();
   $("gl1").hidden = true;
   toolbar.contrast?.setAvailable(false);
   $("emptyState").hidden = false;
@@ -492,6 +453,7 @@ if (handoffId(location.hash)) {
 window.addEventListener("pagehide", () => {
   exampleControl.destroy();
   cancel();
+  viewerWorkspace.destroy();
 });
 
 export default Object.freeze({ workspace, toolbar, log, info, results });

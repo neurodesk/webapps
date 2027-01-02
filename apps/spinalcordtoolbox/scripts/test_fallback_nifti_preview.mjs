@@ -87,7 +87,7 @@ globalThis.window = {
 };
 
 const { body, canvas, message } = installFakeDom();
-const { FallbackNiftiPreview } = await import('../web/js/modules/fallback-nifti-preview.js');
+const { FallbackNiftiPreview } = await import('@neurodesk/webapp-components/viewer');
 
 const preview = new FallbackNiftiPreview({
   canvasId: 'fallbackCanvas2d',

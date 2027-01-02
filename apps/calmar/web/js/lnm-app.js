@@ -410,9 +410,9 @@ export class LesionNetworkMappingApp {
     this.reportModal = new ModalManager('reportModal');
 
     await this.setupViewer();
-    this.viewerController.registerSctColormap(YEO7_COLORMAP, 'lnm-yeo7');
-    this.viewerController.registerSctColormap(SCHAEFER400_COLORMAP, 'lnm-schaefer400');
-    this.viewerController.registerSctColormap(LESION_MASK_COLORMAP, LESION_MASK_COLORMAP_ID);
+    this.viewerController.registerColormap('lnm-yeo7', YEO7_COLORMAP);
+    this.viewerController.registerColormap('lnm-schaefer400', SCHAEFER400_COLORMAP);
+    this.viewerController.registerColormap(LESION_MASK_COLORMAP_ID, LESION_MASK_COLORMAP);
     this.bindEvents();
     await this.setupExamples();
     this.populateAtlasSelect();

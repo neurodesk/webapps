@@ -6,35 +6,10 @@
 //   - Band power table inside .nd-viewer-report
 
 import { colormapRgb, HEAD_RADIUS_NORM } from "@neurodesk/eeg-explorer";
+import { readPlotPalette, setupPlotCanvas } from "@neurodesk/webapp-components/ui";
 
-function themePalette() {
-  const styles = getComputedStyle(document.documentElement);
-  const get = (prop, fallback) => styles.getPropertyValue(prop).trim() || fallback;
-  const isLight = document.documentElement.getAttribute("data-neurodesk-theme") === "light";
-  return {
-    bg: get("--nd-color-bg", isLight ? "#ffffff" : "#0b0d10"),
-    surface: get("--nd-color-surface", isLight ? "#f4f5f7" : "#151921"),
-    text: get("--nd-color-text", isLight ? "#18181b" : "#f4f4f5"),
-    muted: get("--nd-color-text-muted", isLight ? "#52525b" : "#a1a1aa"),
-    border: get("--nd-color-border", isLight ? "#d4d4d8" : "#27272a"),
-    accent: get("--nd-color-accent", "#16a34a"),
-    warn: "#d97706",
-    bad: "#dc2626",
-    isLight,
-  };
-}
-
-function setupCanvas(canvas) {
-  const rect = canvas.getBoundingClientRect();
-  const dpr = Math.min(2, window.devicePixelRatio || 1);
-  const w = Math.max(300, Math.round(rect.width || 640));
-  const h = Math.max(240, Math.round(rect.height || 420));
-  canvas.width = Math.round(w * dpr);
-  canvas.height = Math.round(h * dpr);
-  const ctx = canvas.getContext("2d");
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  return { ctx, w, h };
-}
+const themePalette = () => readPlotPalette(document);
+const setupCanvas = (canvas) => setupPlotCanvas(canvas, { minWidth: 300, minHeight: 240, defaultWidth: 640, defaultHeight: 420 });
 
 export function renderTracesView(canvas, locationEl, run, state) {
   const { ctx, w, h } = setupCanvas(canvas);

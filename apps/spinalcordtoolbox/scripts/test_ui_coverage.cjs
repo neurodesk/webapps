@@ -20,10 +20,11 @@ const appJs = fs.readFileSync(path.join(ROOT, 'web/js/spinalcordtoolbox-app.js')
 const controllerSources = [
   'web/js/controllers/SctInputSessions.js',
   'web/js/controllers/SctPipeline.js',
-  'web/js/modules/fallback-nifti-preview.js',
   'web/js/modules/sct-viewer.js',
   'web/js/app/manual-edits.js'
-].map(file => fs.readFileSync(path.join(ROOT, file), 'utf8')).join('\n');
+].map(file => fs.readFileSync(path.join(ROOT, file), 'utf8')).concat(
+  fs.readFileSync(path.resolve(ROOT, '../../packages/components/src/viewer/fallbackNiftiPreview.js'), 'utf8')
+).join('\n');
 const viewerJs = fs.readFileSync(path.join(ROOT, 'web/js/modules/sct-viewer.js'), 'utf8');
 const sharedUiSources = [
   'ConsoleOutput.js',
