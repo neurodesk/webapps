@@ -31,7 +31,10 @@ fn u8_arr(bytes: &[u8]) -> JsValue {
 
 fn parse_mat4(slice: &[f64]) -> Result<Mat4, JsValue> {
     if slice.len() != 16 {
-        return Err(err(format!("Expected 16 affine elements, got {}", slice.len())));
+        return Err(err(format!(
+            "Expected 16 affine elements, got {}",
+            slice.len()
+        )));
     }
     Ok([
         [slice[0], slice[1], slice[2], slice[3]],
@@ -113,7 +116,8 @@ pub fn native_surfaces_and_unfold(
 ) -> Result<Object, JsValue> {
     let dseg = read_volume(dseg_nii).map_err(err)?;
     let io_coords = read_volume(io_coords_nii).map_err(err)?;
-    let res = run_native_surfaces_and_unfold(&dseg, &io_coords, is_left, is_dentate).map_err(err)?;
+    let res =
+        run_native_surfaces_and_unfold(&dseg, &io_coords, is_left, is_dentate).map_err(err)?;
 
     let write_m = |vals: &[f32]| -> Result<Vec<u8>, JsValue> {
         let g = MetricGifti {
@@ -124,22 +128,70 @@ pub fn native_surfaces_and_unfold(
     };
 
     let obj = Object::new();
-    set_prop(&obj, "inner", u8_arr(&write_surface_gifti(&res.inner).map_err(err)?))?;
-    set_prop(&obj, "midthickness", u8_arr(&write_surface_gifti(&res.midthickness).map_err(err)?))?;
-    set_prop(&obj, "outer", u8_arr(&write_surface_gifti(&res.outer).map_err(err)?))?;
-    set_prop(&obj, "unfolded_inner", u8_arr(&write_surface_gifti(&res.unfolded_inner).map_err(err)?))?;
-    set_prop(&obj, "unfolded_midthickness", u8_arr(&write_surface_gifti(&res.unfolded_midthickness).map_err(err)?))?;
-    set_prop(&obj, "unfolded_outer", u8_arr(&write_surface_gifti(&res.unfolded_outer).map_err(err)?))?;
+    set_prop(
+        &obj,
+        "inner",
+        u8_arr(&write_surface_gifti(&res.inner).map_err(err)?),
+    )?;
+    set_prop(
+        &obj,
+        "midthickness",
+        u8_arr(&write_surface_gifti(&res.midthickness).map_err(err)?),
+    )?;
+    set_prop(
+        &obj,
+        "outer",
+        u8_arr(&write_surface_gifti(&res.outer).map_err(err)?),
+    )?;
+    set_prop(
+        &obj,
+        "unfolded_inner",
+        u8_arr(&write_surface_gifti(&res.unfolded_inner).map_err(err)?),
+    )?;
+    set_prop(
+        &obj,
+        "unfolded_midthickness",
+        u8_arr(&write_surface_gifti(&res.unfolded_midthickness).map_err(err)?),
+    )?;
+    set_prop(
+        &obj,
+        "unfolded_outer",
+        u8_arr(&write_surface_gifti(&res.unfolded_outer).map_err(err)?),
+    )?;
     set_prop(&obj, "coords_ap", u8_arr(&write_m(&res.coords_ap)?))?;
     set_prop(&obj, "coords_pd", u8_arr(&write_m(&res.coords_pd)?))?;
     set_prop(&obj, "thickness", u8_arr(&write_m(&res.thickness_norm)?))?;
     set_prop(&obj, "curvature", u8_arr(&write_m(&res.curvature_norm)?))?;
-    set_prop(&obj, "gyrification", u8_arr(&write_m(&res.gyrification_norm)?))?;
-    set_prop(&obj, "unfold2d_curvature", u8_arr(&res.unfold2d_curvature_nii))?;
-    set_prop(&obj, "unfold2d_thickness", u8_arr(&res.unfold2d_thickness_nii))?;
-    set_prop(&obj, "unfold2d_gyrification", u8_arr(&res.unfold2d_gyrification_nii))?;
-    set_prop(&obj, "vertex_count", JsValue::from_f64(res.midthickness.points.len() as f64))?;
-    set_prop(&obj, "face_count", JsValue::from_f64(res.midthickness.faces.len() as f64))?;
+    set_prop(
+        &obj,
+        "gyrification",
+        u8_arr(&write_m(&res.gyrification_norm)?),
+    )?;
+    set_prop(
+        &obj,
+        "unfold2d_curvature",
+        u8_arr(&res.unfold2d_curvature_nii),
+    )?;
+    set_prop(
+        &obj,
+        "unfold2d_thickness",
+        u8_arr(&res.unfold2d_thickness_nii),
+    )?;
+    set_prop(
+        &obj,
+        "unfold2d_gyrification",
+        u8_arr(&res.unfold2d_gyrification_nii),
+    )?;
+    set_prop(
+        &obj,
+        "vertex_count",
+        JsValue::from_f64(res.midthickness.points.len() as f64),
+    )?;
+    set_prop(
+        &obj,
+        "face_count",
+        JsValue::from_f64(res.midthickness.faces.len() as f64),
+    )?;
     Ok(obj)
 }
 
@@ -209,15 +261,51 @@ pub fn unfoldreg_resample_and_subfields(
     .map_err(err)?;
 
     let obj = Object::new();
-    set_prop(&obj, "inner_orig", u8_arr(&write_surface_gifti(&res.inner_den_orig).map_err(err)?))?;
-    set_prop(&obj, "midthickness_orig", u8_arr(&write_surface_gifti(&res.mid_den_orig).map_err(err)?))?;
-    set_prop(&obj, "outer_orig", u8_arr(&write_surface_gifti(&res.outer_den_orig).map_err(err)?))?;
-    set_prop(&obj, "unfold", u8_arr(&write_surface_gifti(&res.unfold_den).map_err(err)?))?;
-    set_prop(&obj, "thickness", u8_arr(&write_metric_gifti(&res.thickness_den).map_err(err)?))?;
-    set_prop(&obj, "curvature", u8_arr(&write_metric_gifti(&res.curvature_den).map_err(err)?))?;
-    set_prop(&obj, "gyrification", u8_arr(&write_metric_gifti(&res.gyrification_den).map_err(err)?))?;
-    set_prop(&obj, "subfields_label", u8_arr(&write_label_gifti(&res.subfields_den_label).map_err(err)?))?;
-    set_prop(&obj, "subfields_corobl", u8_arr(&write_volume(&res.subfields_corobl, NiftiDtype::U8, true).map_err(err)?))?;
+    set_prop(
+        &obj,
+        "inner_orig",
+        u8_arr(&write_surface_gifti(&res.inner_den_orig).map_err(err)?),
+    )?;
+    set_prop(
+        &obj,
+        "midthickness_orig",
+        u8_arr(&write_surface_gifti(&res.mid_den_orig).map_err(err)?),
+    )?;
+    set_prop(
+        &obj,
+        "outer_orig",
+        u8_arr(&write_surface_gifti(&res.outer_den_orig).map_err(err)?),
+    )?;
+    set_prop(
+        &obj,
+        "unfold",
+        u8_arr(&write_surface_gifti(&res.unfold_den).map_err(err)?),
+    )?;
+    set_prop(
+        &obj,
+        "thickness",
+        u8_arr(&write_metric_gifti(&res.thickness_den).map_err(err)?),
+    )?;
+    set_prop(
+        &obj,
+        "curvature",
+        u8_arr(&write_metric_gifti(&res.curvature_den).map_err(err)?),
+    )?;
+    set_prop(
+        &obj,
+        "gyrification",
+        u8_arr(&write_metric_gifti(&res.gyrification_den).map_err(err)?),
+    )?;
+    set_prop(
+        &obj,
+        "subfields_label",
+        u8_arr(&write_label_gifti(&res.subfields_den_label).map_err(err)?),
+    )?;
+    set_prop(
+        &obj,
+        "subfields_corobl",
+        u8_arr(&write_volume(&res.subfields_corobl, NiftiDtype::U8, true).map_err(err)?),
+    )?;
     Ok(obj)
 }
 

@@ -4,7 +4,10 @@ use std::collections::BTreeMap;
 
 /// Exact nearest-label propagation in voxel-index Euclidean metric (`label_gm_with_nearest_subfields.py`).
 /// Uses a clean-room 3D KD-tree over all voxels where `subfields > 0`, matching `scipy.spatial.cKDTree`.
-pub fn label_gm_with_nearest_subfields(subfields: &Volume, gm_mask: &Volume) -> Result<Volume, String> {
+pub fn label_gm_with_nearest_subfields(
+    subfields: &Volume,
+    gm_mask: &Volume,
+) -> Result<Volume, String> {
     if subfields.dims != gm_mask.dims {
         return Err("subfields and gm_mask dimensions differ".to_string());
     }
@@ -97,7 +100,13 @@ pub fn label_gm_with_nearest_subfields(subfields: &Volume, gm_mask: &Volume) -> 
                     } else {
                         let mut best_d2 = i64::MAX;
                         let mut best_lbl = 0i32;
-                        nearest(&nodes, root, [x as i32, y as i32, z as i32], &mut best_d2, &mut best_lbl);
+                        nearest(
+                            &nodes,
+                            root,
+                            [x as i32, y as i32, z as i32],
+                            &mut best_d2,
+                            &mut best_lbl,
+                        );
                         out.set(x, y, z, best_lbl as f32);
                     }
                 }

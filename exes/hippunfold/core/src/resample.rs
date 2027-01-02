@@ -17,7 +17,10 @@ pub fn volume_to_surface_trilinear(vol: &Volume, mesh: &SurfaceMesh) -> Result<V
 
 /// Warp a native surface by sampling a RAS-world 3D displacement field at its vertices and adding
 /// (`inner_outer_surf.smk:warp_midthickness_to_inout`).
-pub fn warp_surface_by_field_3d(mesh: &SurfaceMesh, warp_ras: &VectorField3D) -> Result<SurfaceMesh, String> {
+pub fn warp_surface_by_field_3d(
+    mesh: &SurfaceMesh,
+    warp_ras: &VectorField3D,
+) -> Result<SurfaceMesh, String> {
     let inv = mat4_invert(&warp_ras.affine)?;
     let mut points = Vec::with_capacity(mesh.points.len());
     for &p in &mesh.points {
@@ -204,7 +207,10 @@ pub fn build_barycentric_map(
     tgt_unfold: &SurfaceMesh,
 ) -> Result<BarycentricMap, String> {
     if src_unfold.points.is_empty() || src_unfold.faces.is_empty() {
-        return Err("Source unfolded surface has no vertices or faces for barycentric resampling".to_string());
+        return Err(
+            "Source unfolded surface has no vertices or faces for barycentric resampling"
+                .to_string(),
+        );
     }
     let n_src = src_unfold.points.len();
     for (fi, f) in src_unfold.faces.iter().enumerate() {
@@ -219,8 +225,16 @@ pub fn build_barycentric_map(
     let cell = 0.5f64;
     let mut grid: HashMap<(i32, i32), Vec<usize>> = HashMap::new();
     for (fi, f) in src_unfold.faces.iter().enumerate() {
-        let xs = [src_unfold.points[f[0]][0], src_unfold.points[f[1]][0], src_unfold.points[f[2]][0]];
-        let ys = [src_unfold.points[f[0]][1], src_unfold.points[f[1]][1], src_unfold.points[f[2]][1]];
+        let xs = [
+            src_unfold.points[f[0]][0],
+            src_unfold.points[f[1]][0],
+            src_unfold.points[f[2]][0],
+        ];
+        let ys = [
+            src_unfold.points[f[0]][1],
+            src_unfold.points[f[1]][1],
+            src_unfold.points[f[2]][1],
+        ];
         let min_x = (xs[0].min(xs[1]).min(xs[2]) / cell).floor() as i32;
         let max_x = (xs[0].max(xs[1]).max(xs[2]) / cell).floor() as i32;
         let min_y = (ys[0].min(ys[1]).min(ys[2]) / cell).floor() as i32;
@@ -251,7 +265,14 @@ pub fn build_barycentric_map(
                 if let Some(w) = barycentric_2d(p2, a, b, c) {
                     if w[0] >= -1e-6 && w[1] >= -1e-6 && w[2] >= -1e-6 {
                         let sum = w[0].max(0.0) + w[1].max(0.0) + w[2].max(0.0);
-                        found = Some((f, [w[0].max(0.0) / sum, w[1].max(0.0) / sum, w[2].max(0.0) / sum]));
+                        found = Some((
+                            f,
+                            [
+                                w[0].max(0.0) / sum,
+                                w[1].max(0.0) / sum,
+                                w[2].max(0.0) / sum,
+                            ],
+                        ));
                         break;
                     }
                 }
@@ -306,7 +327,9 @@ pub fn build_barycentric_map(
             found = best_entry;
         }
 
-        entries.push(found.ok_or_else(|| "Failed to project target vertex onto source mesh".to_string())?);
+        entries.push(
+            found.ok_or_else(|| "Failed to project target vertex onto source mesh".to_string())?,
+        );
     }
 
     if max_fallback_dist > 10.0 {
@@ -392,32 +415,32 @@ pub fn ribbon_label_to_volume(
 
     // Split each triangular prism (i0,i1,i2)-(o0,o1,o2) into 3 tetrahedra:
     // T1: (i0, i1, i2, o0), T2: (i1, i2, o1, o0), T3: (i2, o2, o1, o0)
-    let point_in_tet = |p: [f64; 3], a: [f64; 3], b: [f64; 3], c: [f64; 3], d: [f64; 3]| -> Option<[f64; 4]> {
-        let sub = |u: [f64; 3], v: [f64; 3]| [u[0] - v[0], u[1] - v[1], u[2] - v[2]];
-        let det3 = |u: [f64; 3], v: [f64; 3], w: [f64; 3]| {
-            u[0] * (v[1] * w[2] - v[2] * w[1])
-                - u[1] * (v[0] * w[2] - v[2] * w[0])
-                + u[2] * (v[0] * w[1] - v[1] * w[0])
+    let point_in_tet =
+        |p: [f64; 3], a: [f64; 3], b: [f64; 3], c: [f64; 3], d: [f64; 3]| -> Option<[f64; 4]> {
+            let sub = |u: [f64; 3], v: [f64; 3]| [u[0] - v[0], u[1] - v[1], u[2] - v[2]];
+            let det3 = |u: [f64; 3], v: [f64; 3], w: [f64; 3]| {
+                u[0] * (v[1] * w[2] - v[2] * w[1]) - u[1] * (v[0] * w[2] - v[2] * w[0])
+                    + u[2] * (v[0] * w[1] - v[1] * w[0])
+            };
+            let ba = sub(b, a);
+            let ca = sub(c, a);
+            let da = sub(d, a);
+            let vol6 = det3(ba, ca, da);
+            if vol6.abs() < 1e-12 {
+                return None;
+            }
+            let pa = sub(p, a);
+            let inv6 = 1.0 / vol6;
+            let wb = det3(pa, ca, da) * inv6;
+            let wc = det3(ba, pa, da) * inv6;
+            let wd = det3(ba, ca, pa) * inv6;
+            let wa = 1.0 - wb - wc - wd;
+            if wa >= -1e-5 && wb >= -1e-5 && wc >= -1e-5 && wd >= -1e-5 {
+                Some([wa.max(0.0), wb.max(0.0), wc.max(0.0), wd.max(0.0)])
+            } else {
+                None
+            }
         };
-        let ba = sub(b, a);
-        let ca = sub(c, a);
-        let da = sub(d, a);
-        let vol6 = det3(ba, ca, da);
-        if vol6.abs() < 1e-12 {
-            return None;
-        }
-        let pa = sub(p, a);
-        let inv6 = 1.0 / vol6;
-        let wb = det3(pa, ca, da) * inv6;
-        let wc = det3(ba, pa, da) * inv6;
-        let wd = det3(ba, ca, pa) * inv6;
-        let wa = 1.0 - wb - wc - wd;
-        if wa >= -1e-5 && wb >= -1e-5 && wc >= -1e-5 && wd >= -1e-5 {
-            Some([wa.max(0.0), wb.max(0.0), wc.max(0.0), wd.max(0.0)])
-        } else {
-            None
-        }
-    };
 
     for f in &inner.faces {
         let i0 = inner.points[f[0]];
@@ -495,32 +518,32 @@ pub fn ribbon_metric_to_volume(
     let mut sum_val = vec![0.0f64; n];
     let mut sum_w = vec![0.0f64; n];
 
-    let point_in_tet = |p: [f64; 3], a: [f64; 3], b: [f64; 3], c: [f64; 3], d: [f64; 3]| -> Option<[f64; 4]> {
-        let sub = |u: [f64; 3], v: [f64; 3]| [u[0] - v[0], u[1] - v[1], u[2] - v[2]];
-        let det3 = |u: [f64; 3], v: [f64; 3], w: [f64; 3]| {
-            u[0] * (v[1] * w[2] - v[2] * w[1])
-                - u[1] * (v[0] * w[2] - v[2] * w[0])
-                + u[2] * (v[0] * w[1] - v[1] * w[0])
+    let point_in_tet =
+        |p: [f64; 3], a: [f64; 3], b: [f64; 3], c: [f64; 3], d: [f64; 3]| -> Option<[f64; 4]> {
+            let sub = |u: [f64; 3], v: [f64; 3]| [u[0] - v[0], u[1] - v[1], u[2] - v[2]];
+            let det3 = |u: [f64; 3], v: [f64; 3], w: [f64; 3]| {
+                u[0] * (v[1] * w[2] - v[2] * w[1]) - u[1] * (v[0] * w[2] - v[2] * w[0])
+                    + u[2] * (v[0] * w[1] - v[1] * w[0])
+            };
+            let ba = sub(b, a);
+            let ca = sub(c, a);
+            let da = sub(d, a);
+            let vol6 = det3(ba, ca, da);
+            if vol6.abs() < 1e-12 {
+                return None;
+            }
+            let pa = sub(p, a);
+            let inv6 = 1.0 / vol6;
+            let wb = det3(pa, ca, da) * inv6;
+            let wc = det3(ba, pa, da) * inv6;
+            let wd = det3(ba, ca, pa) * inv6;
+            let wa = 1.0 - wb - wc - wd;
+            if wa >= -1e-5 && wb >= -1e-5 && wc >= -1e-5 && wd >= -1e-5 {
+                Some([wa.max(0.0), wb.max(0.0), wc.max(0.0), wd.max(0.0)])
+            } else {
+                None
+            }
         };
-        let ba = sub(b, a);
-        let ca = sub(c, a);
-        let da = sub(d, a);
-        let vol6 = det3(ba, ca, da);
-        if vol6.abs() < 1e-12 {
-            return None;
-        }
-        let pa = sub(p, a);
-        let inv6 = 1.0 / vol6;
-        let wb = det3(pa, ca, da) * inv6;
-        let wc = det3(ba, pa, da) * inv6;
-        let wd = det3(ba, ca, pa) * inv6;
-        let wa = 1.0 - wb - wc - wd;
-        if wa >= -1e-5 && wb >= -1e-5 && wc >= -1e-5 && wd >= -1e-5 {
-            Some([wa.max(0.0), wb.max(0.0), wc.max(0.0), wd.max(0.0)])
-        } else {
-            None
-        }
-    };
 
     for f in &inner.faces {
         let i0 = inner.points[f[0]];
@@ -610,7 +633,11 @@ mod tests {
         };
         let map = build_barycentric_map(&src, &tgt).unwrap();
         assert_eq!(map.fallback_count, 1);
-        assert_eq!(map.entries[0].0, [3, 4, 5], "expected closer triangle outside ring 8");
+        assert_eq!(
+            map.entries[0].0,
+            [3, 4, 5],
+            "expected closer triangle outside ring 8"
+        );
         assert!(
             (map.max_fallback_dist - 4.51).abs() < 1e-6,
             "expected fallback dist 4.51, got {}",

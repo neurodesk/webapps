@@ -27,7 +27,8 @@
   ],
   "scripts": {
     "test": "node --test test/*.test.js",
-    "lint": "node --check src/index.js && node --check src/node.js && node --check src/wasm.js && node --check bin/synthsr.js"
+    "lint": "node --check src/index.js && node --check src/node.js && node --check src/wasm.js && node --check bin/synthsr.js",
+    "build:wasm": "make wasm"
   },
   "dependencies": {
     "nifti-reader-js": "0.8.0",

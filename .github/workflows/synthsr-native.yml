@@ -13,6 +13,7 @@ on:
       - 'scripts/lib/scanner_descriptor.py'
       - 'scripts/lib/scanner-descriptor-schema.json'
       - '.github/workflows/synthsr-native.yml'
+      - '.github/actions/setup-wasm-opt/**'
       - 'exes/synthsr/**'
       - 'exes/synth-common/**'
       - 'exes/nifti/**'
@@ -32,6 +33,7 @@ on:
       - 'scripts/lib/scanner_descriptor.py'
       - 'scripts/lib/scanner-descriptor-schema.json'
       - '.github/workflows/synthsr-native.yml'
+      - '.github/actions/setup-wasm-opt/**'
       - 'exes/synthsr/**'
       - 'exes/synth-common/**'
       - 'exes/nifti/**'
@@ -74,6 +76,28 @@ jobs:
       pull-requests: read
     with:
       workflow: synthsr-native
+
+  wasm-check:
+    needs: gate
+    if: needs.gate.outputs.run == 'true'
+    name: committed WASM equals a rebuild from source
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: 22
+      - name: Install the pinned Rust toolchain
+        run: rustup toolchain install 1.100.1 --profile minimal --target wasm32-unknown-unknown
+      - name: Set up wasm-opt
+        uses: ./.github/actions/setup-wasm-opt
+      - name: Rebuild and compare
+        run: make -C packages/synthsr check-wasm
+      - name: Test committed WASM
+        run: node --test packages/synthsr/test/wasm.test.js
 
   portable:
     needs: gate

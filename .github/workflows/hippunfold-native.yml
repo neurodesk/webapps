@@ -89,24 +89,25 @@ jobs:
         with:
           toolchain: '1.100.1'
           targets: wasm32-unknown-unknown
-          components: clippy
+          components: clippy, rustfmt
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
         with:
           node-version: 22
       - name: Set up wasm-pack
         uses: ./.github/actions/setup-wasm-pack
+      - name: rustfmt
+        working-directory: exes/hippunfold
+        run: cargo fmt --all --check
       - name: Clippy
         working-directory: exes/hippunfold
         run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - name: Rust tests
         working-directory: exes/hippunfold
         run: cargo test --locked --workspace
+      - name: Committed WASM equals a rebuild from source
+        run: bash exes/hippunfold/wasm/build.sh --check
       - name: Test committed WASM
         run: node --test packages/hippunfold/test/wasm.test.js
-      - name: Rebuild and test WASM from source
-        run: |
-          bash exes/hippunfold/wasm/build.sh
-          node --test packages/hippunfold/test/wasm.test.js
 
   portable:
     needs: gate

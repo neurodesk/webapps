@@ -39,7 +39,14 @@ pub fn io_labels(is_dentate: bool) -> (&'static [i32], &'static [i32], &'static 
     }
 }
 
-pub fn ap_pd_labels(is_dentate: bool) -> (&'static [i32], &'static [i32], &'static [i32], &'static [i32]) {
+pub fn ap_pd_labels(
+    is_dentate: bool,
+) -> (
+    &'static [i32],
+    &'static [i32],
+    &'static [i32],
+    &'static [i32],
+) {
     if is_dentate {
         (&[5], &[6], &[9], &[10])
     } else {
@@ -116,7 +123,9 @@ pub fn run_shape_inject(
         }
     }
     if fixed_refs.is_empty() {
-        return Err("No overlapping foreground labels between subject prediction and template".to_string());
+        return Err(
+            "No overlapping foreground labels between subject prediction and template".to_string(),
+        );
     }
 
     // 3. Moments rigid (det +1) + multi-channel non-SVF Greedy SSD
@@ -131,7 +140,11 @@ pub fn run_shape_inject(
 
     // 4. Upsampled coordinate ref for hipp (0.3mm)
     let hipp_tight = retain_labels(pred_dseg, &[1], 0.0);
-    let hipp_ref = resample_mm(&trim_mm(&hipp_tight, [5.0, 5.0, 5.0])?, [0.3, 0.3, 0.3], Interp::Nearest);
+    let hipp_ref = resample_mm(
+        &trim_mm(&hipp_tight, [5.0, 5.0, 5.0])?,
+        [0.3, 0.3, 0.3],
+        Interp::Nearest,
+    );
 
     // 5. Warp hipp template with -ri LABEL 0.1mm and reinsert subject cyst (label 7) over SRLM (label 2)
     let hipp_inject = reslice_label(&hipp_ref, tpl_hipp, &warp_ras, &affine_ras, 0.1)?;
@@ -269,7 +282,11 @@ pub fn prep_noinject_dseg(pred_dseg: &Volume, is_dentate: bool) -> Result<Volume
         );
     }
     let tight = retain_labels(pred_dseg, &[1], 0.0);
-    let ref_vol = resample_mm(&trim_mm(&tight, [5.0, 5.0, 5.0])?, [0.3, 0.3, 0.3], Interp::Nearest);
+    let ref_vol = resample_mm(
+        &trim_mm(&tight, [5.0, 5.0, 5.0])?,
+        [0.3, 0.3, 0.3],
+        Interp::Nearest,
+    );
     let resliced = reslice_identity(&ref_vol, pred_dseg, Interp::Nearest)?;
     fill_enclosed_holes_nearest(&resliced)
 }
@@ -300,7 +317,12 @@ pub struct NativeSurfacesOutput {
     pub unfold2d_gyrification_nii: Vec<u8>,
 }
 
-fn gifti_structure_meta(is_left: bool, is_dentate: bool, space: &str, secondary: &str) -> BTreeMap<String, String> {
+fn gifti_structure_meta(
+    is_left: bool,
+    is_dentate: bool,
+    space: &str,
+    secondary: &str,
+) -> BTreeMap<String, String> {
     let mut m = BTreeMap::new();
     let structure = match (is_left, is_dentate) {
         (true, false) => "HippocampusLeft",
@@ -308,10 +330,20 @@ fn gifti_structure_meta(is_left: bool, is_dentate: bool, space: &str, secondary:
         (true, true) => "HippocampusDentateLeft",
         (false, true) => "HippocampusDentateRight",
     };
-    let surf_type = if space == "unfold" { "Flat" } else { "Anatomical" };
-    m.insert("AnatomicalStructurePrimary".to_string(), structure.to_string());
+    let surf_type = if space == "unfold" {
+        "Flat"
+    } else {
+        "Anatomical"
+    };
+    m.insert(
+        "AnatomicalStructurePrimary".to_string(),
+        structure.to_string(),
+    );
     m.insert("GeometricType".to_string(), surf_type.to_string());
-    m.insert("AnatomicalStructureSecondary".to_string(), secondary.to_string());
+    m.insert(
+        "AnatomicalStructureSecondary".to_string(),
+        secondary.to_string(),
+    );
     m
 }
 
@@ -387,7 +419,11 @@ pub fn run_native_surfaces_and_unfold(
         if !mask.data.iter().any(|&v| v > 0.0) {
             return Err(format!(
                 "Missing {name} boundary label(s) {lbls:?} required for {} unfolding",
-                if is_dentate { "dentate gyrus" } else { "hippocampus" }
+                if is_dentate {
+                    "dentate gyrus"
+                } else {
+                    "hippocampus"
+                }
             ));
         }
     }
@@ -444,9 +480,17 @@ pub fn run_native_surfaces_and_unfold(
     let gyrification_norm = soft_tanh_norm(&gyrification, 5.0);
 
     // 6. Unfold flat surfaces (z = 0.0 inner, 1.25 mid, 2.5 outer) with flipped normals matching update_native_mesh_structure_unfold
-    let unfold_mid_raw = rewrite_vertices_to_flat(&midthickness, &coords_ap, &coords_pd, is_left, is_dentate, 1.25);
+    let unfold_mid_raw = rewrite_vertices_to_flat(
+        &midthickness,
+        &coords_ap,
+        &coords_pd,
+        is_left,
+        is_dentate,
+        1.25,
+    );
     let mut unfolded_midthickness = flip_normals(&unfold_mid_raw);
-    unfolded_midthickness.metadata = gifti_structure_meta(is_left, is_dentate, "unfold", "MidThickness");
+    unfolded_midthickness.metadata =
+        gifti_structure_meta(is_left, is_dentate, "unfold", "MidThickness");
     let mut unfolded_inner = set_surface_z_level(&unfolded_midthickness, 0.0);
     unfolded_inner.metadata = gifti_structure_meta(is_left, is_dentate, "unfold", "GrayWhite");
     let mut unfolded_outer = set_surface_z_level(&unfolded_midthickness, 2.5);
@@ -454,9 +498,16 @@ pub fn run_native_surfaces_and_unfold(
 
     // 7. Rasterize normalized metrics onto 2D unfolded slice for ANTs 2D SyN unfoldreg
     let ref_slice = create_unfold_ref_slice(is_dentate, is_left);
-    let curv_3d = metric_to_volume_nearest_vertex(&curvature_norm, &unfolded_midthickness, &ref_slice, 10.0);
-    let thick_3d = metric_to_volume_nearest_vertex(&thickness_norm, &unfolded_midthickness, &ref_slice, 10.0);
-    let gyr_3d = metric_to_volume_nearest_vertex(&gyrification_norm, &unfolded_midthickness, &ref_slice, 10.0);
+    let curv_3d =
+        metric_to_volume_nearest_vertex(&curvature_norm, &unfolded_midthickness, &ref_slice, 10.0);
+    let thick_3d =
+        metric_to_volume_nearest_vertex(&thickness_norm, &unfolded_midthickness, &ref_slice, 10.0);
+    let gyr_3d = metric_to_volume_nearest_vertex(
+        &gyrification_norm,
+        &unfolded_midthickness,
+        &ref_slice,
+        10.0,
+    );
 
     let unfold2d_curvature_nii = clip_slice_2d(&curv_3d, -5.0, 5.0)?;
     let unfold2d_thickness_nii = clip_slice_2d(&thick_3d, -5.0, 5.0)?;
@@ -506,15 +557,51 @@ pub struct ResampleAndSubfieldsOutput {
 
 pub fn default_subfield_label_table() -> Vec<GiftiLabelEntry> {
     vec![
-        GiftiLabelEntry { key: 0, name: "???".to_string(), rgba: [0.0, 0.0, 0.0, 0.0] },
-        GiftiLabelEntry { key: 1, name: "Sub".to_string(), rgba: [0.0, 0.0, 0.8, 1.0] },
-        GiftiLabelEntry { key: 2, name: "CA1".to_string(), rgba: [0.0, 0.6, 0.8, 1.0] },
-        GiftiLabelEntry { key: 3, name: "CA2".to_string(), rgba: [0.2, 0.8, 0.2, 1.0] },
-        GiftiLabelEntry { key: 4, name: "CA3".to_string(), rgba: [0.9, 0.8, 0.0, 1.0] },
-        GiftiLabelEntry { key: 5, name: "CA4".to_string(), rgba: [0.9, 0.4, 0.0, 1.0] },
-        GiftiLabelEntry { key: 6, name: "DG".to_string(), rgba: [0.8, 0.1, 0.1, 1.0] },
-        GiftiLabelEntry { key: 7, name: "SRLM".to_string(), rgba: [0.5, 0.2, 0.7, 1.0] },
-        GiftiLabelEntry { key: 8, name: "Cyst".to_string(), rgba: [0.8, 0.6, 0.8, 1.0] },
+        GiftiLabelEntry {
+            key: 0,
+            name: "???".to_string(),
+            rgba: [0.0, 0.0, 0.0, 0.0],
+        },
+        GiftiLabelEntry {
+            key: 1,
+            name: "Sub".to_string(),
+            rgba: [0.0, 0.0, 0.8, 1.0],
+        },
+        GiftiLabelEntry {
+            key: 2,
+            name: "CA1".to_string(),
+            rgba: [0.0, 0.6, 0.8, 1.0],
+        },
+        GiftiLabelEntry {
+            key: 3,
+            name: "CA2".to_string(),
+            rgba: [0.2, 0.8, 0.2, 1.0],
+        },
+        GiftiLabelEntry {
+            key: 4,
+            name: "CA3".to_string(),
+            rgba: [0.9, 0.8, 0.0, 1.0],
+        },
+        GiftiLabelEntry {
+            key: 5,
+            name: "CA4".to_string(),
+            rgba: [0.9, 0.4, 0.0, 1.0],
+        },
+        GiftiLabelEntry {
+            key: 6,
+            name: "DG".to_string(),
+            rgba: [0.8, 0.1, 0.1, 1.0],
+        },
+        GiftiLabelEntry {
+            key: 7,
+            name: "SRLM".to_string(),
+            rgba: [0.5, 0.2, 0.7, 1.0],
+        },
+        GiftiLabelEntry {
+            key: 8,
+            name: "Cyst".to_string(),
+            rgba: [0.8, 0.6, 0.8, 1.0],
+        },
     ]
 }
 
@@ -655,7 +742,10 @@ mod tests {
         let out = run_shape_inject(&pred, &tpl, Some(&tpl_dg), 1.0, true).unwrap();
         assert!(out.dentate_dseg.is_none());
         assert!(
-            out.dentate_warning.as_deref().unwrap_or("").contains("Dentate"),
+            out.dentate_warning
+                .as_deref()
+                .unwrap_or("")
+                .contains("Dentate"),
             "expected dentate warning, got {:?}",
             out.dentate_warning
         );

@@ -56,8 +56,16 @@ fn eigen_sym_3x3(mut a: [[f64; 3]; 3]) -> ([f64; 3], [[f64; 3]; 3]) {
     }
 
     let mut order = [0usize, 1, 2];
-    order.sort_by(|&i, &j| a[j][j].partial_cmp(&a[i][i]).unwrap_or(std::cmp::Ordering::Equal));
-    let vals = [a[order[0]][order[0]], a[order[1]][order[1]], a[order[2]][order[2]]];
+    order.sort_by(|&i, &j| {
+        a[j][j]
+            .partial_cmp(&a[i][i])
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+    let vals = [
+        a[order[0]][order[0]],
+        a[order[1]][order[1]],
+        a[order[2]][order[2]],
+    ];
     let mut vecs = [[0.0; 3]; 3];
     for r in 0..3 {
         for c in 0..3 {
@@ -96,7 +104,10 @@ fn moments_of_channels(channels: &[&Volume]) -> ([f64; 3], [[f64; 3]; 3]) {
         }
     }
     if mass <= 1e-12 {
-        return ([0.0; 3], [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]);
+        return (
+            [0.0; 3],
+            [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+        );
     }
     mu[0] /= mass;
     mu[1] /= mass;
@@ -157,15 +168,20 @@ pub fn moments_rigid_det1(fixed: &[&Volume], moving: &[&Volume]) -> Result<Mat4,
     let mut best_score = f64::INFINITY;
     let mut best_aff = mat4_identity();
     let total_vox = fixed[0].data.len();
-    let stride = if total_vox <= 64 * 64 * 64 { 1usize } else { 2usize };
+    let stride = if total_vox <= 64 * 64 * 64 {
+        1usize
+    } else {
+        2usize
+    };
 
     for s in signs {
         // R = Vm * diag(s) * Vf^T
         let mut r_mat = [[0.0f64; 3]; 3];
         for i in 0..3 {
             for j in 0..3 {
-                r_mat[i][j] =
-                    vm[i][0] * s[0] * vf[j][0] + vm[i][1] * s[1] * vf[j][1] + vm[i][2] * s[2] * vf[j][2];
+                r_mat[i][j] = vm[i][0] * s[0] * vf[j][0]
+                    + vm[i][1] * s[1] * vf[j][1]
+                    + vm[i][2] * s[2] * vf[j][2];
             }
         }
         let mut aff = mat4_identity();
@@ -173,7 +189,8 @@ pub fn moments_rigid_det1(fixed: &[&Volume], moving: &[&Volume]) -> Result<Mat4,
             for j in 0..3 {
                 aff[i][j] = r_mat[i][j];
             }
-            aff[i][3] = mu_m[i] - (r_mat[i][0] * mu_f[0] + r_mat[i][1] * mu_f[1] + r_mat[i][2] * mu_f[2]);
+            aff[i][3] =
+                mu_m[i] - (r_mat[i][0] * mu_f[0] + r_mat[i][1] * mu_f[1] + r_mat[i][2] * mu_f[2]);
         }
 
         let mut ssd = 0.0f64;
@@ -255,7 +272,11 @@ fn smooth_vector_field_vox(field: &VectorField3D, sigma_vox: f64) -> VectorField
     out
 }
 
-fn upsample_vector_field(field: &VectorField3D, target_dims: [usize; 3], target_affine: Mat4) -> Result<VectorField3D, String> {
+fn upsample_vector_field(
+    field: &VectorField3D,
+    target_dims: [usize; 3],
+    target_affine: Mat4,
+) -> Result<VectorField3D, String> {
     let inv_src = mat4_invert(&field.affine)?;
     let tgt_to_src = mat4_mul(&inv_src, &target_affine);
     let mut out = VectorField3D::zeros(target_dims, target_affine);
@@ -380,7 +401,10 @@ pub fn greedy_deformable_ssd(
     for (lvl, &n_iter) in params.iterations.iter().enumerate() {
         let factor = 1usize << (n_levels - 1 - lvl);
         let f_lvl: Vec<Volume> = fixed.iter().map(|v| downsample_volume(v, factor)).collect();
-        let m_lvl: Vec<Volume> = moving.iter().map(|v| downsample_volume(v, factor)).collect();
+        let m_lvl: Vec<Volume> = moving
+            .iter()
+            .map(|v| downsample_volume(v, factor))
+            .collect();
 
         let dims = f_lvl[0].dims;
         let f_aff = f_lvl[0].affine;
@@ -430,7 +454,8 @@ pub fn greedy_deformable_ssd(
                             let fv = f_lvl[ch].get(x, y, z) as f64;
                             let pm = &phys_to_mvox[ch];
                             let vm = mat4_apply(pm, p_w);
-                            let (mv, g_mv) = sample_trilinear_with_grad(&m_lvl[ch], vm[0], vm[1], vm[2]);
+                            let (mv, g_mv) =
+                                sample_trilinear_with_grad(&m_lvl[ch], vm[0], vm[1], vm[2]);
                             let diff = fv - mv;
                             ssd += diff * diff;
                             // Chain rule: dM/dp_w = pm[0..3, 0..3]^T * g_mv

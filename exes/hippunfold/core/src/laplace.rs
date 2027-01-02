@@ -160,7 +160,11 @@ pub fn solve_cg_spd(a: &CsrMatrix, b: &[f64], tol: f64, max_iter: usize) -> Vec<
 }
 
 /// Cotangent Laplacian stiffness matrix with optional negative edge weight clamping (`laplace_beltrami.py` & `gyrification.py`).
-pub fn cotangent_laplacian(points: &[[f64; 3]], faces: &[[usize; 3]], clamp_negative: bool) -> CsrMatrix {
+pub fn cotangent_laplacian(
+    points: &[[f64; 3]],
+    faces: &[[usize; 3]],
+    clamp_negative: bool,
+) -> CsrMatrix {
     let n = points.len();
     let mut edge_weights: HashMap<(usize, usize), f64> = HashMap::with_capacity(faces.len() * 3);
     for f in faces {
@@ -231,7 +235,10 @@ pub fn find_boundary_vertices(faces: &[[usize; 3]]) -> Vec<usize> {
 }
 
 /// Extract the largest outer boundary loop oriented along face winding (`lib/surface.py:get_boundary_loop`).
-pub fn get_boundary_loop(faces: &[[usize; 3]], boundary_set: &HashSet<usize>) -> Result<Vec<usize>, String> {
+pub fn get_boundary_loop(
+    faces: &[[usize; 3]],
+    boundary_set: &HashSet<usize>,
+) -> Result<Vec<usize>, String> {
     let mut edge_count: HashMap<(usize, usize), usize> = HashMap::with_capacity(faces.len() * 2);
     let mut directed: HashSet<(usize, usize)> = HashSet::with_capacity(faces.len() * 3);
     for f in faces {
@@ -290,7 +297,11 @@ pub fn get_boundary_loop(faces: &[[usize; 3]], boundary_set: &HashSet<usize>) ->
                 .iter()
                 .copied()
                 .find(|&v| v != prev && !in_cycle.contains(&v) && directed.contains(&(cur, v)))
-                .or_else(|| nbs.iter().copied().find(|&v| v != prev && !in_cycle.contains(&v)));
+                .or_else(|| {
+                    nbs.iter()
+                        .copied()
+                        .find(|&v| v != prev && !in_cycle.contains(&v))
+                });
             match next {
                 Some(v) => {
                     prev = cur;
@@ -464,7 +475,10 @@ fn monotone_free_arcs(
     let eps = 1e-9;
     let m = loop_verts.len();
     let mut loop_vals: Vec<f64> = loop_verts.iter().map(|&v| values[v]).collect();
-    let fixed: Vec<bool> = loop_verts.iter().map(|&v| src_mask[v] || sink_mask[v]).collect();
+    let fixed: Vec<bool> = loop_verts
+        .iter()
+        .map(|&v| src_mask[v] || sink_mask[v])
+        .collect();
     if fixed.iter().all(|&f| f) || fixed.iter().all(|&f| !f) {
         return loop_vals;
     }
@@ -501,7 +515,10 @@ fn monotone_free_arcs(
             continue;
         };
         let y: Vec<f64> = arc.iter().map(|&i| sign * loop_vals[i]).collect();
-        let mut fit: Vec<f64> = isotonic_increasing(&y).into_iter().map(|v| sign * v).collect();
+        let mut fit: Vec<f64> = isotonic_increasing(&y)
+            .into_iter()
+            .map(|v| sign * v)
+            .collect();
         // Break ties in pooled blocks strictly monotonically
         let mut a = 0;
         while a < fit.len() {
@@ -524,10 +541,7 @@ fn monotone_free_arcs(
     loop_vals
 }
 
-fn solve_dirichlet(
-    lap: &CsrMatrix,
-    boundary: &HashMap<usize, f64>,
-) -> Result<Vec<f64>, String> {
+fn solve_dirichlet(lap: &CsrMatrix, boundary: &HashMap<usize, f64>) -> Result<Vec<f64>, String> {
     let n = lap.n;
     let mut free_map = vec![usize::MAX; n];
     let mut free_indices = Vec::new();
@@ -635,9 +649,7 @@ pub fn solve_laplace_beltrami(
     }
 
     // Rank uniformisation on non-(src|sink) vertices (`laplace_beltrami.py:166-174`)
-    let mut domain: Vec<usize> = (0..n)
-        .filter(|&i| !src_mask[i] && !sink_mask[i])
-        .collect();
+    let mut domain: Vec<usize> = (0..n).filter(|&i| !src_mask[i] && !sink_mask[i]).collect();
     domain.sort_by(|&a, &b| {
         coords[a]
             .partial_cmp(&coords[b])
@@ -698,7 +710,11 @@ mod tests {
                 let cur_min = (0..nx)
                     .map(|i| coords[j * nx + i])
                     .fold(f32::INFINITY, f32::min);
-                assert!(cur_min >= prev_max - 1e-6, "non-monotone between rows {} and {j}", j - 1);
+                assert!(
+                    cur_min >= prev_max - 1e-6,
+                    "non-monotone between rows {} and {j}",
+                    j - 1
+                );
             }
         }
     }

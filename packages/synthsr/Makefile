@@ -1,10 +1,11 @@
-CRATE = wasm/target/wasm32-unknown-unknown/release/synthsr_wasm.wasm
-
-.PHONY: wasm test
+# max-memory (2 GB) and pinned toolchain (rustc 1.100.1, binaryen version_117) are enforced in
+# exes/synth-common/scripts/build-wasm.mjs so the committed module is checkout-path independent.
+.PHONY: wasm check-wasm test
 wasm:
-	cd wasm && RUSTFLAGS="-C link-arg=--max-memory=2147483648" cargo build --locked --release --target wasm32-unknown-unknown
-	wasm-opt -O3 $(CRATE) -o src/synthsr.wasm
-	@ls -l src/synthsr.wasm
+	node ../../exes/synth-common/scripts/build-wasm.mjs synthsr
+
+check-wasm:
+	node ../../exes/synth-common/scripts/build-wasm.mjs synthsr --check
 
 test:
 	node --test test/*.test.js
