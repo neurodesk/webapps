@@ -274,8 +274,13 @@ export function uncheckedRules({ plan, changedPaths, manifests }) {
   if (plan.reasons.fallback) return [];
   const unchecked = [];
   if (changedPaths.includes('.github/workflows/ci.yml')) unchecked.push('ci.yml jobs');
+  if (changedPaths.includes('.github/workflows/main-ci.yml')) unchecked.push('main-ci.yml jobs');
+  if (changedPaths.some((path) => path.startsWith('.github/actions/build-composite/') || path.startsWith('.github/actions/composite-site/'))) {
+    unchecked.push('composite site actions');
+  }
   if (changedPaths.includes('pnpm-workspace.yaml')) unchecked.push('pnpm-workspace.yaml');
   if (changedPaths.includes('scripts/lib/e2e-test-data.mjs')) unchecked.push('e2e-test-data provisioners');
+  if (changedPaths.includes('scripts/desktop/smoke-timeouts.mjs')) unchecked.push('desktop smoke timeouts');
   if (changedPaths.some((path) => LINT_TOOLING.test(path))) unchecked.push('lint tooling');
   const registry = manifests.get('registry/apps.yml');
   if (registry) {

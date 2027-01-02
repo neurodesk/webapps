@@ -50,6 +50,7 @@ export const SITE_ROOT_LICENSE_FILES = new Set(['LICENSE', 'LICENSES.md']);
 const LOCKFILE = 'pnpm-lock.yaml';
 const WORKSPACE_CONFIG = 'pnpm-workspace.yaml';
 export const E2E_TEST_DATA = 'scripts/lib/e2e-test-data.mjs';
+export const SMOKE_TIMEOUTS = 'scripts/desktop/smoke-timeouts.mjs';
 const REGISTRY = 'registry/apps.yml';
 const STANDALONE = 'registry/standalone.json';
 const APP_INFORMATION = 'registry/app-information.yml';
@@ -84,7 +85,23 @@ export const SITE_ONLY_FILES = new Set(['site/landing.css', 'site/landing.js', '
 // or e2e tests directly load site/app-theme.css (SITE_THEME_CONSUMERS).
 export const SITE_THEME_FILES = new Set(['site/app-theme.css']);
 export const SITE_THEME_CONSUMERS = Object.freeze(['surfannotate', 'zarro']);
+// Composite actions invoked only by the composite site build and site check jobs.
+// test/app-plan.test.mjs enforces that no per-app CI job or non-site workflow uses them.
+export const SITE_ONLY_ACTIONS = Object.freeze([
+  '.github/actions/build-composite/',
+  '.github/actions/composite-site/',
+]);
 const CI_WORKFLOW = '.github/workflows/ci.yml';
+const MAIN_CI_WORKFLOW = '.github/workflows/main-ci.yml';
+// What each main-ci.yml job tests, for a change confined to it. `checks` calls
+// ci.yml and is omitted so changes to it, to top-level keys or to job
+// membership fall back to the full catalog. test/app-plan.test.mjs holds the
+// list to main-ci.yml.
+export const MAIN_CI_JOB_SCOPES = Object.freeze({
+  build: 'site',
+  'main-broken': 'every-run',
+  publish: 'site',
+});
 // What each ci.yml job tests, for a change confined to it: the composite site
 // (`site`: composite-site and the jobs that only consume its build), the
 // homepage easter egg (`easter-egg`), nothing more than the run itself
@@ -407,6 +424,68 @@ export function ciImpact({ before, after }) {
   }
 }
 
+// The main-ci.yml jobs a workflow change touched, or why it is shared. It
+// narrows only when base and head have the same jobs, no top-level key outside
+// `jobs` changed, every changed job is placed in MAIN_CI_JOB_SCOPES, and its
+// structural isolation holds at both base and head (`build` has no outputs and
+// feeds only build/main-broken/publish/checks; `main-broken` and `publish` have
+// no dependants and depend only on scoped jobs; `main-broken` stays
+// continue-on-error with no outputs).
+export function mainCiImpact({ before, after }) {
+  let old;
+  let now;
+  try {
+    [old, now] = [parse(before), parse(after)];
+  } catch (error) {
+    return { shared: `it does not parse (${error.message.split('\n')[0]})` };
+  }
+  const record = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+  if (!record(old?.jobs) || !record(now?.jobs)) return { shared: 'it has no jobs to compare' };
+  try {
+    const key = [...new Set([...Object.keys(old), ...Object.keys(now)])].find((name) => name !== 'jobs' && !same(old[name], now[name]));
+    if (key) return { shared: `its ${key} key changed, and every job runs under it` };
+    const membership = [...new Set([...Object.keys(old.jobs), ...Object.keys(now.jobs)])].find((id) => !Object.hasOwn(old.jobs, id) || !Object.hasOwn(now.jobs, id));
+    if (membership) return { shared: `its ${membership} job was ${Object.hasOwn(now.jobs, membership) ? 'added' : 'removed'}, and only a change within the same jobs narrows` };
+    const jobs = Object.keys(now.jobs).filter((id) => !same(old.jobs[id], now.jobs[id]));
+    const unplaced = jobs.find((id) => !Object.hasOwn(MAIN_CI_JOB_SCOPES, id));
+    if (unplaced) return { shared: `its ${unplaced} job changed, and only a change to ${Object.keys(MAIN_CI_JOB_SCOPES).join(', ')} narrows` };
+    const allowedBuildDependants = new Set([...Object.keys(MAIN_CI_JOB_SCOPES), 'checks']);
+    for (const id of jobs) {
+      for (const [side, workflow] of [['base', old], ['head', now]]) {
+        const spec = workflow.jobs[id];
+        const dependants = relatedJobs(workflow.jobs, id, 'dependants');
+        const dependencies = relatedJobs(workflow.jobs, id, 'dependencies');
+        if (id === 'build') {
+          if (spec?.outputs && Object.keys(spec.outputs).length > 0) {
+            return { shared: `its build job declares outputs at the ${side}, which checks could consume` };
+          }
+          const extra = dependants.find((job) => !allowedBuildDependants.has(job));
+          if (extra) return { shared: `its build job changed, and at the ${side} ${extra} needs it` };
+          const dep = dependencies.find((job) => !Object.hasOwn(MAIN_CI_JOB_SCOPES, job));
+          if (dep) return { shared: `its build job changed, and at the ${side} it needs ${dep}` };
+        } else {
+          if (dependants.length) {
+            return { shared: `its ${id} job changed, and at the ${side} ${dependants[0]} needs it` };
+          }
+          const dep = dependencies.find((job) => !Object.hasOwn(MAIN_CI_JOB_SCOPES, job));
+          if (dep) return { shared: `its ${id} job changed, and at the ${side} it needs ${dep}` };
+          if (id === 'main-broken') {
+            if (spec?.['continue-on-error'] !== true) {
+              return { shared: `its main-broken job is not continue-on-error: true at the ${side}` };
+            }
+            if (spec?.outputs && Object.keys(spec.outputs).length > 0) {
+              return { shared: `its main-broken job declares outputs at the ${side}` };
+            }
+          }
+        }
+      }
+    }
+    return { jobs };
+  } catch (error) {
+    return { shared: `its jobs cannot be compared (${error.message.split('\n')[0]})` };
+  }
+}
+
 const EXACT_PACKAGE_NAME = /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/;
 const SEMVER_NUM = '(?:0|[1-9]\\d*)';
 const SEMVER_PRE = '(?:0|[1-9]\\d*|\\d*[A-Za-z-][0-9A-Za-z-]*)';
@@ -722,6 +801,93 @@ export function e2eTestDataImpact({ before, after }) {
   return { changed: ids.filter((id) => old.provisioners.get(id) !== now.provisioners.get(id)) };
 }
 
+function evalPureTimeoutMs(node) {
+  if (node?.type === 'Literal' && typeof node.value === 'number' && Number.isFinite(node.value) && node.value > 0) {
+    return node.value;
+  }
+  if (node?.type === 'BinaryExpression' && ['*', '+', '-', '/'].includes(node.operator)) {
+    const left = evalPureTimeoutMs(node.left);
+    const right = evalPureTimeoutMs(node.right);
+    if (left === null || right === null) return null;
+    const result = node.operator === '*' ? left * right
+      : node.operator === '+' ? left + right
+      : node.operator === '-' ? left - right
+      : left / right;
+    return Number.isFinite(result) && result > 0 ? result : null;
+  }
+  return null;
+}
+
+function unwrapFreezeObject(node) {
+  if (node?.type === 'ObjectExpression') return node;
+  if (
+    node?.type === 'CallExpression'
+    && !node.optional
+    && node.callee?.type === 'MemberExpression'
+    && !node.callee.computed
+    && !node.callee.optional
+    && node.callee.object?.type === 'Identifier'
+    && node.callee.object.name === 'Object'
+    && node.callee.property?.type === 'Identifier'
+    && node.callee.property.name === 'freeze'
+    && node.arguments.length === 1
+    && node.arguments[0]?.type === 'ObjectExpression'
+  ) {
+    return node.arguments[0];
+  }
+  return null;
+}
+
+function parseSmokeTimeouts(source) {
+  const ast = sourceParser.parse(source, { filePath: SMOKE_TIMEOUTS, sourceType: 'module' });
+  let budgetsObject = null;
+  for (const statement of ast.body) {
+    if (statement.type !== 'ExportNamedDeclaration' || statement.declaration?.type !== 'VariableDeclaration' || statement.declaration.kind !== 'const') continue;
+    for (const declarator of statement.declaration.declarations) {
+      if (declarator.id?.type !== 'Identifier' || declarator.id.name !== 'LONG_WORKFLOW_BUDGETS_MS') continue;
+      if (budgetsObject) return null;
+      budgetsObject = unwrapFreezeObject(declarator.init);
+      if (!budgetsObject) return null;
+    }
+  }
+  if (!budgetsObject) return null;
+  const budgets = new Map();
+  for (const prop of budgetsObject.properties) {
+    const key = plainPropKey(prop);
+    if (key === null || prop.method || budgets.has(key)) return null;
+    if (evalPureTimeoutMs(prop.value) === null) return null;
+    budgets.set(key, JSON.stringify(stripAst(prop.value)));
+  }
+  return { skeleton: JSON.stringify(stripAst(ast.body, new Set([budgetsObject]))), budgets };
+}
+
+// The apps whose LONG_WORKFLOW_BUDGETS_MS entries changed in
+// scripts/desktop/smoke-timeouts.mjs, or why the change reaches every app.
+// Edits confined to pure positive numeric entries of LONG_WORKFLOW_BUDGETS_MS
+// affect only those apps' resolveAppTimeoutMs lookups; any change outside that
+// table, non-pure value, prototype key, or Node ESM syntax error falls back to
+// the complete catalog.
+export function smokeTimeoutsImpact({ before, after }) {
+  let old;
+  let now;
+  try {
+    old = parseSmokeTimeouts(before);
+    now = parseSmokeTimeouts(after);
+  } catch (error) {
+    return { shared: `it does not parse (${error.message.split('\n')[0]})` };
+  }
+  if (!old || !now) return { shared: 'its LONG_WORKFLOW_BUDGETS_MS table cannot be isolated safely' };
+  if (old.skeleton !== now.skeleton) return { shared: 'shared code outside LONG_WORKFLOW_BUDGETS_MS changed' };
+  try {
+    checkNodeEsmSyntax(after);
+  } catch (error) {
+    const detail = String(error.stderr || error.message).trim().split('\n').find((line) => /SyntaxError/.test(line)) ?? 'Node rejected ESM syntax';
+    return { shared: `it fails Node ESM syntax validation (${detail})` };
+  }
+  const ids = [...new Set([...old.budgets.keys(), ...now.budgets.keys()])];
+  return { changed: ids.filter((id) => old.budgets.get(id) !== now.budgets.get(id)) };
+}
+
 // The registered apps a models/<name>.manifest.json change belongs to, or why
 // it cannot be attributed safely. A manifest named after a registered app
 // (models/<id>.manifest.json) always owns that app; auxiliary manifests such
@@ -1028,6 +1194,30 @@ export function selectAffectedApps(registry, changedPaths = [], graph = null, ma
       }
       continue;
     }
+    if (path === SMOKE_TIMEOUTS && manifests.get(path)) {
+      const impact = smokeTimeoutsImpact(manifests.get(path));
+      if (impact.shared) {
+        shared(`${path}: ${impact.shared}`);
+        continue;
+      }
+      if (graph && site.has(path)) siteBuild(path);
+      if (graph) {
+        for (const candidate of registry.apps) {
+          if (reach.get(candidate.id).has(path)) select(candidate.id, path);
+        }
+      }
+      for (const id of impact.changed) {
+        if (appIds.has(id)) {
+          select(id, `${path}: the ${id} workflow timeout changed`);
+          editedApps.add(id);
+        }
+      }
+      continue;
+    }
+    if (SITE_ONLY_ACTIONS.some((prefix) => path.startsWith(prefix))) {
+      siteBuild(`${path}: only the composite site build and site check jobs use it`);
+      continue;
+    }
     if (SITE_ONLY_FILES.has(path)) {
       siteData(`${path}: only the composite build copies it`);
       continue;
@@ -1137,6 +1327,17 @@ export function selectAffectedApps(registry, changedPaths = [], graph = null, ma
       }
       for (const job of impact.jobs) {
         if (CI_JOB_SCOPES[job] === 'site') siteBuild(`${path}: its ${job} job changed, and it tests only the composite site`);
+      }
+      continue;
+    }
+    if (path === MAIN_CI_WORKFLOW) {
+      const impact = manifests.get(path) ? mainCiImpact(manifests.get(path)) : { shared: 'the base or head workflow is unavailable' };
+      if (impact.shared) {
+        shared(`${path}: ${impact.shared}`);
+        continue;
+      }
+      for (const job of impact.jobs) {
+        if (MAIN_CI_JOB_SCOPES[job] === 'site') siteBuild(`${path}: its ${job} job changed, and it builds or publishes only the composite site`);
       }
       continue;
     }
@@ -1473,7 +1674,7 @@ export function changedPathsFromGit({ base, head = 'HEAD', cwd }) {
 }
 
 const SHARED_DECLARATION = new RegExp(`^(?:${SHARED_MODULE_PACKAGES.map((dir) => dir.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})/src/.+\\.d\\.[cm]?ts$`);
-const MANIFEST = /^(?:(?:packages|apps|exes)\/[^/]+\/)?package\.json$|^registry\/(?:offline-assets\.(?:sources|lock)\.json|apps\.yml|app-information\.yml|standalone\.json)$|^pnpm-(?:lock\.yaml|workspace\.yaml)$|^\.gitattributes$|^\.github\/workflows\/ci\.yml$|^scripts\/lib\/e2e-test-data\.mjs$/;
+const MANIFEST = /^(?:(?:packages|apps|exes)\/[^/]+\/)?package\.json$|^registry\/(?:offline-assets\.(?:sources|lock)\.json|apps\.yml|app-information\.yml|standalone\.json)$|^pnpm-(?:lock\.yaml|workspace\.yaml)$|^\.gitattributes$|^\.github\/workflows\/(?:main-)?ci\.yml$|^scripts\/(?:lib\/e2e-test-data|desktop\/smoke-timeouts)\.mjs$/;
 
 // The text of each changed manifest (ci.yml and shared .d.ts declarations
 // included) and the lockfile for root manifest edits, at the merge base

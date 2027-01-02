@@ -249,9 +249,16 @@ test('the shadow report names the rule families it cannot check', () => {
   assert.deepEqual(
     uncheckedRules({
       plan,
-      changedPaths: ['pnpm-workspace.yaml', 'scripts/lib/e2e-test-data.mjs', 'scripts/quality/lint-inventory.mjs'],
+      changedPaths: [
+        '.github/workflows/main-ci.yml',
+        '.github/actions/build-composite/action.yml',
+        'pnpm-workspace.yaml',
+        'scripts/lib/e2e-test-data.mjs',
+        'scripts/desktop/smoke-timeouts.mjs',
+        'scripts/quality/lint-inventory.mjs',
+      ],
       manifests: new Map(),
     }),
-    ['pnpm-workspace.yaml', 'e2e-test-data provisioners', 'lint tooling'],
+    ['main-ci.yml jobs', 'composite site actions', 'pnpm-workspace.yaml', 'e2e-test-data provisioners', 'desktop smoke timeouts', 'lint tooling'],
   );
 });

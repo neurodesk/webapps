@@ -257,6 +257,8 @@ export function jobRole(workflow, jobName) {
 
 const ran = (jobs = []) => jobs.filter((job) => tookRunner(job) && job.started_at);
 const codeQL = (run) => run.path === 'dynamic/github-code-scanning/codeql';
+const dependabotGraph = (run) => run.path === 'dynamic/dependabot/update-graph';
+const managedRunRole = (run) => (codeQL(run) ? 'test' : dependabotGraph(run) ? 'report' : null);
 // GitHub gives a job it cancelled before a runner took it a start time too;
 // only a runner shows that the job ran.
 const tookRunner = (job) => job.conclusion !== 'skipped' && Boolean(job.runner_name);
@@ -421,7 +423,8 @@ export function minutesPerMergedPullRequest(pullRequests, runs, jobs, now) {
 // Why a run tested nothing, or null when it ran a job that tests or delivers.
 function idleReason(run, jobs) {
   if (run.conclusion === 'skipped') return 'skipped';
-  const roles = ran(jobs).map((job) => jobRole(run.name, job.name));
+  const managed = managedRunRole(run);
+  const roles = ran(jobs).map((job) => managed ?? jobRole(run.name, job.name));
   if (!roles.length) return 'no job';
   if (!roles.every((role) => TESTED_NOTHING.has(role))) return null;
   return roles.includes('report') ? 'report only' : 'plan or gate only';
@@ -450,10 +453,11 @@ export function minutesByRole(runs, jobs, now) {
   const unclassified = new Map();
   for (const run of runs) {
     // A workflow the table does not name shows even when it started no job.
-    const known = codeQL(run) || workflowRole(run.name) !== undefined;
+    const managed = managedRunRole(run);
+    const known = managed !== null || workflowRole(run.name) !== undefined;
     if (!known) unclassified.set(run.name, unclassified.get(run.name) ?? 0);
     for (const job of ran(jobs.get(run.id))) {
-      const role = codeQL(run) ? 'test' : jobRole(run.name, job.name);
+      const role = managed ?? jobRole(run.name, job.name);
       if (codeQL(run)) scanMinutes += jobMinutes(job, now);
       roles[role] += jobMinutes(job, now);
       if (role !== 'unclassified') continue;

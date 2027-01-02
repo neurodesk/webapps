@@ -8,7 +8,7 @@ import { dirname, join, relative, resolve as resolvePath, sep } from 'node:path'
 import { pathToFileURL } from 'node:url';
 import test from 'node:test';
 import { parse, stringify } from 'yaml';
-import { AUTOMATION_CATALOG_READERS, batchLinuxTests, pairLinuxTests, changedManifests, changedPathsFromGit, CI_JOB_SCOPES, CLASSIFIED_ENTRY_FIELDS, createAppPlan, e2eTestDataImpact, EASTER_EGG_INPUTS, EASTER_EGG_JOB, EASTER_EGG_OUTPUT, EASTER_EGG_PACKAGES, easterEggCannotRead, HANDOFF_CATALOG_READERS, modelManifestImpact, WORKSPACE_MANIFESTS, INDEPENDENT_ROOT_DEV_DEPENDENCIES, packageTestsCanSkipOnDraft, RUNTIME_MANIFEST_READERS, UnreadableDiffError, SITE_DATA_KEYS, SITE_KEY_READERS, SITE_ONLY_FILES, SITE_ROOT_LICENSE_FILES, SITE_THEME_CONSUMERS, SITE_THEME_FILES, workspaceConfigImpact } from '../scripts/lib/app-plan.mjs';
+import { AUTOMATION_CATALOG_READERS, batchLinuxTests, pairLinuxTests, changedManifests, changedPathsFromGit, CI_JOB_SCOPES, CLASSIFIED_ENTRY_FIELDS, createAppPlan, e2eTestDataImpact, EASTER_EGG_INPUTS, EASTER_EGG_JOB, EASTER_EGG_OUTPUT, EASTER_EGG_PACKAGES, easterEggCannotRead, HANDOFF_CATALOG_READERS, MAIN_CI_JOB_SCOPES, mainCiImpact, modelManifestImpact, WORKSPACE_MANIFESTS, INDEPENDENT_ROOT_DEV_DEPENDENCIES, packageTestsCanSkipOnDraft, RUNTIME_MANIFEST_READERS, UnreadableDiffError, SITE_DATA_KEYS, SITE_KEY_READERS, SITE_ONLY_ACTIONS, SITE_ONLY_FILES, SITE_ROOT_LICENSE_FILES, SITE_THEME_CONSUMERS, SITE_THEME_FILES, SMOKE_TIMEOUTS, smokeTimeoutsImpact, workspaceConfigImpact } from '../scripts/lib/app-plan.mjs';
 import { siteCheckApps, smokeApps } from '../scripts/lib/smoke-apps.mjs';
 import { loadAppInformation } from '../scripts/lib/app-information.mjs';
 import { hostedThemeOptions } from '../scripts/lib/catalog-sites.mjs';
@@ -3828,4 +3828,209 @@ test('model manifest changes also select cross-app readers discovered by the wor
     ['synthsr'],
     'draft PRs test only the manifest owner while cross-app readers join on ready',
   );
+});
+
+test('smoke-timeouts.mjs narrows LONG_WORKFLOW_BUDGETS_MS edits and fails closed on shared or unsafe changes', async () => {
+  const registry = await loadAppsRegistry();
+  const workspace = await graph;
+  const before = await readFile(new URL('../scripts/desktop/smoke-timeouts.mjs', import.meta.url), 'utf8');
+
+  // Adding or editing a single app timeout selects that app with heavy_tests: true (plus any direct graph reach, not the whole catalog).
+  const editTractseg = before.replace('tractseg: 16 * 60 * 1000,', 'tractseg: 18 * 60 * 1000,');
+  assert.notEqual(editTractseg, before);
+  const narrowed = createAppPlan(registry, [SMOKE_TIMEOUTS], workspace, new Map([[SMOKE_TIMEOUTS, { before, after: editTractseg }]]));
+  const selectedIds = narrowed.selected.map((app) => app.id);
+  assert.equal(narrowed.allApps, false);
+  assert.ok(selectedIds.includes('tractseg'), 'edited timeout app is selected');
+  assert.ok(!selectedIds.includes('ants') && !selectedIds.includes('niimath'), 'unrelated apps are not selected');
+  assert.equal(narrowed.site, true);
+  assert.equal(narrowed.siteCode, false);
+  assert.equal(narrowed.reasons.fallback, null);
+  assert.equal(
+    narrowed.browserApps.include.filter(({ app }) => app === 'tractseg').every(({ heavy_tests: run }) => run),
+    true,
+    'scoped timeout edit runs desktop check / heavy_tests for tractseg',
+  );
+
+  // Removing an entry selects only that app.
+  const removeTractseg = before.replace(/ {2}tractseg: 16 \* 60 \* 1000,\r?\n/, '');
+  assert.notEqual(removeTractseg, before);
+  assert.deepEqual(smokeTimeoutsImpact({ before, after: removeTractseg }), { changed: ['tractseg'] });
+
+  // Without manifests the change falls back conservatively to the whole catalog.
+  assert.equal(createAppPlan(registry, [SMOKE_TIMEOUTS], workspace).allApps, true);
+
+  // Shared constants, helper edits, non-positive/non-pure values, prototype keys, spreads and syntax errors fall back.
+  for (const [label, after] of [
+    ['shared constant', before.replace('DEFAULT_WORKFLOW_TIMEOUT_MS = 15 * 60 * 1000', 'DEFAULT_WORKFLOW_TIMEOUT_MS = 16 * 60 * 1000')],
+    ['helper function', before.replace('if (!workflows) return DEFAULT_STARTUP_TIMEOUT_MS;', 'if (!workflows) return DEFAULT_STARTUP_TIMEOUT_MS + 1;')],
+    ['zero timeout', before.replace('tractseg: 16 * 60 * 1000,', 'tractseg: 0,')],
+    ['negative timeout', before.replace('tractseg: 16 * 60 * 1000,', 'tractseg: -1000,')],
+    ['identifier value', before.replace('tractseg: 16 * 60 * 1000,', 'tractseg: DEFAULT_WORKFLOW_TIMEOUT_MS,')],
+    ['call expression', before.replace('tractseg: 16 * 60 * 1000,', 'tractseg: Number(1000),')],
+    ['prototype setter', before.replace('tractseg: 16 * 60 * 1000,', 'tractseg: 16 * 60 * 1000,\n  __proto__: 1000,')],
+    ['computed key', before.replace('tractseg: 16 * 60 * 1000,', '[dynamicId]: 16 * 60 * 1000,')],
+    ['spread element', before.replace('tractseg: 16 * 60 * 1000,', '...extraBudgets,')],
+    ['duplicate key', before.replace('tractseg: 16 * 60 * 1000,', 'tractseg: 16 * 60 * 1000,\n  tractseg: 17 * 60 * 1000,')],
+    ['syntax error', `${before}\nexport const broken = (`],
+  ]) {
+    const fallback = createAppPlan(registry, [SMOKE_TIMEOUTS], workspace, new Map([[SMOKE_TIMEOUTS, { before, after }]]));
+    assert.equal(fallback.allApps, true, label);
+    assert.match(fallback.reasons.fallback, /^scripts\/desktop\/smoke-timeouts\.mjs:/, label);
+  }
+});
+
+test('smoke-timeouts.mjs narrowing matches its repository callers and per-app lookup', async () => {
+  const sources = execFileSync('git', ['ls-files', '-z'], { cwd: repoRoot, encoding: 'utf8' })
+    .split('\0')
+    .filter((path) => /\.(?:[cm]?[jt]sx?)$/.test(path) && existsSync(join(repoRoot, path)));
+  const importers = [];
+  for (const path of sources) {
+    if (path === SMOKE_TIMEOUTS) continue;
+    const text = await readFile(join(repoRoot, path), 'utf8');
+    if (/(?:from\s*|import\s*\(\s*|require\(\s*)['"][^'"]*smoke-timeouts\.mjs['"]/.test(text)) importers.push(path);
+  }
+  assert.deepEqual(importers.sort(), [
+    'packages/desktop/test/smoke-timeouts.test.js',
+    'scripts/desktop/smoke.mjs',
+    'test-utils/desktop-check.config.mjs',
+    'test/desktop-smoke-timeouts.test.mjs',
+  ]);
+  const checkCli = await readFile(join(repoRoot, 'scripts/desktop-check.mjs'), 'utf8');
+  assert.match(checkCli, /cwd:\s*join\(root,\s*'apps',\s*app\)/);
+  const config = await readFile(join(repoRoot, 'test-utils/desktop-check.config.mjs'), 'utf8');
+  assert.match(config, /resolveAppTimeoutMs\(basename\(directory\),\s*\{\s*workflows:\s*true\s*\}\)/);
+  const lib = await readFile(join(repoRoot, SMOKE_TIMEOUTS), 'utf8');
+  assert.match(lib, /LONG_WORKFLOW_BUDGETS_MS\[appId\]/);
+  assert.doesNotMatch(lib, /Object\.(?:keys|values|entries)\(\s*LONG_WORKFLOW_BUDGETS_MS/);
+});
+
+test('site-only composite actions select only the composite site and are never used by per-app jobs', async () => {
+  const registry = await loadAppsRegistry();
+  const workspace = await graph;
+  for (const path of ['.github/actions/build-composite/action.yml', '.github/actions/composite-site/action.yml']) {
+    const plan = createAppPlan(registry, [path], workspace);
+    assert.deepEqual(plan.selected, [], path);
+    assert.equal(plan.site, true, path);
+    assert.equal(plan.siteCode, true, path);
+    assert.equal(plan.reasons.fallback, null, path);
+  }
+
+  // Verify across every workflow and composite action that no per-app CI job or non-site caller uses SITE_ONLY_ACTIONS.
+  const actionUses = new Set(SITE_ONLY_ACTIONS.map((prefix) => `./${prefix.slice(0, -1)}`));
+  const workflowsDir = join(repoRoot, '.github/workflows');
+  for (const file of (await readdir(workflowsDir)).filter((name) => /\.ya?ml$/.test(name))) {
+    const wf = parse(await readFile(join(workflowsDir, file), 'utf8'));
+    for (const [jobId, job] of Object.entries(wf?.jobs ?? {})) {
+      const usesSiteAction = (job?.steps ?? []).some((step) => actionUses.has(step?.uses));
+      if (!usesSiteAction) continue;
+      if (file === 'ci.yml') {
+        assert.equal(CI_JOB_SCOPES[jobId], 'site', `ci.yml:${jobId} uses a SITE_ONLY_ACTIONS action`);
+      } else if (file === 'main-ci.yml') {
+        assert.equal(MAIN_CI_JOB_SCOPES[jobId], 'site', `main-ci.yml:${jobId} uses a SITE_ONLY_ACTIONS action`);
+      } else {
+        assert.equal(file, 'deploy-pages.yml', `${file}:${jobId} unexpectedly uses a SITE_ONLY_ACTIONS action`);
+      }
+    }
+  }
+  const actionsDir = join(repoRoot, '.github/actions');
+  for (const entry of await readdir(actionsDir, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue;
+    const action = parse(await readFile(join(actionsDir, entry.name, 'action.yml'), 'utf8'));
+    for (const step of action?.runs?.steps ?? []) {
+      assert.equal(actionUses.has(step?.uses), false, `.github/actions/${entry.name} unexpectedly calls ${step?.uses}`);
+    }
+  }
+});
+
+test('main-ci.yml narrows scoped job edits and falls back on checks, membership, top-level or isolation changes', async () => {
+  const registry = await loadAppsRegistry();
+  const workspace = await graph;
+  const before = await readFile(new URL('../.github/workflows/main-ci.yml', import.meta.url), 'utf8');
+  const plan = (mutateBefore, mutateAfter) => {
+    const old = parse(before);
+    const now = parse(before);
+    mutateBefore(old);
+    mutateAfter(now);
+    return createAppPlan(
+      registry,
+      ['.github/workflows/main-ci.yml'],
+      workspace,
+      new Map([['.github/workflows/main-ci.yml', { before: stringify(old), after: stringify(now) }]]),
+    );
+  };
+  const none = () => {};
+
+  const buildEdit = plan(none, (wf) => { wf.jobs.build['timeout-minutes'] = 80; });
+  assert.deepEqual(buildEdit.selected, []);
+  assert.equal(buildEdit.site, true);
+  assert.equal(buildEdit.siteCode, true);
+  assert.equal(buildEdit.reasons.fallback, null);
+
+  const publishEdit = plan(none, (wf) => { wf.jobs.publish.if = "github.event_name == 'push'"; });
+  assert.deepEqual(publishEdit.selected, []);
+  assert.equal(publishEdit.site, true);
+  assert.equal(publishEdit.siteCode, true);
+  assert.equal(publishEdit.reasons.fallback, null);
+
+  const reportEdit = plan(none, (wf) => { wf.jobs['main-broken']['timeout-minutes'] = 6; });
+  assert.deepEqual(reportEdit.selected, []);
+  assert.equal(reportEdit.site, false);
+  assert.equal(reportEdit.reasons.fallback, null);
+
+  // checks, top-level keys, job membership, build outputs, main-broken blocking or new dependants all fail closed.
+  for (const [label, mutateBefore, mutateAfter] of [
+    ['checks job', none, (wf) => { wf.jobs.checks.with.site_failed = 'false'; }],
+    ['top-level permissions', none, (wf) => { wf.permissions = { contents: 'write' }; }],
+    ['added job', none, (wf) => { wf.jobs.extra = { 'runs-on': 'ubuntu-latest', steps: [] }; }],
+    ['removed job', none, (wf) => { delete wf.jobs['main-broken']; }],
+    ['build outputs', none, (wf) => { wf.jobs.build.outputs = { sha: 'x' }; }],
+    ['main-broken not continue-on-error', none, (wf) => { wf.jobs['main-broken']['continue-on-error'] = false; }],
+    ['dependant on main-broken', (wf) => { wf.jobs.checks.needs = ['build', 'main-broken']; }, (wf) => { wf.jobs.checks.needs = ['build', 'main-broken']; wf.jobs['main-broken']['timeout-minutes'] = 6; }],
+    ['dependant on publish', (wf) => { wf.jobs.checks.needs = ['build', 'publish']; }, (wf) => { wf.jobs.checks.needs = ['build', 'publish']; wf.jobs.publish.if = 'true'; }],
+  ]) {
+    const fallback = plan(mutateBefore, mutateAfter);
+    assert.equal(fallback.allApps, true, label);
+    assert.match(fallback.reasons.fallback, /^\.github\/workflows\/main-ci\.yml:/, label);
+  }
+  assert.equal(createAppPlan(registry, ['.github/workflows/main-ci.yml'], workspace).allApps, true, 'missing manifests fail closed');
+
+  // Contract: MAIN_CI_JOB_SCOPES matches the real main-ci.yml structure.
+  const live = parse(before);
+  for (const [job, scope] of Object.entries(MAIN_CI_JOB_SCOPES)) {
+    assert.ok(live.jobs[job], `${job} exists in main-ci.yml`);
+    assert.notEqual(live.jobs[job].uses, './.github/workflows/ci.yml', `${job} does not call ci.yml`);
+    if (job === 'main-broken') {
+      assert.equal(scope, 'every-run');
+      assert.equal(live.jobs[job]['continue-on-error'], true);
+      assert.equal(live.jobs[job].outputs, undefined);
+    } else if (job === 'build') {
+      assert.equal(scope, 'site');
+      assert.equal(live.jobs[job].outputs, undefined);
+      assert.ok(live.jobs[job].steps.some((step) => step.uses === './.github/actions/build-composite'));
+    }
+  }
+  assert.equal(Object.hasOwn(MAIN_CI_JOB_SCOPES, 'checks'), false, 'checks always fails closed');
+  assert.deepEqual(mainCiImpact({ before, after: before }), { jobs: [] });
+});
+
+test('changedManifests loads smoke-timeouts.mjs and main-ci.yml from git', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'neurodesk-smoke-mainci-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const git = (...args) => execFileSync('git', ['-c', 'user.name=planner', '-c', 'user.email=planner@example.org', ...args], { cwd: root, encoding: 'utf8' }).trim();
+  git('init', '--quiet');
+  await mkdir(join(root, 'scripts/desktop'), { recursive: true });
+  await mkdir(join(root, '.github/workflows'), { recursive: true });
+  await writeFile(join(root, SMOKE_TIMEOUTS), 'export const LONG_WORKFLOW_BUDGETS_MS = Object.freeze({ ants: 23 * 60 * 1000 });\n');
+  await writeFile(join(root, '.github/workflows/main-ci.yml'), 'name: main-ci\njobs:\n  build:\n    timeout-minutes: 75\n  main-broken:\n    needs: build\n    continue-on-error: true\n    timeout-minutes: 5\n  checks:\n    needs: build\n  publish:\n    needs: build\n');
+  git('add', '.');
+  git('commit', '--quiet', '-m', 'base');
+  const base = git('rev-parse', 'HEAD');
+  await writeFile(join(root, SMOKE_TIMEOUTS), 'export const LONG_WORKFLOW_BUDGETS_MS = Object.freeze({ ants: 23 * 60 * 1000, tractseg: 16 * 60 * 1000 });\n');
+  await writeFile(join(root, '.github/workflows/main-ci.yml'), 'name: main-ci\njobs:\n  build:\n    timeout-minutes: 75\n  main-broken:\n    needs: build\n    continue-on-error: true\n    timeout-minutes: 6\n  checks:\n    needs: build\n  publish:\n    needs: build\n');
+  git('add', '.');
+  git('commit', '--quiet', '-m', 'head');
+  const manifests = changedManifests({ base, head: 'HEAD', cwd: root, changedPaths: [SMOKE_TIMEOUTS, '.github/workflows/main-ci.yml'] });
+  assert.deepEqual(smokeTimeoutsImpact(manifests.get(SMOKE_TIMEOUTS)), { changed: ['tractseg'] });
+  assert.deepEqual(mainCiImpact(manifests.get('.github/workflows/main-ci.yml')), { jobs: ['main-broken'] });
 });
