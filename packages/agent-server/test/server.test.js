@@ -158,30 +158,38 @@ test('/mcp streams GET SSE headers promptly, refuses unsupported methods with 40
   });
   assert.equal(traceStatus, 405);
 
-  const oversized = await new Promise((resolveStatus, rejectStatus) => {
-    const payload = Buffer.alloc(4 * 1024 * 1024 + 1024, 0x61);
+  const sendOversized = (size, { chunked = false } = {}) => new Promise((resolveStatus, rejectStatus) => {
+    const payload = Buffer.alloc(size, 0x61);
+    let status = null;
+    const headers = {
+      'content-type': 'application/json',
+      accept: 'application/json, text/event-stream',
+      ...(chunked ? { 'transfer-encoding': 'chunked' } : { 'content-length': payload.length }),
+    };
     const req = request({
       host: '127.0.0.1',
       port: server.port,
       path: '/mcp',
       method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        accept: 'application/json, text/event-stream',
-        'content-length': payload.length,
-      },
+      headers,
     }, res => {
+      status = res.statusCode;
       let body = '';
       res.on('data', chunk => body += chunk);
-      res.on('end', () => resolveStatus({ status: res.statusCode, body }));
+      res.on('end', () => resolveStatus({ status, body }));
     });
     req.on('error', error => {
-      // Ignore write-side EPIPE/ECONNRESET after server sends 413 Connection: close.
-      if (!['EPIPE', 'ECONNRESET'].includes(error.code)) rejectStatus(error);
+      if (status !== null) return;
+      rejectStatus(error);
     });
     req.end(payload);
   });
-  assert.equal(oversized.status, 413);
+
+  // Both Content-Length (8 MiB) and streaming chunked (5 MiB) oversized bodies must receive 413 cleanly.
+  for (let i = 0; i < 5; i += 1) {
+    assert.equal((await sendOversized(8 * 1024 * 1024)).status, 413);
+  }
+  assert.equal((await sendOversized(5 * 1024 * 1024, { chunked: true })).status, 413);
 });
 
 /** Writes `text` to the server as it is, resolves with the status line it answers, then closes or resets the connection. */

@@ -270,7 +270,6 @@ try {
     const service = createAutomationService({
       contracts: await loadAutomationContracts(root, bundle),
       outputRoot: argument('--output') || join(app.getPath('userData'), 'runs'),
-      nativeBinary: process.env.NEURODESK_SYNTHSEG_BIN,
       nativeBinaries,
       async execute(options) {
         if (options.request.engine === 'native') {

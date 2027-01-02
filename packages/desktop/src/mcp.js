@@ -119,13 +119,13 @@ export async function createMcpServer(service, { version, niivue }) {
     const allowNative = contract.availableEngines?.includes('native') ?? false;
     registerTool(server, `run_${contract.app.replaceAll('-', '_')}`,
       `Start ${contract.title}. ${contract.description} Returns a run ID; use runs_get for completion.`,
-      requestSchema(contract, undefined, { allowNative }), startsRun, request => service.start(contract.app, request));
+      requestSchema(contract, undefined, { allowNative, applyParameterDefaults: false }), startsRun, request => service.start(contract.app, request));
     if (contract.schemaVersion === 2) {
       for (const [name, operation] of Object.entries(contract.operations)) {
         if (name === contract.defaultOperation) continue;
         registerTool(server, `run_${contract.app.replaceAll('-', '_')}__${name.replaceAll('-', '_')}`,
           `Start ${operation.title}. ${operation.description} Returns a run ID; use runs_get for completion.`,
-          requestSchema(contract, name, { allowNative }), startsRun, request => service.start(contract.app, request));
+          requestSchema(contract, name, { allowNative, applyParameterDefaults: false }), startsRun, request => service.start(contract.app, request));
       }
     }
   }

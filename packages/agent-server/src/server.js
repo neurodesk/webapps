@@ -15,6 +15,8 @@ export const defaultPort = 4242;
 export { hostedOrigin, hostedOrigins, originAllowed };
 
 const MAX_MCP_BODY_BYTES = 4 * 1024 * 1024;
+const MAX_DRAIN_BYTES = 64 * 1024 * 1024;
+const DRAIN_TIMEOUT_MS = 1000;
 
 const instructions = [
   'Each tab is a Neurodesk webapp in a browser on this computer whose user chose "Connect an agent".',
@@ -23,6 +25,11 @@ const instructions = [
 ].join(' ');
 
 function readRequestBody(req, limit = MAX_MCP_BODY_BYTES) {
+  const declared = Number(req.headers['content-length']);
+  if (Number.isFinite(declared) && declared > limit) {
+    req.pause();
+    return Promise.reject(Object.assign(new Error('Request body too large.'), { status: 413 }));
+  }
   return new Promise((resolve, reject) => {
     const chunks = [];
     let bytes = 0;
@@ -51,6 +58,25 @@ function readRequestBody(req, limit = MAX_MCP_BODY_BYTES) {
       reject(error);
     });
   });
+}
+
+function drainOversizedRequest(req) {
+  if (req.complete || req.destroyed) return;
+  let drained = 0;
+  const finish = () => clearTimeout(timer);
+  const timer = setTimeout(() => req.socket?.destroy(), DRAIN_TIMEOUT_MS);
+  timer.unref();
+  req.on('data', chunk => {
+    drained += chunk.length;
+    if (drained > MAX_DRAIN_BYTES) {
+      finish();
+      req.socket?.destroy();
+    }
+  });
+  req.once('end', finish);
+  req.once('close', finish);
+  req.once('error', finish);
+  req.resume();
 }
 
 async function toWebRequest(req, hostHeader) {
@@ -176,9 +202,13 @@ export function startAgentServer({
         log(`mcp request failed: ${error.message}`);
         if (res.headersSent) return;
         if (error.status === 413) {
-          res.writeHead(413, { 'Content-Type': 'text/plain', Connection: 'close' }).end('Payload too large.', () => {
-            req.destroy();
-          });
+          const body = 'Payload too large.';
+          res.writeHead(413, {
+            'Content-Type': 'text/plain',
+            'Content-Length': Buffer.byteLength(body),
+            Connection: 'close',
+          }).end(body);
+          drainOversizedRequest(req);
           return;
         }
         send(res, error.status ?? 500, 'Internal error.');

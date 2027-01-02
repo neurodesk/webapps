@@ -6,6 +6,9 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
+import { InMemoryTransport } from '@modelcontextprotocol/server';
+import { createAutomationService } from '../src/automation.js';
+import { createMcpServer } from '../src/mcp.js';
 import {
   canonicalDescriptorSha256,
   descriptorFromOperation,
@@ -455,4 +458,257 @@ test('every catalog app declaring a scanner descriptor expands its default nativ
     }
   }
   assert.ok(checked >= 50, `expected at least 50 scanner-enabled apps, checked ${checked}`);
+});
+
+test('MCP run_<app> and runs_start resolve identical native parameters for every scanner app and reject unsupported explicit options', { timeout: 30000 }, async t => {
+  const root = await mkdtemp(join(tmpdir(), 'mcp-native-parity-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const sampleNifti = await readFile(new URL('../../../exes/synthseg/test/fixtures/small.nii.gz', import.meta.url));
+  const appsDir = resolve(fileURLToPath(new URL('../../../apps', import.meta.url)));
+  const entries = (await readdir(appsDir, { withFileTypes: true })).filter(e => e.isDirectory()).sort((a, b) => a.name.localeCompare(b.name));
+
+  const contracts = [];
+  const nativeBinaries = new Map();
+  const scannerCases = [];
+  for (const entry of entries) {
+    const file = join(appsDir, entry.name, 'automation.json');
+    let parsed;
+    try {
+      parsed = await readContract(file);
+    } catch {
+      continue;
+    }
+    const contract = { ...parsed, appVersion: parsed.appVersion ?? '0.1.20270102' };
+    const ops = contract.schemaVersion === 2 ? Object.entries(contract.operations ?? {}) : [['run', contract]];
+    let hasScanner = false;
+    for (const [opName, op] of ops) {
+      if (!op?.scanner) continue;
+      hasScanner = true;
+      scannerCases.push({ contract, opName, op });
+    }
+    if (!hasScanner) continue;
+    contracts.push({ contract, sha256: 'a'.repeat(64) });
+    nativeBinaries.set(contract.app, { app: contract.app, binary: `/opt/neurodesk/${contract.app}`, descriptor: null });
+  }
+  assert.ok(scannerCases.length >= 60, `expected at least 60 scanner operations, found ${scannerCases.length}`);
+
+  const captured = [];
+  const service = createAutomationService({
+    contracts,
+    outputRoot: join(root, 'runs'),
+    nativeBinaries,
+    execute: async options => {
+      captured.push({
+        app: options.contract.app,
+        operation: options.operation.operation,
+        parameters: structuredClone(options.request.parameters),
+        explicitOptions: [...options.explicitOptions],
+      });
+      return { artifacts: {} };
+    },
+  });
+  const server = await createMcpServer(service, { version: '0.14.20270102' });
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  const pending = new Map();
+  let nextId = 0;
+  clientTransport.onmessage = message => {
+    const waiter = pending.get(message.id);
+    if (!waiter) return;
+    pending.delete(message.id);
+    waiter.resolve(message);
+  };
+  await server.connect(serverTransport);
+  await clientTransport.start();
+  t.after(async () => {
+    await clientTransport.close();
+    await server.close();
+    await service.close();
+  });
+
+  const rpc = (method, params = {}) => new Promise((resolveRpc, rejectRpc) => {
+    const id = ++nextId;
+    pending.set(id, { resolve: resolveRpc, reject: rejectRpc });
+    clientTransport.send({ jsonrpc: '2.0', id, method, params }).catch(rejectRpc);
+  });
+  const init = await rpc('initialize', {
+    protocolVersion: '2025-11-25',
+    capabilities: {},
+    clientInfo: { name: 'native-parity-test', version: '1.0.0' },
+  });
+  assert.equal(init.error, undefined);
+  await clientTransport.send({ jsonrpc: '2.0', method: 'notifications/initialized', params: {} });
+
+  const waitDone = async runId => {
+    for (let i = 0; i < 200; i += 1) {
+      const res = await rpc('tools/call', { name: 'runs_get', arguments: { runId } });
+      const run = res.result.structuredContent;
+      if (run.state !== 'running') return run;
+      await delay(5);
+    }
+    throw new Error(`Run ${runId} did not finish`);
+  };
+
+  const inputsDir = join(root, 'inputs');
+  await mkdir(inputsDir, { recursive: true });
+  const materialiseInputs = async (app, opName, op) => {
+    const inputs = {};
+    for (const [role, field] of Object.entries(op.inputs ?? {})) {
+      if ((field.minimum ?? 1) === 0) continue;
+      const formats = field.formats ?? ['nifti'];
+      let ext = '.nii.gz';
+      let content = sampleNifti;
+      if (!formats.includes('nifti')) {
+        if (formats.includes('bval') || formats.includes('bvals')) {
+          ext = '.bval';
+          content = '0 1000\n';
+        } else if (formats.includes('csv') || formats.includes('tsv')) {
+          ext = '.csv';
+          content = 'a,b\n1,2\n';
+        } else {
+          ext = `.${formats[0]}`;
+          content = '{}';
+        }
+      }
+      const filePath = join(inputsDir, `${app}-${opName}-${role}${ext}`);
+      await writeFile(filePath, content);
+      inputs[role] = [filePath];
+    }
+    return inputs;
+  };
+
+  const byApp = new Map();
+  for (const { contract, opName, op } of scannerCases) {
+    const inputs = await materialiseInputs(contract.app, opName, op);
+    const baseArgs = {
+      inputs,
+      engine: 'native',
+      ...(contract.app === 'synthseg' ? { parameters: { ct: false } } : {}),
+    };
+    const toolName = opName === contract.defaultOperation
+      ? `run_${contract.app.replaceAll('-', '_')}`
+      : `run_${contract.app.replaceAll('-', '_')}__${opName.replaceAll('-', '_')}`;
+
+    captured.length = 0;
+    const viaRunsStart = await rpc('tools/call', {
+      name: 'runs_start',
+      arguments: { app: contract.app, ...(opName !== contract.defaultOperation ? { operation: opName } : {}), ...baseArgs },
+    });
+    assert.notEqual(viaRunsStart.result?.isError, true, `runs_start failed for ${contract.app}.${opName}: ${JSON.stringify(viaRunsStart)}`);
+    const startRun = await waitDone(viaRunsStart.result.structuredContent.id);
+    assert.equal(startRun.state, 'succeeded', `${contract.app}.${opName} runs_start state`);
+    const fromRunsStart = captured[0];
+
+    captured.length = 0;
+    const viaRunTool = await rpc('tools/call', { name: toolName, arguments: baseArgs });
+    assert.notEqual(viaRunTool.result?.isError, true, `${toolName} failed for ${contract.app}.${opName}: ${JSON.stringify(viaRunTool)}`);
+    const toolRun = await waitDone(viaRunTool.result.structuredContent.id);
+    assert.equal(toolRun.state, 'succeeded', `${toolName} state`);
+    const fromRunTool = captured[0];
+
+    assert.deepEqual(fromRunTool.parameters, fromRunsStart.parameters, `${toolName} parameters must match runs_start`);
+    assert.deepEqual(fromRunTool.explicitOptions, fromRunsStart.explicitOptions, `${toolName} explicitOptions must match runs_start`);
+    assert.deepEqual(toolRun.request.parameters, startRun.request.parameters, `${toolName} recorded request parameters must match runs_start`);
+    byApp.set(`${contract.app}.${opName}`, fromRunTool.parameters);
+  }
+
+  // Spot-check the apps whose scanner optionOverrides differ from browser defaults.
+  assert.equal(byApp.get('dixon-fat.analyze').mode, 'auto');
+  assert.equal(byApp.get('dixon-fat.analyze').imagingFrequencyMHz, 0);
+  assert.equal(byApp.get('pc-flow.analyze').phaseEncoding, 'auto');
+  assert.equal(byApp.get('pc-flow.analyze').rrIntervalMs, 0);
+  assert.equal(byApp.get('cest-mri.analyze').b0Method, 'auto');
+  assert.equal(byApp.get('niimath.process').command, 'smooth-2mm');
+  assert.equal(byApp.get('totalsegmentator.segment').task, 'total_mr');
+
+  // Explicitly passing an unsupported browser parameter must fail closed via both runs_start and run_<app>.
+  const brainInput = join(inputsDir, 'brain-extraction-extract-image.nii.gz');
+  for (const [name, args] of [
+    ['runs_start', { app: 'brain-extraction', inputs: { image: [brainInput] }, engine: 'native', parameters: { threshold: 0.3 } }],
+    ['run_brain_extraction', { inputs: { image: [brainInput] }, engine: 'native', parameters: { threshold: 0.3 } }],
+    ['runs_start', { app: 'synthseg', inputs: { image: [join(inputsDir, 'synthseg-segment-image.nii.gz')] }, engine: 'native', parameters: { ct: false, age: 40 } }],
+    ['run_synthseg', { inputs: { image: [join(inputsDir, 'synthseg-segment-image.nii.gz')] }, engine: 'native', parameters: { ct: false, age: 40 } }],
+  ]) {
+    const res = await rpc('tools/call', { name, arguments: args });
+    assert.equal(res.result?.isError, true, `${name} must reject unsupported native parameter: ${JSON.stringify(res)}`);
+    assert.match(res.result.content[0].text, /not supported by the native executable/);
+  }
+});
+
+test('rejected sibling scanner.json fails closed for NEURODESK_SYNTHSEG_BIN across hash, target, app and JSON errors', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'synthseg-fail-closed-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const synthsegContract = {
+    ...await readContract(new URL('../../../apps/synthseg/automation.json', import.meta.url)),
+    appVersion: '0.5.20270102',
+  };
+  const operation = synthsegContract.operations[synthsegContract.defaultOperation];
+  const validDescriptor = descriptorFromOperation(synthsegContract, operation, {
+    executable: 'synthseg',
+    version: '0.5.20270102',
+    target: 'linux-x64',
+  });
+  const image = join(root, 'head.nii.gz');
+  await writeFile(image, await readFile(new URL('../../../exes/synthseg/test/fixtures/small.nii.gz', import.meta.url)));
+
+  const cases = [
+    {
+      label: 'sha-mismatch',
+      content: JSON.stringify(validDescriptor),
+      catalog: { apps: { synthseg: { downloads: [{ kind: 'cli', platform: 'linux-x64', scanner: { descriptorSha256: '0'.repeat(64) } }] } } },
+      expectedWarning: /descriptorSha256 mismatch/,
+    },
+    {
+      label: 'wrong-target',
+      content: JSON.stringify({ ...validDescriptor, target: 'macos-arm64' }),
+      catalog: null,
+      expectedWarning: /does not match host platform/,
+    },
+    {
+      label: 'wrong-app',
+      content: JSON.stringify({ ...validDescriptor, app: 'synthsr' }),
+      catalog: null,
+      expectedWarning: /does not match NEURODESK_SYNTHSEG_BIN/,
+    },
+    {
+      label: 'malformed-json',
+      content: '{not-json',
+      catalog: null,
+      expectedWarning: /JSON|Expected|Unexpected/,
+    },
+  ];
+
+  for (const item of cases) {
+    const dir = join(root, item.label);
+    await mkdir(dir, { recursive: true });
+    const binary = join(dir, 'synthseg');
+    await writeFile(binary, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+    await writeFile(join(dir, 'scanner.json'), item.content);
+    const warnings = [];
+    const nativeBinaries = await discoverNativeExecutables({
+      env: { NEURODESK_SYNTHSEG_BIN: binary },
+      standaloneCatalog: item.catalog,
+      platform: 'linux-x64',
+      onWarning: msg => warnings.push(msg),
+    });
+    assert.equal(nativeBinaries.has('synthseg'), false, `${item.label} must not register synthseg`);
+    assert.ok(warnings.some(msg => item.expectedWarning.test(msg)), `${item.label} warnings: ${warnings.join('; ')}`);
+
+    let executed = false;
+    const service = createAutomationService({
+      contracts: [{ contract: synthsegContract, sha256: 'a'.repeat(64) }],
+      outputRoot: join(dir, 'runs'),
+      nativeBinaries,
+      execute: async () => { executed = true; return { artifacts: {} }; },
+    });
+    try {
+      assert.deepEqual((await service.listApps())[0].availableEngines, ['browser'], `${item.label} must omit native engine`);
+      await assert.rejects(
+        service.start('synthseg', { inputs: { image: [image] }, engine: 'native', parameters: { ct: false } }),
+        /Native SynthSeg is unavailable/,
+      );
+      assert.equal(executed, false, `${item.label} must never execute rejected binary`);
+    } finally {
+      await service.close();
+    }
+  }
 });

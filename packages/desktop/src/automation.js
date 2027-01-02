@@ -99,11 +99,18 @@ export function createAutomationService({ contracts, outputRoot, execute, native
         if (request.inputs.image.length !== 1 || !/\.nii(?:\.gz)?$/i.test(request.inputs.image[0])) {
           throw new Error('Native SynthSeg requires one NIfTI input; convert DICOM with the browser engine first.');
         }
+        if (!nativeEntry.descriptor) {
+          for (const key of explicitOptions) {
+            if (key !== 'mode' && key !== 'ct') {
+              throw new Error(`synthseg: parameter "${key}" is not supported by the native executable`);
+            }
+          }
+        }
       }
       if (app !== 'synthseg' || nativeEntry.descriptor) {
         const activeDescriptor = nativeEntry.descriptor
           ?? descriptorFromOperation(contract, targetOperation, { executable: basename(nativeEntry.binary) });
-        resolveNativeOptions(activeDescriptor, {
+        request.parameters = resolveNativeOptions(activeDescriptor, {
           options: request.parameters ?? {},
           explicitOptions,
           contractParameters: targetOperation.parameters ?? null,

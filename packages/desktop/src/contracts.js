@@ -260,7 +260,17 @@ export function operationFor(contract, operation) {
   return { ...selected, app: contract.app, appVersion: contract.appVersion, schemaVersion: 2, operation: id };
 }
 
-export function requestSchema(contract, operation, { allowNative = false } = {}) {
+function mcpParametersSchema(fields) {
+  const shape = Object.fromEntries(Object.entries(fields).map(([key, field]) => {
+    const value = operationParameterSchema(field);
+    if (field.default !== undefined) return [key, value.optional().meta({ default: structuredClone(field.default) })];
+    return [key, field.required ? value : value.optional()];
+  }));
+  return z.strictObject(shape).optional().meta({ default: {} });
+}
+
+export function requestSchema(contract, operation, { allowNative = false, applyParameterDefaults = true } = {}) {
+  const parametersSchema = applyParameterDefaults ? operationParametersSchema : mcpParametersSchema;
   if (contract.schemaVersion === 2) {
     const selected = operationFor(contract, operation);
     const engines = allowNative && selected.scanner && !selected.engines.includes('native')
@@ -279,7 +289,7 @@ export function requestSchema(contract, operation, { allowNative = false } = {})
         schema = schema.describe(field.description);
         return [role, field.minimum > 0 ? schema : schema.optional()];
       }))).prefault({}),
-      parameters: operationParametersSchema(selected.parameters),
+      parameters: parametersSchema(selected.parameters),
       selections: z.strictObject(Object.fromEntries(Object.entries(selected.inputs)
         .filter(([, field]) => field.formats?.includes('dicom') && field.record !== 'count')
         .map(([role]) => [role, z.string().regex(/^[a-f0-9]{64}$/).optional()]))).prefault({}),
@@ -292,7 +302,7 @@ export function requestSchema(contract, operation, { allowNative = false } = {})
     inputs: z.strictObject(Object.fromEntries(Object.entries(contract.inputs).map(([role, field]) => [
       role, z.array(z.string().min(1)).length(1).describe(`${field.description} Absolute path to one NIfTI file.`),
     ]))),
-    parameters: operationParametersSchema(contract.parameters),
+    parameters: parametersSchema(contract.parameters),
     engine: z.enum(contract.engines).default('browser'),
     timeoutMs: z.number().int().min(1).max(86400000).default(1800000),
   });

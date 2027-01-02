@@ -473,6 +473,7 @@ export async function discoverNativeExecutables({
           const parsed = validateNativeDescriptor(JSON.parse(await readFile(siblingPath, 'utf8')));
           if (parsed.app !== appId) {
             warn(siblingPath, new Error(`app ${parsed.app} does not match ${key}`));
+            rejected = true;
           } else if (parsed.target && parsed.target !== platform) {
             warn(siblingPath, new Error(`target ${parsed.target} does not match host platform ${platform}`));
             rejected = true;

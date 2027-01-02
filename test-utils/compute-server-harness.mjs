@@ -8,7 +8,7 @@
 // the PACS and remote-compute conformance suites.
 
 import { execFileSync, spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer as createNetServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -417,7 +417,7 @@ export async function startComputeTestServer(options = {}) {
   return { ...server, backend: 'node' };
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (process.argv[1] && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
   const argument = (name, fallback) => {
     const index = process.argv.indexOf(name);
     return index >= 0 && process.argv[index + 1] !== undefined ? process.argv[index + 1] : fallback;
