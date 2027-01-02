@@ -1,0 +1,10 @@
+{
+  "edition": "2026e",
+  "generator": "dicom-validator 0.9.1",
+  "source": "https://dicom.nema.org/medical/dicom/2026e/",
+  "parts": [
+    "PS3.3",
+    "PS3.4",
+    "PS3.6"
+  ]
+}
