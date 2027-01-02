@@ -4,39 +4,22 @@
 //   - Continuous Traces (multi-channel scrollable HbO/HbR or OD traces with stimulus markers)
 //   - Channel QC & Metrics table inside .nd-viewer-report
 
+import { drawBandRibbon, readPlotPalette, setupPlotCanvas } from "@neurodesk/webapp-components/ui";
+
 function themePalette() {
-  const styles = getComputedStyle(document.documentElement);
-  const get = (prop, fallback) => styles.getPropertyValue(prop).trim() || fallback;
-  const isLight = document.documentElement.getAttribute("data-neurodesk-theme") === "light";
+  const base = readPlotPalette(document);
   return {
-    bg: get("--nd-color-bg", isLight ? "#ffffff" : "#0b0d10"),
-    surface: get("--nd-color-surface", isLight ? "#f4f5f7" : "#151921"),
-    text: get("--nd-color-text", isLight ? "#18181b" : "#f4f4f5"),
-    muted: get("--nd-color-text-muted", isLight ? "#52525b" : "#a1a1aa"),
-    border: get("--nd-color-border", isLight ? "#d4d4d8" : "#27272a"),
+    ...base,
     hbo: "#dc2626",
     hboFill: "rgba(220, 38, 38, 0.16)",
     hbr: "#2563eb",
     hbrFill: "rgba(37, 99, 235, 0.16)",
-    hbt: isLight ? "#52525b" : "#a1a1aa",
-    good: "#16a34a",
-    warn: "#d97706",
+    hbt: base.isLight ? "#52525b" : "#a1a1aa",
     bad: "#9ca3af",
-    isLight,
   };
 }
 
-function setupCanvas(canvas) {
-  const rect = canvas.getBoundingClientRect();
-  const dpr = Math.min(2, window.devicePixelRatio || 1);
-  const w = Math.max(300, Math.round(rect.width || 640));
-  const h = Math.max(240, Math.round(rect.height || 420));
-  canvas.width = Math.round(w * dpr);
-  canvas.height = Math.round(h * dpr);
-  const ctx = canvas.getContext("2d");
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  return { ctx, w, h };
-}
+const setupCanvas = (canvas) => setupPlotCanvas(canvas, { minWidth: 300, minHeight: 240, defaultWidth: 640, defaultHeight: 420 });
 
 function divergingColor(val, maxAbs) {
   if (!Number.isFinite(val) || maxAbs <= 0) return "#9ca3af";
@@ -164,24 +147,8 @@ export function renderHrfView(canvas, locationEl, run, state) {
   ctx.setLineDash([]);
 
   // SEM ribbons
-  const drawRibbon = (mean, sem, fill) => {
-    if (!sem) return;
-    ctx.fillStyle = fill;
-    ctx.beginPath();
-    for (let i = 0; i < times.length; i += 1) {
-      const x = xOf(times[i]);
-      const y = yOf(mean[i] + sem[i]);
-      if (i === 0) ctx.moveTo(x, y);
-      else ctx.lineTo(x, y);
-    }
-    for (let i = times.length - 1; i >= 0; i -= 1) {
-      ctx.lineTo(xOf(times[i]), yOf(mean[i] - sem[i]));
-    }
-    ctx.closePath();
-    ctx.fill();
-  };
-  drawRibbon(meanHbo, semHbo, pal.hboFill);
-  drawRibbon(meanHbr, semHbr, pal.hbrFill);
+  drawBandRibbon(ctx, times, meanHbo, semHbo, { xOf, yOf, fill: pal.hboFill });
+  drawBandRibbon(ctx, times, meanHbr, semHbr, { xOf, yOf, fill: pal.hbrFill });
 
   const drawCurve = (vals, color, width, dashed = false) => {
     ctx.strokeStyle = color;

@@ -5,7 +5,7 @@ import vm from 'node:vm';
 
 import { writeNiftiVolume } from '@neurodesk/webapp-components/file-io/nifti-volume';
 import { MuscleMapViewer } from '../web/js/controllers/MuscleMapViewer.js';
-import { FallbackNiftiPreview } from '../web/js/modules/fallback-nifti-preview.js';
+import { FallbackNiftiPreview } from '@neurodesk/webapp-components/viewer';
 
 function makeValidNiftiFile(name = 'valid.nii') {
   const affine = [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]];
@@ -162,7 +162,7 @@ test('onFileLoaded uses 2D fallback on WebGL failure, keeps Run disabled during 
       async run({ inputData }) { segmentedBytes.push(inputData.byteLength); },
       getResult: (key) => (key === 'segmentation' ? { file: new File([new Uint8Array(8)], 'seg.nii'), provenance: {} } : null),
     },
-    viewerController: { registerMuscleColormap() {} },
+    viewerController: { registerColormap() {} },
     progress: { end: (msg) => endMessages.push(msg), setError: (msg) => errors.push(msg) },
   });
   await app.runSegmentation();

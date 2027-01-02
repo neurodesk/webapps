@@ -21,8 +21,32 @@ export * from './memoryCrash.js';
 export * from './templates.js';
 export * from './volume-preview.js';
 export { createNiivueContrastAdapter } from '../viewer/contrast.js';
-export { applyLabelColormap } from '../viewer/labelColormap.js';
+export { applyLabelColormap, brainMaskColormap } from '../viewer/labelColormap.js';
+export {
+  NIIVUE_SLICE_TYPE,
+  NIIVUE_MULTIPLANAR_TYPE,
+  NIIVUE_SHOW_RENDER,
+  NIIVUE_5_VIEWS,
+  NIIVUE_4_VIEWS,
+  applyNiivueLayout,
+  bindViewerToolbar,
+  createNiivueWorkspace,
+  createSyncedViewerGroup,
+  formatLocationIntensity,
+  formatLocationMm,
+} from '../viewer/niivueWorkspace.js';
+export { FallbackNiftiPreview } from '../viewer/fallbackNiftiPreview.js';
+export { createStatusReporter, errorMessage } from './statusReporter.js';
+export {
+  readPlotPalette,
+  setupPlotCanvas,
+  clipCanvasText,
+  drawAxesBox,
+  drawMinMaxSeries,
+  drawLineSeries,
+  drawBandRibbon,
+} from './canvasPlot.js';
 export { showFieldError, clearFieldError } from '../core/fieldError.js';
-export { createResultArchive } from './resultArchive.js';
+export { createResultArchive, archiveResults } from './resultArchive.js';
 export { createVolumeComparison } from './volumeComparison.js';
 export { createResultTransfers, createTrackingFrames } from './resultTransfers.js';

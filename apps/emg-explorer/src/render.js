@@ -2,19 +2,20 @@
  * Canvas 2D multi-panel renderer and accessible HTML report builder for EMG Explorer.
  * Reads palette tokens from CSS custom properties on :root for automatic light/dark theming.
  */
+import {
+  drawAxesBox as drawSharedAxesBox,
+  drawLineSeries as drawSharedLineSeries,
+  drawMinMaxSeries,
+  readPlotPalette,
+  setupPlotCanvas,
+} from "@neurodesk/webapp-components/ui";
 
 function readPalette() {
-  const cs = getComputedStyle(document.documentElement);
-  const get = (name, fallback) => cs.getPropertyValue(name).trim() || fallback;
-  const isDark = document.documentElement.getAttribute("data-neurodesk-theme") === "dark";
+  const base = readPlotPalette(document);
+  const isDark = base.isDark;
   return {
-    bg: get("--nd-color-surface", isDark ? "#141619" : "#ffffff"),
-    panelBg: get("--nd-color-surface-alt", isDark ? "#1b1e23" : "#f7f8fa"),
-    text: get("--nd-color-text", isDark ? "#e6e8ec" : "#1a1d21"),
-    muted: get("--nd-color-text-muted", isDark ? "#9aa3b2" : "#5c6470"),
-    border: get("--nd-color-border", isDark ? "#2d323b" : "#dce1e8"),
-    grid: isDark ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.07)",
-    accent: get("--nd-color-accent", "#2b8a3e"),
+    ...base,
+    bg: base.surface,
     wave: isDark ? "#5c9ce6" : "#2563eb",
     envelope: isDark ? "#f59f00" : "#d97706",
     tkeo: isDark ? "#c084fc" : "#7c3aed",
@@ -26,130 +27,14 @@ function readPalette() {
   };
 }
 
-function setupCanvas(canvas) {
-  const rect = canvas.getBoundingClientRect();
-  const width = Math.max(320, Math.round(rect.width));
-  const height = Math.max(240, Math.round(rect.height));
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
-  if (canvas.width !== Math.round(width * dpr) || canvas.height !== Math.round(height * dpr)) {
-    canvas.width = Math.round(width * dpr);
-    canvas.height = Math.round(height * dpr);
-  }
-  const ctx = canvas.getContext("2d");
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  return { ctx, width, height };
-}
-
-function clipText(ctx, text, maxWidth) {
-  if (ctx.measureText(text).width <= maxWidth) return text;
-  let out = text;
-  while (out.length > 4 && ctx.measureText(`${out}…`).width > maxWidth) {
-    out = out.slice(0, -1);
-  }
-  return `${out}…`;
-}
+const setupCanvas = (canvas) => setupPlotCanvas(canvas, { minWidth: 320, minHeight: 240, resizeOnlyOnChange: true });
 
 function drawAxesBox(ctx, box, pal, title, xLabel, yLabel, xMin, xMax, yMin, yMax) {
-  ctx.fillStyle = pal.panelBg;
-  ctx.fillRect(box.x, box.y, box.w, box.h);
-  ctx.strokeStyle = pal.border;
-  ctx.lineWidth = 1;
-  ctx.strokeRect(box.x, box.y, box.w, box.h);
-
-  // Horizontal grid + y ticks
-  ctx.font = "11px Inter, system-ui, sans-serif";
-  ctx.textAlign = "right";
-  ctx.textBaseline = "middle";
-  const yTicks = 4;
-  for (let i = 0; i <= yTicks; i += 1) {
-    const frac = i / yTicks;
-    const py = box.y + box.h - frac * box.h;
-    const val = yMin + frac * (yMax - yMin);
-    ctx.strokeStyle = pal.grid;
-    ctx.beginPath();
-    ctx.moveTo(box.x, py);
-    ctx.lineTo(box.x + box.w, py);
-    ctx.stroke();
-    ctx.fillStyle = pal.muted;
-    const lbl = Math.abs(val) >= 1000 ? val.toExponential(1) : Math.abs(val) >= 10 ? val.toFixed(0) : val.toFixed(1);
-    ctx.fillText(lbl, box.x - 6, py);
-  }
-
-  // Vertical grid + x ticks
-  ctx.textAlign = "center";
-  ctx.textBaseline = "top";
-  const xTicks = 5;
-  for (let i = 0; i <= xTicks; i += 1) {
-    const frac = i / xTicks;
-    const px = box.x + frac * box.w;
-    const val = xMin + frac * (xMax - xMin);
-    ctx.strokeStyle = pal.grid;
-    ctx.beginPath();
-    ctx.moveTo(px, box.y);
-    ctx.lineTo(px, box.y + box.h);
-    ctx.stroke();
-    ctx.fillStyle = pal.muted;
-    ctx.fillText(val.toFixed(1), px, box.y + box.h + 5);
-  }
-
-  // Title & axis labels
-  ctx.fillStyle = pal.text;
-  ctx.font = "600 12px Inter, system-ui, sans-serif";
-  ctx.textAlign = "left";
-  ctx.textBaseline = "bottom";
-  ctx.fillText(clipText(ctx, title, box.w), box.x, box.y - 6);
-
-  if (xLabel) {
-    ctx.fillStyle = pal.muted;
-    ctx.font = "11px Inter, system-ui, sans-serif";
-    ctx.textAlign = "center";
-    ctx.textBaseline = "top";
-    ctx.fillText(xLabel, box.x + box.w / 2, box.y + box.h + 18);
-  }
-  if (yLabel) {
-    ctx.save();
-    ctx.fillStyle = pal.muted;
-    ctx.font = "11px Inter, system-ui, sans-serif";
-    ctx.translate(box.x - 56, box.y + box.h / 2);
-    ctx.rotate(-Math.PI / 2);
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText(yLabel, 0, 0);
-    ctx.restore();
-  }
-}
-
-function drawMinMaxSeries(ctx, box, trace, yMin, yMax, color) {
-  const bins = trace.bins;
-  if (bins < 2) return;
-  const span = yMax - yMin || 1;
-  ctx.strokeStyle = color;
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  for (let i = 0; i < bins; i += 1) {
-    const px = box.x + (i / (bins - 1)) * box.w;
-    const yLo = box.y + box.h - ((trace.min[i] - yMin) / span) * box.h;
-    const yHi = box.y + box.h - ((trace.max[i] - yMin) / span) * box.h;
-    ctx.moveTo(px, yLo);
-    ctx.lineTo(px, Math.abs(yHi - yLo) < 0.8 ? yLo + 0.8 : yHi);
-  }
-  ctx.stroke();
+  drawSharedAxesBox(ctx, box, pal, { title, xLabel, yLabel, xMin, xMax, yMin, yMax });
 }
 
 function drawLineSeries(ctx, box, arr, yMin, yMax, color, lineWidth = 1.6) {
-  const n = arr.length;
-  if (n < 2) return;
-  const span = yMax - yMin || 1;
-  ctx.strokeStyle = color;
-  ctx.lineWidth = lineWidth;
-  ctx.beginPath();
-  for (let i = 0; i < n; i += 1) {
-    const px = box.x + (i / (n - 1)) * box.w;
-    const py = box.y + box.h - ((arr[i] - yMin) / span) * box.h;
-    if (i === 0) ctx.moveTo(px, py);
-    else ctx.lineTo(px, py);
-  }
-  ctx.stroke();
+  drawSharedLineSeries(ctx, box, arr, yMin, yMax, color, { lineWidth });
 }
 
 export function renderPreviewPlot(canvas, preview, channelIndex = 0) {

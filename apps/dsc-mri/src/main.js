@@ -19,13 +19,10 @@ mountImagingWorkspace({
   controlsContract: { about: "#aboutBtn", privacy: "#privacyBtn" },
 });
 
-const fieldOf = (id) => document.getElementById(id)?.closest(".nd-field");
-
-function computeActiveParameters(params) {
+function inputRequirements(params, { hasInput }) {
   const method = params?.deconvolutionMethod ?? "oSVD";
   const baseMode = params?.baselineMode ?? "auto";
-  const hasAifMask = !document.getElementById("aifMaskFiles")?.hidden;
-  const active = [
+  const activeParameters = [
     "deconvolutionMethod",
     "leakageCorrection",
     "teMs",
@@ -33,18 +30,14 @@ function computeActiveParameters(params) {
     "baselineMode",
     "maskThresholdPct",
   ];
-  if (method === "oSVD") active.push("oiThreshold");
-  else active.push("svdThreshold");
-  if (baseMode === "manual") active.push("baselineStart", "baselineEnd");
-  if (!hasAifMask) active.push("aifVoxelCount");
-  return active;
-}
-
-function inputRequirements(params) {
+  if (method === "oSVD") activeParameters.push("oiThreshold");
+  else activeParameters.push("svdThreshold");
+  if (baseMode === "manual") activeParameters.push("baselineStart", "baselineEnd");
+  if (!hasInput("aifMask")) activeParameters.push("aifVoxelCount");
   return {
     activeRoles: ["image", "mask", "aifMask"],
     requiredRoles: ["image"],
-    activeParameters: computeActiveParameters(params),
+    activeParameters,
   };
 }
 
@@ -61,44 +54,6 @@ methodEl.addEventListener("change", () => {
   else if (methodEl.value === "cSVD") svdThresholdEl.value = "0.15";
 });
 
-function syncVisibleControls() {
-  const method = methodEl.value;
-  const baseMode = document.getElementById("baselineMode").value;
-  const hasAifMask = !document.getElementById("aifMaskFiles")?.hidden;
-
-  const setHidden = (id, hidden) => {
-    const field = fieldOf(id);
-    if (field && field.hidden !== hidden) field.hidden = hidden;
-  };
-
-  setHidden("oiThreshold", method !== "oSVD");
-  setHidden("svdThreshold", method === "oSVD");
-  setHidden("baselineStart", baseMode !== "manual");
-  setHidden("baselineEnd", baseMode !== "manual");
-  setHidden("aifVoxelCount", hasAifMask);
-}
-
-document.getElementById("taskSection").addEventListener("input", syncVisibleControls);
-document.getElementById("taskSection").addEventListener("change", syncVisibleControls);
-document.getElementById("inputSection").addEventListener("click", () => queueMicrotask(syncVisibleControls));
-new MutationObserver(syncVisibleControls).observe(document.getElementById("inputSection"), {
-  subtree: true,
-  attributes: true,
-  attributeFilter: ["data-example-state"],
-});
-const aifMaskFilesEl = document.getElementById("aifMaskFiles");
-if (aifMaskFilesEl) {
-  new MutationObserver(syncVisibleControls).observe(aifMaskFilesEl, {
-    attributes: true,
-    attributeFilter: ["hidden"],
-  });
-}
-new MutationObserver(syncVisibleControls).observe(document.getElementById("statusText"), {
-  childList: true,
-  characterData: true,
-  subtree: true,
-});
-
 const log = createConsole({ id: "technicalLog", resizable: true });
 
 createAnalysis({
@@ -106,6 +61,10 @@ createAnalysis({
   readImageFiles,
   contract,
   examples,
+  roleConfig: {
+    mask: { kind: "mask" },
+    aifMask: { kind: "mask" },
+  },
   inputRequirements,
   makeWorker: () => new Worker(new URL("./worker.js", import.meta.url), { type: "module" }),
   toolbar: createViewerToolbar({
@@ -121,14 +80,6 @@ createAnalysis({
   log,
 });
 
-// Mark auxiliary ROI and AIF mask inputs as kind="mask" so whole-page drops only route to the 4D DSC series.
-for (const inputId of ["maskInput", "aifMaskInput"]) {
-  const host = document.getElementById(inputId)?.closest("nd-file-field");
-  if (host) host.setAttribute("kind", "mask");
-}
-
-// Keep ROI and AIF masks only when the re-picked primary 4D series is byte-identical;
-// clear stale companions for a different file with Undo support and a status/log notice.
 const ALL_ROLES = ["image", "mask", "aifMask"].map((role) => {
   const input = document.getElementById(`${role}Input`);
   return {
@@ -159,7 +110,7 @@ function restoreParams(snapshot) {
     const el = document.getElementById(id);
     if (el && el.value !== value) el.value = value;
   }
-  syncVisibleControls();
+  document.getElementById("taskSection").dispatchEvent(new Event("change", { bubbles: true }));
 }
 
 async function readHeaderTrSec(file) {
@@ -190,9 +141,4 @@ wireDscCompanions({
   statusContainer: document.getElementById("status"),
   captureParams,
   restoreParams,
-  onAfterUpdate: () => {
-    syncVisibleControls();
-  },
 });
-
-syncVisibleControls();

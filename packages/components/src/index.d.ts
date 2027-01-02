@@ -160,5 +160,15 @@ export * from './elements/index.js';
 export * from './ui/templates.js';
 export { createNiivueContrastAdapter } from './viewer/contrast.js';
 export type { ContrastAdapter, ContrastChangeHint, ContrastPanelDescriptor, ContrastSource, ContrastTarget, NiivueContrastOptions } from './viewer/contrast.js';
-export { applyLabelColormap } from './viewer/labelColormap.js';
+export { applyLabelColormap, brainMaskColormap } from './viewer/labelColormap.js';
 export type { LabelColormapTable, LabelColormapTarget } from './viewer/labelColormap.js';
+export function errorMessage(error: unknown, fallback?: string): string;
+export function createStatusReporter(options?: {
+  progress?: ProgressManager | null;
+  log?: { log(message: string, level?: string, channel?: string): void } | null;
+  textElement?: HTMLElement | null;
+  statusTextId?: string;
+  channel?: string;
+  errorChannel?: string;
+}): (message: string, error?: boolean) => void;
+export function archiveResults(files: File[], name: string): Promise<File>;

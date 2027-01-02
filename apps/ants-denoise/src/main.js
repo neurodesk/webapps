@@ -6,6 +6,8 @@ import { mountImagingWorkspace } from "@neurodesk/webapp-components/core/mount-i
 import {
   createResultList,
   createNiivueVolumePreview,
+  createNiivueWorkspace,
+  createStatusReporter,
   createFileField,
   bindFileDrop,
   createInfoDialog,
@@ -37,36 +39,13 @@ const workspace = mountImagingWorkspace({
   controlsContract: { privacy: "#privacyBtn" },
 });
 
-const SLICE_TYPES = {
-  multiplanar: SLICE_TYPE.MULTIPLANAR,
-  axial: SLICE_TYPE.AXIAL,
-  coronal: SLICE_TYPE.CORONAL,
-  sagittal: SLICE_TYPE.SAGITTAL,
-  render: SLICE_TYPE.RENDER,
-};
 const viewer = new NiiVue({ isDragDropEnabled: false });
-let layout = SLICE_TYPE.MULTIPLANAR;
-let attached = null;
-// The viewer attaches to its canvas with the first image, so an empty canvas shows only #emptyState.
-function viewerReady() {
-  attached ??= viewer.attachTo("gl1").then(() => {
-    viewer.sliceType = layout;
-    viewer.isLegendVisible = false;
-    viewer.createExtensionContext().on("locationChange", (event) => {
-      $("location").textContent = event.detail.string;
-    });
-  });
-  return attached;
-}
-const toolbar = createViewerToolbar({ contrast: viewer, overlay: false, colormap: false, download: false, screenshot: false });
-toolbar.addEventListener("nd-view-change", ({ detail }) => {
-  layout = SLICE_TYPES[detail.value] ?? SLICE_TYPE.MULTIPLANAR;
-  if (attached) void attached.then(() => { viewer.sliceType = layout; });
-});
+const toolbar = createViewerToolbar({ contrast: true, overlay: false, colormap: false, download: false, screenshot: false });
 $("viewer").prepend(toolbar);
 const log = createConsole({ id: "technicalLog", resizable: true });
 $("viewer").append(log);
 const progress = new ProgressManager();
+const status = createStatusReporter({ progress, log });
 bindInfoTooltips(document);
 
 const info = createInfoDialog();
@@ -83,15 +62,19 @@ let loading = null;
 let running = null;
 let outputs = {};
 
-function status(message, error = false) {
-  $("statusText").textContent = message;
-  $("statusText").classList.toggle("error", error);
-  log.log(message, error ? "error" : "info");
-}
+// The viewer attaches to its canvas with the first image, so an empty canvas shows only #emptyState.
+const viewerWorkspace = createNiivueWorkspace({
+  viewer,
+  canvas: "gl1",
+  toolbar,
+  locationEl: "location",
+  enums: { SLICE_TYPE },
+  gridMultiplanar: false,
+});
 
 const preview = createNiivueVolumePreview({ viewer, ready: Promise.resolve(), emptyState: $("emptyState") });
 async function showVolume(volume, options) {
-  await viewerReady();
+  await viewerWorkspace.ensureReady();
   return preview(volume, options);
 }
 
@@ -387,6 +370,7 @@ window.addEventListener("pagehide", () => {
   exampleControl.destroy();
   loading?.abort();
   running?.abort();
+  viewerWorkspace.destroy();
 });
 
 export default Object.freeze({ workspace, toolbar, log, info, results, outputs: () => outputs });

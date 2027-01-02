@@ -12,14 +12,13 @@ import { MuscleMapInputSet } from './controllers/MuscleMapInputSet.js';
 import { MuscleMapDicomInput } from './controllers/MuscleMapDicomInput.js';
 import { MuscleMapViewer } from './controllers/MuscleMapViewer.js';
 import { MuscleMapPipeline } from './controllers/MuscleMapPipeline.js';
-import { ConsoleOutput, bindWindowControls } from '@neurodesk/webapp-components/ui';
+import { ConsoleOutput, bindWindowControls, FallbackNiftiPreview } from '@neurodesk/webapp-components/ui';
 import { ProgressManager } from '@neurodesk/webapp-components/ui';
 import { ModalManager } from '@neurodesk/webapp-components/ui';
 import { createMaskEditor } from '@neurodesk/webapp-components/elements/mask-editor';
 import { createNiftiFromVolume, downloadBlob } from '@neurodesk/webapp-components/file-io';
 import { MuscleLegend } from './modules/ui/MuscleLegend.js';
 import { MuscleMapMetricsPanel } from './modules/ui/MuscleMapMetricsPanel.js';
-import { FallbackNiftiPreview } from './modules/fallback-nifti-preview.js';
 import * as Config from './app/config.js';
 import { registerMuscleMapAutomation } from './automation.js';
 import { generateNiivueColormap, getLabelName, getLabelColor, getMuscleLabels, getLabelsForModel, getLabelsForLabelSpace } from './app/labels.js';
@@ -196,7 +195,7 @@ export class MuscleMapApp {
 
     // Register colormap after viewer is ready
     if (viewerReady) {
-      this.viewerController.registerMuscleColormap(colormapData);
+      this.viewerController.registerColormap('musclemap', colormapData);
     }
 
     this.setupEventListeners();
@@ -976,7 +975,7 @@ export class MuscleMapApp {
         getLabelsForModel(modelConfig.name);
       const colormapData = generateNiivueColormap(modelLabels);
       if (this.isViewerAvailable()) {
-        this.viewerController.registerMuscleColormap(colormapData);
+        this.viewerController.registerColormap('musclemap', colormapData);
       }
 
       const generatedSegmentations = [];
@@ -1749,7 +1748,7 @@ export class MuscleMapApp {
     this.currentLabelSpaceId = source.labelSpaceId || this.currentLabelSpaceId;
     const sourceLabels = getLabelsForLabelSpace(this.currentLabelSpaceId);
     if (sourceLabels && this.isViewerAvailable()) {
-      this.viewerController.registerMuscleColormap(generateNiivueColormap(sourceLabels));
+      this.viewerController.registerColormap('musclemap', generateNiivueColormap(sourceLabels));
     }
     const overlayFile = source.displayFile || source.file;
     const baseFile = source.baseFile || this.fileIOController.getPrimaryImageEntry()?.file || this.inputFile;

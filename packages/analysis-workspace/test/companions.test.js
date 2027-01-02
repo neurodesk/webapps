@@ -557,3 +557,51 @@ test("bindPrimaryCompanionGuard preserves companion ownership across explicit pr
   );
   guard.dispose();
 });
+
+test("bindPrimaryCompanionGuard with clearCompanionsOnPrimaryClear invokes onBeforePrimaryReplace and clears companions on primary Clear", async () => {
+  const h = makeHarness([
+    { role: "primary", label: "primary volume", isPrimary: true },
+    { role: "secondary", label: "secondary volume", isPrimary: false },
+    { role: "mask", label: "ROI mask", isPrimary: false },
+  ]);
+  let beforeReplaceCalls = 0;
+  const guard = bindPrimaryCompanionGuard({
+    roles: h.roles,
+    inputSection: h.inputSection,
+    log: { log: (msg) => h.logs.push(msg) },
+    getStatusEl: () => h.statusEl,
+    clearCompanionsOnPrimaryClear: true,
+    syncUndoEmptyChange: true,
+    onBeforePrimaryReplace: () => {
+      beforeReplaceCalls += 1;
+    },
+  });
+
+  const a1 = makeFile("patA_dam1.nii.gz", "dam-angle-1-patient-A");
+  const a1Copy = makeFile("patA_dam1.nii.gz", "dam-angle-1-patient-A");
+  const b1 = makeFile("patB_dam1.nii.gz", "dam-angle-1-patient-B");
+
+  await h.pick("primary", a1);
+  await h.pick("secondary", makeFile("patA_dam2.nii.gz", "dam-angle-2-patient-A"));
+  await h.pick("mask", makeFile("patA_mask.nii.gz", "mask-A"));
+  await flush();
+
+  await h.pick("primary", a1Copy);
+  await flush();
+  assert.equal(h.roles[1].filesInfo.hidden, false);
+  assert.equal(h.roles[2].filesInfo.hidden, false);
+
+  await h.pick("primary", b1);
+  await flush();
+  assert.equal(h.roles[1].filesInfo.hidden, true);
+  assert.equal(h.roles[2].filesInfo.hidden, true);
+  assert.equal(beforeReplaceCalls, 2);
+  assert.ok(h.logs.includes("Cleared secondary volume, ROI mask (different file)."));
+
+  await h.pick("secondary", makeFile("patB_dam2.nii.gz", "dam-angle-2-patient-B"));
+  await flush();
+  assert.equal(h.roles[1].filesInfo.hidden, false);
+  h.roles[0].clearBtn.click();
+  assert.equal(h.roles[1].filesInfo.hidden, true);
+  guard.dispose();
+});

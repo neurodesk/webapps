@@ -1,3 +1,4 @@
+// Shared 2D axial NIfTI fallback preview used when WebGL2 / NiiVue cannot initialize.
 export class FallbackNiftiPreview {
   constructor({ canvasId, messageId, updateOutput } = {}) {
     this.canvas = canvasId ? document.getElementById(canvasId) : null;
@@ -32,7 +33,7 @@ export class FallbackNiftiPreview {
     this.setPreviewMessage(
       this.lastRendered.stageName,
       this.lastRendered.preview,
-      this.lastRendered.reason
+      this.lastRendered.reason,
     );
     return true;
   }
@@ -76,6 +77,7 @@ export class FallbackNiftiPreview {
     const height = Math.max(1, Number(header.dims?.[2]) || 1);
     const depth = Math.max(1, Number(header.dims?.[3]) || 1);
     const datatypeCode = Number(header.datatypeCode);
+    this.getDatatypeBytes(datatypeCode);
     const bytesPerVoxel = this.getBytesPerVoxel(header);
     const expectedBytes = width * height * depth * bytesPerVoxel;
     if (imageBuffer.byteLength < expectedBytes) {
@@ -94,7 +96,7 @@ export class FallbackNiftiPreview {
       bytesPerVoxel,
       littleEndian,
       slope,
-      intercept
+      intercept,
     });
 
     const values = new Float32Array(width * height);
@@ -110,7 +112,7 @@ export class FallbackNiftiPreview {
           bytesPerVoxel,
           littleEndian,
           slope,
-          intercept
+          intercept,
         });
         values[pixelIndex] = value;
         if (Number.isFinite(value)) {
@@ -133,7 +135,7 @@ export class FallbackNiftiPreview {
       sliceIndex,
       min,
       max,
-      values
+      values,
     };
   }
 
@@ -160,7 +162,7 @@ export class FallbackNiftiPreview {
           bytesPerVoxel,
           littleEndian,
           slope,
-          intercept
+          intercept,
         });
         if (!Number.isFinite(value)) continue;
         if (value !== 0) nonZero++;
@@ -171,9 +173,9 @@ export class FallbackNiftiPreview {
       const range = Number.isFinite(min) && Number.isFinite(max) ? max - min : -Infinity;
       const distance = Math.abs(z - middle);
       if (
-        nonZero > bestNonZero ||
-        (nonZero === bestNonZero && range > bestRange) ||
-        (nonZero === bestNonZero && range === bestRange && distance < bestDistance)
+        nonZero > bestNonZero
+        || (nonZero === bestNonZero && range > bestRange)
+        || (nonZero === bestNonZero && range === bestRange && distance < bestDistance)
       ) {
         bestSlice = z;
         bestNonZero = nonZero;

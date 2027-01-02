@@ -2,19 +2,25 @@ import "@neurodesk/webapp-components/styles/imaging-workspace.css";
 import NiiVueGPU, { MULTIPLANAR_TYPE, SHOW_RENDER, SLICE_TYPE } from "@niivue/niivue";
 import { mountImagingWorkspace } from "@neurodesk/webapp-components/core/mount-imaging-workspace";
 import {
+  applyNiivueLayout,
+  archiveResults,
   bindFileDrop,
   bindInfoTooltips,
+  bindViewerToolbar,
   createConsole,
   createExampleSelector,
   createInfoDialog,
   createPreviewQueue,
   createResultList,
+  createStatusReporter,
   createViewerToolbar,
+  formatLocationIntensity,
+  formatLocationMm,
+  NIIVUE_5_VIEWS,
   ProgressManager,
 } from "@neurodesk/webapp-components/ui";
 import { downloadFile } from "@neurodesk/webapp-components/file-io/download";
 import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
-import { zipStore } from "./zip.js";
 import { APP } from "./config.js";
 import { applyLoadedEchoes, applyMask, createSessionState, formatFileSummary, groupEchoes, parseEchoTimes } from "./inputs.js";
 import { createRunner } from "./runner.js";
@@ -41,7 +47,6 @@ mountImagingWorkspace({
 
 // Viewer: one NiiVue canvas; the Components tab swaps in the metrics table.
 const viewer = new NiiVueGPU({ isDragDropEnabled: false, backgroundColor: [0, 0, 0, 1] });
-const layouts = { multiplanar: SLICE_TYPE.MULTIPLANAR, axial: SLICE_TYPE.AXIAL, coronal: SLICE_TYPE.CORONAL, sagittal: SLICE_TYPE.SAGITTAL, render: SLICE_TYPE.RENDER };
 const toolbar = createViewerToolbar({
   contrast: viewer,
   overlay: false,
@@ -49,40 +54,36 @@ const toolbar = createViewerToolbar({
   download: false,
   screenshot: false,
   views: [
-    ["multiplanar", "3-Plane"],
-    ["axial", "Axial"],
-    ["coronal", "Coronal"],
-    ["sagittal", "Sagittal"],
-    ["render", "3D"],
-  ]
-    .map(([id, label], index) => ({ id, label, active: index === 0, onClick: () => showLayout(id) }))
-    .concat({ id: "components", label: "Components", hidden: true, onClick: () => showComponents() }),
+    ...NIIVUE_5_VIEWS,
+    { id: "components", label: "Components", hidden: true },
+  ],
+});
+bindViewerToolbar(toolbar, viewer, {
+  enums: { SLICE_TYPE, MULTIPLANAR_TYPE, SHOW_RENDER },
+  gridMultiplanar: false,
+  onViewChange: (id) => {
+    if (id === "components") void showComponents();
+    else showLayout(id);
+  },
 });
 $("viewer").prepend(toolbar);
 const log = createConsole({ id: "technicalLog", resizable: true });
 $("viewer").append(log);
 const progress = new ProgressManager();
+const status = createStatusReporter({ progress, log });
 bindInfoTooltips(document);
 const viewerReady = viewer.attachTo("gl1").then(() => {
-  viewer.multiplanarType = MULTIPLANAR_TYPE.GRID;
-  viewer.sliceType = SLICE_TYPE.MULTIPLANAR;
-  viewer.showRender = SHOW_RENDER.ALWAYS;
+  applyNiivueLayout(viewer, "multiplanar", { enums: { SLICE_TYPE, MULTIPLANAR_TYPE, SHOW_RENDER }, redraw: false });
   viewer.isLegendVisible = false;
   viewer.createExtensionContext().on("locationChange", ({ detail }) => {
     const value = detail.values[0]?.value;
-    $("location").textContent = `${detail.mm.map(Math.round).join("×")} mm  ${value == null ? "" : Number(value).toPrecision(4)}`;
+    $("location").textContent = `${formatLocationMm(detail.mm)} mm  ${value == null ? "" : formatLocationIntensity(Number(value))}`;
   });
 });
 
 const info = createInfoDialog({ id: "infoDialog" });
 $("aboutBtn").onclick = () => info.open("About ME-ICA", $("aboutContent"));
 $("privacyBtn").onclick = () => info.open("Privacy", $("privacyContent"));
-
-function status(message, error = false) {
-  $("statusText").textContent = message;
-  $("statusText").classList.toggle("error", error);
-  log.log(message, error ? "error" : "info");
-}
 
 // Workflow state: echoes in TE order, optional brain mask, then the last run's outputs.
 let session = createSessionState();
@@ -189,8 +190,7 @@ function show(file, label, { frame = 0, statMap = false, cal, signal } = {}) {
 function showLayout(id) {
   $("componentReport").hidden = true;
   toolbar.contrast?.setAvailable(true);
-  viewer.sliceType = layouts[id];
-  viewer.drawScene();
+  applyNiivueLayout(viewer, id, { enums: { SLICE_TYPE, MULTIPLANAR_TYPE, SHOW_RENDER }, gridMultiplanar: false });
   toolbar.setActive(id);
 }
 
@@ -460,8 +460,8 @@ $("cancelButton").onclick = () => {
 };
 $("zipButton").addEventListener("click", () => {
   if (!outputs) return;
-  Promise.all([...outputs.files.values()].map(async (f) => ({ name: f.name, bytes: new Uint8Array(await f.arrayBuffer()) })))
-    .then((files) => downloadFile(new File([zipStore(files)], "me-ica_outputs.zip", { type: "application/zip" })))
+  archiveResults([...outputs.files.values()], "me-ica_outputs.zip")
+    .then((file) => downloadFile(file))
     .catch((e) => status(e.message, true));
 });
 

@@ -11,6 +11,9 @@ import {
   createConsole,
   createViewerToolbar,
   createExampleSelector,
+  createNiivueWorkspace,
+  createStatusReporter,
+  NIIVUE_4_VIEWS,
   bindInfoTooltips,
   LabelLegend,
   ProgressManager,
@@ -36,53 +39,20 @@ const workspace = mountImagingWorkspace({
   controlsContract: { privacy: "#privacyBtn" },
 });
 
-let viewer;
-let viewerReady;
-let viewQueue = Promise.resolve();
-let viewRevision = 0;
-let shownBase = null;
-
-const layouts = {
-  multiplanar: () => {
-    viewer.sliceType = SLICE_TYPE.MULTIPLANAR;
-    viewer.multiplanarType = MULTIPLANAR_TYPE.GRID;
-    viewer.showRender = SHOW_RENDER.ALWAYS;
-  },
-  axial: () => { viewer.sliceType = SLICE_TYPE.AXIAL; },
-  coronal: () => { viewer.sliceType = SLICE_TYPE.CORONAL; },
-  sagittal: () => { viewer.sliceType = SLICE_TYPE.SAGITTAL; },
-};
-
 const toolbar = createViewerToolbar({
   contrast: true,
   overlay: true,
   colormap: false,
   download: false,
   screenshot: false,
-  views: [
-    { id: "multiplanar", label: "3-Plane", active: true },
-    { id: "axial", label: "Axial" },
-    { id: "coronal", label: "Coronal" },
-    { id: "sagittal", label: "Sagittal" },
-  ].map((view) => ({
-    ...view,
-    onClick: () => {
-      if (!viewer) return;
-      layouts[view.id]();
-      viewer.drawScene();
-      toolbar.setActive(view.id);
-    },
-  })),
+  views: NIIVUE_4_VIEWS,
 });
 $("viewer").prepend(toolbar);
-
-let overlayOpacity = 0.65;
-toolbar.control("overlayOpacity").value = String(overlayOpacity);
-toolbar.control("overlayOpacityValue").textContent = `${Math.round(overlayOpacity * 100)}%`;
 
 const log = createConsole({ id: "technicalLog", resizable: true });
 $("viewer").append(log);
 const progress = new ProgressManager();
+const status = createStatusReporter({ progress, log });
 bindInfoTooltips(document);
 
 const info = createInfoDialog();
@@ -95,6 +65,17 @@ let result = null;
 const view = { overlay: true };
 let job = null;
 
+const viewerWorkspace = createNiivueWorkspace({
+  createViewer: () => new NiiVue({ isDragDropEnabled: false }),
+  canvas: "gl1",
+  toolbar,
+  locationEl: "location",
+  noticeEl: "viewerNotice",
+  enums: { SLICE_TYPE, MULTIPLANAR_TYPE, SHOW_RENDER },
+  overlayOpacity: 0.65,
+  onError: (error) => log.log(error.message, "error"),
+});
+
 const results = createResultList({
   element: $("resultList"),
   onView: (stage) => {
@@ -105,12 +86,6 @@ const results = createResultList({
   },
   onDownload: (_stage, entry) => downloadFile(entry.file),
 });
-
-function status(message, error = false) {
-  $("statusText").textContent = message;
-  $("statusText").classList.toggle("error", error);
-  log.log(message, error ? "error" : "info");
-}
 
 function refreshControls() {
   const busy = job !== null;
@@ -168,59 +143,33 @@ function clearResults() {
   renderOutputs();
 }
 
-async function ensureViewer() {
-  viewerReady ??= (async () => {
-    viewer = new NiiVue({ isDragDropEnabled: false });
-    await viewer.attachTo("gl1");
-    toolbar.contrast?.attach(viewer);
-    layouts.multiplanar();
-    viewer.isLegendVisible = false;
-    viewer.createExtensionContext().on("locationChange", (event) => {
-      $("location").textContent = event.detail.string;
-    });
-    return viewer;
-  })();
-  return viewerReady;
-}
-
 function show() {
-  const revision = ++viewRevision;
   renderOutputs();
-  viewQueue = viewQueue.then(async () => {
-    if (revision !== viewRevision) return;
-    if (!ctFile) return;
-    const nv = await ensureViewer();
-    const layers = [{
-      url: ctFile,
-      name: ctFile.name,
-      calMin: CT_BRAIN_WINDOW.min,
-      calMax: CT_BRAIN_WINDOW.max,
-    }];
-    const segmentation = view.overlay && outputs.segmentation?.file;
-    if (segmentation) {
-      layers.push({ url: segmentation, name: segmentation.name, opacity: overlayOpacity, isColorbarVisible: false });
-    }
-    const crosshair = shownBase === ctFile ? nv.getCrosshairPos() : null;
-    await nv.loadVolumes(layers);
-    if (segmentation) await applyLabelColormap(nv, 1, labelColormap());
-    if (crosshair) nv.setCrosshairPos(crosshair);
-    shownBase = ctFile;
-    $("viewerNotice").hidden = true;
-  }).catch((error) => {
-    if (revision !== viewRevision) return;
-    $("viewerNotice").hidden = false;
-    $("viewerNotice").textContent = `Visualization unavailable. ${error.message}. Downloads remain available.`;
-    log.log(error.message, "error");
+  if (!ctFile) return Promise.resolve();
+  const base = ctFile;
+  const segmentation = view.overlay && outputs.segmentation?.file;
+  const layers = [{
+    url: base,
+    name: base.name,
+    calMin: CT_BRAIN_WINDOW.min,
+    calMax: CT_BRAIN_WINDOW.max,
+  }];
+  if (segmentation) {
+    layers.push({
+      url: segmentation,
+      name: segmentation.name,
+      opacity: viewerWorkspace.getOverlayOpacity(),
+      isColorbarVisible: false,
+    });
+  }
+  return viewerWorkspace.loadLayers(layers, {
+    baseKey: base,
+    preserveCrosshair: true,
+    afterLoad: async (nv) => {
+      if (segmentation) await applyLabelColormap(nv, 1, labelColormap());
+    },
   });
-  return viewQueue;
 }
-
-toolbar.addEventListener("nd-overlay-change", ({ detail }) => {
-  overlayOpacity = detail.value;
-  viewQueue = viewQueue.then(async () => {
-    if (viewer?.volumes.length > 1) await viewer.setVolume(1, { opacity: overlayOpacity });
-  }).catch((error) => log.log(error.message, "error"));
-});
 
 async function checkImage(file) {
   const description = await describeNiftiFile(file);
@@ -436,6 +385,7 @@ registerAppAutomation({
 window.addEventListener("pagehide", () => {
   exampleControl.destroy();
   cancel();
+  viewerWorkspace.destroy();
 });
 
 export default Object.freeze({ workspace, toolbar, log, info, results });

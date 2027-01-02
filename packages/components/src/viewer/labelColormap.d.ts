@@ -18,3 +18,5 @@ export function applyLabelColormap(
   cmap: string | LabelColormapTable,
   name?: string,
 ): Promise<string>;
+
+export function brainMaskColormap(label?: string): Required<LabelColormapTable>;

@@ -27,7 +27,6 @@ export class ViewerController {
     this.stageVisibility = new Map();
     this.stageOpacity = new Map();
     this.registeredColormaps = new Set();
-    this.sctColormapsRegistered = this.registeredColormaps;
     this.objectUrls = new Map();
     this.volumeFiles = [];
     this.stackFileIds = new WeakMap();
@@ -68,9 +67,6 @@ export class ViewerController {
     try { this.nv.addColormap(id, data); this.registeredColormaps.add(id); return true; }
     catch (error) { this.updateOutput(`Could not register colormap ${id}: ${error.message}`); return false; }
   }
-  registerSctColormap(data, id = 'sct-spinalcord') { return this.registerColormap(id, data); }
-  registerVesselColormap(data) { return this.registerColormap('vesselboost', data); }
-  registerMuscleColormap(data) { return this.registerColormap('musclemap', data); }
 
   // Two-phase loading, for a caller that can be superseded while a file is
   // fetched and decoded. A load given `assertCurrent` decodes the file away

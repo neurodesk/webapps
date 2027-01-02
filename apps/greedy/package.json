@@ -8,13 +8,14 @@
     "dev": "pnpm --filter @neurodesk/greedy build:wasm && node scripts/copy-runtime.mjs && vite --force",
     "build": "pnpm --filter @neurodesk/greedy build:wasm && node scripts/copy-runtime.mjs && vite build && node ../../scripts/theme-app-dist.mjs --app greedy",
     "preview": "vite preview",
-    "test": "node --test test/*.test.js ../../packages/greedy/test/*.test.js && cargo test --manifest-path ../../exes/greedy/Cargo.toml --workspace --locked",
+    "test": "node --test ../../packages/greedy/test/*.test.js && cargo test --manifest-path ../../exes/greedy/Cargo.toml --workspace --locked",
     "test:e2e": "playwright test",
     "lint": "node ../../scripts/lint.mjs --workspace"
   },
   "dependencies": {
     "@brainchop/core": "1.0.0",
     "@neurodesk/greedy": "workspace:*",
+    "@neurodesk/registration": "workspace:*",
     "@neurodesk/runtime-support": "workspace:*",
     "@neurodesk/webapp-components": "workspace:*",
     "@niivue/niivue": "1.0.0-rc.300"

@@ -3,8 +3,10 @@ import "@neurodesk/webapp-components/styles/imaging-workspace.css";
 import NiiVueGPU, { SLICE_TYPE } from "@niivue/niivue";
 import { mountImagingWorkspace } from "@neurodesk/webapp-components/core/mount-imaging-workspace";
 import {
+  bindViewerToolbar,
   createResultList,
   createNiivueVolumePreview,
+  createStatusReporter,
   bindFileDrop,
   createInfoDialog,
   createConsole,
@@ -36,26 +38,18 @@ const workspace = mountImagingWorkspace({
   controlsContract: { about: "#aboutBtn", privacy: "#privacyBtn" },
 });
 
-const SLICE_TYPES = {
-  multiplanar: SLICE_TYPE.MULTIPLANAR,
-  axial: SLICE_TYPE.AXIAL,
-  coronal: SLICE_TYPE.CORONAL,
-  sagittal: SLICE_TYPE.SAGITTAL,
-  render: SLICE_TYPE.RENDER,
-};
 const viewer = new NiiVueGPU({ isDragDropEnabled: false, backgroundColor: [0, 0, 0, 1] });
 const viewerReady = viewer.attachTo("gl1").then(() => {
   viewer.sliceType = SLICE_TYPE.MULTIPLANAR;
   viewer.isLegendVisible = false;
 });
 const toolbar = createViewerToolbar({ contrast: viewer, overlay: false, colormap: false, download: false, screenshot: false });
-toolbar.addEventListener("nd-view-change", ({ detail }) => {
-  viewer.sliceType = SLICE_TYPES[detail.value] ?? SLICE_TYPE.MULTIPLANAR;
-});
+bindViewerToolbar(toolbar, viewer, { enums: { SLICE_TYPE }, gridMultiplanar: false });
 $("viewer").prepend(toolbar);
 const log = createConsole({ id: "technicalLog", resizable: true });
 $("viewer").append(log);
 const progress = new ProgressManager();
+const status = createStatusReporter({ progress, log });
 bindInfoTooltips(document);
 
 const info = createInfoDialog();
@@ -68,12 +62,6 @@ let running = null;
 let outputs = {};
 // The loaded BIDS folder's files and runs, so another run can be chosen without a new drop.
 let folder = null;
-
-function status(message, error = false) {
-  $("statusText").textContent = message;
-  $("statusText").classList.toggle("error", error);
-  log.log(message, error ? "error" : "info");
-}
 
 const results = createResultList({
   element: $("resultList"),

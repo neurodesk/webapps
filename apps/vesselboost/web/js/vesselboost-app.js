@@ -157,7 +157,7 @@ class VesselBoostApp {
     await this.setupViewer();
 
     // Register colormap after viewer is ready
-    this.viewerController.registerVesselColormap(colormapData);
+    this.viewerController.registerColormap('vesselboost', colormapData);
 
     this.setupEventListeners();
     await this.setupExamples();

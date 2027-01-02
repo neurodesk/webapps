@@ -6,12 +6,16 @@ import NiiVue, { MULTIPLANAR_TYPE, SLICE_TYPE, SHOW_RENDER } from "@niivue/niivu
 import { mountImagingWorkspace } from "@neurodesk/webapp-components/core/mount-imaging-workspace";
 import {
   applyLabelColormap,
+  brainMaskColormap,
   createResultList,
   bindFileDrop,
   createInfoDialog,
   createConsole,
   createViewerToolbar,
   createExampleSelector,
+  createNiivueWorkspace,
+  createStatusReporter,
+  NIIVUE_4_VIEWS,
   bindInfoTooltips,
   LabelLegend,
   ProgressManager,
@@ -38,49 +42,19 @@ const workspace = mountImagingWorkspace({
   controlsContract: { privacy: "#privacyBtn" },
 });
 
-let viewer;
-let viewerReady;
-let viewQueue = Promise.resolve();
-let viewRevision = 0;
-let shownBase = null;
-const layouts = {
-  multiplanar: () => {
-    viewer.sliceType = SLICE_TYPE.MULTIPLANAR;
-    viewer.multiplanarType = MULTIPLANAR_TYPE.GRID;
-    viewer.showRender = SHOW_RENDER.ALWAYS;
-  },
-  axial: () => { viewer.sliceType = SLICE_TYPE.AXIAL; },
-  coronal: () => { viewer.sliceType = SLICE_TYPE.CORONAL; },
-  sagittal: () => { viewer.sliceType = SLICE_TYPE.SAGITTAL; },
-};
 const toolbar = createViewerToolbar({
   contrast: true,
   overlay: true,
   colormap: false,
   download: false,
   screenshot: false,
-  views: [
-    { id: "multiplanar", label: "3-Plane", active: true },
-    { id: "axial", label: "Axial" },
-    { id: "coronal", label: "Coronal" },
-    { id: "sagittal", label: "Sagittal" },
-  ].map((view) => ({
-    ...view,
-    onClick: () => {
-      if (!viewer) return;
-      layouts[view.id]();
-      viewer.drawScene();
-      toolbar.setActive(view.id);
-    },
-  })),
+  views: NIIVUE_4_VIEWS,
 });
 $("viewer").prepend(toolbar);
-let overlayOpacity = 0.6;
-toolbar.control("overlayOpacity").value = String(overlayOpacity);
-toolbar.control("overlayOpacityValue").textContent = `${Math.round(overlayOpacity * 100)}%`;
 const log = createConsole({ id: "technicalLog", resizable: true });
 $("viewer").append(log);
 const progress = new ProgressManager();
+const status = createStatusReporter({ progress, log });
 bindInfoTooltips(document);
 
 const info = createInfoDialog();
@@ -99,16 +73,33 @@ const view = { base: null, overlay: true, brainMask: true };
 // One job at a time: reading images or segmenting them. Cancel aborts it and ends its worker.
 let job = null;
 
-function brainMaskColormap() {
-  return {
-    R: [0, 64],
-    G: [0, 180],
-    B: [0, 255],
-    A: [0, 255],
-    I: [0, 1],
-    labels: ["", "Brain mask"],
-  };
-}
+const viewerWorkspace = createNiivueWorkspace({
+  createViewer: () => new NiiVue({ isDragDropEnabled: false }),
+  canvas: "gl1",
+  toolbar,
+  locationEl: "location",
+  noticeEl: "viewerNotice",
+  enums: { SLICE_TYPE, MULTIPLANAR_TYPE, SHOW_RENDER },
+  overlayOpacity: 0.6,
+  onOverlayOpacityChange: async (opacity, nv) => {
+    if (!nv || nv.volumes.length <= 1) return;
+    const hasBrain = Boolean(view.brainMask && outputs.brain_mask?.file);
+    const hasSeg = Boolean(view.overlay && outputs.segmentation?.file);
+    let idx = 1;
+    try {
+      if (hasBrain && idx < nv.volumes.length) {
+        await nv.setVolume(idx++, { opacity: Math.min(0.25, opacity) });
+      }
+      if (hasSeg && idx < nv.volumes.length) {
+        await nv.setVolume(idx++, { opacity });
+      }
+    } catch (error) {
+      log.log(formatBorderError("Viewer", "could not update overlay", error), "error");
+    }
+  },
+  unavailableNotice: (error) => `Visualization unavailable. ${formatBorderError("Viewer", "could not display image", error)} Downloads remain available.`,
+  onError: (error) => log.log(formatBorderError("Viewer", "could not display image", error), "error"),
+});
 
 const results = createResultList({
   element: $("resultList"),
@@ -138,12 +129,6 @@ for (const { role, label, name } of SEQUENCES) {
     createElement("label", { for: select.id, text: label }),
     select,
   ]));
-}
-
-function status(message, error = false) {
-  $("statusText").textContent = message;
-  $("statusText").classList.toggle("error", error);
-  log.log(message, error ? "error" : "info");
 }
 
 const roles = () => SEQUENCES.map(({ role }) => role).filter((role) => assigned[role] !== null);
@@ -250,82 +235,41 @@ function clearResults() {
   renderOutputs();
 }
 
-async function ensureViewer() {
-  viewerReady ??= (async () => {
-    viewer = new NiiVue({ isDragDropEnabled: false });
-    await viewer.attachTo("gl1");
-    toolbar.contrast?.attach(viewer);
-    layouts.multiplanar();
-    viewer.isLegendVisible = false;
-    viewer.createExtensionContext().on("locationChange", (event) => {
-      $("location").textContent = event.detail.string;
-    });
-    return viewer;
-  })();
-  return viewerReady;
-}
-
 // The chosen input underneath and the brain mask / segmentation over it, loaded in order.
 function show() {
-  const revision = ++viewRevision;
   renderOutputs();
-  viewQueue = viewQueue.then(async () => {
-    if (revision !== viewRevision) return;
-    const base = outputs[view.base]?.file;
-    if (!base) return;
-    const nv = await ensureViewer();
-    const layers = [{ url: base, name: base.name }];
-    const brainMask = view.brainMask && outputs.brain_mask?.file;
-    const segmentation = view.overlay && outputs.segmentation?.file;
-    if (brainMask) {
-      layers.push({
-        url: brainMask,
-        name: brainMask.name,
-        opacity: Math.min(0.25, overlayOpacity),
-        isColorbarVisible: false,
-      });
-    }
-    if (segmentation) {
-      layers.push({
-        url: segmentation,
-        name: segmentation.name,
-        opacity: overlayOpacity,
-        isColorbarVisible: false,
-      });
-    }
-    const crosshair = shownBase && nv.getCrosshairPos();
-    await nv.loadVolumes(layers);
-    let idx = 1;
-    if (brainMask) await applyLabelColormap(nv, idx++, brainMaskColormap());
-    if (segmentation) await applyLabelColormap(nv, idx++, labelColormap());
-    if (crosshair) nv.setCrosshairPos(crosshair);
-    shownBase = base;
-    $("viewerNotice").hidden = true;
-  }).catch((error) => {
-    if (revision !== viewRevision) return;
-    const msg = formatBorderError("Viewer", "could not display image", error);
-    $("viewerNotice").hidden = false;
-    $("viewerNotice").textContent = `Visualization unavailable. ${msg} Downloads remain available.`;
-    log.log(msg, "error");
+  const base = outputs[view.base]?.file;
+  if (!base) return Promise.resolve();
+  const brainMask = view.brainMask && outputs.brain_mask?.file;
+  const segmentation = view.overlay && outputs.segmentation?.file;
+  const opacity = viewerWorkspace.getOverlayOpacity();
+  const layers = [{ url: base, name: base.name }];
+  if (brainMask) {
+    layers.push({
+      url: brainMask,
+      name: brainMask.name,
+      opacity: Math.min(0.25, opacity),
+      isColorbarVisible: false,
+    });
+  }
+  if (segmentation) {
+    layers.push({
+      url: segmentation,
+      name: segmentation.name,
+      opacity,
+      isColorbarVisible: false,
+    });
+  }
+  return viewerWorkspace.loadLayers(layers, {
+    baseKey: base,
+    preserveCrosshair: true,
+    afterLoad: async (nv) => {
+      let idx = 1;
+      if (brainMask) await applyLabelColormap(nv, idx++, brainMaskColormap());
+      if (segmentation) await applyLabelColormap(nv, idx++, labelColormap());
+    },
   });
-  return viewQueue;
 }
-
-toolbar.addEventListener("nd-overlay-change", ({ detail }) => {
-  overlayOpacity = detail.value;
-  viewQueue = viewQueue.then(async () => {
-    if (!viewer || viewer.volumes.length <= 1) return;
-    const hasBrain = Boolean(view.brainMask && outputs.brain_mask?.file);
-    const hasSeg = Boolean(view.overlay && outputs.segmentation?.file);
-    let idx = 1;
-    if (hasBrain && idx < viewer.volumes.length) {
-      await viewer.setVolume(idx++, { opacity: Math.min(0.25, overlayOpacity) });
-    }
-    if (hasSeg && idx < viewer.volumes.length) {
-      await viewer.setVolume(idx++, { opacity: overlayOpacity });
-    }
-  }).catch((error) => log.log(formatBorderError("Viewer", "could not update overlay", error), "error"));
-});
 
 const roleLabelOf = (role) => SEQUENCES.find((s) => s.role === role)?.label ?? "Selected image";
 
@@ -644,6 +588,7 @@ registerAppAutomation({
 window.addEventListener("pagehide", () => {
   exampleControl.destroy();
   cancel();
+  viewerWorkspace.destroy();
 });
 
 export default Object.freeze({ workspace, toolbar, log, info, results });

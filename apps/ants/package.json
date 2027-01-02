@@ -8,7 +8,7 @@
     "dev": "node scripts/copy-runtime.mjs && vite --force",
     "build": "node scripts/copy-runtime.mjs && vite build && node ../../scripts/theme-app-dist.mjs --app ants",
     "preview": "vite preview",
-    "test": "node --test test/*.test.js",
+    "test": "node --test ../../packages/registration/test/workspace.test.js",
     "test:e2e": "playwright test",
     "lint": "node ../../scripts/lint.mjs --workspace"
   },

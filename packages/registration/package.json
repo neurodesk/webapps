@@ -6,7 +6,10 @@
   "exports": {
     ".": "./src/index.js",
     "./nifti": "./src/nifti.js",
-    "./node": "./src/node.js"
+    "./node": "./src/node.js",
+    "./workspace": "./src/workspace.js",
+    "./runner": "./src/runner.js",
+    "./brain-extraction": "./src/brain-extraction.js"
   },
   "files": [
     "src/*.js",
