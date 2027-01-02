@@ -10,6 +10,7 @@
     "preview": "vite preview",
     "test": "node --experimental-strip-types --test test/*.test.ts",
     "test:e2e": "playwright test",
+    "verify:parity": "node --experimental-strip-types scripts/verify-container-parity.mts",
     "lint": "node ../../scripts/lint.mjs --workspace"
   },
   "dependencies": {

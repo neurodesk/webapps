@@ -847,7 +847,17 @@ function parseTabularMorphometry(
       val: number,
       summarySrc?: SummaryAtlasSource,
     ) => {
-      atlasMeasures[atlasKey] ??= {};
+      if (
+        atlasKey === "__proto__" ||
+        atlasKey === "constructor" ||
+        atlasKey === "prototype" ||
+        measure === "__proto__" ||
+        measure === "constructor" ||
+        measure === "prototype"
+      ) {
+        return;
+      }
+      if (!Object.hasOwn(atlasMeasures, atlasKey)) atlasMeasures[atlasKey] = {};
       atlasMeasures[atlasKey][measure] = val;
       if (atlasKey === "aseg_bigregions.csv" && HEMISPHERE_SUMMARY_MEASURES.has(measure)) {
         subjSummarySources[measure] = summarySrc ?? "explicit";
@@ -855,8 +865,19 @@ function parseTabularMorphometry(
     };
     const setCnr = (cnrKey: string, col: string, val: number) => {
       const normKey = cnrKey.toLowerCase();
-      cnrTables[normKey] ??= {};
-      cnrTables[normKey][col.toLowerCase()] = val;
+      const normCol = col.toLowerCase();
+      if (
+        normKey === "__proto__" ||
+        normKey === "constructor" ||
+        normKey === "prototype" ||
+        normCol === "__proto__" ||
+        normCol === "constructor" ||
+        normCol === "prototype"
+      ) {
+        return;
+      }
+      if (!Object.hasOwn(cnrTables, normKey)) cnrTables[normKey] = {};
+      cnrTables[normKey][normCol] = val;
     };
 
     for (const h of headers) {
@@ -1050,10 +1071,13 @@ function mergeSubjectCnrTable(
   sourceLabel: string,
 ): void {
   const normKey = cnrKey.toLowerCase();
-  const existing = (targetTables[normKey] ??= {});
+  if (normKey === "__proto__" || normKey === "constructor" || normKey === "prototype") return;
+  if (!Object.hasOwn(targetTables, normKey)) targetTables[normKey] = {};
+  const existing = targetTables[normKey];
   for (const [col, val] of Object.entries(incomingCols)) {
+    if (col === "__proto__" || col === "constructor" || col === "prototype") continue;
     const slotKey = `${normKey}:${col}`;
-    const prev = existing[col];
+    const prev = Object.hasOwn(existing, col) ? existing[col] : undefined;
     if (prev !== undefined && !valuesMatch(prev, val)) {
       const prevSource = cnrSources.get(slotKey) ?? "earlier input";
       throw new Error(
@@ -1130,12 +1154,15 @@ function mergeParsedSubject(
   }
 
   for (const [atlasKey, measures] of Object.entries(incoming.atlasMeasures)) {
-    const targetAtlas = (target.atlasMeasures[atlasKey] ??= {});
+    if (atlasKey === "__proto__" || atlasKey === "constructor" || atlasKey === "prototype") continue;
+    if (!Object.hasOwn(target.atlasMeasures, atlasKey)) target.atlasMeasures[atlasKey] = {};
+    const targetAtlas = target.atlasMeasures[atlasKey];
     for (const [measure, val] of Object.entries(measures)) {
+      if (measure === "__proto__" || measure === "constructor" || measure === "prototype") continue;
       if (atlasKey === "aseg_bigregions.csv" && HEMISPHERE_SUMMARY_MEASURES.has(measure)) {
         const prevSrc = targetSummarySources[measure];
         const nextSrc = incomingSummarySources[measure];
-        if (targetAtlas[measure] !== undefined && prevSrc && nextSrc && prevSrc !== nextSrc) {
+        if (Object.hasOwn(targetAtlas, measure) && prevSrc && nextSrc && prevSrc !== nextSrc) {
           if (SUMMARY_SOURCE_PRIORITY[nextSrc] > SUMMARY_SOURCE_PRIORITY[prevSrc]) {
             targetAtlas[measure] = val;
             targetSummarySources[measure] = nextSrc;
@@ -1151,8 +1178,9 @@ function mergeParsedSubject(
   }
   for (const [cnrKey, cols] of Object.entries(incoming.cnrTables)) {
     const normKey = cnrKey.toLowerCase();
+    if (normKey === "__proto__" || normKey === "constructor" || normKey === "prototype") continue;
     target.cnrTables[normKey] = {
-      ...(target.cnrTables[normKey] ?? {}),
+      ...(Object.hasOwn(target.cnrTables, normKey) ? target.cnrTables[normKey] : {}),
       ...cols,
     };
   }
@@ -1955,7 +1983,9 @@ export function ensureMgzCnr(
 } {
   const cnrTables: Record<string, Record<string, number>> = {};
   for (const [k, v] of Object.entries(subject.cnrTables)) {
-    cnrTables[k.toLowerCase()] = v;
+    const normK = k.toLowerCase();
+    if (normK === "__proto__" || normK === "constructor" || normK === "prototype") continue;
+    cnrTables[normK] = v;
   }
   const warnings: string[] = [];
   const mgz = subject.mgzBuffers;
