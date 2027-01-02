@@ -1,0 +1,301 @@
+{
+  "schemaVersion": 2,
+  "app": "glmsingle",
+  "title": "GLMsingle",
+  "description": "Estimate single-trial fMRI beta weights with voxel-wise 20-HRF selection, GLMdenoise nuisance PCs, and fractional ridge regression.",
+  "defaultOperation": "estimate-betas",
+  "operations": {
+    "estimate-betas": {
+      "title": "Estimate single-trial betas (4D BOLD)",
+      "description": "Run GLMsingle Type A (ON-OFF), Type B (20-HRF library), Type C (GLMdenoise CV), and Type D (fractional ridge CV) on single-run or multi-run 4D BOLD NIfTI volumes with BIDS events or design matrices.",
+      "mode": "batch",
+      "inputs": {
+        "bold": {
+          "source": "files",
+          "type": "neuro:volume",
+          "formats": [
+            "nifti"
+          ],
+          "description": "One or more 4D BOLD fMRI NIfTI runs on a shared 3D voxel grid.",
+          "minimum": 1,
+          "maximum": 24
+        },
+        "events": {
+          "source": "files",
+          "type": "neuro:table",
+          "formats": [
+            "tsv",
+            "csv",
+            "txt"
+          ],
+          "description": "Matching BIDS events.tsv (onset, duration, trial_type) or binary design matrix per run.",
+          "minimum": 1,
+          "maximum": 24
+        },
+        "mask": {
+          "source": "files",
+          "type": "neuro:volume",
+          "formats": [
+            "nifti"
+          ],
+          "description": "Optional 3D brain mask NIfTI aligned to the BOLD grid.",
+          "minimum": 0,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "tr": {
+          "type": "number",
+          "minimum": 0.05,
+          "maximum": 30,
+          "description": "Repetition time (TR) in seconds; read from NIfTI header when omitted."
+        },
+        "stimdur": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 60,
+          "description": "Stimulus duration in seconds; inferred from events duration when omitted."
+        },
+        "wantlibrary": {
+          "type": "boolean",
+          "default": true,
+          "description": "Fit optimal HRF per voxel from the official 20-HRF library (Type B)."
+        },
+        "wantglmdenoise": {
+          "type": "boolean",
+          "default": true,
+          "description": "Estimate and cross-validate data-driven GLMdenoise nuisance PCs (Type C)."
+        },
+        "wantfracridge": {
+          "type": "boolean",
+          "default": true,
+          "description": "Apply cross-validated fractional ridge regression per voxel (Type D)."
+        },
+        "wantlss": {
+          "type": "boolean",
+          "default": false,
+          "description": "Use Least-Squares-Separate (LSS) estimation for Type B betas."
+        },
+        "n_pcs": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 30,
+          "default": 10,
+          "description": "Maximum number of GLMdenoise principal components to evaluate."
+        },
+        "pcstop": {
+          "type": "number",
+          "minimum": -30,
+          "maximum": 5,
+          "default": 1.05,
+          "description": "Early-stopping factor (>= 1.0) or negative fixed PC count (-B)."
+        },
+        "wantpercentbold": {
+          "type": "boolean",
+          "default": true,
+          "description": "Express beta estimates as percent BOLD signal change."
+        },
+        "wantautoscale": {
+          "type": "boolean",
+          "default": true,
+          "description": "Autoscale Type D ridge betas to match unregularized OLS amplitude."
+        }
+      },
+      "artifacts": {
+        "betasmd": {
+          "type": "neuro:volume",
+          "mediaType": "application/octet-stream",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "betasLss": {
+          "type": "neuro:volume",
+          "mediaType": "application/octet-stream",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "r2": {
+          "type": "neuro:volume",
+          "mediaType": "application/octet-stream",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "hrfIndex": {
+          "type": "neuro:volume",
+          "mediaType": "application/octet-stream",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "fracValue": {
+          "type": "neuro:volume",
+          "mediaType": "application/octet-stream",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "noisePool": {
+          "type": "neuro:volume",
+          "mediaType": "application/octet-stream",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "onoffR2": {
+          "type": "neuro:volume",
+          "mediaType": "application/octet-stream",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "meanvol": {
+          "type": "neuro:volume",
+          "mediaType": "application/octet-stream",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "summary": {
+          "type": "neuro:table",
+          "mediaType": "text/tab-separated-values",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "xval": {
+          "type": "neuro:table",
+          "mediaType": "text/tab-separated-values",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "designInfo": {
+          "type": "neuro:metadata",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    },
+    "estimate-roi": {
+      "title": "Estimate single-trial betas (ROI matrix)",
+      "description": "Run GLMsingle on one or more ROI BOLD time-series matrices (TSV/CSV/TXT) paired with BIDS events or design matrices.",
+      "mode": "batch",
+      "inputs": {
+        "timeseries": {
+          "source": "files",
+          "type": "neuro:table",
+          "formats": [
+            "tsv",
+            "csv",
+            "txt"
+          ],
+          "description": "One or more ROI BOLD time-series tables (rows = timepoints, columns = ROIs).",
+          "minimum": 1,
+          "maximum": 24
+        },
+        "events": {
+          "source": "files",
+          "type": "neuro:table",
+          "formats": [
+            "tsv",
+            "csv",
+            "txt"
+          ],
+          "description": "Matching BIDS events.tsv or binary design matrix per run.",
+          "minimum": 1,
+          "maximum": 24
+        }
+      },
+      "parameters": {
+        "tr": {
+          "type": "number",
+          "minimum": 0.05,
+          "maximum": 30,
+          "description": "Repetition time (TR) in seconds; defaults to 2.0 s with a warning when omitted."
+        },
+        "stimdur": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 60,
+          "description": "Stimulus duration in seconds; inferred from events duration when omitted."
+        },
+        "wantlibrary": {
+          "type": "boolean",
+          "default": true,
+          "description": "Fit optimal HRF per ROI from the 20-HRF library."
+        },
+        "wantglmdenoise": {
+          "type": "boolean",
+          "default": false,
+          "description": "Estimate GLMdenoise nuisance PCs (off by default for small ROI tables; enable when supplying >= 20 ROIs)."
+        },
+        "wantfracridge": {
+          "type": "boolean",
+          "default": true,
+          "description": "Apply fractional ridge regression."
+        },
+        "wantlss": {
+          "type": "boolean",
+          "default": false,
+          "description": "Use Least-Squares-Separate (LSS) estimation for Type B betas."
+        },
+        "wantpercentbold": {
+          "type": "boolean",
+          "default": true,
+          "description": "Express beta estimates as percent BOLD signal change."
+        },
+        "wantautoscale": {
+          "type": "boolean",
+          "default": true,
+          "description": "Autoscale Type D ridge betas to match unregularized OLS amplitude."
+        },
+        "n_pcs": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 30,
+          "default": 10,
+          "description": "Maximum number of GLMdenoise PCs."
+        },
+        "pcstop": {
+          "type": "number",
+          "minimum": -30,
+          "maximum": 5,
+          "default": 1.05,
+          "description": "Early-stopping factor or negative fixed PC count."
+        }
+      },
+      "artifacts": {
+        "betas": {
+          "type": "neuro:table",
+          "mediaType": "text/tab-separated-values",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "betasLss": {
+          "type": "neuro:table",
+          "mediaType": "text/tab-separated-values",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "roiSummary": {
+          "type": "neuro:table",
+          "mediaType": "text/tab-separated-values",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "summary": {
+          "type": "neuro:table",
+          "mediaType": "text/tab-separated-values",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "designInfo": {
+          "type": "neuro:metadata",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

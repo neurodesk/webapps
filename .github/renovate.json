@@ -32,16 +32,6 @@
     "**/tests/**",
     "**/__fixtures__/**",
     "**/validation/**",
-    "apps/browserqc/**",
-    "apps/dicompare/**",
-    "apps/qsmbly/**",
-    "apps/seedseg/**",
-    "apps/videpe/**",
-    "apps/musclemap/scripts/requirements-conversion.txt",
-    "apps/musclemap/scripts/requirements-reference.txt",
-    "apps/synthsr/scripts/requirements-convert.txt",
-    "apps/zarro/scripts/nextbrain/requirements.txt",
-    "packages/topofit/requirements-export.txt",
     ".github/workflows/*.lock.yml",
     ".github/aw/**"
   ],
@@ -51,6 +41,7 @@
     "minimumReleaseAge": null
   },
   "vulnerabilityAlerts": {
+    "enabled": true,
     "addLabels": ["security"],
     "dependencyDashboardApproval": false,
     "minimumReleaseAge": "1 day",
@@ -243,6 +234,22 @@
       "matchUpdateTypes": ["digest"],
       "groupName": "docker digests",
       "addLabels": ["docker"]
+    },
+    {
+      "description": "Upstream-synced apps and pinned conversion, reference and export requirements take security updates only; vulnerabilityAlerts.enabled overrides this rule.",
+      "matchFileNames": [
+        "apps/browserqc/**",
+        "apps/dicompare/**",
+        "apps/qsmbly/**",
+        "apps/seedseg/**",
+        "apps/videpe/**",
+        "apps/musclemap/scripts/requirements-conversion.txt",
+        "apps/musclemap/scripts/requirements-reference.txt",
+        "apps/synthsr/scripts/requirements-convert.txt",
+        "apps/zarro/scripts/nextbrain/requirements.txt",
+        "packages/topofit/requirements-export.txt"
+      ],
+      "enabled": false
     }
   ]
 }

@@ -64,7 +64,8 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
-          cache: pnpm
+          cache: ${{ github.ref == 'refs/heads/main' && 'pnpm' || '' }}
+      - uses: ./.github/actions/restore-pnpm-store
       - run: pnpm install --frozen-lockfile
       - name: Build native niimath
         if: runner.os == 'Linux'
@@ -91,7 +92,8 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
-          cache: pnpm
+          cache: ${{ github.ref == 'refs/heads/main' && 'pnpm' || '' }}
+      - uses: ./.github/actions/restore-pnpm-store
       - run: pnpm install --frozen-lockfile
       - name: Install browser
         uses: ./.github/actions/setup-playwright

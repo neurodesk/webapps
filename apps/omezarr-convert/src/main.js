@@ -17,7 +17,7 @@ import {
 } from "@neurodesk/webapp-components/ui";
 import { downloadFile } from "@neurodesk/webapp-components/file-io/download";
 import { formatBytes } from "@neurodesk/webapp-components/file-io/input-limits";
-import { getSharedLocalMounts } from "@neurodesk/webapp-components/local-mounts";
+import { getSharedLocalMounts, requestHandlePermission } from "@neurodesk/webapp-components/local-mounts";
 import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
 import { archiveName, conversionPlan, openSource, withMetadata, writeOmeZarr, zipStore } from "@neurodesk/omezarr-convert";
 import { mapStore, openImage, openLevel, readVolume } from "@neurodesk/omezarr-convert/readback";
@@ -120,30 +120,78 @@ const localMounts = getSharedLocalMounts(window);
 const hasDirPicker = typeof window.showDirectoryPicker === "function";
 if (hasDirPicker) $("destinationField").hidden = false;
 
-function syncMountedFolderOptions() {
+const FOLDER_PLACEHOLDER = "";
+const FOLDER_PICKED = "__picked__";
+const FOLDER_PICK_NEW = "__pick__";
+let pickedFolderHandle = null;
+let lastFolderChoice = FOLDER_PLACEHOLDER;
+let pickingFolder = false;
+
+function syncMountedFolderOptions(preferredChoice) {
   const select = $("mountedFolderSelect");
-  const prev = select.value;
+  const prev = preferredChoice ?? (select.value !== FOLDER_PICK_NEW ? select.value : lastFolderChoice);
   const fsaEntries = localMounts.entries().filter((entry) => entry.kind === "fsa");
   select.replaceChildren();
+  if (fsaEntries.length === 0 && !pickedFolderHandle) {
+    const placeholder = new Option("Select a folder…", FOLDER_PLACEHOLDER);
+    placeholder.hidden = true;
+    select.append(placeholder);
+  }
   for (const entry of fsaEntries) {
     const key = entry.state === "mounted" ? `alias:${entry.alias}` : `saved:${entry.savedId}`;
     const suffix = entry.state === "mounted" ? "" : " (reconnect on run)";
     select.append(new Option(`${entry.label}${suffix}`, key));
   }
-  select.append(new Option("Choose folder…", "__pick__"));
-  if (prev && [...select.options].some((option) => option.value === prev)) {
-    select.value = prev;
-  } else {
-    select.value = "__pick__";
+  if (pickedFolderHandle) {
+    select.append(new Option(pickedFolderHandle.name || "Selected folder", FOLDER_PICKED));
   }
+  select.append(new Option("Choose folder…", FOLDER_PICK_NEW));
+  const has = (value) => [...select.options].some((option) => option.value === value);
+  if (prev && prev !== FOLDER_PICK_NEW && has(prev)) {
+    select.value = prev;
+  } else if (pickedFolderHandle) {
+    select.value = FOLDER_PICKED;
+  } else if (fsaEntries.length > 0) {
+    select.selectedIndex = 0;
+  } else {
+    select.value = FOLDER_PLACEHOLDER;
+  }
+  lastFolderChoice = select.value;
   $("mountedFolderField").hidden = !hasDirPicker || $("destination").value !== "folder";
 }
 
-localMounts.onChange(syncMountedFolderOptions);
+localMounts.onChange(() => {
+  if (!pickingFolder) syncMountedFolderOptions();
+});
 $("destination").addEventListener("change", () => {
-  syncMountedFolderOptions();
+  if (!pickingFolder) syncMountedFolderOptions();
   if ($("destination").value === "folder") {
-    void localMounts.restore().then(syncMountedFolderOptions).catch(() => {});
+    void localMounts.restore().then(() => {
+      if (!pickingFolder) syncMountedFolderOptions();
+    }).catch(() => {});
+  }
+});
+$("mountedFolderSelect").addEventListener("change", async () => {
+  const select = $("mountedFolderSelect");
+  if (select.disabled || loading || running || pickingFolder) return;
+  if (select.value !== FOLDER_PICK_NEW) {
+    lastFolderChoice = select.value;
+    return;
+  }
+  const revertTo = lastFolderChoice;
+  pickingFolder = true;
+  select.disabled = true;
+  try {
+    // Open the readwrite picker synchronously inside the select change gesture.
+    const handle = await window.showDirectoryPicker({ id: "omezarr-convert", mode: "readwrite" });
+    pickedFolderHandle = handle;
+    syncMountedFolderOptions(FOLDER_PICKED);
+  } catch (error) {
+    syncMountedFolderOptions(revertTo);
+    if (error?.name !== "AbortError") report(error);
+  } finally {
+    pickingFolder = false;
+    select.disabled = Boolean(loading || running);
   }
 });
 syncMountedFolderOptions();
@@ -193,7 +241,7 @@ function clearOutput() {
 const FORM_IDS = ["imageInput", "ngffVersion", "method", "sizeX", "sizeY", "sizeZ", "sizeUnit", "chunkSize", "compression", "destination", "mountedFolderSelect"];
 function setBusy(busy) {
   results.inert = busy;
-  for (const id of FORM_IDS) $(id).disabled = busy;
+  for (const id of FORM_IDS) $(id).disabled = busy || (id === "mountedFolderSelect" && pickingFolder);
   for (const field of $("channelNames").querySelectorAll("input")) field.disabled = busy;
   exampleControl?.setDisabled(busy);
   $("runButton").disabled = busy || !input;
@@ -465,6 +513,7 @@ async function convert(signal, settings = settingsFromForm(), overrides = metada
     $("outputSection").open = true;
     log.log(`Wrote ${written.chunksWritten} chunks (${formatBytes(written.bytesWritten)}) in ${seconds.toFixed(1)} s${folder ? ` to ${folder.name}/${stem}.ome.zarr` : ""}`, "info");
     if (folder) {
+      if (pickedFolderHandle === folder) pickedFolderHandle = null;
       await localMounts.mountHandle(folder, { remember: false }).catch(() => {});
     }
     // Release the write lease before preview readback so other exports aren't blocked during viewing.
@@ -549,12 +598,17 @@ $("runButton").addEventListener("click", async () => {
     try {
       // The picker or write permission request must open within the click, before any other await.
       const choice = $("mountedFolderSelect").value;
-      if (choice.startsWith("alias:")) {
+      if (choice === FOLDER_PICKED && pickedFolderHandle) {
+        await requestHandlePermission(pickedFolderHandle, "readwrite", pickedFolderHandle.name || "folder");
+        folderTarget = { handle: pickedFolderHandle };
+      } else if (choice.startsWith("alias:")) {
         folderTarget = await localMounts.requestWriteHandle(choice.slice("alias:".length));
       } else if (choice.startsWith("saved:")) {
         folderTarget = await localMounts.requestWriteHandle(choice.slice("saved:".length));
       } else {
         const handle = await window.showDirectoryPicker({ id: "omezarr-convert", mode: "readwrite" });
+        pickedFolderHandle = handle;
+        syncMountedFolderOptions(FOLDER_PICKED);
         folderTarget = { handle };
       }
     } catch (error) {

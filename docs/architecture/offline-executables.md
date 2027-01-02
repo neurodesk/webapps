@@ -30,6 +30,7 @@ Paths in this table are relative to the repository root. Existing implementation
 
 | App | Useful batch operation | Existing code and next work |
 | --- | --- | --- |
+| `glmsingle` | cvnlab/GLMsingle container | Browser engine reproduces GLMsingle v1.2.0 (Types A–D) locally; Standalone dialog lists the Neurodesk `glmsingle 1.2.0` container. |
 | `rshrf` | BIDS-Apps rsHRF container | Browser engine reproduces rsHRF v1.8.0 locally; Standalone dialog lists the Neurodesk `rshrf 1.8.0` container. |
 | `radtract` | Browser tract parcellation and 105-feature IBSI radiomics | Offline browser workflow verified via `apps/radtract/test/offline.mjs` on pinned human FA + tract data. |
 | `shim-toolbox` | No separate command line | Shimming Toolbox runs locally in the browser workspace and its automation contract (`@neurodesk/shim-toolbox`); the upstream Python CLI (`st_b0shim`) is distributed via Neurocontainers. |

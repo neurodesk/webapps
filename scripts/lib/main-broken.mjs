@@ -5,6 +5,8 @@ import { numeric, plain, sanitize } from './nightly-failures.mjs';
 
 export const MARKER = '<!-- main-broken -->';
 const LOG_LINES = 15;
+// A whole build log is over 2.5 MB, and the error is near its end.
+const LOG_LIMIT = 32 * 1024 * 1024;
 
 // The lines before the last error annotation, which is where the failed step stopped. What follows
 // is the clean-up of the other steps.
@@ -28,7 +30,9 @@ async function describeFailure({ client, repository, sha, runId, attempt }) {
     const job = jobs.find(({ name }) => name === 'build');
     const step = job.steps.find(({ conclusion }) => conclusion === 'failure');
     if (step) lines.push(`- Failed step: ${plain(step.name)}`);
-    lines.push('', '<pre>', failureLines(await client.request(`/actions/jobs/${numeric(job.id)}/logs`, { logs: true })), '</pre>');
+    const log = await client.request(`/actions/jobs/${numeric(job.id)}/logs`, { logs: true, logLimit: LOG_LIMIT });
+    lines.push('', '<pre>', failureLines(log), '</pre>');
+    if (log.truncated) lines.push('', 'The log was too long to read to its end, so these lines may not show the error.');
   } catch (error) {
     lines.push('', `Some details are unavailable: ${plain(error.message)}.`);
   }
@@ -41,7 +45,7 @@ export async function reportMainBuild({ client, repository, result, sha, runId, 
   // A retry of an older commit says nothing about main now.
   if (Number(attempt) > 1 && (await client.request('/commits/main')).sha !== sha) return { skipped: 'Retry of an older commit' };
   const issues = await client.list('/issues?state=open&creator=github-actions%5Bbot%5D');
-  const open = issues.find(issue => !issue.pull_request && issue.body?.startsWith(MARKER));
+  const open = issues.find(issue => !issue.pull_request && issue.user?.login === 'github-actions[bot]' && issue.body?.startsWith(MARKER));
   if (result === 'failure') {
     if (open) return { issue: open.number, alreadyOpen: true };
     const body = `${MARKER}\n${await describeFailure({ client, repository, sha, runId: numeric(runId), attempt: numeric(attempt) })}`;

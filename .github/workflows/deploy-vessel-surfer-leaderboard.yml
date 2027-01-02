@@ -24,6 +24,7 @@ jobs:
   deploy:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    environment: ${{ github.ref == 'refs/heads/main' && 'cloudflare-production' || '' }}
     defaults:
       run:
         working-directory: site/easter-eggs/vessel-surfer-leaderboard

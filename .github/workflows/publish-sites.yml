@@ -124,6 +124,9 @@ jobs:
   deploy-workers:
     needs: [check-main, record-publication]
     if: needs.check-main.outputs.current == 'true' && needs.check-main.outputs.attempt == github.run_attempt
+    environment:
+      name: cloudflare-production
+      deployment: false
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:

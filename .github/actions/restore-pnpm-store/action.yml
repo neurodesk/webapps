@@ -1,0 +1,22 @@
+name: Restore the pnpm store
+description: Off main, restore the pnpm store that main saved, without saving one for this ref.
+runs:
+  using: composite
+  steps:
+    # A cache saved on a pull request or tag ref is readable only from that ref, and each pnpm store
+    # takes about 700 MB of the repository's 10 GB. The key and path match actions/setup-node's
+    # `cache: pnpm`, so the entry main saved is found.
+    - name: Locate the pnpm store
+      id: store
+      if: github.ref != 'refs/heads/main'
+      shell: bash
+      run: |
+        echo "path=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
+        echo "prefix=node-cache-$RUNNER_OS-$(node -p process.arch)-pnpm-" >> "$GITHUB_OUTPUT"
+    - name: Restore the pnpm store
+      if: github.ref != 'refs/heads/main'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.store.outputs.path }}
+        key: ${{ steps.store.outputs.prefix }}${{ hashFiles('pnpm-lock.yaml') }}
+        restore-keys: ${{ steps.store.outputs.prefix }}
