@@ -78,11 +78,11 @@ the fork ratchet in `test/component-forks.test.mjs` lists which of those are for
 | cellpose |  | ✓ |  |  |  | ✓ |  |  |  |  |  |  | ✓ |  |  |  |  |  |  |  |  |  |  |  |  | ✓ |  |  |  |  |  |  | ✓ | ✓ |  |  |  |  | ✓ |
 | medsam2 |  | ✓ |  |  |  | ✓ |  | ✓ |  |  |  |  | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ | ✓ |  | ✓ | ✓ |  | ✓ |
 | brainchomp |  | ✓ |  |  |  | ✓ |  | ✓ |  |  |  |  |  |  |  |  | ✓ |  |  |  |  |  |  | ✓ |  |  |  |  |  |  |  |  | ✓ | ✓ |  |  |  |  |  |
-| dermoscope |  | ✓ |  |  |  | ✓ |  |  |  | ✓ |  |  |  |  |  |  | ✓ |  |  |  |  |  |  |  | ✓ |  |  |  |  |  |  |  | ✓ | ✓ |  |  |  |  |  |
-| skin-chromophore |  | ✓ |  |  |  | ✓ |  |  |  | ✓ |  |  |  |  |  |  | ✓ |  |  | ✓ |  |  |  |  | ✓ |  |  |  |  |  |  |  | ✓ | ✓ |  |  |  |  |  |
-| wound-planimetry |  | ✓ |  |  |  | ✓ |  |  |  | ✓ |  |  |  |  |  |  | ✓ |  |  |  |  |  |  |  | ✓ |  |  |  |  |  |  |  | ✓ | ✓ |  |  |  |  |  |
-| derm-compare |  | ✓ |  |  |  | ✓ |  |  |  | ✓ |  |  |  |  |  |  | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ | ✓ |  |  |  |  |  |
-| dermvit |  | ✓ |  |  |  | ✓ |  |  |  | ✓ |  |  |  |  |  |  | ✓ |  |  | ✓ |  |  |  |  | ✓ |  |  |  |  |  |  |  | ✓ | ✓ |  |  |  |  | ✓ |
+| dermoscope |  |  |  |  |  | ✓ |  |  |  | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ | ✓ |  |  |  |  |  |
+| skin-chromophore |  |  |  |  |  | ✓ |  |  |  | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ | ✓ |  |  |  |  |  |
+| wound-planimetry |  |  |  |  |  | ✓ |  |  |  | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ | ✓ |  |  |  |  |  |
+| derm-compare |  |  |  |  |  | ✓ |  |  |  | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ | ✓ |  |  |  |  |  |
+| dermvit |  |  |  |  |  | ✓ |  |  |  | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ | ✓ |  |  |  |  | ✓ |
 | vesselcharter | ✓ | ✓ |  |  |  | ✓ |  |  |  |  |  |  |  |  |  |  | ✓ |  |  |  | ✓ |  |  | ✓ |  |  |  |  |  |  |  |  | ✓ | ✓ |  | ✓ |  |  |  |
 | laynii |  | ✓ |  |  |  | ✓ |  |  |  |  |  |  | ✓ |  | ✓ |  |  |  |  |  |  |  | ✓ |  |  |  |  |  |  |  |  |  | ✓ | ✓ |  |  |  |  |  |
 | aurora |  | ✓ |  |  |  | ✓ |  |  |  |  |  |  |  |  |  |  | ✓ |  |  |  |  |  | ✓ |  |  |  |  |  |  |  |  |  | ✓ | ✓ |  |  |  |  | ✓ |
@@ -280,6 +280,7 @@ the fork ratchet in `test/component-forks.test.mjs` lists which of those are for
 | pypet2bids |  | ✓ |  |  |  | ✓ |  |  |  |  |  |  | ✓ |  |  |  |  |  |  |  |  |  | ✓ |  |  |  |  |  |  |  |  |  | ✓ | ✓ |  |  |  |  |  |
 | tractseg |  | ✓ |  |  | ✓ | ✓ |  |  |  |  |  |  | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ | ✓ |  |  |  |  | ✓ |
 | glmsingle |  | ✓ |  |  |  | ✓ |  |  |  |  |  |  | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ | ✓ |  |  |  |  |  |
+| dicom-validator |  | ✓ |  |  |  | ✓ |  |  |  |  |  |  | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ | ✓ |  |  |  |  |  |
 
 ## Import sites
 
@@ -846,44 +847,28 @@ the fork ratchet in `test/component-forks.test.mjs` lists which of those are for
   - `styles/imaging-workspace.css`: src/main.js
   - `ui`: src/main.js
 - **dermoscope**
-  - `automation`: src/main.js
   - `core/mount-imaging-workspace`: src/main.js
   - `elements/viewer-toolbar-base`: src/main.js
-  - `file-io/download`: src/main.js
-  - `file-io/raster-image`: src/main.js
   - `styles/imaging-workspace.css`: src/main.js
   - `ui`: src/main.js
 - **skin-chromophore**
-  - `automation`: src/main.js
   - `core/mount-imaging-workspace`: src/main.js
   - `elements/viewer-toolbar-base`: src/main.js
-  - `file-io/download`: src/main.js
-  - `file-io/input-limits`: src/main.js
-  - `file-io/raster-image`: src/main.js
   - `styles/imaging-workspace.css`: src/main.js
   - `ui`: src/main.js
 - **wound-planimetry**
-  - `automation`: src/main.js
   - `core/mount-imaging-workspace`: src/main.js
   - `elements/viewer-toolbar-base`: src/main.js
-  - `file-io/download`: src/main.js
-  - `file-io/raster-image`: src/main.js
   - `styles/imaging-workspace.css`: src/main.js
   - `ui`: src/main.js
 - **derm-compare**
-  - `automation`: src/main.js
   - `core/mount-imaging-workspace`: src/main.js
   - `elements/viewer-toolbar-base`: src/main.js
-  - `file-io/download`: src/main.js
   - `styles/imaging-workspace.css`: src/main.js
   - `ui`: src/main.js
 - **dermvit**
-  - `automation`: src/main.js
   - `core/mount-imaging-workspace`: src/main.js
   - `elements/viewer-toolbar-base`: src/main.js
-  - `file-io/download`: src/main.js
-  - `file-io/input-limits`: src/main.js
-  - `file-io/raster-image`: src/main.js
   - `styles/imaging-workspace.css`: src/main.js
   - `ui`: src/main.js
   - `worker`: src/worker.js
@@ -1826,3 +1811,9 @@ the fork ratchet in `test/component-forks.test.mjs` lists which of those are for
   - `file-io`: e2e/smoke.spec.js, src/main.js, src/pipeline.js, test/glmsingle.test.js, test/offline.mjs
   - `styles/imaging-workspace.css`: src/main.js
   - `ui`: src/main.js
+- **dicom-validator**
+  - `automation`: src/main.ts
+  - `core/mount-imaging-workspace`: src/main.ts
+  - `file-io`: src/main.ts
+  - `styles/imaging-workspace.css`: src/main.ts
+  - `ui`: src/main.ts

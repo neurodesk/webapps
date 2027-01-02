@@ -8,7 +8,7 @@ import packageJson from "../package.json" with { type: "json" };
 import { readSettings } from "./config.js";
 import { runDermoscopyPipeline } from "./core/pipeline.js";
 import { encodeMaskPng, encodeRgbaPng, metricsCsv, outputStem, provenanceRecord } from "./outputs.js";
-import { readRasterImageFile } from "./raster.js";
+import { readRasterImageFile } from "@neurodesk/dermatology-core/raster";
 
 export const MAX_DECODED_BYTES = 128 * 1024 * 1024;
 

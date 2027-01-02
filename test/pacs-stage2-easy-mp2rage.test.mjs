@@ -1,12 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync, spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer as createHttpServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startReferenceServer } from '../test-utils/compute-reference-server.mjs';
+import { findComputeBinary, startSimulatedComputeServer } from '../test-utils/compute-server-harness.mjs';
 import { parseDicom as parseIndependentDicom } from '../test-utils/pacs-dicom.mjs';
 import { ComputeClient, hasDicomCapability } from '../packages/components/src/compute/client.js';
 import {
@@ -766,11 +767,10 @@ async function startInProcessDicomWebPacs() {
 }
 
 // Optional: run the exact same Stage 2 Easy-MP2RAGE workflow against the compiled Rust binary when present!
-const rustBinary = process.env.COMPUTE_SERVER_BINARY
-  || join(repoRoot, 'exes/compute-server/target/release/neurodesk-compute');
+const rustBinary = findComputeBinary();
 
 test('Stage 2 Easy-MP2RAGE workflow against compiled Rust neurodesk-compute binary (DICOMweb + pydicom)', {
-  skip: !existsSync(rustBinary) ? `Rust binary not built at ${rustBinary}` : false,
+  skip: !rustBinary ? 'Rust neurodesk-compute binary not built' : false,
 }, async () => {
   const ab = p => {
     const b = readFileSync(p);
@@ -807,91 +807,56 @@ test('Stage 2 Easy-MP2RAGE workflow against compiled Rust neurodesk-compute bina
     mockPacs.insertInstance(Buffer.from(s.bytes));
   }
 
-  const dataDir = mkdtempSync(join(process.env.TMPDIR || tmpdir(), 'pacs-stage2-rust-'));
-  const cfgPath = join(dataDir, 'pacs.json');
-  writeFileSync(cfgPath, JSON.stringify({
-    limits: {
-      ownerBytes: 64 * 1024 * 1024,
-      installationBytes: 128 * 1024 * 1024,
-      maxInstances: 512,
-      retentionSeconds: 3600,
-      searchSeconds: 300,
-      maxSearchResults: 10,
-      receiverSpoolBytes: 64 * 1024 * 1024,
-    },
-    audit: { enabled: true, retentionDays: 30, includeProtectedIdentifiers: false },
-    cleanup: { enabled: true, duplicatePreventionSeconds: 3600, allowProtectedDeliveryRecords: true },
-    nodes: [{
-      id: 'lab',
-      profileRevision: 'r1',
-      destinationIdentity: 'dicomweb-lab-1',
-      operations: ['search', 'retrieve', 'store'],
-      outputFamilies: ['derivedMR'],
-      verification: ['query'],
-      acceptedSopClasses: [SOP_MR_IMAGE_STORAGE],
-      acceptedTransferSyntaxes: [TS_EXPLICIT_VR_LE, TS_IMPLICIT_VR_LE],
-      duplicatePolicy: 'reject',
-      coercionPolicy: 'none',
-      adapter: {
-        type: 'dicomweb',
-        qidoUrl: mockPacs.url,
-        wadoUrl: mockPacs.url,
-        stowUrl: mockPacs.url,
+  const srv = await startSimulatedComputeServer({
+    binary: rustBinary,
+    token: 'rust-stage2-secret',
+    allowOrigins: ['https://webapps.neurodesk.org'],
+    pacs: {
+      limits: {
+        ownerBytes: 64 * 1024 * 1024,
+        installationBytes: 128 * 1024 * 1024,
+        maxInstances: 512,
+        retentionSeconds: 3600,
+        searchSeconds: 300,
+        maxSearchResults: 10,
+        receiverSpoolBytes: 64 * 1024 * 1024,
       },
-    }],
-  }, null, 2));
-
-  const { createServer: createNetServer } = await import('node:net');
-  const port = await new Promise((resolvePort, rejectPort) => {
-    const s = createNetServer();
-    s.listen(0, '127.0.0.1', () => {
-      const p = s.address().port;
-      s.close(() => resolvePort(p));
-    });
-    s.on('error', rejectPort);
+      audit: { enabled: true, retentionDays: 30, includeProtectedIdentifiers: false },
+      cleanup: { enabled: true, duplicatePreventionSeconds: 3600, allowProtectedDeliveryRecords: true },
+      nodes: [{
+        id: 'lab',
+        profileRevision: 'r1',
+        destinationIdentity: 'dicomweb-lab-1',
+        operations: ['search', 'retrieve', 'store'],
+        outputFamilies: ['derivedMR'],
+        verification: ['query'],
+        acceptedSopClasses: [SOP_MR_IMAGE_STORAGE],
+        acceptedTransferSyntaxes: [TS_EXPLICIT_VR_LE, TS_IMPLICIT_VR_LE],
+        duplicatePolicy: 'reject',
+        coercionPolicy: 'none',
+        adapter: {
+          type: 'dicomweb',
+          qidoUrl: mockPacs.url,
+          wadoUrl: mockPacs.url,
+          stowUrl: mockPacs.url,
+        },
+      }],
+    },
   });
-  const baseUrl = `http://127.0.0.1:${port}`;
-  const child = spawn(rustBinary, [
-    'serve',
-    '--data-dir', dataDir,
-    '--listen', `127.0.0.1:${port}`,
-    '--token', 'rust-stage2-secret',
-    '--allow-origin', 'https://webapps.neurodesk.org',
-    '--runner', 'simulate',
-    '--insecure-http',
-    '--pacs-config', cfgPath,
-  ], { stdio: ['ignore', 'pipe', 'pipe'] });
 
   try {
-    let logs = '';
-    child.stdout.on('data', c => { logs += c.toString('utf8'); });
-    child.stderr.on('data', c => { logs += c.toString('utf8'); });
-    const deadline = Date.now() + 15000;
-    let ready = false;
-    while (Date.now() < deadline) {
-      try {
-        const res = await fetch(`${baseUrl}/api/v1/info`);
-        if (res.ok) { ready = true; break; }
-      } catch { /* retry */ }
-      await new Promise(r => setTimeout(r, 80));
-    }
-    if (!ready) throw new Error(`Rust server did not become ready: ${logs}`);
-
-    const client = new ComputeClient({ baseUrl });
+    const client = new ComputeClient({ baseUrl: srv.origin });
     const sess = await client.pair('rust-stage2-secret');
 
     // Grant via live operator.sock CLI!
-    execFileSync(rustBinary, [
-      'pacs', 'grant',
-      '--data-dir', dataDir,
-      '--pacs-config', cfgPath,
-      '--owner', sess.clientId,
-      '--principal', 'dr-rust',
-      '--node', 'lab',
-      '--operations', 'search,retrieve,store',
-      '--output-families', 'derivedMR',
-      '--allow-all-studies',
-    ], { stdio: 'pipe' });
+    srv.pacsCli.grantOwner({
+      owner: sess.clientId,
+      principal: 'dr-rust',
+      nodeId: 'lab',
+      operations: ['search', 'retrieve', 'store'],
+      outputFamilies: ['derivedMR'],
+      allowAllStudies: true,
+    });
 
     const info = await client.info();
     assert.equal(hasDicomCapability(info), true);
@@ -989,8 +954,7 @@ test('Stage 2 Easy-MP2RAGE workflow against compiled Rust neurodesk-compute bina
     assert.equal(rb.verifiedCount, uni.slices.length);
     assert.ok(rb.worstPixelError <= 0.5);
   } finally {
-    child.kill('SIGTERM');
+    await srv.close();
     await mockPacs.close();
-    rmSync(dataDir, { recursive: true, force: true });
   }
 });

@@ -1,0 +1,356 @@
+{
+  "edition": "2026e",
+  "generator": "dicom-validator 0.9.1",
+  "cases": [
+    {
+      "name": "public_un_tags",
+      "dicomBase64": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABESUNNAgAQAFVJFAAxLjIuODQwLjEwMDA4LjEuMi4xAAgAFgBVTgAAGgAAADEuMi44NDAuMTAwMDguNS4xLjQuMS4xLjcACAAYAFVOAAAiAAAAMS4yLjgyNi4wLjEuMzY4MDA0My4xMC41NDMuMjAyNi4xAAgAIABVTgAACAAAAEJBRERBVEUgCAAwAFRNBgAxMjAwMDAIAFAAU0gAAAgAYABVTgAAAgAAAE9UCABkAENTBABXU0QgCACQAFBOAAAQABAAUE4AABAAIABMTwQAUDAwMRAAMABEQQAAEABAAENTAAAgAA0AVUkiADEuMi44MjYuMC4xLjM2ODAwNDMuMTAuNTQzLjIwMjYuMTAgAA4AVUkiADEuMi44MjYuMC4xLjM2ODAwNDMuMTAuNTQzLjIwMjYuMjAgABAAU0gAACAAEQBJUwIAMSAgABMASVMCADEgIAAgAENTAAAoAAIAVVMCAAEAKAAEAENTDABNT05PQ0hST01FMiAoABAAVVMCAAIAKAARAFVTAgACACgAAAFVUwIACAAoAAEBVVMCAAgAKAACAVVTAgAHACgAAwFVUwIAAADgfxAAT0IAAAQAAAAAAAAA",
+      "plain": {
+        "status": "Failed",
+        "sop": "1.2.840.10008.5.1.4.1.1.7",
+        "errors": 1,
+        "keys": [
+          "General Study|(0008,0020)|2|InvalidValue|General"
+        ]
+      },
+      "suppressVr": {
+        "status": "Passed",
+        "sop": "1.2.840.10008.5.1.4.1.1.7",
+        "errors": 0,
+        "keys": []
+      }
+    },
+    {
+      "name": "empty_values_h1",
+      "dicomBase64": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABESUNNAgAQAFVJFAAxLjIuODQwLjEwMDA4LjEuMi4xAAgAFgBVSRoAMS4yLjg0MC4xMDAwOC41LjEuNC4xLjEuNwAIABgAVUkiADEuMi44MjYuMC4xLjM2ODAwNDMuMTAuNTQzLjIwMjYuMgAIACAAREEIADIwMjYwMTAxCAAwAFRNBgAxMjAwMDAIAFAAU0gAAAgAYABDUwIAT1QIAGQAQ1MEAFdTRCAIAJAAUE4AABAAEABQTgAAEAAgAExPBABQMDAxEAAwAERBAAAQAEAAQ1MAABAAlyJQTgAAIAANAFVJIgAxLjIuODI2LjAuMS4zNjgwMDQzLjEwLjU0My4yMDI2LjEwIAAOAFVJIgAxLjIuODI2LjAuMS4zNjgwMDQzLjEwLjU0My4yMDI2LjIwIAAQAFNIAAAgABEASVMCADEgIAATAElTAgAxICAAIABDUwAAKAACAFVTAgABACgABABDUw4AUEFMRVRURSBDT0xPUiAoABAAVVMCAAIAKAARAFVTAgACACgAAAFVUwIACAAoAAEBVVMCAAgAKAACAVVTAgAHACgAAwFVUwIAAAAoAAERVVMGAAIAAAAIACgAAhFVUwYAAgAAAAgAKAADEVVTBgACAAAACAAoAAEST1cAAAQAAAAAAP//KAACEk9XAAAAAAAAKAADEk9XAAAEAAAAAAD//+B/EABPQgAABAAAAAAAAAA=",
+      "plain": {
+        "status": "Failed",
+        "sop": "1.2.840.10008.5.1.4.1.1.7",
+        "errors": 2,
+        "keys": [
+          "Image Pixel|(0028,1202)|1C|TagEmpty|General",
+          "Patient|(0010,2298)|1C|TagMissing|General"
+        ]
+      },
+      "suppressVr": {
+        "status": "Failed",
+        "sop": "1.2.840.10008.5.1.4.1.1.7",
+        "errors": 2,
+        "keys": [
+          "Image Pixel|(0028,1202)|1C|TagEmpty|General",
+          "Patient|(0010,2298)|1C|TagMissing|General"
+        ]
+      }
+    },
+    {
+      "name": "charset_iso2022_jp",
+      "dicomBase64": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABESUNNAgAQAFVJFAAxLjIuODQwLjEwMDA4LjEuMi4xAAgABQBDUw4ASVNPIDIwMjIgSVIgODcIABYAVUkaADEuMi44NDAuMTAwMDguNS4xLjQuMS4xLjcACAAYAFVJIgAxLjIuODI2LjAuMS4zNjgwMDQzLjEwLjU0My4yMDI2LjMACAAgAERBCAAyMDI2MDEwMQgAMABUTQYAMTIwMDAwCABQAFNIJgAbJEJFbDV+QmczWEVsNX5CZzNYRWw1fkJnM1hFbDV+QmczWBsoQggAYABDUwIAT1QIAGQAQ1MEAFdTRCAIAJAAUE4AABAAEABQTgwAWWFtYWRhXlRhcm8gEAAgAExPBABQMDAzEAAwAERBAAAQAEAAQ1MAACAADQBVSSIAMS4yLjgyNi4wLjEuMzY4MDA0My4xMC41NDMuMjAyNi4xMCAADgBVSSIAMS4yLjgyNi4wLjEuMzY4MDA0My4xMC41NDMuMjAyNi4yMCAAEABTSAAAIAARAElTAgAxICAAEwBJUwIAMSAgACAAQ1MAACgAAgBVUwIAAQAoAAQAQ1MMAE1PTk9DSFJPTUUyICgAEABVUwIAAgAoABEAVVMCAAIAKAAAAVVTAgAIACgAAQFVUwIACAAoAAIBVVMCAAcAKAADAVVTAgAAAOB/EABPQgAABAAAAAAAAAA=",
+      "plain": {
+        "status": "Passed",
+        "sop": "1.2.840.10008.5.1.4.1.1.7",
+        "errors": 0,
+        "keys": []
+      },
+      "suppressVr": {
+        "status": "Passed",
+        "sop": "1.2.840.10008.5.1.4.1.1.7",
+        "errors": 0,
+        "keys": []
+      }
+    },
+    {
+      "name": "dermoscopic_sup221",
+      "dicomBase64": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABESUNNAgAAAFVMBAC0AAAAAgABAE9CAAACAAAAAAECAAIAVUkeADEuMi44NDAuMTAwMDguNS4xLjQuMS4xLjc3LjEuNwIAAwBVSSIAMS4yLjgyNi4wLjEuMzY4MDA0My4xMC41NDMuMjAyNi4xAAIAEABVSRQAMS4yLjg0MC4xMDAwOC4xLjIuMQACABIAVUkcADEuMi44MjYuMC4xLjM2ODAwNDMuOC40OTguMQACABMAU0gOAFBZRElDT00gMy4wLjIgCAAIAENTEABPUklHSU5BTFxQUklNQVJZCAAWAFVJHgAxLjIuODQwLjEwMDA4LjUuMS40LjEuMS43Ny4xLjcIABgAVUkiADEuMi44MjYuMC4xLjM2ODAwNDMuMTAuNTQzLjIwMjYuMQAIACAAREEIADIwMjYwMTAxCAAwAFRNBgAxMjAwMDAIAFAAU0gAAAgAYABDUwIAWEMIAJAAUE4AABAAEABQTggARG9lXkphbmUQACAATE8EAFAwMDEQADAAREEIADE5ODUwNTE1EABAAENTAgBGICAADQBVSSIAMS4yLjgyNi4wLjEuMzY4MDA0My4xMC41NDMuMjAyNi4xMCAADgBVSSIAMS4yLjgyNi4wLjEuMzY4MDA0My4xMC41NDMuMjAyNi4yMCAAEABTSAIAMSAgABEASVMCADEgIAATAElTAgAxICgAAgBVUwIAAwAoAAQAQ1MEAFJHQiAoAAYAVVMCAAAAKAAQAFVTAgACACgAEQBVUwIAAgAoAAABVVMCAAgAKAABAVVTAgAIACgAAgFVUwIABwAoAAMBVVMCAAAAKAABA0NTAgBOTygAECFDUwIAMDDgfxAAT1cAAAwAAAAAAAAAAAAAAAAAAAA=",
+      "plain": {
+        "status": "Failed",
+        "sop": "1.2.840.10008.5.1.4.1.1.77.1.7",
+        "errors": 11,
+        "keys": [
+          "Acquisition Context|(0040,0555)|2|TagMissing|General",
+          "Dermoscopic Image|(0016,1001)|2|TagMissing|General",
+          "Dermoscopic Image|(0016,1002)|2|TagMissing|General",
+          "Dermoscopic Image|(0016,1003)|2|TagMissing|General",
+          "Dermoscopic Image|(0016,1005)|2|TagMissing|General",
+          "Dermoscopic Image|(0028,0302)|1|TagMissing|General",
+          "Enhanced General Equipment|(0008,0070)|1|TagMissing|General",
+          "Enhanced General Equipment|(0008,1090)|1|TagMissing|General",
+          "Enhanced General Equipment|(0018,1000)|1|TagMissing|General",
+          "Enhanced General Equipment|(0018,1020)|1|TagMissing|General",
+          "General Equipment|(0008,0070)|2|TagMissing|General"
+        ]
+      },
+      "suppressVr": {
+        "status": "Failed",
+        "sop": "1.2.840.10008.5.1.4.1.1.77.1.7",
+        "errors": 11,
+        "keys": [
+          "Acquisition Context|(0040,0555)|2|TagMissing|General",
+          "Dermoscopic Image|(0016,1001)|2|TagMissing|General",
+          "Dermoscopic Image|(0016,1002)|2|TagMissing|General",
+          "Dermoscopic Image|(0016,1003)|2|TagMissing|General",
+          "Dermoscopic Image|(0016,1005)|2|TagMissing|General",
+          "Dermoscopic Image|(0028,0302)|1|TagMissing|General",
+          "Enhanced General Equipment|(0008,0070)|1|TagMissing|General",
+          "Enhanced General Equipment|(0008,1090)|1|TagMissing|General",
+          "Enhanced General Equipment|(0018,1000)|1|TagMissing|General",
+          "Enhanced General Equipment|(0018,1020)|1|TagMissing|General",
+          "General Equipment|(0008,0070)|2|TagMissing|General"
+        ]
+      }
+    },
+    {
+      "name": "pet_enum_and_vr",
+      "dicomBase64": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABESUNNAgAAAFVMBACyAAAAAgABAE9CAAACAAAAAAECAAIAVUkcADEuMi44NDAuMTAwMDguNS4xLjQuMS4xLjEyOAACAAMAVUkiADEuMi44MjYuMC4xLjM2ODAwNDMuMTAuNTQzLjIwMjYuMQACABAAVUkUADEuMi44NDAuMTAwMDguMS4yLjEAAgASAFVJHAAxLjIuODI2LjAuMS4zNjgwMDQzLjguNDk4LjEAAgATAFNIDgBQWURJQ09NIDMuMC4yIAgACABDUxAAT1JJR0lOQUxcUFJJTUFSWQgAFgBVSRwAMS4yLjg0MC4xMDAwOC41LjEuNC4xLjEuMTI4AAgAGABVSSIAMS4yLjgyNi4wLjEuMzY4MDA0My4xMC41NDMuMjAyNi4xAAgAIABEQQgAMjAyNjAxMDEIACEAREEIAEJBRERBVEUgCAAwAFRNBgAxMjAwMDAIAFAAU0gAAAgAYABDUwIAUFQIAJAAUE4AABAAEABQTggARG9lXkphbmUQACAATE8EAFAwMDEQADAAREEIADE5ODUwNTE1EABAAENTAgBGICAADQBVSSIAMS4yLjgyNi4wLjEuMzY4MDA0My4xMC41NDMuMjAyNi4xMCAADgBVSSIAMS4yLjgyNi4wLjEuMzY4MDA0My4xMC41NDMuMjAyNi4yMCAAEABTSAIAMSAgABEASVMCADEgIAATAElTAgAxICgAAgBVUwIAAQAoAAQAQ1MMAE1PTk9DSFJPTUUyICgAEABVUwIAAgAoABEAVVMCAAIAKAAAAVVTAgAQACgAAQFVUwIAEAAoAAIBVVMCAA8AKAADAVVTAgAAAFQAARBDUwwASU5WQUxJRF9VTklU4H8QAE9XAAAIAAAAAAAAAAAAAAA=",
+      "plain": {
+        "status": "Failed",
+        "sop": "1.2.840.10008.5.1.4.1.1.128",
+        "errors": 26,
+        "keys": [
+          "Frame of Reference|(0020,0052)|1|TagMissing|General",
+          "Frame of Reference|(0020,1040)|2|TagMissing|General",
+          "General Equipment|(0008,0070)|2|TagMissing|General",
+          "General Series|(0008,0021)|3|InvalidValue|General",
+          "Image Plane|(0018,0050)|2|TagMissing|General",
+          "Image Plane|(0020,0032)|1|TagMissing|General",
+          "Image Plane|(0020,0037)|1|TagMissing|General",
+          "Image Plane|(0028,0030)|1|TagMissing|General",
+          "NM/PET Patient Orientation|(0054,0410)|2|TagMissing|General",
+          "NM/PET Patient Orientation|(0054,0414)|2|TagMissing|General",
+          "PET Image|(0008,0022)|2|TagMissing|General",
+          "PET Image|(0008,0032)|2|TagMissing|General",
+          "PET Image|(0018,1242)|2|TagMissing|General",
+          "PET Image|(0028,1052)|1|TagMissing|General",
+          "PET Image|(0028,1053)|1|TagMissing|General",
+          "PET Image|(0054,1300)|1|TagMissing|General",
+          "PET Image|(0054,1330)|1|TagMissing|General",
+          "PET Isotope|(0054,0016)|2|TagMissing|General",
+          "PET Series|(0008,0021)|1|InvalidValue|General",
+          "PET Series|(0008,0031)|1|TagMissing|General",
+          "PET Series|(0018,1181)|2|TagMissing|General",
+          "PET Series|(0028,0051)|2|TagMissing|General",
+          "PET Series|(0054,0081)|1|TagMissing|General",
+          "PET Series|(0054,1000)|1|TagMissing|General",
+          "PET Series|(0054,1002)|1|TagMissing|General",
+          "PET Series|(0054,1102)|1|TagMissing|General"
+        ]
+      },
+      "suppressVr": {
+        "status": "Failed",
+        "sop": "1.2.840.10008.5.1.4.1.1.128",
+        "errors": 24,
+        "keys": [
+          "Frame of Reference|(0020,0052)|1|TagMissing|General",
+          "Frame of Reference|(0020,1040)|2|TagMissing|General",
+          "General Equipment|(0008,0070)|2|TagMissing|General",
+          "Image Plane|(0018,0050)|2|TagMissing|General",
+          "Image Plane|(0020,0032)|1|TagMissing|General",
+          "Image Plane|(0020,0037)|1|TagMissing|General",
+          "Image Plane|(0028,0030)|1|TagMissing|General",
+          "NM/PET Patient Orientation|(0054,0410)|2|TagMissing|General",
+          "NM/PET Patient Orientation|(0054,0414)|2|TagMissing|General",
+          "PET Image|(0008,0022)|2|TagMissing|General",
+          "PET Image|(0008,0032)|2|TagMissing|General",
+          "PET Image|(0018,1242)|2|TagMissing|General",
+          "PET Image|(0028,1052)|1|TagMissing|General",
+          "PET Image|(0028,1053)|1|TagMissing|General",
+          "PET Image|(0054,1300)|1|TagMissing|General",
+          "PET Image|(0054,1330)|1|TagMissing|General",
+          "PET Isotope|(0054,0016)|2|TagMissing|General",
+          "PET Series|(0008,0031)|1|TagMissing|General",
+          "PET Series|(0018,1181)|2|TagMissing|General",
+          "PET Series|(0028,0051)|2|TagMissing|General",
+          "PET Series|(0054,0081)|1|TagMissing|General",
+          "PET Series|(0054,1000)|1|TagMissing|General",
+          "PET Series|(0054,1002)|1|TagMissing|General",
+          "PET Series|(0054,1102)|1|TagMissing|General"
+        ]
+      }
+    },
+    {
+      "name": "cmd_group_and_padding",
+      "dicomBase64": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABESUNNAgAQAFVJFAAxLjIuODQwLjEwMDA4LjEuMi4xAAAAAgBVSRoAMS4yLjg0MC4xMDAwOC41LjEuNC4xLjEuNwAIABYAVU4AABoAAAAxLjIuODQwLjEwMDA4LjUuMS40LjEuMS43AAgAGABVTgAAIgAAADEuMi44MjYuMC4xLjM2ODAwNDMuMTAuNTQzLjIwMjYuMQAIACAAVU4AAAgAAAAyMDI2MDEwMQgAMABUTQYAMTIwMDAwCABQAFNIAAAIAGAAVU4AAAIAAABPVAgAZABDUwQAV1NEIAgAkABQTgAAEAAQAFBOAAAQACAATE8EAFAwMDEQADAAREEAABAAQABDUwAAIAANAFVJIgAxLjIuODI2LjAuMS4zNjgwMDQzLjEwLjU0My4yMDI2LjEwIAAOAFVJIgAxLjIuODI2LjAuMS4zNjgwMDQzLjEwLjU0My4yMDI2LjIwIAAQAFNIAAAgABEASVMCADEgIAATAElTAgAxICAAIABDUwAAKAACAFVTAgABACgABABDUwwATU9OT0NIUk9NRTIgKAAQAFVTAgACACgAEQBVUwIAAgAoAAABVVMCAAgAKAABAVVTAgAIACgAAgFVUwIABwAoAAMBVVMCAAAA4H8QAE9CAAAEAAAAAAAAAPz//P9PQgAAAgAAAAAA",
+      "plain": {
+        "status": "Passed",
+        "sop": "1.2.840.10008.5.1.4.1.1.7",
+        "errors": 2,
+        "keys": [
+          "General|(0000,0002)|Undefined|TagUnexpected|General",
+          "General|(FFFC,FFFC)|Undefined|TagUnexpected|General"
+        ]
+      },
+      "suppressVr": {
+        "status": "Passed",
+        "sop": "1.2.840.10008.5.1.4.1.1.7",
+        "errors": 2,
+        "keys": [
+          "General|(0000,0002)|Undefined|TagUnexpected|General",
+          "General|(FFFC,FFFC)|Undefined|TagUnexpected|General"
+        ]
+      }
+    },
+    {
+      "name": "deflated_with_pad",
+      "dicomBase64": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABESUNNAgAQAFVJFgAxLjIuODQwLjEwMDA4LjEuMi4xLjk5jY5BTsMwEEV/QgReFJQKCSFWVlddjWbctGRJaZFaqakj0ogtC+7BFTgiR+HHFdmCLctPf57H43CH/gg8ADAJUlcqpqq1LMWk4jF5hMN9sma/VlgJPVmsatVqwRey5BWUudH2yXa0h0hNzUFxai5hgc3VoUW3G4z3ZOY048nhA5uuwFu39Q5faFkpuc+3xyEWaFWtZK/tesie6IOVa/T72d+TqcfNv8xAs0wTekyx73KY97gdyad/55y7Z5KRCiYTNPEYN7vX2LwEP2eHoZqzOh0J2UCOlI2UJ7oiXSQCvj9LxGew63n9AA==",
+      "plain": {
+        "status": "Passed",
+        "sop": "1.2.840.10008.5.1.4.1.1.7",
+        "errors": 0,
+        "keys": []
+      },
+      "suppressVr": {
+        "status": "Passed",
+        "sop": "1.2.840.10008.5.1.4.1.1.7",
+        "errors": 0,
+        "keys": []
+      }
+    },
+    {
+      "name": "ds_enum_slope_1p0",
+      "dicomBase64": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABESUNNAgAQAFVJFAAxLjIuODQwLjEwMDA4LjEuMi4xAAgAFgBVSRwAMS4yLjg0MC4xMDAwOC41LjEuNC4xLjEuMS4xAAgAGABVSQgAMS4yLjMuMQAIACAAREEIADIwMjYwMTAxCAAwAFRNBgAxMjAwMDAIAFAAU0gAAAgAYABDUwIAT1QIAGQAQ1MEAFdTRCAIAJAAUE4AABAAEABQTgQAQV5CIBAAIABMTwIAUDEQADAAREEAABAAQABDUwAAIAANAFVJBgAxLjIuMwAgAA4AVUkGADEuMi40ACAAEABTSAAAIAARAElTAgAxICAAEwBJUwIAMSAgACAAQ1MAACgAAgBVUwIAAQAoAAQAQ1MMAE1PTk9DSFJPTUUyICgAEABVUwIABAAoABEAVVMCAAQAKAAAAVVTAgAIACgAAQFVUwIACAAoAAIBVVMCAAcAKAADAVVTAgAAACgAUhBEUwIAMCAoAFMQRFMEADEuMCAoAFQQTE8CAFVT4H8QAE9CAAAQAAAAAAAAAAAAAAAAAAAAAAAAAA==",
+      "plain": {
+        "status": "Failed",
+        "sop": "1.2.840.10008.5.1.4.1.1.1.1",
+        "errors": 17,
+        "keys": [
+          "Acquisition Context|(0040,0555)|2|TagMissing|General",
+          "DX Anatomy Imaged|(0008,2218)|2|TagMissing|General",
+          "DX Anatomy Imaged|(0020,0062)|1|TagMissing|General",
+          "DX Detector|(0018,1164)|1|TagMissing|General",
+          "DX Detector|(0018,7004)|2|TagMissing|General",
+          "DX Image|(0008,0008)|1|TagMissing|General",
+          "DX Image|(0020,0020)|1C|TagEmpty|General",
+          "DX Image|(0028,0301)|1|TagMissing|General",
+          "DX Image|(0028,1040)|1|TagMissing|General",
+          "DX Image|(0028,1041)|1|TagMissing|General",
+          "DX Image|(0028,1053)|1|EnumValueNotAllowed|General",
+          "DX Image|(0028,2110)|1|TagMissing|General",
+          "DX Image|(2050,0020)|1|TagMissing|General",
+          "DX Series|(0008,0060)|1|EnumValueNotAllowed|General",
+          "DX Series|(0008,0068)|1|TagMissing|General",
+          "General Equipment|(0008,0070)|2|TagMissing|General",
+          "General|(0008,0064)|Undefined|TagUnexpected|General"
+        ]
+      },
+      "suppressVr": {
+        "status": "Failed",
+        "sop": "1.2.840.10008.5.1.4.1.1.1.1",
+        "errors": 17,
+        "keys": [
+          "Acquisition Context|(0040,0555)|2|TagMissing|General",
+          "DX Anatomy Imaged|(0008,2218)|2|TagMissing|General",
+          "DX Anatomy Imaged|(0020,0062)|1|TagMissing|General",
+          "DX Detector|(0018,1164)|1|TagMissing|General",
+          "DX Detector|(0018,7004)|2|TagMissing|General",
+          "DX Image|(0008,0008)|1|TagMissing|General",
+          "DX Image|(0020,0020)|1C|TagEmpty|General",
+          "DX Image|(0028,0301)|1|TagMissing|General",
+          "DX Image|(0028,1040)|1|TagMissing|General",
+          "DX Image|(0028,1041)|1|TagMissing|General",
+          "DX Image|(0028,1053)|1|EnumValueNotAllowed|General",
+          "DX Image|(0028,2110)|1|TagMissing|General",
+          "DX Image|(2050,0020)|1|TagMissing|General",
+          "DX Series|(0008,0060)|1|EnumValueNotAllowed|General",
+          "DX Series|(0008,0068)|1|TagMissing|General",
+          "General Equipment|(0008,0070)|2|TagMissing|General",
+          "General|(0008,0064)|Undefined|TagUnexpected|General"
+        ]
+      }
+    },
+    {
+      "name": "emoji_codepoints_utf8",
+      "dicomBase64": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABESUNNAgAQAFVJFAAxLjIuODQwLjEwMDA4LjEuMi4xAAgABQBDUwoASVNPX0lSIDE5MggAFgBVSRoAMS4yLjg0MC4xMDAwOC41LjEuNC4xLjEuNwAIABgAVUkIADEuMi4zLjEACAAgAERBCAAyMDI2MDEwMQgAMABUTQYAMTIwMDAwCABQAFNIAAAIAGAAQ1MCAE9UCABkAENTBABXU0QgCACQAFBOAAAQABAAUE4EAEFeQiAQACAATE+gAPCfmIDwn5iA8J+YgPCfmIDwn5iA8J+YgPCfmIDwn5iA8J+YgPCfmIDwn5iA8J+YgPCfmIDwn5iA8J+YgPCfmIDwn5iA8J+YgPCfmIDwn5iA8J+YgPCfmIDwn5iA8J+YgPCfmIDwn5iA8J+YgPCfmIDwn5iA8J+YgPCfmIDwn5iA8J+YgPCfmIDwn5iA8J+YgPCfmIDwn5iA8J+YgPCfmIAQADAAREEAABAAQABDUwAAIAANAFVJBgAxLjIuMwAgAA4AVUkGADEuMi40ACAAEABTSAAAIAARAElTAgAxICAAEwBJUwIAMSAgACAAQ1MAACgAAgBVUwIAAQAoAAQAQ1MMAE1PTk9DSFJPTUUyICgAEABVUwIABAAoABEAVVMCAAQAKAAAAVVTAgAIACgAAQFVUwIACAAoAAIBVVMCAAcAKAADAVVTAgAAAOB/EABPQgAAEAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+      "plain": {
+        "status": "Passed",
+        "sop": "1.2.840.10008.5.1.4.1.1.7",
+        "errors": 0,
+        "keys": []
+      },
+      "suppressVr": {
+        "status": "Passed",
+        "sop": "1.2.840.10008.5.1.4.1.1.7",
+        "errors": 0,
+        "keys": []
+      }
+    },
+    {
+      "name": "charset_mixed_iso2022_ir13_87",
+      "dicomBase64": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABESUNNAgAQAFVJFAAxLjIuODQwLjEwMDA4LjEuMi4xAAgABQBDUx4ASVNPIDIwMjIgSVIgMTNcSVNPIDIwMjIgSVIgODcgCAAWAFVJGgAxLjIuODQwLjEwMDA4LjUuMS40LjEuMS43AAgAGABVSQgAMS4yLjMuMQAIACAAREEIADIwMjYwMTAxCAAwAFRNBgAxMjAwMDAIAFAAU0gAAAgAYABDUwIAT1QIAGQAQ1MEAFdTRCAIAJAAUE4AABAAEABQTgQAQV5CIBAAIABMT1YA1M/A3tTPwN7Uz8De1M/A3tTPwN4bJEI7MzszOzM7MzszOzM7MzszOzM7MzszOzM7MzszOzM7MzszOzM7MzszOzM7MzszOzM7MzszOzM7MzszOzMbKEoQADAAREEAABAAQABDUwAAIAANAFVJBgAxLjIuMwAgAA4AVUkGADEuMi40ACAAEABTSAAAIAARAElTAgAxICAAEwBJUwIAMSAgACAAQ1MAACgAAgBVUwIAAQAoAAQAQ1MMAE1PTk9DSFJPTUUyICgAEABVUwIABAAoABEAVVMCAAQAKAAAAVVTAgAIACgAAQFVUwIACAAoAAIBVVMCAAcAKAADAVVTAgAAAOB/EABPQgAAEAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+      "plain": {
+        "status": "Passed",
+        "sop": "1.2.840.10008.5.1.4.1.1.7",
+        "errors": 0,
+        "keys": []
+      },
+      "suppressVr": {
+        "status": "Passed",
+        "sop": "1.2.840.10008.5.1.4.1.1.7",
+        "errors": 0,
+        "keys": []
+      }
+    },
+    {
+      "name": "charset_iso2022_ir159",
+      "dicomBase64": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABESUNNAgAQAFVJFAAxLjIuODQwLjEwMDA4LjEuMi4xAAgABQBDUxAAXElTTyAyMDIyIElSIDE1OQgAFgBVSRoAMS4yLjg0MC4xMDAwOC41LjEuNC4xLjEuNwAIABgAVUkIADEuMi4zLjEACAAgAERBCAAyMDI2MDEwMQgAMABUTQYAMTIwMDAwCABQAFNIAAAIAGAAQ1MCAE9UCABkAENTBABXU0QgCACQAFBOAAAQABAAUE4EAEFeQiAQACAATE9YABskKEQwITAhMCEwITAhMCEwITAhMCEwITAhMCEwITAhMCEwITAhMCEwITAhMCEwITAhMCEwITAhMCEwITAhMCEwITAhMCEwITAhMCEwITAhMCEwIRsoQiAQADAAREEAABAAQABDUwAAIAANAFVJBgAxLjIuMwAgAA4AVUkGADEuMi40ACAAEABTSAAAIAARAElTAgAxICAAEwBJUwIAMSAgACAAQ1MAACgAAgBVUwIAAQAoAAQAQ1MMAE1PTk9DSFJPTUUyICgAEABVUwIABAAoABEAVVMCAAQAKAAAAVVTAgAIACgAAQFVUwIACAAoAAIBVVMCAAcAKAADAVVTAgAAAOB/EABPQgAAEAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+      "plain": {
+        "status": "Passed",
+        "sop": "1.2.840.10008.5.1.4.1.1.7",
+        "errors": 0,
+        "keys": []
+      },
+      "suppressVr": {
+        "status": "Passed",
+        "sop": "1.2.840.10008.5.1.4.1.1.7",
+        "errors": 0,
+        "keys": []
+      }
+    },
+    {
+      "name": "charset_iso2022_ir149",
+      "dicomBase64": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABESUNNAgAQAFVJFAAxLjIuODQwLjEwMDA4LjEuMi4xAAgABQBDUyAAXElTTyAyMDIyIElSIDg3XElTTyAyMDIyIElSIDE0OSAIABYAVUkaADEuMi44NDAuMTAwMDguNS4xLjQuMS4xLjcACAAYAFVJCAAxLjIuMy4xAAgAIABEQQgAMjAyNjAxMDEIADAAVE0GADEyMDAwMAgAUABTSAAACABgAENTAgBPVAgAZABDUwQAV1NEIAgAkABQTgAAEAAQAFBOBABBXkIgEAAgAExPVAAbJClDseix6LHoseix6LHoseix6LHoseix6LHoseix6LHoseix6LHoseix6LHoseix6LHoseix6LHoseix6LHoseix6LHoseix6LHoseix6LHosegQADAAREEAABAAQABDUwAAIAANAFVJBgAxLjIuMwAgAA4AVUkGADEuMi40ACAAEABTSAAAIAARAElTAgAxICAAEwBJUwIAMSAgACAAQ1MAACgAAgBVUwIAAQAoAAQAQ1MMAE1PTk9DSFJPTUUyICgAEABVUwIABAAoABEAVVMCAAQAKAAAAVVTAgAIACgAAQFVUwIACAAoAAIBVVMCAAcAKAADAVVTAgAAAOB/EABPQgAAEAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+      "plain": {
+        "status": "Passed",
+        "sop": "1.2.840.10008.5.1.4.1.1.7",
+        "errors": 0,
+        "keys": []
+      },
+      "suppressVr": {
+        "status": "Passed",
+        "sop": "1.2.840.10008.5.1.4.1.1.7",
+        "errors": 0,
+        "keys": []
+      }
+    },
+    {
+      "name": "charset_iso2022_ir100_esc",
+      "dicomBase64": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABESUNNAgAQAFVJFAAxLjIuODQwLjEwMDA4LjEuMi4xAAgABQBDUxAAXElTTyAyMDIyIElSIDEwMAgAFgBVSRoAMS4yLjg0MC4xMDAwOC41LjEuNC4xLjEuNwAIABgAVUkIADEuMi4zLjEACAAgAERBCAAyMDI2MDEwMQgAMABUTQYAMTIwMDAwCABQAFNIAAAIAGAAQ1MCAE9UCABkAENTBABXU0QgCACQAFBOAAAQABAAUE4EAEFeQiAQACAATE9CABstQenp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enpIBAAMABEQQAAEABAAENTAAAgAA0AVUkGADEuMi4zACAADgBVSQYAMS4yLjQAIAAQAFNIAAAgABEASVMCADEgIAATAElTAgAxICAAIABDUwAAKAACAFVTAgABACgABABDUwwATU9OT0NIUk9NRTIgKAAQAFVTAgAEACgAEQBVUwIABAAoAAABVVMCAAgAKAABAVVTAgAIACgAAgFVUwIABwAoAAMBVVMCAAAA4H8QAE9CAAAQAAAAAAAAAAAAAAAAAAAAAAAAAA==",
+      "plain": {
+        "status": "Passed",
+        "sop": "1.2.840.10008.5.1.4.1.1.7",
+        "errors": 0,
+        "keys": []
+      },
+      "suppressVr": {
+        "status": "Passed",
+        "sop": "1.2.840.10008.5.1.4.1.1.7",
+        "errors": 0,
+        "keys": []
+      }
+    },
+    {
+      "name": "un_sq_explicit_items",
+      "dicomBase64": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABESUNNAgAQAFVJFAAxLjIuODQwLjEwMDA4LjEuMi4xAAgAFgBVSRoAMS4yLjg0MC4xMDAwOC41LjEuNC4xLjEuNwAIABgAVUkIADEuMi4zLjEACAAgAERBCAAyMDI2MDEwMQgAMABUTQYAMTIwMDAwCABQAFNIAAAIAGAAQ1MCAE9UCABkAENTBABXU0QgCACQAFBOAAAIADIQVU4AACgAAAD+/wDgIAAAAAgAAAFTSAIAQSAIAAIBU0gCAEIgCAAEAUxPBADp6ekgEAAQAFBOBABBXkIgEAAgAExPAgBQMRAAMABEQQAAEABAAENTAAAgAA0AVUkGADEuMi4zACAADgBVSQYAMS4yLjQAIAAQAFNIAAAgABEASVMCADEgIAATAElTAgAxICAAIABDUwAAKAACAFVTAgABACgABABDUwwATU9OT0NIUk9NRTIgKAAQAFVTAgAEACgAEQBVUwIABAAoAAABVVMCAAgAKAABAVVTAgAIACgAAgFVUwIABwAoAAMBVVMCAAAA4H8QAE9CAAAQAAAAAAAAAAAAAAAAAAAAAAAAAA==",
+      "plain": {
+        "status": "Passed",
+        "sop": "1.2.840.10008.5.1.4.1.1.7",
+        "errors": 0,
+        "keys": []
+      },
+      "suppressVr": {
+        "status": "Passed",
+        "sop": "1.2.840.10008.5.1.4.1.1.7",
+        "errors": 0,
+        "keys": []
+      }
+    }
+  ]
+}

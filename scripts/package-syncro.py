@@ -8,24 +8,22 @@ check (packages/syncro/validation/package-check.mjs) on the extracted archive.
 asset (it exists to check a platform whose tool has no published release yet).
 """
 import argparse
-import hashlib
 import json
 import os
 from pathlib import Path
-import platform
 import shutil
 import subprocess
 import sys
-import tarfile
 import tempfile
-import time
 import tomllib
-import urllib.request
-import zipfile
-
-from lib import scanner_descriptor, windows_signing
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'scripts/lib'))
+import fetch_hf_manifest
+import macos_notarize
+import native_package
+import windows_signing
+
 CRATE = ROOT / 'exes/syncro'
 PACKAGE = ROOT / 'packages/syncro'
 VERSION = json.loads((ROOT / 'apps/syncro/package.json').read_text())['version']
@@ -34,49 +32,20 @@ if os.environ.get('RUNNER_TEMP'):
     tempfile.tempdir = os.environ['RUNNER_TEMP']
 CACHE = Path(os.environ.get('SYNCRO_TOOL_CACHE', Path(tempfile.gettempdir()) / 'syncro-tools'))
 
-TARGETS = {'linux-x64': ('Linux', 'x86_64'), 'windows-x64': ('Windows', 'AMD64'),
-           'macos-arm64': ('Darwin', 'arm64')}
+TARGETS = native_package.TARGET_HOSTS
+MACOS_INSTALL = Path('usr/local/lib/neurodesk/syncro')
 
 
 def fetch(asset):
     """The asset's bytes on disk, downloaded once and checked against its pin."""
     path = CACHE / asset['sha256'] / asset['url'].rsplit('/', 1)[1]
-    if not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != asset['sha256']:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        with urllib.request.urlopen(asset['url']) as response, open(path, 'wb') as out:
-            shutil.copyfileobj(response, out)
-        digest = hashlib.sha256(path.read_bytes()).hexdigest()
-        if digest != asset['sha256']:
-            path.unlink()
-            raise ValueError(f"{asset['url']}: SHA-256 {digest} differs from its pin {asset['sha256']}")
+    fetch_hf_manifest.download_verified(asset['url'], path, asset, attempts=5)
     return path
 
 
 def extract(archive, into):
     """Unpack a zip, tar.gz or macOS pkg (its payload) into `into`."""
-    name = archive.name
-    if name.endswith('.zip'):
-        with zipfile.ZipFile(archive) as bundle:
-            bundle.extractall(into)
-            # extractall drops Unix modes; ANTs' zips record its executables as 0755.
-            root = Path(into).resolve()
-            for member in bundle.infolist():
-                path = (root / member.filename).resolve()
-                mode = member.external_attr >> 16 & 0o777
-                if mode and not member.is_dir() and path.is_relative_to(root):
-                    os.chmod(path, mode)
-    elif name.endswith('.tar.gz'):
-        with tarfile.open(archive) as bundle:
-            bundle.extractall(into, filter='data')
-    elif name.endswith('.pkg'):
-        expanded = Path(tempfile.mkdtemp(prefix='syncro-pkg-'))
-        shutil.rmtree(expanded)
-        subprocess.run(['pkgutil', '--expand-full', str(archive), str(expanded)], check=True)
-        for payload in expanded.glob('*/Payload'):
-            shutil.copytree(payload, into, dirs_exist_ok=True, symlinks=True)
-        shutil.rmtree(expanded)
-    else:
-        raise ValueError(f'{name}: unknown archive format')
+    native_package.safe_extract_archive(Path(archive), Path(into))
 
 
 def stage_tools(target, stage, local, build_env):
@@ -130,34 +99,14 @@ def ants_path(target):
     return found.parent
 
 
-MACOS_INSTALL = Path('usr/local/lib/neurodesk/syncro')
-
-
 def write_manifest(root, version, target):
     """Write a single-top-dir manifest.json with SHA-256 digests for scanner bundle verification."""
-    files = []
-    for path in sorted(root.rglob('*')):
-        if path.is_symlink():
-            raise ValueError(f'syncro archive cannot contain a symlink: {path}')
-        if path.is_file() and path.name != 'manifest.json':
-            relative = path.relative_to(root).as_posix()
-            files.append({
-                'path': relative,
-                'bytes': path.stat().st_size,
-                'sha256': hashlib.sha256(path.read_bytes()).hexdigest(),
-            })
-    manifest = {'schema': 1, 'version': version, 'target': target, 'files': files}
-    (root / 'manifest.json').write_bytes(
-        (json.dumps(manifest, indent=2, sort_keys=True, ensure_ascii=False) + '\n').encode('utf-8')
-    )
+    return native_package.write_manifest(root, version, target)
 
 
 def macos_package(stage, archive):
-    identity = os.environ.get('MACOS_SIGN_IDENTITY', '-')
-    installer = os.environ.get('MACOS_INSTALLER_IDENTITY')
-    if identity != '-' and not installer:
-        raise ValueError('Set MACOS_INSTALLER_IDENTITY to build a signed installer')
-    team = os.environ['EXPECTED_TEAM_ID'] if installer else None
+    signing = macos_notarize.mac_signing_from_env(os.environ)
+    team = os.environ['EXPECTED_TEAM_ID'] if not signing.adhoc else None
     with tempfile.TemporaryDirectory(prefix='syncro-installer-') as directory:
         work = Path(directory)
         payload = work / 'payload'
@@ -168,45 +117,29 @@ def macos_package(stage, archive):
         (mac_bin / 'syncro').symlink_to('../lib/neurodesk/syncro/syncro')
         install = payload / MACOS_INSTALL
         for binary in [install / 'syncro', *sorted((install / 'bin').iterdir())]:
-            options = ['--options', 'runtime', '--timestamp'] if installer else []
-            subprocess.run(['codesign', '--force', '--sign', identity, *options, str(binary)], check=True)
-            subprocess.run(['codesign', '--verify', '--strict', str(binary)], check=True)
-            if team:
-                signature = subprocess.check_output(['codesign', '-dv', '--verbose=4', str(binary)],
-                                                    stderr=subprocess.STDOUT, text=True)
-                if f'TeamIdentifier={team}' not in signature.splitlines():
-                    raise ValueError(f'{binary.name}: wrong signing team')
+            macos_notarize.codesign_binary(binary, signing, hardened_adhoc=False, verify=True, team=team)
         write_manifest(install, VERSION, 'macos-arm64')
-        component = work / 'component.pkg'
-        subprocess.run(['pkgbuild', '--root', str(payload), '--identifier', 'org.neurodesk.syncro',
-                        '--version', VERSION, '--install-location', '/', str(component)], check=True)
-        options = ['--sign', installer] if installer else []
-        subprocess.run(['productbuild', '--package', str(component), *options, str(archive)], check=True)
+        macos_notarize.build_pkg(
+            payload,
+            identifier='org.neurodesk.syncro',
+            version=VERSION,
+            output_pkg=archive,
+            installer_identity=signing.installer,
+        )
     if not team:
         return ''
-    signature = subprocess.check_output(['pkgutil', '--check-signature', str(archive)], text=True)
-    if f'({team})' not in signature:
-        raise ValueError('SYNcro installer has the wrong signing team')
+    signature = macos_notarize.check_pkg_signature(archive, team=team)
     subprocess.run(['xcrun', 'notarytool', 'submit', str(archive), '--keychain-profile',
                     os.environ['NOTARY_PROFILE'], '--wait'], check=True)
-    for attempt in range(4):
-        result = subprocess.run(['xcrun', 'stapler', 'staple', str(archive)])
-        if result.returncode == 0:
-            break
-        if attempt == 3:
-            result.check_returncode()
-        time.sleep(20 * (attempt + 1))
-    ticket = subprocess.check_output(['xcrun', 'stapler', 'validate', str(archive)],
-                                     stderr=subprocess.STDOUT, text=True)
+    macos_notarize.stapler_with_retry('staple', archive)
+    ticket = macos_notarize.stapler_with_retry('validate', archive)
     gatekeeper = subprocess.check_output(['spctl', '--assess', '--type', 'install', '--verbose=4', str(archive)],
                                          stderr=subprocess.STDOUT, text=True)
     return signature + ticket + gatekeeper
 
 
 def package(target, local):
-    expected_os, expected_arch = TARGETS[target]
-    if (platform.system(), platform.machine()) != (expected_os, expected_arch):
-        raise ValueError(f'{target} must be built and tested on {expected_os} {expected_arch}')
+    native_package.assert_native_host(target)
     executable = 'syncro.exe' if target == 'windows-x64' else 'syncro'
     build_env = os.environ.copy()
     if target == 'windows-x64':
@@ -231,7 +164,8 @@ def package(target, local):
         for filename in ('README.md', 'LICENSE', 'NOTICE'):
             shutil.copy2(PACKAGE / filename, stage / filename)
         (stage / 'tools.json').write_text(json.dumps(versions, indent=2) + '\n')
-        descriptor = scanner_descriptor.build_scanner_descriptor_from_repo(
+        native_package.write_scanner_descriptor(
+            stage,
             ROOT,
             app_id='syncro',
             version=VERSION,
@@ -240,44 +174,48 @@ def package(target, local):
             archive_layout='single-top-dir',
             notices=['LICENSE', 'NOTICE'],
         )
-        if descriptor is not None:
-            (stage / 'scanner.json').write_bytes(
-                (json.dumps(descriptor, indent=2, sort_keys=True, ensure_ascii=False) + '\n').encode('utf-8')
-            )
         signing_report = ''
         if target == 'windows-x64':
             windows_signing.sign_tree(stage, (executable,))
             write_manifest(stage, VERSION, target)
             archive = dist / f'{name}.zip'
-            with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED) as bundle:
-                for item in sorted(stage.rglob('*')):
-                    bundle.write(item, f'{name}/{item.relative_to(stage).as_posix()}')
+            entries = [
+                (
+                    f'{name}/{item.relative_to(stage).as_posix()}',
+                    item,
+                    0o755 if item.name == executable or item.parent.name == 'bin' else 0o644,
+                )
+                for item in sorted(stage.rglob('*'))
+                if item.is_file()
+            ]
+            native_package.write_deterministic_zip(archive, entries)
         elif target == 'macos-arm64':
             archive = dist / f'{name}.pkg'
             signing_report = macos_package(stage, archive)
         else:
             write_manifest(stage, VERSION, target)
             archive = dist / f'{name}.tar.gz'
-            with tarfile.open(archive, 'w:gz') as bundle:
-                bundle.add(stage, arcname=name)
+            entries = [
+                (
+                    f'{name}/{item.relative_to(stage).as_posix()}',
+                    item,
+                    0o755 if item.name == executable or item.parent.name == 'bin' else 0o644,
+                )
+                for item in sorted(stage.rglob('*'))
+                if item.is_file()
+            ]
+            native_package.write_deterministic_tar_gz(archive, entries)
         extracted = Path(directory) / 'extracted'
         extract(archive, extracted)
         if target == 'windows-x64':
             windows_signing.verify_tree(extracted / name, (executable,), native=True)
         command = (extracted / 'usr/local/bin/syncro' if target == 'macos-arm64'
                    else extracted / name / executable)
-        descriptor_file = (extracted / MACOS_INSTALL / 'scanner.json' if target == 'macos-arm64'
-                           else extracted / name / 'scanner.json')
-        manifest_file = (extracted / MACOS_INSTALL / 'manifest.json' if target == 'macos-arm64'
-                         else extracted / name / 'manifest.json')
-        if not descriptor_file.is_file():
-            raise SystemExit(f'{archive.name}: missing embedded scanner.json')
-        if not manifest_file.is_file():
-            raise SystemExit(f'{archive.name}: missing embedded manifest.json')
-        parsed_descriptor = json.loads(descriptor_file.read_text(encoding='utf-8'))
-        scanner_descriptor.validate_scanner_descriptor(parsed_descriptor)
-        if (parsed_descriptor['app'], parsed_descriptor['version'], parsed_descriptor['target']) != ('syncro', VERSION, target):
-            raise SystemExit(f'{archive.name}: embedded scanner.json identity mismatch')
+        install_root = extracted / MACOS_INSTALL if target == 'macos-arm64' else extracted / name
+        native_package.verify_manifest(install_root, VERSION, target)
+        native_package.verify_scanner_descriptor_file(
+            install_root, app_id='syncro', target=target, version=VERSION, executable=executable, required=True
+        )
         # SYNCRO_CHECK_ANTSPATH: a local ANTs for a development check; CI runs the pinned release.
         env = dict(os.environ, ANTSPATH=os.environ.get('SYNCRO_CHECK_ANTSPATH') or str(ants_path(target)))
         env.pop('SYNCRO_HOME', None)
@@ -287,8 +225,7 @@ def package(target, local):
         print(report)
         if check.returncode != 0:
             raise SystemExit(f'{archive.name}: the release check failed')
-    digest = hashlib.sha256(archive.read_bytes()).hexdigest()
-    Path(f'{archive}.sha256').write_text(f'{digest}  {archive.name}\n', encoding='utf-8', newline='\n')
+    _, digest = native_package.write_sha256_file(archive)
     # The Standalone catalog accepts a receipt only when it records the archive's digest and name.
     receipt = (report + signing_report).rstrip('\n') + f'\nsha256: {digest}  {archive.name}\n'
     Path(f'{archive}.validation.txt').write_text(receipt, encoding='utf-8', newline='\n')

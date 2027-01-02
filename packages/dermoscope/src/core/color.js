@@ -1,20 +1,11 @@
 // Color space conversions (sRGB <-> CIE L*a*b* D65), Rec.709 luminance,
 // Shades of Gray color constancy (Finlayson & Trezzi 2004; Barata et al. 2015),
 // and Stolz 6-color dermoscopic prototypes in CIE L*a*b*.
-
-const D65_XN = 0.95047;
-const D65_YN = 1.0;
-const D65_ZN = 1.08883;
-const LAB_DELTA = 6 / 29;
-const LAB_DELTA3 = LAB_DELTA * LAB_DELTA * LAB_DELTA;
-const LAB_FACTOR = 1 / (3 * LAB_DELTA * LAB_DELTA);
-const LAB_OFFSET = 4 / 29;
-
-const SRGB_TO_LINEAR = new Float64Array(256);
-for (let i = 0; i < 256; i++) {
-  const u = i / 255;
-  SRGB_TO_LINEAR[i] = u <= 0.04045 ? u / 12.92 : ((u + 0.055) / 1.055) ** 2.4;
-}
+import {
+  rgbToLab as sharedRgbToLab,
+  rgbaToLabPlanes as sharedRgbaToLabPlanes,
+  rgbaToLuminance as sharedRgbaToLuminance,
+} from "@neurodesk/dermatology-core/colorimetry";
 
 /**
  * Six standard dermoscopic color classes (Nachbar & Stolz 1994; Kasmi & Mokrani 2016)
@@ -31,52 +22,21 @@ export const DERMOSCOPIC_COLORS = Object.freeze([
 
 /** Compute per-pixel luminance Float32Array from RGBA bytes. */
 export function rgbaToLuminance(rgba, width, height) {
-  const count = width * height;
-  const lum = new Float32Array(count);
-  for (let i = 0; i < count; i++) {
-    const o = i * 4;
-    lum[i] = 0.2126 * rgba[o] + 0.7152 * rgba[o + 1] + 0.0722 * rgba[o + 2];
-  }
-  return lum;
-}
-
-function labF(t) {
-  return t > LAB_DELTA3 ? Math.cbrt(t) : t * LAB_FACTOR + LAB_OFFSET;
+  return sharedRgbaToLuminance(rgba, width, height, { weights: "rec709" });
 }
 
 /** Convert one sRGB triple [0..255] to CIE L*a*b* (D65, 2° observer). */
 export function rgbToLab(r, g, b) {
-  const lr = SRGB_TO_LINEAR[Math.max(0, Math.min(255, Math.round(r)))];
-  const lg = SRGB_TO_LINEAR[Math.max(0, Math.min(255, Math.round(g)))];
-  const lb = SRGB_TO_LINEAR[Math.max(0, Math.min(255, Math.round(b)))];
-  const x = (0.4124564 * lr + 0.3575761 * lg + 0.1804375 * lb) / D65_XN;
-  const y = (0.2126729 * lr + 0.7151522 * lg + 0.0721750 * lb) / D65_YN;
-  const z = (0.0193339 * lr + 0.1191920 * lg + 0.9503041 * lb) / D65_ZN;
-  const fx = labF(x);
-  const fy = labF(y);
-  const fz = labF(z);
-  return [116 * fy - 16, 500 * (fx - fy), 200 * (fy - fz)];
+  return sharedRgbToLab(
+    Math.max(0, Math.min(255, Math.round(r))),
+    Math.max(0, Math.min(255, Math.round(g))),
+    Math.max(0, Math.min(255, Math.round(b))),
+  );
 }
 
 /** Convert an RGBA buffer into separate Float32Array planes for L*, a*, b*. */
 export function rgbaToLabPlanes(rgba, width, height) {
-  const count = width * height;
-  const L = new Float32Array(count);
-  const a = new Float32Array(count);
-  const b = new Float32Array(count);
-  for (let i = 0; i < count; i++) {
-    const o = i * 4;
-    const lr = SRGB_TO_LINEAR[rgba[o]];
-    const lg = SRGB_TO_LINEAR[rgba[o + 1]];
-    const lb = SRGB_TO_LINEAR[rgba[o + 2]];
-    const fx = labF((0.4124564 * lr + 0.3575761 * lg + 0.1804375 * lb) / D65_XN);
-    const fy = labF((0.2126729 * lr + 0.7151522 * lg + 0.0721750 * lb) / D65_YN);
-    const fz = labF((0.0193339 * lr + 0.1191920 * lg + 0.9503041 * lb) / D65_ZN);
-    L[i] = 116 * fy - 16;
-    a[i] = 500 * (fx - fy);
-    b[i] = 200 * (fy - fz);
-  }
-  return { L, a, b };
+  return sharedRgbaToLabPlanes(rgba, width, height);
 }
 
 /** Classify a CIE L*a*b* pixel to the nearest Stolz dermoscopic color id (1..6). */

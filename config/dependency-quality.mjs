@@ -40,7 +40,7 @@ export function isProduction(path) {
 export const uiModules = /^packages\/components\/src\/(?:ui|elements|viewer|core\/(?!abort\.js$|workerProtocol\.js$))/;
 export const pureModules = /^packages\/components\/src\/(volume|pipeline)\//;
 export const browserModules = /^packages\/runtime-support\/src\/|^packages\/[^/]+\/src\/browser(?:[.-][^/]*)?\.[cm]?[jt]s$/;
-export const nodeModules = /^packages\/(node-drivers|desktop)\/(src|neuroflow\/runtime)\/|^packages\/[^/]+\/src\/node(?:[.-][^/]*)?\.[cm]?[jt]s$/;
+export const nodeModules = /^packages\/(node-drivers|desktop|local-http)\/(src|neuroflow\/runtime)\/|^packages\/[^/]+\/src\/node(?:[.-][^/]*)?\.[cm]?[jt]s$/;
 
 // Browser exports intentionally use devDependencies so portable Node installs do
 // not acquire the browser runtime. These are exact existing adapters, not a

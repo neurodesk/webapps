@@ -8,6 +8,12 @@
 // 7. Flood-fill internal holes (excluding invalid/transparent pixels) and extract 8-connected contour (Jacob's stopping criterion)
 // 8. Validate minimum lesion area (>= 16 px) and genuine foreground-vs-background Lab contrast
 
+import {
+  dilate3x3,
+  erode3x3,
+  fillHoles,
+  otsuThresholdUnit,
+} from "@neurodesk/dermatology-core/colorimetry";
 import { rgbaToLabPlanes } from "./color.js";
 
 export const MIN_LESION_AREA_PX = 16;
@@ -134,94 +140,15 @@ export function estimatePerilesionalSkin(lab, width, height, validMask) {
 
 /** Otsu threshold over valid pixels for a score field in [0, 1]. */
 export function otsuThreshold(scores, validMask) {
-  const bins = 256;
-  const hist = new Uint32Array(bins);
-  let total = 0;
-  for (let i = 0; i < scores.length; i++) {
-    if (!validMask[i]) continue;
-    const b = Math.max(0, Math.min(255, Math.round(scores[i] * 255)));
-    hist[b]++;
-    total++;
-  }
-  if (total === 0) return 0.5;
-
-  let sumAll = 0;
-  for (let b = 0; b < bins; b++) sumAll += b * hist[b];
-
-  let wB = 0;
-  let sumB = 0;
-  let bestVar = -1;
-  let bestBin = 128;
-
-  for (let b = 0; b < bins; b++) {
-    wB += hist[b];
-    if (wB === 0) continue;
-    const wF = total - wB;
-    if (wF === 0) break;
-    sumB += b * hist[b];
-    const mB = sumB / wB;
-    const mF = (sumAll - sumB) / wF;
-    const diff = mB - mF;
-    const betweenVar = wB * wF * diff * diff;
-    if (betweenVar > bestVar) {
-      bestVar = betweenVar;
-      bestBin = b;
-    }
-  }
-
-  return bestBin / 255;
+  return otsuThresholdUnit(scores, validMask, { midpointTieBreak: false });
 }
 
 function morphDilate3x3(mask, width, height, validMask) {
-  const out = new Uint8Array(width * height);
-  for (let y = 0; y < height; y++) {
-    const y0 = Math.max(0, y - 1);
-    const y1 = Math.min(height - 1, y + 1);
-    for (let x = 0; x < width; x++) {
-      const idx = y * width + x;
-      if (!validMask[idx]) continue;
-      const x0 = Math.max(0, x - 1);
-      const x1 = Math.min(width - 1, x + 1);
-      let hit = 0;
-      for (let ny = y0; ny <= y1 && !hit; ny++) {
-        const row = ny * width;
-        for (let nx = x0; nx <= x1; nx++) {
-          if (mask[row + nx]) {
-            hit = 1;
-            break;
-          }
-        }
-      }
-      out[idx] = hit;
-    }
-  }
-  return out;
+  return dilate3x3(mask, width, height, validMask);
 }
 
 function morphErode3x3(mask, width, height, validMask) {
-  const out = new Uint8Array(width * height);
-  for (let y = 0; y < height; y++) {
-    const y0 = Math.max(0, y - 1);
-    const y1 = Math.min(height - 1, y + 1);
-    for (let x = 0; x < width; x++) {
-      const idx = y * width + x;
-      if (!validMask[idx] || !mask[idx]) continue;
-      const x0 = Math.max(0, x - 1);
-      const x1 = Math.min(width - 1, x + 1);
-      let all = 1;
-      for (let ny = y0; ny <= y1 && all; ny++) {
-        const row = ny * width;
-        for (let nx = x0; nx <= x1; nx++) {
-          if (!mask[row + nx]) {
-            all = 0;
-            break;
-          }
-        }
-      }
-      out[idx] = all;
-    }
-  }
-  return out;
+  return erode3x3(mask, width, height, { restrictMask: validMask, borderMode: "pad-ones" });
 }
 
 function solveLinear6(A, b) {
@@ -585,58 +512,7 @@ function keepPrimaryLesionComponent(mask, width, height, validMask, validCount, 
 
 /** Flood-fill internal holes of a binary mask via 4-connected exterior BFS, keeping invalid/transparent pixels excluded. */
 function fillInternalHoles(mask, width, height, validMask = null) {
-  const count = width * height;
-  const exterior = new Uint8Array(count);
-  const queue = new Int32Array(count);
-  let head = 0;
-  let tail = 0;
-
-  const seed = (x, y) => {
-    const idx = y * width + x;
-    if (!mask[idx] && !exterior[idx]) {
-      exterior[idx] = 1;
-      queue[tail++] = idx;
-    }
-  };
-
-  for (let x = 0; x < width; x++) {
-    seed(x, 0);
-    seed(x, height - 1);
-  }
-  for (let y = 1; y < height - 1; y++) {
-    seed(0, y);
-    seed(width - 1, y);
-  }
-
-  while (head < tail) {
-    const idx = queue[head++];
-    const x = idx % width;
-    const y = (idx - x) / width;
-    if (x > 0 && !mask[idx - 1] && !exterior[idx - 1]) {
-      exterior[idx - 1] = 1;
-      queue[tail++] = idx - 1;
-    }
-    if (x + 1 < width && !mask[idx + 1] && !exterior[idx + 1]) {
-      exterior[idx + 1] = 1;
-      queue[tail++] = idx + 1;
-    }
-    if (y > 0 && !mask[idx - width] && !exterior[idx - width]) {
-      exterior[idx - width] = 1;
-      queue[tail++] = idx - width;
-    }
-    if (y + 1 < height && !mask[idx + width] && !exterior[idx + width]) {
-      exterior[idx + width] = 1;
-      queue[tail++] = idx + width;
-    }
-  }
-
-  const filled = new Uint8Array(count);
-  for (let i = 0; i < count; i++) {
-    if (!exterior[i] && (!validMask || validMask[i])) {
-      filled[i] = 1;
-    }
-  }
-  return filled;
+  return fillHoles(mask, width, height, { validMask, seedInvalid: false });
 }
 
 // Clockwise 8-connected Moore neighborhood offsets starting from West (-1, 0).

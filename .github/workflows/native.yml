@@ -32,6 +32,7 @@ on:
       - 'packages/components/src/runner/**'
       - 'packages/components/src/table/**'
       - 'packages/components/src/volume/**'
+      - 'packages/dermatology-core/**'
       - 'packages/genomics-core/**'
       - 'packages/node-drivers/package.json'
       - 'packages/node-drivers/src/mindgrab-worker.js'

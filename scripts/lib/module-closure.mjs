@@ -18,9 +18,11 @@ const SOURCE_ENTRIES = ['src/node.js', 'src/index.js'];
 function workspacePackages(root) {
   const packages = new Map();
   for (const top of ['packages', 'exes']) {
-    for (const name of readdirSync(join(root, top))) {
-      const manifest = join(root, top, name, 'package.json');
-      if (existsSync(manifest)) packages.set(JSON.parse(readFileSync(manifest, 'utf8')).name, join(root, top, name));
+    const dir = join(root, top);
+    if (!existsSync(dir)) continue;
+    for (const name of readdirSync(dir)) {
+      const manifest = join(dir, name, 'package.json');
+      if (existsSync(manifest)) packages.set(JSON.parse(readFileSync(manifest, 'utf8')).name, join(dir, name));
     }
   }
   return packages;

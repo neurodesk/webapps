@@ -1,8 +1,7 @@
 """Build and validate resolved `scanner.json` descriptors for portable CLI archives.
 
-Mirrors scripts/lib/scanner-descriptor.mjs using Python stdlib only so
-exes/node-cli/scripts/portable_release.py and exes/synthsr/scripts/portable_release.py
-stamp and verify `scanner.json` inside every portable archive before manifest hashing.
+Loads the shared schema rules from scripts/lib/scanner-descriptor-schema.json so
+this Python stdlib implementation and scripts/lib/scanner-descriptor.mjs stay in lockstep.
 """
 
 from __future__ import annotations
@@ -11,27 +10,37 @@ import json
 import pathlib
 import re
 
-SCHEMA_VERSION = 1
-_SAFE_ID = re.compile(r"^[a-z][a-z0-9-]*$")
-_SAFE_FIELD = re.compile(r"^[a-z][a-zA-Z0-9_-]*$")
-_SAFE_REL_PATH = re.compile(r"^(?![/\\])(?!.*(?:^|/)\.\.(?:/|$))[A-Za-z0-9._/-]+$")
+_SCHEMA_PATH = pathlib.Path(__file__).with_name("scanner-descriptor-schema.json")
+SCHEMA = json.loads(_SCHEMA_PATH.read_text(encoding="utf-8"))
+SCHEMA_VERSION = SCHEMA["schemaVersion"]
+
+
+def _compile_full(pattern: str) -> re.Pattern[str]:
+    if pattern.endswith("$"):
+        pattern = pattern[:-1] + r"\Z"
+    return re.compile(pattern)
+
+
+_PATTERNS = SCHEMA["patterns"]
+_SAFE_ID = _compile_full(_PATTERNS["safeId"])
+_SAFE_FIELD = _compile_full(_PATTERNS["safeField"])
+_VERSION_RE = _compile_full(_PATTERNS["version"])
+_SAFE_REL_PATH = _compile_full(_PATTERNS["safeRelPath"])
 _PLACEHOLDER_RE = re.compile(r"\{([^{}]+)\}")
-_VALID_PLACEHOLDER = re.compile(
-    r"^(?:input:[a-z][a-zA-Z0-9_-]*|output_dir|output_file|report|opt:[a-z][a-zA-Z0-9_-]*|threads)$"
-)
-_VALID_ENCODINGS = frozenset({"intensity-image", "label-map", "quantitative-map", "dwi-4d", "qc-report"})
-_VALID_GRID_MODES = frozenset({"source-slices", "nifti-grid", "none"})
-_VALID_GRID_CHECKS = frozenset({"exact-input", "none"})
-_VALID_LAYOUTS = frozenset({"single-top-dir", "flat"})
-_VALID_CAPABILITIES = frozenset({
-    "input.3d-nifti",
-    "input.4d-dwi",
-    "input.bval",
-    "input.bvec",
-    "input.json-sidecar",
-    "output.nifti-grid",
-    "output.qc-report",
-})
+_VALID_PLACEHOLDER = _compile_full(_PATTERNS["validPlaceholder"])
+_REPORT_FLAG_RE = _compile_full(_PATTERNS["reportFlag"])
+
+_ALLOWED_TOP_LEVEL_KEYS = frozenset(SCHEMA["allowedTopLevelKeys"])
+_VALID_TARGETS = frozenset(SCHEMA["targets"])
+_VALID_LAYOUTS = frozenset(SCHEMA["archiveLayouts"])
+_VALID_OPTION_TYPES = frozenset(SCHEMA["optionTypes"])
+_VALID_ENCODINGS = frozenset(SCHEMA["encodings"])
+_VALID_GRID_MODES = frozenset(SCHEMA["gridModes"])
+_VALID_GRID_CHECKS = frozenset(SCHEMA["gridChecks"])
+_VALID_CAPABILITIES = frozenset(SCHEMA["capabilities"])
+_MAX_SERIES_DESC = int(SCHEMA["maxSeriesDescriptionLength"])
+_MAX_TIMEOUT_SECS = int(SCHEMA["maxTimeoutSecs"])
+_DEFAULTS = SCHEMA["defaults"]
 
 
 def _assert_safe_token(token: str, where: str, input_roles: set[str], option_names: set[str]) -> None:
@@ -55,15 +64,6 @@ def _assert_safe_token(token: str, where: str, input_roles: set[str], option_nam
         raise ValueError(f"{where}: unbalanced braces in token {token!r}")
 
 
-_ALLOWED_TOP_LEVEL_KEYS = frozenset({
-    "schemaVersion", "app", "operation", "version", "target", "executable",
-    "archiveLayout", "displayName", "description", "notices", "selfCheck",
-    "invocation", "inputs", "options", "outputs",
-})
-_VALID_OPTION_TYPES = frozenset({"string", "number", "integer", "boolean"})
-_REPORT_FLAG_RE = re.compile(r"^--[a-z][a-z0-9-]*\Z")
-
-
 def validate_scanner_descriptor(descriptor: dict) -> dict:
     if not isinstance(descriptor, dict):
         raise ValueError("scanner.json: must be a JSON object")
@@ -76,9 +76,9 @@ def validate_scanner_descriptor(descriptor: dict) -> dict:
     if not isinstance(app, str) or not _SAFE_ID.fullmatch(app):
         raise ValueError(f"scanner.json: invalid app id {app!r}")
     version = descriptor.get("version")
-    if not isinstance(version, str) or not re.fullmatch(r"\d+\.\d+\.\d+", version):
+    if not isinstance(version, str) or not _VERSION_RE.fullmatch(version):
         raise ValueError(f"scanner.json: invalid version {version!r}")
-    if descriptor.get("target") not in {"linux-x64", "windows-x64", "macos-arm64"}:
+    if descriptor.get("target") not in _VALID_TARGETS:
         raise ValueError(f"scanner.json: unsupported target {descriptor.get('target')!r}")
     exe = descriptor.get("executable")
     if not isinstance(exe, str) or not _SAFE_REL_PATH.fullmatch(exe) or "\\" in exe:
@@ -146,8 +146,8 @@ def validate_scanner_descriptor(descriptor: dict) -> dict:
         if out.get("gridCheck") not in _VALID_GRID_CHECKS:
             raise ValueError(f"scanner.json: invalid gridCheck {out.get('gridCheck')!r}")
         series_desc = out.get("seriesDescription")
-        if not isinstance(series_desc, str) or not series_desc.strip() or len(series_desc) > 64:
-            raise ValueError(f"scanner.json: output {role} requires seriesDescription (1..64 chars)")
+        if not isinstance(series_desc, str) or not series_desc.strip() or len(series_desc) > _MAX_SERIES_DESC:
+            raise ValueError(f"scanner.json: output {role} requires seriesDescription (1..{_MAX_SERIES_DESC} chars)")
         deriv_desc = out.get("derivationDescription")
         if not isinstance(deriv_desc, str) or not deriv_desc.strip():
             raise ValueError(f"scanner.json: output {role} requires derivationDescription")
@@ -185,8 +185,8 @@ def validate_scanner_descriptor(descriptor: dict) -> dict:
         else:
             raise ValueError(f"invocation.optionArgs.{name}: invalid template")
     timeout = inv.get("timeoutSecs")
-    if isinstance(timeout, bool) or not isinstance(timeout, int) or timeout <= 0 or timeout > 86400:
-        raise ValueError("scanner.json: invocation.timeoutSecs must be in 1..86400")
+    if isinstance(timeout, bool) or not isinstance(timeout, int) or timeout <= 0 or timeout > _MAX_TIMEOUT_SECS:
+        raise ValueError(f"scanner.json: invocation.timeoutSecs must be in 1..{_MAX_TIMEOUT_SECS}")
     caps = inv.get("capabilities")
     if not isinstance(caps, list) or not all(c in _VALID_CAPABILITIES for c in caps):
         raise ValueError("scanner.json: invalid invocation.capabilities")
@@ -217,7 +217,7 @@ def build_scanner_descriptor_from_repo(
     version: str,
     target: str,
     executable: str,
-    archive_layout: str = "single-top-dir",
+    archive_layout: str = _DEFAULTS["archiveLayout"],
     notices: list[str] | None = None,
 ) -> dict | None:
     """Return a resolved scanner.json dict if apps/<app_id>/automation.json declares a scanner binding."""
@@ -239,12 +239,12 @@ def build_scanner_descriptor_from_repo(
         item = {
             "role": entry["role"],
             "kind": kind,
-            "required": entry.get("required", True),
+            "required": entry.get("required", _DEFAULTS["required"]),
             "type": input_type,
             "formats": defn.get("formats", ["nifti"]),
             "description": defn["description"],
-            "allowEnhancedMr": entry.get("allowEnhancedMr", True),
-            "minContrasts": entry.get("minContrasts", 1),
+            "allowEnhancedMr": entry.get("allowEnhancedMr", _DEFAULTS["allowEnhancedMr"]),
+            "minContrasts": entry.get("minContrasts", _DEFAULTS["minContrasts"]),
         }
         if entry.get("modalityHint"):
             item["modalityHint"] = entry["modalityHint"]
@@ -280,12 +280,12 @@ def build_scanner_descriptor_from_repo(
             "space": art.get("space", "subject-1mm" if out.get("gridMode") == "nifti-grid" else "input"),
             "seriesDescription": out["seriesDescription"],
             "derivationDescription": out["derivationDescription"],
-            "gridMode": out.get("gridMode", "source-slices"),
-            "gridCheck": out.get("gridCheck", "exact-input"),
-            "minInBoundsPercent": out.get("minInBoundsPercent", 50),
-            "requireNonzeroVoxels": out.get("requireNonzeroVoxels", True),
-            "allowEmptyMask": out.get("allowEmptyMask", False),
-            "required": out.get("required", True),
+            "gridMode": out.get("gridMode", _DEFAULTS["gridMode"]),
+            "gridCheck": out.get("gridCheck", _DEFAULTS["gridCheck"]),
+            "minInBoundsPercent": out.get("minInBoundsPercent", _DEFAULTS["minInBoundsPercent"]),
+            "requireNonzeroVoxels": out.get("requireNonzeroVoxels", _DEFAULTS["requireNonzeroVoxels"]),
+            "allowEmptyMask": out.get("allowEmptyMask", _DEFAULTS["allowEmptyMask"]),
+            "required": out.get("required", _DEFAULTS["required"]),
         }
         if art.get("labelSystem"):
             item["labelSystem"] = art["labelSystem"]
@@ -297,9 +297,9 @@ def build_scanner_descriptor_from_repo(
 
     inv = {
         "args": list(s["invocation"]["args"]),
-        "timeoutSecs": s["invocation"].get("timeoutSecs", 1800),
-        "capabilities": list(s["invocation"].get("capabilities", ["input.3d-nifti"])),
-        "reportFlag": s["invocation"].get("reportFlag", "--report"),
+        "timeoutSecs": s["invocation"].get("timeoutSecs", _DEFAULTS["timeoutSecs"]),
+        "capabilities": list(s["invocation"].get("capabilities", _DEFAULTS["capabilities"])),
+        "reportFlag": s["invocation"].get("reportFlag", _DEFAULTS["reportFlag"]),
     }
     if s["invocation"].get("optionalArgs"):
         inv["optionalArgs"] = s["invocation"]["optionalArgs"]
@@ -316,7 +316,7 @@ def build_scanner_descriptor_from_repo(
         "archiveLayout": archive_layout,
         "displayName": s["displayName"],
         "description": s["description"],
-        "notices": list(notices or ["LICENSE", "NOTICE"]),
+        "notices": list(notices or _DEFAULTS["notices"]),
         "selfCheck": {
             "args": list(s["selfCheck"]["args"]),
             "minFreeRamMiB": s["selfCheck"]["minFreeRamMiB"],

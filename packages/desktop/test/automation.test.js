@@ -116,6 +116,35 @@ test('timeouts and unavailable native engines return actionable failures', async
   assert.deepEqual(await service.listResources(), []);
 });
 
+test('automation service exposes and validates any app with a discovered native scanner binary', async t => {
+  const synthsr = {
+    ...await readContract(new URL('../../../apps/synthsr/automation.json', import.meta.url)),
+    appVersion: '0.7.20261230',
+  };
+  const root = await mkdtemp(join(tmpdir(), 'automation-native-generic-'));
+  const image = join(root, 'head.nii.gz');
+  await writeFile(image, await readFile(new URL('../../../exes/synthseg/test/fixtures/small.nii.gz', import.meta.url)));
+  let captured;
+  const service = createAutomationService({
+    contracts: [{ contract: synthsr, sha256: 'c'.repeat(64) }],
+    outputRoot: join(root, 'runs'),
+    nativeBinaries: new Map([['synthsr', { app: 'synthsr', binary: '/opt/neurodesk/synthsr', descriptor: null }]]),
+    execute: async options => {
+      captured = options;
+      return { artifacts: {} };
+    },
+  });
+  t.after(async () => { await service.close(); await rm(root, { recursive: true, force: true }); });
+  assert.deepEqual((await service.listApps())[0].availableEngines, ['browser', 'native']);
+  const validated = await service.validate('synthsr', { inputs: { image: [image] }, engine: 'native' });
+  assert.equal(validated.engine, 'native');
+  const started = await service.start('synthsr', { inputs: { image: [image] }, engine: 'native' });
+  const run = await completed(service, started.id);
+  assert.equal(run.state, 'succeeded');
+  assert.equal(captured.nativeBinary, '/opt/neurodesk/synthsr');
+  assert.equal(captured.nativeEntry.app, 'synthsr');
+});
+
 test('failed runs remain running until partial outputs have been removed', { timeout: 5000 }, async t => {
   const { root, service, request } = await fixture(t, async ({ outputDirectory }) => {
     await writeFile(join(outputDirectory, 'partial.nii'), 'partial');

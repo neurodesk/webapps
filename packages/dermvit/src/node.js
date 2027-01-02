@@ -28,7 +28,7 @@ import {
   validateLogits,
 } from "./core/vit.js";
 import { encodeSaliencyPng, outputStem, predictionsCsv, provenanceJson } from "./outputs.js";
-import { readRasterImageFile } from "./raster.js";
+import { readRasterImageFile } from "@neurodesk/dermatology-core/raster";
 
 export const MODEL_ASSETS = manifest.assets;
 

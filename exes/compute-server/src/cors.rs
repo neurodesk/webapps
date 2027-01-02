@@ -20,11 +20,7 @@ use serde_json::json;
 use crate::config::{ServeConfig, TlsMode};
 use crate::detect;
 
-/// Origins that are always allowed.
-pub const BUILTIN_ORIGINS: &[&str] = &[
-    "https://webapps.neurodesk.org",
-    "https://neurodesk.github.io",
-];
+include!(concat!(env!("OUT_DIR"), "/builtin_origins.rs"));
 
 /// Message returned when a plain-HTTP request names an unrecognised host.
 pub const HOST_NOT_ALLOWED_MESSAGE: &str =
@@ -516,6 +512,25 @@ mod tests {
         };
         assert!(policy.allows("https://webapps.neurodesk.org", None));
         assert!(policy.allows("https://neurodesk.github.io", None));
+        for origin in [
+            "https://mskapps.sciget.org",
+            "https://microscopyapps.sciget.org",
+            "https://preclinicalapps.sciget.org",
+            "https://dermatologyapps.sciget.org",
+            "https://dentalapps.sciget.org",
+            "https://genomicsapps.sciget.org",
+            "https://datascienceapps.sciget.org",
+            "https://omopapps.sciget.org",
+        ] {
+            assert!(
+                policy.allows(origin, None),
+                "expected built-in catalogue origin {origin} to be allowed"
+            );
+            assert!(
+                !policy.allows(&origin.replace("https://", "http://"), None),
+                "HTTP downgrade of {origin} must be refused"
+            );
+        }
         assert!(policy.allows("https://mirror.example", None));
         assert!(policy.allows("http://localhost:5173", None));
         assert!(policy.allows("http://127.0.0.1", None));
@@ -536,6 +551,8 @@ mod tests {
             Some("gw.hospital.example:8765")
         ));
         assert!(!strict.allows("https://webapps.neurodesk.org", None));
+        assert!(!strict.allows("https://microscopyapps.sciget.org", None));
+        assert!(!strict.allows("https://mskapps.sciget.org", None));
         assert!(!strict.allows("https://neurodesk.github.io", None));
         assert!(!strict.allows("http://localhost:5173", None));
         assert!(!strict.allows("http://127.0.0.1:8080", None));
