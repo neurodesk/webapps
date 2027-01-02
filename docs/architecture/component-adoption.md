@@ -125,29 +125,29 @@ the fork ratchet in `test/component-forks.test.mjs` lists which of those are for
 | root-resorption |  | ✓ |  |  |  | ✓ |  |  |  | ✓ |  |  |  |  |  |  | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ | ✓ |  |  |  |  |  |
 | smile-design |  | ✓ |  |  |  | ✓ |  |  |  | ✓ |  |  |  |  |  |  | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ | ✓ |  |  |  |  |  |
 | cbct-qa |  | ✓ |  |  |  | ✓ |  |  |  |  |  |  |  |  |  |  | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ | ✓ |  |  |  |  |  |
-| fastq-qc |  | ✓ |  |  |  | ✓ |  |  |  | ✓ |  |  |  |  |  |  | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ | ✓ |  |  |  |  |  |
-| vcf-inspect |  | ✓ |  |  |  | ✓ |  |  |  | ✓ |  |  |  |  |  |  | ✓ |  |  |  |  |  |  |  |  |  | ✓ |  |  |  |  |  | ✓ | ✓ |  |  |  |  |  |
-| sanger-trace |  | ✓ |  |  |  | ✓ |  |  |  | ✓ |  |  |  |  |  |  | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ | ✓ |  |  |  |  |  |
-| plasmid-map |  | ✓ |  |  |  | ✓ |  |  |  | ✓ |  |  |  |  |  |  | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ | ✓ |  |  |  |  |  |
-| volcano |  | ✓ |  |  |  | ✓ |  |  |  | ✓ |  |  |  |  |  |  | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ | ✓ |  |  |  |  |  |
-| gwas-view |  | ✓ |  |  |  | ✓ |  |  |  | ✓ |  |  |  |  |  |  | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ | ✓ |  |  |  |  |  |
+| fastq-qc |  |  |  |  |  | ✓ |  |  |  | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ | ✓ |  |  |  |  |  |
+| vcf-inspect |  |  |  |  |  | ✓ |  |  |  | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ | ✓ |  |  |  |  |  |
+| sanger-trace |  |  |  |  |  | ✓ |  |  |  | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ | ✓ |  |  |  |  |  |
+| plasmid-map |  |  |  |  |  | ✓ |  |  |  | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ | ✓ |  |  |  |  |  |
+| volcano |  |  |  |  |  | ✓ |  |  |  | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ | ✓ |  |  |  |  |  |
+| gwas-view |  |  |  |  |  | ✓ |  |  |  | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ | ✓ |  |  |  |  |  |
 | ceph-ai |  | ✓ |  |  |  | ✓ |  |  |  | ✓ |  |  |  |  |  |  | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ | ✓ |  |  |  |  | ✓ |
 | dental-segmentator |  | ✓ |  |  |  | ✓ |  |  |  | ✓ |  |  |  |  |  |  | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ | ✓ |  |  |  |  | ✓ |
-| genome-tracks |  | ✓ |  |  |  | ✓ |  |  |  | ✓ |  |  |  |  |  |  | ✓ |  |  |  |  |  |  |  |  |  | ✓ |  |  |  |  |  | ✓ | ✓ |  |  |  |  |  |
-| expression-map |  | ✓ |  |  |  | ✓ |  |  |  | ✓ |  |  |  |  |  |  | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ | ✓ |  |  |  |  |  |
-| tree-view |  | ✓ |  |  |  | ✓ |  |  |  | ✓ |  |  |  |  |  |  | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ | ✓ |  |  |  |  |  |
-| interval-tools |  | ✓ |  |  |  | ✓ |  |  |  | ✓ |  |  |  |  |  |  | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ | ✓ |  |  |  |  |  |
-| primer-check |  | ✓ |  |  |  | ✓ |  |  |  | ✓ |  |  |  |  |  |  | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ | ✓ |  |  |  |  |  |
-| seq-align |  | ✓ |  |  |  | ✓ |  |  |  | ✓ |  |  |  |  |  |  | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ | ✓ |  |  |  |  |  |
-| coverage-qc |  | ✓ |  |  |  | ✓ |  |  |  | ✓ |  |  |  |  |  |  | ✓ |  |  |  |  |  |  |  |  |  | ✓ |  |  |  |  |  | ✓ | ✓ |  |  |  |  |  |
-| cell-atlas |  | ✓ |  |  |  | ✓ |  |  |  | ✓ |  |  |  |  |  |  | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ | ✓ |  |  |  |  |  |
-| variant-effects |  | ✓ |  |  |  | ✓ |  |  |  | ✓ |  |  |  |  |  |  | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ | ✓ |  |  |  |  |  |
-| block-map |  | ✓ |  |  |  | ✓ |  |  |  | ✓ |  |  |  |  |  |  | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ | ✓ |  |  |  |  |  |
-| spatial-map |  | ✓ |  |  |  | ✓ |  |  |  | ✓ |  |  |  |  |  |  | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ | ✓ |  |  |  |  |  |
+| genome-tracks |  |  |  |  |  | ✓ |  |  |  | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ | ✓ |  |  |  |  |  |
+| expression-map |  |  |  |  |  | ✓ |  |  |  | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ | ✓ |  |  |  |  |  |
+| tree-view |  |  |  |  |  | ✓ |  |  |  | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ | ✓ |  |  |  |  |  |
+| interval-tools |  |  |  |  |  | ✓ |  |  |  | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ | ✓ |  |  |  |  |  |
+| primer-check |  |  |  |  |  | ✓ |  |  |  | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ | ✓ |  |  |  |  |  |
+| seq-align |  |  |  |  |  | ✓ |  |  |  | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ | ✓ |  |  |  |  |  |
+| coverage-qc |  |  |  |  |  | ✓ |  |  |  | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ | ✓ |  |  |  |  |  |
+| cell-atlas |  |  |  |  |  | ✓ |  |  |  | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ | ✓ |  |  |  |  |  |
+| variant-effects |  |  |  |  |  | ✓ |  |  |  | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ | ✓ |  |  |  |  |  |
+| block-map |  |  |  |  |  | ✓ |  |  |  | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ | ✓ |  |  |  |  |  |
+| spatial-map |  |  |  |  |  | ✓ |  |  |  | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ | ✓ |  |  |  |  |  |
 | lst-ai |  | ✓ |  |  | ✓ | ✓ |  | ✓ |  |  |  |  |  |  |  |  | ✓ |  |  |  |  |  | ✓ |  |  |  | ✓ |  |  |  |  |  | ✓ | ✓ |  |  |  |  | ✓ |
-| read-mapper |  | ✓ |  |  |  | ✓ |  |  |  | ✓ |  |  |  |  |  |  | ✓ |  |  |  |  |  |  |  |  |  | ✓ |  |  |  |  |  | ✓ | ✓ |  |  |  |  |  |
-| plasmid-verify |  | ✓ |  |  |  | ✓ |  |  |  | ✓ |  |  |  |  |  |  | ✓ |  |  |  |  |  |  |  |  |  | ✓ |  |  |  |  |  | ✓ | ✓ |  |  |  |  |  |
-| expression-de |  | ✓ |  |  |  | ✓ |  |  |  |  |  |  |  |  |  |  | ✓ |  |  |  |  |  |  |  |  |  | ✓ |  |  |  |  |  | ✓ | ✓ |  |  |  |  |  |
+| read-mapper |  |  |  |  |  | ✓ |  |  |  | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ | ✓ |  |  |  |  |  |
+| plasmid-verify |  |  |  |  |  | ✓ |  |  |  | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ | ✓ |  |  |  |  |  |
+| expression-de |  |  |  |  |  | ✓ |  |  |  | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ | ✓ |  |  |  |  |  |
 | table-profile |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ |  |  |  |  |  |  |
 | table-cleaner |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ |  |  |  |  |  |  |
 | feature-scaling |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ |  |  |  |  |  |  |
@@ -1185,46 +1185,33 @@ the fork ratchet in `test/component-forks.test.mjs` lists which of those are for
   - `styles/imaging-workspace.css`: src/main.js
   - `ui`: src/main.js
 - **fastq-qc**
-  - `automation`: src/main.js
   - `core/mount-imaging-workspace`: src/main.js
   - `elements/viewer-toolbar-base`: src/main.js
-  - `file-io/download`: src/main.js
   - `styles/imaging-workspace.css`: src/main.js
   - `ui`: src/main.js
 - **vcf-inspect**
-  - `automation`: src/main.js
   - `core/mount-imaging-workspace`: src/main.js
   - `elements/viewer-toolbar-base`: src/main.js
-  - `file-io/download`: src/main.js
-  - `handoff`: src/main.js
   - `styles/imaging-workspace.css`: src/main.js
   - `ui`: src/main.js
 - **sanger-trace**
-  - `automation`: src/main.js
   - `core/mount-imaging-workspace`: src/main.js
   - `elements/viewer-toolbar-base`: src/main.js
-  - `file-io/download`: src/main.js
   - `styles/imaging-workspace.css`: src/main.js
   - `ui`: src/main.js
 - **plasmid-map**
-  - `automation`: src/main.js
   - `core/mount-imaging-workspace`: src/main.js
   - `elements/viewer-toolbar-base`: src/main.js
-  - `file-io/download`: src/main.js
   - `styles/imaging-workspace.css`: src/main.js
   - `ui`: src/main.js
 - **volcano**
-  - `automation`: src/main.js
   - `core/mount-imaging-workspace`: src/main.js
   - `elements/viewer-toolbar-base`: src/main.js
-  - `file-io/download`: src/main.js
   - `styles/imaging-workspace.css`: src/main.js
   - `ui`: src/main.js
 - **gwas-view**
-  - `automation`: src/main.js
   - `core/mount-imaging-workspace`: src/main.js
   - `elements/viewer-toolbar-base`: src/main.js
-  - `file-io/download`: src/main.js
   - `styles/imaging-workspace.css`: src/main.js
   - `ui`: src/main.js
 - **ceph-ai**
@@ -1244,82 +1231,58 @@ the fork ratchet in `test/component-forks.test.mjs` lists which of those are for
   - `ui`: src/main.js
   - `worker`: src/worker.js
 - **genome-tracks**
-  - `automation`: src/main.js
   - `core/mount-imaging-workspace`: src/main.js
   - `elements/viewer-toolbar-base`: src/main.js
-  - `file-io/download`: src/main.js
-  - `handoff`: src/main.js
   - `styles/imaging-workspace.css`: src/main.js
   - `ui`: src/main.js
 - **expression-map**
-  - `automation`: src/main.js
   - `core/mount-imaging-workspace`: src/main.js
   - `elements/viewer-toolbar-base`: src/main.js
-  - `file-io/download`: src/main.js
   - `styles/imaging-workspace.css`: src/main.js
   - `ui`: src/main.js
 - **tree-view**
-  - `automation`: src/main.js
   - `core/mount-imaging-workspace`: src/main.js
   - `elements/viewer-toolbar-base`: src/main.js
-  - `file-io/download`: src/main.js
   - `styles/imaging-workspace.css`: src/main.js
   - `ui`: src/main.js
 - **interval-tools**
-  - `automation`: src/main.js
   - `core/mount-imaging-workspace`: src/main.js
   - `elements/viewer-toolbar-base`: src/main.js
-  - `file-io/download`: src/main.js
   - `styles/imaging-workspace.css`: src/main.js
   - `ui`: src/main.js
 - **primer-check**
-  - `automation`: src/main.js
   - `core/mount-imaging-workspace`: src/main.js
   - `elements/viewer-toolbar-base`: src/main.js
-  - `file-io/download`: src/main.js
   - `styles/imaging-workspace.css`: src/main.js
   - `ui`: src/main.js
 - **seq-align**
-  - `automation`: src/main.js
   - `core/mount-imaging-workspace`: src/main.js
   - `elements/viewer-toolbar-base`: src/main.js
-  - `file-io/download`: src/main.js
   - `styles/imaging-workspace.css`: src/main.js
   - `ui`: src/main.js
 - **coverage-qc**
-  - `automation`: src/main.js
   - `core/mount-imaging-workspace`: src/main.js
   - `elements/viewer-toolbar-base`: src/main.js
-  - `file-io/download`: src/main.js
-  - `handoff`: src/main.js
   - `styles/imaging-workspace.css`: src/main.js
   - `ui`: src/main.js
 - **cell-atlas**
-  - `automation`: src/main.js
   - `core/mount-imaging-workspace`: src/main.js
   - `elements/viewer-toolbar-base`: src/main.js
-  - `file-io/download`: src/main.js
   - `styles/imaging-workspace.css`: src/main.js
   - `ui`: src/main.js
 - **variant-effects**
-  - `automation`: src/main.js
   - `core/mount-imaging-workspace`: src/main.js
   - `elements/viewer-toolbar-base`: src/main.js
-  - `file-io/download`: src/main.js
   - `styles/imaging-workspace.css`: src/main.js
   - `ui`: src/main.js
 - **block-map**
-  - `automation`: src/main.js
   - `core/mount-imaging-workspace`: src/main.js
   - `elements/viewer-toolbar-base`: src/main.js
-  - `file-io/download`: src/main.js
   - `styles/imaging-workspace.css`: src/main.js
   - `ui`: src/main.js
 - **spatial-map**
-  - `automation`: src/main.js
   - `core/mount-imaging-workspace`: src/main.js
   - `elements/viewer-toolbar-base`: src/main.js
-  - `file-io/download`: src/main.js
   - `styles/imaging-workspace.css`: src/main.js
   - `ui`: src/main.js
 - **lst-ai**
@@ -1334,26 +1297,18 @@ the fork ratchet in `test/component-forks.test.mjs` lists which of those are for
   - `ui`: src/main.js
   - `worker`: src/worker.js
 - **read-mapper**
-  - `automation`: src/main.js
   - `core/mount-imaging-workspace`: src/main.js
   - `elements/viewer-toolbar-base`: src/main.js
-  - `file-io/download`: src/main.js
-  - `handoff`: src/main.js
   - `styles/imaging-workspace.css`: src/main.js
   - `ui`: src/main.js
 - **plasmid-verify**
-  - `automation`: src/main.js
   - `core/mount-imaging-workspace`: src/main.js
   - `elements/viewer-toolbar-base`: src/main.js
-  - `file-io/download`: src/main.js
-  - `handoff`: src/main.js
   - `styles/imaging-workspace.css`: src/main.js
   - `ui`: src/main.js
 - **expression-de**
-  - `automation`: src/main.js
   - `core/mount-imaging-workspace`: src/main.js
-  - `file-io/download`: src/main.js
-  - `handoff`: src/main.js
+  - `elements/viewer-toolbar-base`: src/main.js
   - `styles/imaging-workspace.css`: src/main.js
   - `ui`: src/main.js
 - **table-profile**

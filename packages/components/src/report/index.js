@@ -42,6 +42,11 @@ export function formatStatusWithNotice(baseMessage, warnings) {
   return baseMessage;
 }
 
+export function renderWarningsHtml(warnings) {
+  if (!Array.isArray(warnings) || !warnings.length) return '';
+  return warnings.map((w) => `<p class="nd-hint"><strong>Notice:</strong> ${escapeHtml(w)}</p>`).join('');
+}
+
 export function buildProvenanceReport({
   app,
   version,

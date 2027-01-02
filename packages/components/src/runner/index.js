@@ -239,7 +239,7 @@ export function createRunController({
         assertCurrent();
         run.signal.throwIfAborted();
         if (!files.length) throw new Error('Example returned no files');
-        applyFiles(files);
+        applyFiles(files, example);
       } catch (error) {
         if (run.isOwner()) progress.end(run.signal.aborted ? 'Cancelled' : error.message, { success: false });
         throw error;

@@ -6,6 +6,7 @@ export {
   formatStatusWithNotice,
   renderDataTable,
   renderStatCards,
+  renderWarningsHtml,
 } from '@neurodesk/webapp-components/report';
 
 const ALLELE_SEQUENCE_RE = /^[ACGTNacgtn*-]+$/;

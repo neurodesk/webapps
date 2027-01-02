@@ -1,27 +1,15 @@
 import "@neurodesk/webapp-components/styles/imaging-workspace.css";
 import { mountImagingWorkspace } from "@neurodesk/webapp-components/core/mount-imaging-workspace";
-import {
-  createConsole,
-  createExampleSelector,
-  createInfoDialog,
-  createResultList,
-  bindInfoTooltips,
-  ProgressManager,
-} from "@neurodesk/webapp-components/ui";
+import { createConsole, createInfoDialog } from "@neurodesk/webapp-components/ui";
 import { createViewerToolbar } from "@neurodesk/webapp-components/elements/viewer-toolbar-base";
-import { downloadFile } from "@neurodesk/webapp-components/file-io/download";
-import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
-import { canvasToPngBlob, clearCanvas, readGenomicsPalette, watchThemeChange } from "@neurodesk/genomics-core/plots";
 import { drawIntervalSummary } from "@neurodesk/genomics-core/plots-wave2";
-import { createInputPreviewController } from "@neurodesk/genomics-core/preview";
-import { buildProvenanceReport, escapeHtml, renderDataTable, renderStatCards } from "@neurodesk/genomics-core/report";
-import { createGenomicsRunController } from "@neurodesk/genomics-core/runner";
+import { renderDataTable, renderStatCards, renderWarningsHtml } from "@neurodesk/genomics-core/report";
 import { serializeDelimited } from "@neurodesk/genomics-core/tables";
+import { genomicsConsole, genomicsToolbar, mountGenomicsWorkspace } from "@neurodesk/genomics-core/workspace";
 import workerUrl from "./worker.js?worker&url";
 import examples from "../examples.json";
 import pkg from "../package.json";
 
-const $ = (id) => document.getElementById(id);
 const APP_ID = "interval-tools";
 const APP_TITLE = "Interval Tools";
 
@@ -34,79 +22,16 @@ const workspace = mountImagingWorkspace({
   controlsContract: { about: "#aboutBtn", privacy: "#privacyBtn" },
 });
 
-const toolbar = createViewerToolbar({
-  views: [
-    { id: "chroms", label: "Chromosomes", active: true },
-    { id: "lengths", label: "Lengths" },
-    { id: "report", label: "Intervals" },
-  ],
-  viewsLabel: "Interval Tools view",
-  contrast: false,
-  window: false,
-  overlay: false,
-  colormap: false,
-  download: false,
-  screenshot: false,
-});
-$("viewer").prepend(toolbar);
+const toolbar = createViewerToolbar(genomicsToolbar([
+  { id: "chroms", label: "Chromosomes", active: true },
+  { id: "lengths", label: "Lengths" },
+  { id: "report", label: "Intervals" },
+], "Interval Tools view"));
 
-const log = createConsole({
-  id: "technicalLog",
-  resizable: true,
-  channels: [
-    { id: "analysis", label: "Analysis" },
-    { id: "technical", label: "Technical" },
-  ],
-});
-$("viewer").append(log);
-
-const progress = new ProgressManager();
-bindInfoTooltips(document);
+const log = createConsole(genomicsConsole());
 const info = createInfoDialog();
-$("aboutBtn").onclick = () => info.open(`About ${APP_TITLE}`, $("aboutContent"));
-$("privacyBtn").onclick = () => info.open("Privacy", $("privacyContent"));
-
-let currentFileA = null;
-let currentFileB = null;
-let trackBFromExample = false;
-const exampleTrackBFiles = new WeakSet();
-let currentRun = null;
-let activeView = "chroms";
-
-const preview = createInputPreviewController({
-  onUpdate: () => renderActiveView(),
-});
-
-function status(message, isError = false, channel = "technical") {
-  const el = $("statusText");
-  el.textContent = message;
-  el.classList.toggle("error", isError);
-  if (message) log.log(message, isError ? "error" : "info", channel);
-}
-
-const runner = createGenomicsRunController({
-  createWorker: () => new Worker(workerUrl, { type: "module" }),
-  fileInput: $("datasetInput"),
-  onStatus: (msg) => status(msg, false, "technical"),
-  onLog: (msg, level) => log.log(msg, level, "analysis"),
-});
-
-function normalizeParams(raw = {}) {
-  const op = raw.operation ?? $("opSelect").value;
-  const dist = raw.mergeDistance !== undefined ? Number(raw.mergeDistance) : Number($("mergeDist").value);
-  const minOv = raw.minOverlapBp !== undefined ? Number(raw.minOverlapBp) : Number($("minOverlap").value);
-  return {
-    operation: ["intersect", "jaccard", "subtract", "merge", "complement"].includes(op) ? op : "intersect",
-    mergeDistance: Number.isFinite(dist) ? Math.max(0, Math.round(dist)) : 0,
-    minOverlapBp: Number.isFinite(minOv) ? Math.max(1, Math.round(minOv)) : 1,
-    strandSpecific: raw.strandSpecific !== undefined ? Boolean(raw.strandSpecific) : $("strandSpecific").checked,
-  };
-}
 
 function renderReportHtml(result) {
-  const warningsHtml = result.warnings?.length
-    ? result.warnings.map((w) => `<p class="nd-hint"><strong>Notice:</strong> ${escapeHtml(w)}</p>`).join("")
-    : "";
   const cards = renderStatCards([
     { label: "Operation", value: result.operation.toUpperCase() },
     { label: "Track A intervals", value: result.trackACount.toLocaleString() },
@@ -118,10 +43,7 @@ function renderReportHtml(result) {
   const chromTable = renderDataTable(
     ["Chrom", "Track A bp", "Track B bp", "Result bp", "Jaccard"],
     result.byChrom.map((c) => [
-      c.chrom,
-      c.bpA.toLocaleString(),
-      c.bpB.toLocaleString(),
-      c.bpResult.toLocaleString(),
+      c.chrom, c.bpA.toLocaleString(), c.bpB.toLocaleString(), c.bpResult.toLocaleString(),
       c.jaccard !== null ? c.jaccard.toFixed(4) : "—",
     ]),
     { numericColumns: new Set([1, 2, 3, 4]) },
@@ -129,140 +51,80 @@ function renderReportHtml(result) {
   const ivTable = renderDataTable(
     ["Chrom", "Start (0-based)", "End", "Length", "Name", "Strand"],
     result.intervals.slice(0, 200).map((iv) => [
-      iv.chrom,
-      iv.start.toLocaleString(),
-      iv.end.toLocaleString(),
-      (iv.end - iv.start).toLocaleString(),
-      iv.name || "—",
-      iv.strand || ".",
+      iv.chrom, iv.start.toLocaleString(), iv.end.toLocaleString(),
+      (iv.end - iv.start).toLocaleString(), iv.name || "—", iv.strand || ".",
     ]),
     { numericColumns: new Set([1, 2, 3]) },
   );
-  return `${warningsHtml}${cards}<h3>Per-Chromosome Summary</h3>${chromTable}<h3>Result Intervals (${Math.min(200, result.intervals.length)} shown of ${result.resultCount.toLocaleString()})</h3>${ivTable}<p class="nd-hint">For research use only; coordinates follow 0-based half-open BED conventions.</p>`;
+  return `${renderWarningsHtml(result.warnings)}${cards}<h3>Per-Chromosome Summary</h3>${chromTable}<h3>Result Intervals (${Math.min(200, result.intervals.length)} shown of ${result.resultCount.toLocaleString()})</h3>${ivTable}<p class="nd-hint">For research use only; coordinates follow 0-based half-open BED conventions.</p>`;
 }
 
-function renderActiveView() {
-  const canvas = $("canvas");
-  const reportEl = $("report");
-  const emptyEl = $("emptyState");
-  const hasRun = Boolean(currentRun);
-  if (!hasRun) {
-    if (preview.hasPreview()) {
-      const pv = preview.getState();
-      emptyEl.hidden = true;
-      canvas.hidden = true;
-      reportEl.hidden = false;
-      reportEl.innerHTML = pv.html;
-      $("viewerPrimary").textContent = pv.primaryText || (currentFileA ? currentFileA.name : "");
-      $("viewerSecondary").textContent = pv.secondaryText || (currentFileB ? `Track B: ${currentFileB.name}` : "");
-      return;
-    }
-    emptyEl.hidden = false;
-    canvas.hidden = false;
-    reportEl.hidden = true;
-    clearCanvas(canvas, { palette: readGenomicsPalette(document) });
-    $("viewerPrimary").textContent = currentFileA ? currentFileA.name : "";
-    $("viewerSecondary").textContent = currentFileB ? `Track B: ${currentFileB.name}` : "";
-    return;
-  }
-  emptyEl.hidden = true;
-
-  const { result } = currentRun;
-  const palette = readGenomicsPalette(document);
-  const showReport = activeView === "report";
-  canvas.hidden = showReport;
-  reportEl.hidden = !showReport;
-
-  if (showReport) {
-    reportEl.innerHTML = renderReportHtml(result);
-  } else {
-    drawIntervalSummary(canvas, result, { mode: activeView === "lengths" ? "lengths" : "chroms", palette });
-  }
-
-  const jacText = result.jaccard ? ` · Jaccard ${result.jaccard.jaccard.toFixed(4)}` : "";
-  const warnSuffix = result.warnings?.length ? ` · Notice: ${result.warnings[0]}` : "";
-  $("viewerPrimary").textContent = `${result.operation.toUpperCase()} · ${result.resultCount.toLocaleString()} intervals · ${result.totalResultBp.toLocaleString()} bp${jacText}`;
-  $("viewerSecondary").textContent = `${result.byChrom.length} contig(s)${warnSuffix}`;
-}
-
-const results = createResultList({
-  element: $("resultList"),
-  onView: (stage) => {
-    const view = currentRun?.files?.[stage]?.view;
-    if (!view) return;
-    activeView = view;
-    toolbar.setActive(activeView);
-    renderActiveView();
+const app = mountGenomicsWorkspace({
+  app: APP_ID,
+  title: APP_TITLE,
+  version: pkg.version,
+  workspace,
+  toolbar,
+  log,
+  info,
+  examples,
+  workerUrl,
+  operation: "compute",
+  defaultView: "chroms",
+  inputs: {
+    missingPrimaryError: "Load Track A (.bed or .gff3) first.",
+    primaryLoadMessage: (files) => `Loaded Track A: ${files[0].name}`,
+    secondary: {
+      inputId: "maskInput",
+      infoId: "trackBInfo",
+      role: "mask",
+      label: "Track B",
+      attachMessage: (f) => `Loaded Track B: ${f.name}`,
+    },
+    classifyDrop: (files) => {
+      if (files.length < 2) return null;
+      const looksLikeGenome = (f) => /\.(?:genome|fai|sizes|txt)(?:\.gz)?$/i.test(f.name || "");
+      const trackB = files.find(looksLikeGenome) ?? files[1];
+      const trackA = files.find((f) => f !== trackB) ?? files[0];
+      const extra = files.length > 2 ? ` (${files.length - 2} extra ignored)` : "";
+      return {
+        primary: [trackA],
+        secondary: trackB,
+        announcePrimary: true,
+        announceSecondary: true,
+        restoreSecondaryWithUndo: true,
+        statusMessage: `Loaded Track A: ${trackA.name} + Track B: ${trackB.name}${extra}`,
+      };
+    },
   },
-  onDownload: (_stage, entry) => downloadFile(entry.file),
-});
-
-toolbar.addEventListener("nd-view-change", ({ detail }) => {
-  activeView = detail.value;
-  renderActiveView();
-});
-
-function updateInputUi() {
-  $("fileInfo").textContent = currentFileA ? `${currentFileA.name} (${currentFileA.size.toLocaleString()} B)` : "";
-  $("fileInfo").hidden = !currentFileA;
-  $("trackBInfo").textContent = currentFileB ? `${currentFileB.name} (${currentFileB.size.toLocaleString()} B)` : "";
-  $("trackBInfo").hidden = !currentFileB;
-  $("runButton").disabled = !currentFileA;
-}
-
-function announceTrackB(file, { restoreWithUndo = false } = {}) {
-  const el = $("maskInput");
-  if (!el || typeof CustomEvent !== "function") return;
-  const detail = { files: file ? [file] : [] };
-  if (restoreWithUndo) detail.restoreWithUndo = true;
-  el.dispatchEvent(new CustomEvent("nd-files", {
-    detail,
-    bubbles: true,
-  }));
-}
-
-function setInputs(fileA, fileB, { announcePrimary = true, announceSecondary = false, restoreSecondaryWithUndo = false, fromExample = false } = {}) {
-  runner.supersedeActive();
-  currentFileA = fileA ?? null;
-  currentFileB = fileB ?? null;
-  if (fromExample && currentFileB) exampleTrackBFiles.add(currentFileB);
-  trackBFromExample = Boolean(currentFileB && (fromExample || exampleTrackBFiles.has(currentFileB)));
-  currentRun = null;
-  results.render();
-  $("outputSection").open = false;
-  updateInputUi();
-  progress.reset(currentFileA ? "Ready" : "Drag and drop files");
-  if (currentFileA || currentFileB) {
-    preview.load(currentFileA ? [currentFileA] : [], {
-      kind: "intervals",
-      secondaryFiles: currentFileB ? [currentFileB] : [],
-      actionLabel: "Run operation",
-      missingNote: !currentFileA ? "Attach Track A (.bed or .gff3) to run interval operations." : "",
-    });
-  } else {
-    preview.clear();
-    renderActiveView();
-  }
-  if (announcePrimary) runner.announceFiles(currentFileA ? [currentFileA] : []);
-  if (announceSecondary) announceTrackB(currentFileB, { restoreWithUndo: restoreSecondaryWithUndo });
-}
-
-async function runAnalysis(externalSignal, overrideParams) {
-  if (!currentFileA) throw new Error("Load Track A (.bed or .gff3) first.");
-  const runA = currentFileA;
-  const runB = currentFileB;
-  const run = runner.beginRun(externalSignal);
-  const previewWasLoading = preview.getState().status === "loading";
-  preview.cancel();
-  $("runButton").disabled = true;
-  progress.begin(`Running interval algebra on ${runA.name}…`);
-
-  try {
-    const params = normalizeParams(overrideParams);
-    const result = await run.executeWorker({ fileA: runA, fileB: runB, options: params });
-    if (!run.isActive()) throw new DOMException("Cancelled", "AbortError");
-
-    const stem = runA.name.replace(/\.(?:bed|gff3?|gtf)(?:\.gz)?$/i, "") || "intervals";
+  params: {
+    operation: { id: "opSelect", type: "enum", values: ["intersect", "jaccard", "subtract", "merge", "complement"], default: "intersect" },
+    mergeDistance: { id: "mergeDist", type: "integer", min: 0, default: 0 },
+    minOverlapBp: { id: "minOverlap", type: "integer", min: 1, default: 1 },
+    strandSpecific: { id: "strandSpecific", type: "boolean" },
+  },
+  preview: {
+    kind: "intervals",
+    actionLabel: "Run operation",
+    missingNote: ({ file }) => (!file ? "Attach Track A (.bed or .gff3) to run interval operations." : ""),
+  },
+  stem: { strip: /\.(?:bed|gff3?|gtf)(?:\.gz)?$/i, fallback: "intervals" },
+  beginMessage: ({ file }) => `Running interval algebra on ${file.name}…`,
+  buildWorkerPayload: ({ file, secondary }, params) => ({ fileA: file, fileB: secondary, options: params }),
+  plotExport: { fileName: ({ stem, params }) => `${stem}_${params.operation}.png`, view: "chroms" },
+  drawPlot: ({ canvas, result, activeView, palette }) => {
+    drawIntervalSummary(canvas, result, { mode: activeView === "lengths" ? "lengths" : "chroms", palette });
+  },
+  renderReport: renderReportHtml,
+  viewerInfo: (result) => {
+    const jacText = result.jaccard ? ` · Jaccard ${result.jaccard.jaccard.toFixed(4)}` : "";
+    const warnSuffix = result.warnings?.length ? ` · Notice: ${result.warnings[0]}` : "";
+    return {
+      primary: `${result.operation.toUpperCase()} · ${result.resultCount.toLocaleString()} intervals · ${result.totalResultBp.toLocaleString()} bp${jacText}`,
+      secondary: `${result.byChrom.length} contig(s)${warnSuffix}`,
+    };
+  },
+  buildOutputs: ({ result, params, stem, plotFile, makeProvenance }) => {
     const bedFile = new File([result.bedText], `${stem}_${params.operation}.bed`, { type: "text/tab-separated-values" });
     const chromCsv = serializeDelimited(
       ["chrom", "countA", "bpA", "countB", "bpB", "countResult", "bpResult", "jaccard"],
@@ -270,10 +132,7 @@ async function runAnalysis(externalSignal, overrideParams) {
       ",",
     );
     const chromFile = new File([chromCsv], `${stem}_${params.operation}_by_chrom.csv`, { type: "text/csv" });
-    const provenance = buildProvenanceReport({
-      app: APP_ID,
-      version: pkg.version,
-      inputName: runB ? `${runA.name}, ${runB.name}` : runA.name,
+    const provenance = makeProvenance({
       parameters: params,
       summary: {
         operation: result.operation,
@@ -288,162 +147,19 @@ async function runAnalysis(externalSignal, overrideParams) {
       },
     });
     const summaryFile = new File([JSON.stringify(provenance, null, 2)], `${stem}_summary.json`, { type: "application/json" });
-
-    currentRun = { result, files: {} };
-    activeView = "chroms";
-    toolbar.setActive("chroms");
-    renderActiveView();
-    const plotBlob = await canvasToPngBlob($("canvas"));
-    if (!run.isActive()) throw new DOMException("Cancelled", "AbortError");
-    const plotFile = new File([plotBlob], `${stem}_${params.operation}.png`, { type: "image/png" });
-
-    currentRun = {
-      result,
+    const jacStr = result.jaccard ? ` · Jaccard ${result.jaccard.jaccard.toFixed(4)}` : "";
+    const warnTag = result.warnings?.length ? ` · Notice: ${result.warnings[0]}` : "";
+    return {
       files: {
         resultBed: { description: "Result intervals (BED)", viewable: true, view: "report", file: bedFile },
         chromSummary: { description: "Per-chromosome summary (CSV)", viewable: true, view: "report", file: chromFile },
         plot: { description: "Coverage plot (PNG)", viewable: true, view: "chroms", file: plotFile },
         summary: { description: "Summary report (JSON)", viewable: true, view: "report", file: summaryFile },
       },
-    };
-    results.render(currentRun.files);
-    $("outputSection").open = true;
-
-    if (result.warnings?.length) {
-      for (const w of result.warnings) log.log(w, "warn", "analysis");
-    }
-    const jacStr = result.jaccard ? ` · Jaccard ${result.jaccard.jaccard.toFixed(4)}` : "";
-    const warnTag = result.warnings?.length ? ` · Notice: ${result.warnings[0]}` : "";
-    const doneMsg = `Intervals ready · ${result.resultCount} output · ${result.totalResultBp} bp${jacStr}${warnTag}`;
-    log.log(doneMsg, "info", "analysis");
-    progress.end(doneMsg);
-    status(doneMsg, false, "technical");
-
-    return {
-      artifacts: [
-        { role: "resultBed", file: bedFile },
-        { role: "chromSummary", file: chromFile },
-        { role: "plot", file: plotFile },
-        { role: "summary", file: summaryFile },
-      ],
       provenance,
+      doneMessage: `Intervals ready · ${result.resultCount} output · ${result.totalResultBp} bp${jacStr}${warnTag}`,
     };
-  } catch (error) {
-    if (run.isOwner()) {
-      currentRun = null;
-      results.render();
-      $("outputSection").open = false;
-      if (error?.name !== "AbortError") {
-        preview.suppress();
-      } else if (previewWasLoading) {
-        void preview.reload();
-      }
-      renderActiveView();
-      progress.reset(currentFileA ? "Ready" : "Drag and drop files");
-      if (error?.name !== "AbortError") status(error?.message || String(error), true, "analysis");
-      else status("Cancelled", false, "technical");
-    }
-    throw error;
-  } finally {
-    run.dispose();
-    if (run.isOwner()) {
-      $("runButton").disabled = !currentFileA;
-    }
-  }
-}
-
-$("cancelButton").onclick = () => {
-  exampleControl.cancel();
-  runner.cancelActive();
-};
-
-$("datasetInput").addEventListener("change", (event) => {
-  const files = Array.from(event.target.files ?? []);
-  event.target.value = "";
-  if (!files.length) return;
-  exampleControl.cancel();
-  if (files.length >= 2) {
-    const looksLikeGenome = (f) => /\.(?:genome|fai|sizes|txt)(?:\.gz)?$/i.test(f.name || "");
-    const trackB = files.find(looksLikeGenome) ?? files[1];
-    const trackA = files.find((f) => f !== trackB) ?? files[0];
-    setInputs(trackA, trackB, { announcePrimary: true, announceSecondary: true, restoreSecondaryWithUndo: true, fromExample: false });
-    const extra = files.length > 2 ? ` (${files.length - 2} extra ignored)` : "";
-    status(`Loaded Track A: ${trackA.name} + Track B: ${trackB.name}${extra}`, false, "technical");
-    return;
-  }
-  const clearExampleB = trackBFromExample;
-  const keepB = clearExampleB ? null : currentFileB;
-  setInputs(files[0], keepB, { announcePrimary: true, announceSecondary: clearExampleB, restoreSecondaryWithUndo: clearExampleB });
-  status(`Loaded Track A: ${files[0].name}`, false, "technical");
-});
-
-$("datasetInput").addEventListener("nd-replace", () => {
-  exampleControl.cancel();
-  const clearExampleB = trackBFromExample;
-  const keepB = clearExampleB ? null : currentFileB;
-  setInputs(null, keepB, { announcePrimary: false, announceSecondary: clearExampleB, restoreSecondaryWithUndo: clearExampleB });
-});
-
-$("maskInput").addEventListener("change", (event) => {
-  const files = Array.from(event.target.files ?? []);
-  event.target.value = "";
-  if (!files.length) return;
-  exampleControl.cancel();
-  setInputs(currentFileA, files[0], { announcePrimary: false, announceSecondary: true, fromExample: false });
-  status(`Loaded Track B: ${files[0].name}`, false, "technical");
-});
-
-$("maskInput").addEventListener("nd-replace", () => {
-  exampleControl.cancel();
-  setInputs(currentFileA, null, { announcePrimary: false, announceSecondary: false });
-});
-
-const exampleControl = createExampleSelector({
-  examples,
-  onStatus: (message, error) => status(message, error, "technical"),
-  onLoad: async (example, { fetchFiles, assertCurrent, signal }) => {
-    const files = await fetchFiles();
-    assertCurrent();
-    signal?.throwIfAborted();
-    if (!files.length) throw new Error("Example returned no files");
-    setInputs(files[0], files[1] ?? null, { announcePrimary: true, announceSecondary: true, fromExample: true });
-    status(`Ready · ${files[0].name}`, false, "technical");
-  },
-});
-$("exampleControl").append(exampleControl);
-
-$("runButton").addEventListener("click", () => {
-  void runAnalysis().catch(() => {});
-});
-
-const stopThemeWatch = watchThemeChange(() => renderActiveView(), document);
-const resizeObserver = typeof ResizeObserver === "function" ? new ResizeObserver(() => renderActiveView()) : null;
-resizeObserver?.observe($("viewer"));
-
-registerAppAutomation({
-  app: APP_ID,
-  operations: {
-    compute: async ({ inputs, parameters, signal }) => {
-      const ds = inputs.dataset ?? [];
-      if (!ds.length) throw new Error("Missing Track A dataset");
-      const trackB = (inputs.mask ?? [])[0] ?? null;
-      setInputs(ds[0], trackB);
-      const params = normalizeParams(parameters);
-      $("opSelect").value = params.operation;
-      $("mergeDist").value = String(params.mergeDistance);
-      $("minOverlap").value = String(params.minOverlapBp);
-      $("strandSpecific").checked = params.strandSpecific;
-      return runAnalysis(signal, params);
-    },
   },
 });
 
-window.addEventListener("pagehide", () => {
-  preview.cancel();
-  exampleControl.destroy();
-  runner.supersedeActive();
-  stopThemeWatch();
-  resizeObserver?.disconnect();
-});
-
-export default Object.freeze({ workspace, toolbar, log, info, results });
+export default Object.freeze({ workspace, toolbar, log, info, results: app.results });

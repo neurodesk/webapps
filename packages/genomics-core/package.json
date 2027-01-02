@@ -34,6 +34,7 @@
     "./preview": "./src/preview.js",
     "./report": "./src/report.js",
     "./runner": "./src/runner.js",
+    "./workspace": "./src/workspace.js",
     "./cli-io": "./src/cli-io.js",
     "./fixtures": "./src/fixtures.js",
     "./fixtures-wave2": "./src/fixtures-wave2.js",
@@ -51,6 +52,9 @@
   "dependencies": {
     "@neurodesk/webapp-components": "workspace:*",
     "fflate": "0.8.3"
+  },
+  "devDependencies": {
+    "jsdom": "24.1.3"
   },
   "repository": {
     "type": "git",
