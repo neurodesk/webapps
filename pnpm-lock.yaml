@@ -1574,6 +1574,9 @@ importers:
       '@neurodesk/derm-compare':
         specifier: workspace:*
         version: link:../../packages/derm-compare
+      '@neurodesk/dermatology-core':
+        specifier: workspace:*
+        version: link:../../packages/dermatology-core
       '@neurodesk/webapp-components':
         specifier: workspace:*
         version: link:../../packages/components
@@ -1590,6 +1593,9 @@ importers:
 
   apps/dermoscope:
     dependencies:
+      '@neurodesk/dermatology-core':
+        specifier: workspace:*
+        version: link:../../packages/dermatology-core
       '@neurodesk/dermoscope':
         specifier: workspace:*
         version: link:../../packages/dermoscope
@@ -1609,6 +1615,9 @@ importers:
 
   apps/dermvit:
     dependencies:
+      '@neurodesk/dermatology-core':
+        specifier: workspace:*
+        version: link:../../packages/dermatology-core
       '@neurodesk/dermvit':
         specifier: workspace:*
         version: link:../../packages/dermvit
@@ -1627,6 +1636,19 @@ importers:
         version: 1.64.0
       vite:
         specifier: 'catalog:'
+        version: 6.4.6(@types/node@24.19.5)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.14)(yaml@2.9.1)
+
+  apps/dicom-validator:
+    dependencies:
+      '@neurodesk/webapp-components':
+        specifier: workspace:*
+        version: link:../../packages/components
+    devDependencies:
+      '@playwright/test':
+        specifier: 1.64.0
+        version: 1.64.0
+      vite:
+        specifier: ^6.4.6
         version: 6.4.6(@types/node@24.19.5)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.14)(yaml@2.9.1)
 
   apps/dicompare:
@@ -4882,6 +4904,9 @@ importers:
 
   apps/skin-chromophore:
     dependencies:
+      '@neurodesk/dermatology-core':
+        specifier: workspace:*
+        version: link:../../packages/dermatology-core
       '@neurodesk/skin-chromophore':
         specifier: workspace:*
         version: link:../../packages/skin-chromophore
@@ -5943,6 +5968,9 @@ importers:
 
   apps/wound-planimetry:
     dependencies:
+      '@neurodesk/dermatology-core':
+        specifier: workspace:*
+        version: link:../../packages/dermatology-core
       '@neurodesk/webapp-components':
         specifier: workspace:*
         version: link:../../packages/components
@@ -6390,7 +6418,7 @@ importers:
         version: 8.0.0
     devDependencies:
       jsdom:
-        specifier: 24.1.3
+        specifier: 'catalog:'
         version: 24.1.3
 
   packages/dependency-quality:
@@ -6407,9 +6435,13 @@ importers:
 
   packages/derm-compare:
     dependencies:
+      '@neurodesk/dermatology-core':
+        specifier: workspace:*
+        version: link:../dermatology-core
       '@neurodesk/webapp-components':
         specifier: workspace:*
         version: link:../components
+    devDependencies:
       fast-png:
         specifier: 'catalog:'
         version: 8.0.0
@@ -6420,11 +6452,34 @@ importers:
         specifier: 'catalog:'
         version: 7.0.0
 
-  packages/dermoscope:
+  packages/dermatology-core:
     dependencies:
       '@neurodesk/webapp-components':
         specifier: workspace:*
         version: link:../components
+      fast-png:
+        specifier: 8.0.0
+        version: 8.0.0
+      jpeg-js:
+        specifier: 0.4.4
+        version: 0.4.4
+      pngjs:
+        specifier: 7.0.0
+        version: 7.0.0
+    devDependencies:
+      jsdom:
+        specifier: 24.1.3
+        version: 24.1.3
+
+  packages/dermoscope:
+    dependencies:
+      '@neurodesk/dermatology-core':
+        specifier: workspace:*
+        version: link:../dermatology-core
+      '@neurodesk/webapp-components':
+        specifier: workspace:*
+        version: link:../components
+    devDependencies:
       fast-png:
         specifier: 'catalog:'
         version: 8.0.0
@@ -6437,18 +6492,19 @@ importers:
 
   packages/dermvit:
     dependencies:
+      '@neurodesk/dermatology-core':
+        specifier: workspace:*
+        version: link:../dermatology-core
       '@neurodesk/webapp-components':
         specifier: workspace:*
         version: link:../components
-      fast-png:
-        specifier: 'catalog:'
-        version: 8.0.0
-      jpeg-js:
-        specifier: 'catalog:'
-        version: 0.4.4
       onnxruntime-node:
         specifier: 'catalog:'
         version: 1.29.0
+    devDependencies:
+      fast-png:
+        specifier: 'catalog:'
+        version: 8.0.0
       pngjs:
         specifier: 'catalog:'
         version: 7.0.0
@@ -6668,7 +6724,7 @@ importers:
         version: 0.8.3
     devDependencies:
       jsdom:
-        specifier: 24.1.3
+        specifier: 'catalog:'
         version: 24.1.3
 
   packages/gliomoda:
@@ -7196,9 +7252,13 @@ importers:
 
   packages/skin-chromophore:
     dependencies:
+      '@neurodesk/dermatology-core':
+        specifier: workspace:*
+        version: link:../dermatology-core
       '@neurodesk/webapp-components':
         specifier: workspace:*
         version: link:../components
+    devDependencies:
       fast-png:
         specifier: 'catalog:'
         version: 8.0.0
@@ -7439,9 +7499,13 @@ importers:
 
   packages/wound-planimetry:
     dependencies:
+      '@neurodesk/dermatology-core':
+        specifier: workspace:*
+        version: link:../dermatology-core
       '@neurodesk/webapp-components':
         specifier: workspace:*
         version: link:../components
+    devDependencies:
       fast-png:
         specifier: 'catalog:'
         version: 8.0.0
