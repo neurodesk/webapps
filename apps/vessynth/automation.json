@@ -1,0 +1,71 @@
+{
+  "schemaVersion": 2,
+  "app": "vessynth",
+  "title": "VesSynth",
+  "description": "Cross-scale, cross-modal 3D blood vessel and fiber segmentation across TOF MRA, T2*/SWI/QSM, HiPCT, OCT, and bright-fiber volumes in the browser.",
+  "defaultOperation": "segment",
+  "operations": {
+    "segment": {
+      "title": "Segment 3D blood vessels or fibers",
+      "description": "Run local ONNX Runtime Web VesSynth 3D SegNet U-Net sliding-window inference on a 3D NIfTI or DICOM volume and export vessel probability map, binary mask, CSV metrics, and JSON run summary.",
+      "mode": "batch",
+      "inputs": {
+        "image": {
+          "source": "files",
+          "type": "neuro:volume",
+          "formats": ["nifti", "dicom"],
+          "description": "3D imaging volume (.nii, .nii.gz, or DICOM series).",
+          "minimum": 1,
+          "maximum": 2000
+        },
+        "mask": {
+          "source": "files",
+          "type": "neuro:volume",
+          "formats": ["nifti"],
+          "description": "Optional binary ROI/brain mask on the same voxel grid (.nii or .nii.gz).",
+          "minimum": 0,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "modality": {
+          "type": "string",
+          "enum": ["TOF", "T2star", "HiPCT", "OCT", "fibers"],
+          "default": "TOF",
+          "description": "Target VesSynth modality model."
+        },
+        "threshold": {
+          "type": "number",
+          "minimum": 0.05,
+          "maximum": 0.95,
+          "default": 0.3,
+          "description": "Probability threshold applied to produce the binary vessel mask (default 0.30)."
+        },
+        "patchPreset": {
+          "type": "string",
+          "enum": ["64-32", "128-64", "128-32"],
+          "default": "64-32",
+          "description": "Overlapping sliding-window patch size and step size preset."
+        },
+        "useWeights": {
+          "type": "boolean",
+          "default": true,
+          "description": "Apply separable sine patch weighting during sliding-window blending."
+        },
+        "backend": {
+          "type": "string",
+          "enum": ["auto", "wasm"],
+          "default": "auto",
+          "description": "ONNX Runtime Web execution backend."
+        }
+      },
+      "artifacts": {
+        "binary": { "type": "neuro:volume", "mediaType": "application/gzip", "minimum": 1, "maximum": 1 },
+        "probability": { "type": "neuro:volume", "mediaType": "application/gzip", "minimum": 1, "maximum": 1 },
+        "metrics": { "type": "neuro:table", "mediaType": "text/csv", "minimum": 1, "maximum": 1 },
+        "summary": { "type": "neuro:json", "mediaType": "application/json", "minimum": 1, "maximum": 1 }
+      },
+      "engines": ["browser"]
+    }
+  }
+}

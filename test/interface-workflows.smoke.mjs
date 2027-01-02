@@ -2152,6 +2152,27 @@ try {
     await expect(page.locator('#resultList')).toContainText('Lag time (maxtime, s)');
     await expect(page.locator('#resultList')).toContainText('Max correlation (maxcorr, r)');
   });
+  await check('vessynth', async page => {
+    await expect(page.locator('#statusText')).toHaveText('Drag and drop files', { timeout: 60000 });
+    await expect(page.locator('#technicalLog')).toHaveClass(/collapsed/);
+    await expect(page.locator('#runButton')).toBeDisabled();
+    await page.locator('#modality').selectOption('T2star');
+    await page.locator('#threshold').fill('0.45');
+    await page.locator('#threshold').dispatchEvent('input');
+    const advanced = page.locator('#advancedSettings > summary');
+    await expect(page.locator('#backend')).toBeHidden();
+    await advanced.tap();
+    await expect(page.locator('#backend')).toHaveValue('auto');
+    await page.locator('#backend').selectOption('wasm');
+    await page.locator('#patchPreset').selectOption('128-64');
+    await advanced.tap();
+    await expect(page.locator('#backend')).toBeHidden();
+    await advanced.tap();
+    await expect(page.locator('#backend')).toHaveValue('wasm');
+    await expect(page.locator('#patchPreset')).toHaveValue('128-64');
+    await expect(page.locator('#modality')).toHaveValue('T2star');
+    await expect(page.locator('#outputSection')).not.toHaveAttribute('open', '');
+  });
 } finally { await browser.close(); await site.close(); }
 if (failures.length) throw new Error(failures.join('\n'));
 requireChecked(checked, selection, 'Interface workflows');

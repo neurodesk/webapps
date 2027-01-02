@@ -9190,6 +9190,22 @@
       "assets": [],
       "downloads": [],
       "containers": []
+    },
+    "vessynth": {
+      "desktop": true,
+      "profile": "interactive",
+      "assets": [],
+      "downloads": [],
+      "containers": [
+        {
+          "id": "vessynth",
+          "label": "VesSynth 2026.10.9 (20261010)",
+          "url": "https://hub.docker.com/r/vnmd/vessynth_2026.10.9",
+          "dockerImage": "vnmd/vessynth_2026.10.9:20261010",
+          "apptainerUrl": "https://neurocontainers.neurodesk.workers.dev/vessynth_2026.10.9_20261010.simg",
+          "apptainerName": "vessynth_2026.10.9_20261010"
+        }
+      ]
     }
   },
   "scanners": {

@@ -1,0 +1,19 @@
+@neurodesk/vessynth
+Copyright (c) 2026 Neurodesk Contributors
+
+This package ports the 3D vessel segmentation preprocessing, sliding-window
+inference, sine patch weighting, and postprocessing pipeline of VesSynth:
+
+  VesSynth — A Robust Cross-Scale Cross-Modal 3D Vessel Segmentation Method
+  Copyright (c) 2025 Chiara Mauri
+  Licensed under the MIT License
+  Upstream repository: https://github.com/chiara-mauri/VesSynth
+  Pinned commit: 1f02f40b6d25ec062d730812073152e5f23dfc8f
+  Reference container: vnmd/vessynth_2026.10.9:20261010
+  Preprint: Mauri et al. (2026), "VesSynth: Tubes Are All You Need for Robust
+  Cross-Scale Cross-Modal 3D Vessel Segmentation", bioRxiv,
+  https://doi.org/10.64898/2026.04.01.715909
+
+Official model weights (TOF, T2star, HiPCT, OCT, fibers) are exported from the
+upstream MIT-licensed PyTorch checkpoints to FP16-weight / FP32-compute ONNX
+graphs and hosted on Hugging Face under neurodeskorg/webapps.

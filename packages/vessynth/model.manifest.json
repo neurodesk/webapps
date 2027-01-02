@@ -1,0 +1,89 @@
+{
+  "schema_version": 1,
+  "app": "vessynth",
+  "repository": "neurodeskorg/webapps",
+  "revision": "59e6655684fb9d6039d5634c5d9a70ad0abea2dc",
+  "base_url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/59e6655684fb9d6039d5634c5d9a70ad0abea2dc/vessynth/models/",
+  "license": "MIT",
+  "source_commit": "chiara-mauri/VesSynth @ 1f02f40b6d25ec062d730812073152e5f23dfc8f (MIT), packaged in NeuroContainers as vnmd/vessynth_2026.10.9:20261010",
+  "graph_optimization": "5-level residual 3D SegNet U-Net (features 32, 64, 128, 256, 512; instance normalization; trilinear align_corners resize; sigmoid output) exported with dynamic spatial axes at opset 17 storing float16 weights with float32 compute (~52.6 MB each, MAE <= 5e-5 vs PyTorch). Built by packages/vessynth/scripts/export_model.py.",
+  "preprocessing_contract": {
+    "source": "packages/vessynth/src/pipeline.js",
+    "input": "Single 3D NIfTI or DICOM volume in native voxel orientation (up to 64 million voxels); optional binary ROI/brain mask on matching grid",
+    "padding": "Axes with length <= patchSize are zero-padded to patchSize + 1, then all 6 faces are reflect-padded by patchSize (exact match to RealVolume.pad_volume in VesSynth/test_fun.py)",
+    "normalization": "Per-patch non-zero quantile rescaling mapping the 1st and 99th percentiles to [0, 1] without clipping (deterministic equivalent of cornucopia.QuantileTransform)",
+    "prediction": "Sliding-window 3D inference with separable sine patch weighting (min_scale=0.5), averaged by overlap redundancy (patchSize / stepSize)^3, masked if an ROI mask is provided, and thresholded at prob > threshold (default 0.3)"
+  },
+  "assets": [
+    {
+      "id": "TOF",
+      "label": "TOF MRA (bright arteries)",
+      "description": "In vivo time-of-flight MR angiography with bright vessels (150 um to 0.5x0.5x1 mm).",
+      "filename": "vessynth-tof.onnx",
+      "bytes": 52635294,
+      "sha256": "18f4ee3ec3cd5c3bb01148b565a14bda7057cd4670054084f8eecdabc5b6fe90",
+      "checkpoint": "TOF_model69_epoch126",
+      "checkpoint_sha256": "6a6aa6e51ecf92bcccdbca29cc462385d22289f8c145195bfa0708747830c8be",
+      "activation": "LeakyReLU",
+      "fp32_max_prob_diff": 0.000078,
+      "fp16_max_prob_diff": 0.005333,
+      "fp16_mae": 0.0000265
+    },
+    {
+      "id": "T2star",
+      "label": "T2* / SWI / QSM (ex vivo & GRE MRI)",
+      "description": "Ex vivo MRI and T2*-weighted, SWI, or QSM contrasts with bright or dark vessels.",
+      "filename": "vessynth-t2star.onnx",
+      "bytes": 52635294,
+      "sha256": "88b2251cd1fc3e11cf48fb1765b8b1ff92874b36f0872e92c0424c0361f8223a",
+      "checkpoint": "T2star_model23_epoch465",
+      "checkpoint_sha256": "756ce7e145be1f913a6441536332e1c13f0c7809c850e593dc7d1d36f80213ba",
+      "activation": "LeakyReLU",
+      "fp32_max_prob_diff": 0.000333,
+      "fp16_max_prob_diff": 0.001046,
+      "fp16_mae": 0.0000127
+    },
+    {
+      "id": "HiPCT",
+      "label": "HiPCT (dark vessels, ~20-30 um)",
+      "description": "Hierarchical Phase-Contrast Tomography with dark vessels at ~20-30 um resolution.",
+      "filename": "vessynth-hipct.onnx",
+      "bytes": 52635294,
+      "sha256": "e9bd8ad829e0da23405c91dd00464e4af8babced013db46f2abcbefb95ca009c",
+      "checkpoint": "HiPCT_model50_epoch_490",
+      "checkpoint_sha256": "5368e9be14b069e35aa8cdcdccd9bb3df0c6495ee6aa501cbab03e1a5284457f",
+      "activation": "LeakyReLU",
+      "fp32_max_prob_diff": 0.000052,
+      "fp16_max_prob_diff": 0.005986,
+      "fp16_mae": 0.0000494
+    },
+    {
+      "id": "OCT",
+      "label": "OCT (dark vessels, ~20 um)",
+      "description": "Optical Coherence Tomography with dark vessels at ~20 um resolution.",
+      "filename": "vessynth-oct.onnx",
+      "bytes": 52634321,
+      "sha256": "ca634ee21927d87fdfad3f3cd9d8e76e7f4eaa52832046c5dd40f3eae5621a23",
+      "checkpoint": "OCT_model37_epoch260",
+      "checkpoint_sha256": "d3b9cebdbb9b59c4ae8dda5e1611db21bdd3736687daf224fbbd8985274847dd",
+      "activation": "ReLU",
+      "fp32_max_prob_diff": 0.000763,
+      "fp16_max_prob_diff": 0.003889,
+      "fp16_mae": 0.0000019
+    },
+    {
+      "id": "fibers",
+      "label": "Fibers / Axons (bright bundles)",
+      "description": "Bright fiber bundles and axons across imaging modalities.",
+      "filename": "vessynth-fibers.onnx",
+      "bytes": 52635294,
+      "sha256": "aeba80347607c5afacbbd842197cb2509c44ed8ed8f6b4e36ada461f4262dab3",
+      "checkpoint": "axons_model3_epoch206",
+      "checkpoint_sha256": "d205820117ab91055d3bae9904a80a7c96d47141836bd7551706d3ecd6c7b308",
+      "activation": "LeakyReLU",
+      "fp32_max_prob_diff": 0.000082,
+      "fp16_max_prob_diff": 0.003998,
+      "fp16_mae": 0.0000385
+    }
+  ]
+}
