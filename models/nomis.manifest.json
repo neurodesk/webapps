@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "app": "nomis",
+  "repository": "neurodeskorg/webapps",
+  "revision": "138ee5756afa3e96b6e589195c082087317972cc",
+  "base_url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/138ee5756afa3e96b6e589195c082087317972cc/nomis/",
+  "license": "BSD-3-Clause",
+  "license_note": "NOMIS normative model coefficients and code are licensed under BSD-3-Clause (Copyright 2021, OPMEDICS / MEDICS Laboratory, CERVO Brain Research Centre, Universite Laval). Extracted without retraining from upstream NOMIS revision 65938bed37cecaa5133e917ef19cca8f18c74983 (nomis/20220225).",
+  "preprocessing_contract": {
+    "source": "apps/nomis/src/nomis-engine.ts",
+    "reference": "vnmd/nomis_20220225:20261012 (upstream commit 65938bed37cecaa5133e917ef19cca8f18c74983)",
+    "freesurfer_version": "FreeSurfer 6.0 recon-all -all (without manual edits or expert options)",
+    "covariate_centering": "age - meanage, etiv - meanetiv, ln(surfaceholes) - meansurfaceholes, cnr - meanCNR (per-region)",
+    "ventricle_log10": "log10 applied to 3rd-ventricle, left-inf-lat-vent, left-lateral-ventricle, right-inf-lat-vent, right-lateral-ventricle, ventricles",
+    "zscore_formula": "((y - y_pred_noise) - y_pred_main) / sqrt(mse)"
+  },
+  "assets": [
+    {
+      "filename": "nomis-models-v1.json",
+      "bytes": 651795,
+      "sha256": "70062ace2ef52bd5900a330090622e33e03137406681d5374ec7479b65048367",
+      "source_revision": "65938bed37cecaa5133e917ef19cca8f18c74983",
+      "converter": "apps/nomis/scripts/extract-models.py",
+      "license": "BSD-3-Clause"
+    }
+  ]
+}

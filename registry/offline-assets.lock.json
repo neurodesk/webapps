@@ -11779,6 +11779,28 @@
       "contentType": "application/gzip",
       "kind": "example",
       "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/138ee5756afa3e96b6e589195c082087317972cc/nomis/examples/nomis_two_subjects_cohort.csv": {
+      "sha256": "24067d072b157c9a45a2e6e351e63ef9275bc5c674667756852f79dabe5d6400",
+      "bytes": 31431,
+      "contentType": "text/plain; charset=utf-8",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/138ee5756afa3e96b6e589195c082087317972cc/nomis/nomis-models-v1.json": {
+      "sha256": "70062ace2ef52bd5900a330090622e33e03137406681d5374ec7479b65048367",
+      "bytes": 651795,
+      "contentType": "text/plain; charset=utf-8",
+      "kind": "model",
+      "license": "BSD-3-Clause",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/138ee5756afa3e96b6e589195c082087317972cc/nomis/examples/24157-m204-nis19-10672_fs6.zip": {
+      "sha256": "ff9118bb52cdfa0546aeeb1a5895f6ab267803a7e3e271676707591ff73a7af1",
+      "bytes": 2526997,
+      "contentType": "application/zip",
+      "kind": "example",
+      "dependencies": []
     }
   },
   "apps": {
@@ -14765,6 +14787,11 @@
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/dicomview/xa60-multiseries-dicom/README.md",
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/dicomview/xa60-multiseries-dicom/LICENSE",
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/dicomview/xa60-multiseries-dicom/NOTICE.txt"
+    ],
+    "nomis": [
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/138ee5756afa3e96b6e589195c082087317972cc/nomis/examples/24157-m204-nis19-10672_fs6.zip",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/138ee5756afa3e96b6e589195c082087317972cc/nomis/examples/nomis_two_subjects_cohort.csv",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/138ee5756afa3e96b6e589195c082087317972cc/nomis/nomis-models-v1.json"
     ]
   }
 }

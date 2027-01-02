@@ -3385,6 +3385,22 @@ importers:
         specifier: ^6.4.6
         version: 6.4.6(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.14)(yaml@2.9.1)
 
+  apps/nomis:
+    dependencies:
+      '@neurodesk/webapp-components':
+        specifier: workspace:*
+        version: link:../../packages/components
+      fflate:
+        specifier: 0.8.3
+        version: 0.8.3
+    devDependencies:
+      '@playwright/test':
+        specifier: 1.64.0
+        version: 1.64.0
+      vite:
+        specifier: ^6.4.6
+        version: 6.4.6(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.14)(yaml@2.9.1)
+
   apps/occlusion-map:
     dependencies:
       '@neurodesk/dental-core':

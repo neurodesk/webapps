@@ -1,0 +1,34 @@
+[
+  {
+    "id": "nomis-fs6-subject",
+    "label": "FreeSurfer 6.0 adult subject (46 F, complete stats + MGZ CNR)",
+    "description": "Real de-identified FreeSurfer 6.0 recon-all output from the official NOMIS example (subject 24157-m204-nis19-10672, age 46, female, BSD-3-Clause): all 16 stats tables (aseg, DK, DKT, Destrieux, pial, ex vivo BA, wmparc), hippocampal/brainstem subfield volumes, brain.mgz, and parcellation MGZ volumes for exact regional CNR computation.",
+    "expectedResult": "Normative Z-scores computed across all 502 DK + subcortical/wmparc/subfield measures (or 478 DKT / 822 Destrieux) with regional Z-score plots, ranked outlier table, hemisphere asymmetry, and downloadable CSV, TSV, and JSON reports.",
+    "license": "BSD-3-Clause",
+    "files": [
+      {
+        "role": "files",
+        "name": "24157-m204-nis19-10672_fs6.zip",
+        "bytes": 2526997,
+        "sha256": "ff9118bb52cdfa0546aeeb1a5895f6ab267803a7e3e271676707591ff73a7af1",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/138ee5756afa3e96b6e589195c082087317972cc/nomis/examples/24157-m204-nis19-10672_fs6.zip"
+      }
+    ]
+  },
+  {
+    "id": "nomis-cohort-csv",
+    "label": "Two-subject FreeSurfer 6.0 cohort table (CSV, 46 F & 46 M)",
+    "description": "Tabular CSV cohort containing both official NOMIS FreeSurfer 6.0 example subjects (24157-m204-nis19-10672 female age 46 and 24157-m204-nis20-10672 male age 46, BSD-3-Clause) with raw morphometry measures, covariates (age, sex, eTIV, surface holes, voxel size), and regional CNR.",
+    "expectedResult": "Multi-subject normative Z-scores across 502 measures per subject (1,004 total) with subject selector, outlier ranking, hemisphere asymmetry, and combined CSV/TSV/JSON downloads.",
+    "license": "BSD-3-Clause",
+    "files": [
+      {
+        "role": "files",
+        "name": "nomis_two_subjects_cohort.csv",
+        "bytes": 31431,
+        "sha256": "24067d072b157c9a45a2e6e351e63ef9275bc5c674667756852f79dabe5d6400",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/138ee5756afa3e96b6e589195c082087317972cc/nomis/examples/nomis_two_subjects_cohort.csv"
+      }
+    ]
+  }
+]

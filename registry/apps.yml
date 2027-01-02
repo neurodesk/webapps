@@ -7570,3 +7570,29 @@ apps:
       shared_runtime: false
       browser_test: true
       release: false
+  - id: nomis
+    path: nomis
+    catalog: neuro
+    title: NOMIS
+    description: Compute NOMIS normative Z-scores for FreeSurfer 6.0 stats.
+    categories: [morphometry]
+    keywords: [NOMIS, FreeSurfer, morphometry, normative modelling, Z-score, cortical thickness, subcortical volume, surface area, aseg, aparc]
+    anatomy: [brain]
+    modalities: [mri, measurements]
+    inputs: [freesurfer, table, mgz, zip]
+    handoff: none
+    hardware: cpu
+    legacy_domain: null
+    runtime: react-vite
+    model_manifest: models/nomis.manifest.json
+    asset_manifest_schema: scientific-assets-v1
+    source: neurodesk/webapps@local
+    license: BSD-3-Clause
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false

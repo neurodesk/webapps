@@ -1,0 +1,22 @@
+NOMIS Webapp — Third-Party Attribution & Notices
+
+1. NOMIS (NOrmative Morphometry Image Statistics)
+   Copyright (c) 2021, OPMEDICS — Olivier Potvin, Louis Dieumegarde, Simon Duchesne
+   MEDICS Laboratory, CERVO Brain Research Centre, Universite Laval, Quebec, Canada.
+   License: BSD-3-Clause
+   Upstream revision: 65938bed37cecaa5133e917ef19cca8f18c74983
+   Archive: https://git.valeria.science/medics/archives/github/nomis
+   Neurodesk container: vnmd/nomis_20220225:20261012
+   Reference: Potvin O., Dieumegarde L., Duchesne S. (2022). NOMIS: Quantifying
+   morphometric deviations from normality over the lifetime of the adult human brain.
+   Human Brain Mapping, 43(17), 5248-5264. https://doi.org/10.1002/hbm.25971
+   Preprint: bioRxiv 2021.01.25.428063. https://doi.org/10.1101/2021.01.25.428063
+
+   The normative linear regression parameters (nomis-models-v1.json) and real-data
+   FreeSurfer 6.0 example subjects (24157-m204-nis19-10672, 24157-m204-nis20-10672)
+   are extracted verbatim from the BSD-3-Clause NOMIS release without retraining.
+
+2. fflate
+   Copyright (c) 2023 Arjun Barrett
+   License: MIT
+   https://github.com/101arrowz/fflate

@@ -209,6 +209,11 @@ canonical source commit and declared licence for each app are recorded in
   it normalizes to the open `tpl-MNI152NLin2009cAsym` 1 mm brain template
   downloaded from Hugging Face under the permissive McConnell Brain Imaging
   Centre (McGill University) notice (`packages/syncro/data/MNI152-LICENSE.txt`)
+- `apps/nomis`: BSD-3-Clause (`apps/nomis/LICENSE`, `apps/nomis/NOTICE`), TypeScript browser port of
+  NOMIS (`nomis/20220225`, revision `65938bed37cecaa5133e917ef19cca8f18c74983`, Potvin, Dieumegarde &
+  Duchesne 2022, MEDICS Laboratory, CERVO Brain Research Centre, Université Laval); extracted normative
+  model coefficients (`nomis-models-v1.json`) and official real-data FreeSurfer 6.0 examples are
+  BSD-3-Clause (`models/nomis.manifest.json`)
 - `apps/tractseg` and `packages/tractseg`: Apache-2.0 (`apps/tractseg/LICENSE`,
   `packages/tractseg/LICENSE`, `apps/tractseg/NOTICE`, `packages/tractseg/NOTICE`);
   exports the official MIC-DKFZ/TractSeg 2.10.0 pretrained 2D multi-view U-Net
@@ -272,6 +277,7 @@ Complete inventory of every application in `registry/apps.yml` and every workspa
 | `apps/neuromorph` | `Apache-2.0` | `packages/neuromorph/LICENSE`, `packages/neuromorph/NOTICE` |
 | `apps/niimath` | `BSD-2-Clause` | `apps/niimath/LICENSE`, `packages/niimath/NOTICE` |
 | `apps/noddi` | `Apache-2.0 AND BSD-3-Clause AND MIT AND Artistic-2.0` | `packages/noddi/LICENSE`, `packages/noddi/NOTICE` |
+| `apps/nomis` | `BSD-3-Clause` | `apps/nomis/LICENSE`, `apps/nomis/NOTICE` |
 | `apps/omezarr-convert` | `Apache-2.0` | `packages/omezarr-convert/LICENSE`, `packages/omezarr-convert/NOTICE` |
 | `apps/openads` | `JHU-Non-Profit-Research` | `apps/openads/LICENSE`, `apps/openads/NOTICE` |
 | `apps/petpvc` | `Apache-2.0` | `packages/petpvc/LICENSE`, `packages/petpvc/NOTICE` |

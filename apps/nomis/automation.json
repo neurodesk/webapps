@@ -1,0 +1,83 @@
+{
+  "schemaVersion": 2,
+  "app": "nomis",
+  "title": "NOMIS",
+  "description": "Compute NOMIS normative Z-scores for FreeSurfer 6.0 morphometry measures across 6,909 healthy adults (18-100 y).",
+  "defaultOperation": "compute-zscores",
+  "operations": {
+    "compute-zscores": {
+      "title": "Compute normative Z-scores",
+      "description": "Parse FreeSurfer 6.0 stats/mri files, subject folders, ZIP bundles, or tabular CSV/TSV morphometry tables and compute NOMIS normative Z-scores, centiles, outlier rankings, and hemisphere asymmetry.",
+      "mode": "batch",
+      "inputs": {
+        "files": {
+          "source": "files",
+          "type": "neuro:dataset",
+          "formats": ["stats", "csv", "tsv", "txt", "mgz", "zip"],
+          "description": "FreeSurfer 6.0 stats/mri files, ZIP subject bundle, or tabular CSV/TSV morphometry table",
+          "minimum": 1,
+          "maximum": 512
+        }
+      },
+      "parameters": {
+        "atlas": {
+          "type": "string",
+          "enum": ["DK", "DKT", "Destrieux"],
+          "description": "Primary cortical atlas (Desikan-Killiany, DKT, or Destrieux); auto-detected when omitted"
+        },
+        "modelVersion": {
+          "type": "string",
+          "enum": ["full", "age", "sex", "base", "age_sex_iq", "age_sex_etiv", "age_sex"],
+          "default": "full",
+          "description": "NOMIS covariate adjustment model variant"
+        },
+        "age": {
+          "type": "number",
+          "minimum": 18,
+          "maximum": 100,
+          "description": "Optional subject age in years (18-100); overrides single-subject age"
+        },
+        "sex": {
+          "type": "string",
+          "enum": ["", "F", "M"],
+          "default": "",
+          "description": "Optional subject sex (F or M); overrides single-subject sex"
+        },
+        "voxelSize": {
+          "type": "number",
+          "minimum": 0.01,
+          "maximum": 100,
+          "description": "Fallback T1w voxel volume in mm3 when orig/001.mgz or CSV voxel column is absent"
+        },
+        "outlierThreshold": {
+          "type": "number",
+          "minimum": 0.5,
+          "maximum": 5.0,
+          "default": 1.96,
+          "description": "Absolute Z-score threshold for flagging normative outliers"
+        }
+      },
+      "artifacts": {
+        "zscores_csv": {
+          "type": "neuro:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "zscores_tsv": {
+          "type": "neuro:table",
+          "mediaType": "text/tab-separated-values",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "report_json": {
+          "type": "neuro:provenance",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": ["browser"]
+    }
+  }
+}
