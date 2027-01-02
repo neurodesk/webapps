@@ -1,6 +1,7 @@
 // Ceph Superimpose: longitudinal T1/T2 lateral cephalogram superimposition
 // (rigid landmark Kabsch approximations, Steiner 1953, and Pancherz 1982 SO analysis).
 import "@neurodesk/webapp-components/styles/imaging-workspace.css";
+import { mountImagingWorkspace } from "@neurodesk/webapp-components/core/mount-imaging-workspace";
 import "@neurodesk/dental-core/styles/dental-workspace.css";
 import { createConsole, createInfoDialog } from "@neurodesk/webapp-components/ui";
 import { createViewerToolbar } from "@neurodesk/webapp-components/elements/viewer-toolbar-base";
@@ -55,7 +56,14 @@ function isLoadingAny() {
 
 const ws = mountDentalWorkspace({
   app: APP,
-  subtitle: "Longitudinal T1/T2 cephalogram superimposition & Pancherz SO analysis",
+  workspace: mountImagingWorkspace({
+    controls: "#controls",
+    viewer: "#viewer",
+    status: "#status",
+    title: APP.title,
+    subtitle: "Longitudinal T1/T2 cephalogram superimposition & Pancherz SO analysis",
+    controlsContract: { about: "#aboutBtn", privacy: "#privacyBtn" },
+  }),
   toolbar: createViewerToolbar({
     views: [
       { id: "blend", label: "Blend", active: true },

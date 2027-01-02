@@ -1,6 +1,7 @@
 // CBCT Panorama: curved panoramic MPR and perpendicular buccal-lingual cross-sectional
 // CBCT reslicer running off-main-thread in a cancellable Web Worker.
 import "@neurodesk/webapp-components/styles/imaging-workspace.css";
+import { mountImagingWorkspace } from "@neurodesk/webapp-components/core/mount-imaging-workspace";
 import "@neurodesk/dental-core/styles/dental-workspace.css";
 import { createConsole, createInfoDialog } from "@neurodesk/webapp-components/ui";
 import { createViewerToolbar } from "@neurodesk/webapp-components/elements/viewer-toolbar-base";
@@ -46,7 +47,14 @@ function makeSupersededError() {
 
 const ws = mountDentalWorkspace({
   app: APP,
-  subtitle: "Curved panoramic MPR & cross-sectional CBCT reslicer",
+  workspace: mountImagingWorkspace({
+    controls: "#controls",
+    viewer: "#viewer",
+    status: "#status",
+    title: APP.title,
+    subtitle: "Curved panoramic MPR & cross-sectional CBCT reslicer",
+    controlsContract: { about: "#aboutBtn", privacy: "#privacyBtn" },
+  }),
   toolbar: createViewerToolbar({
     views: [
       { id: "all", label: "Multi-view", active: true },

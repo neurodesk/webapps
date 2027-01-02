@@ -1,5 +1,6 @@
 // Periapical CBCT: 3D endodontic lesion volumetry, Estrela CBCTPAI scoring & T1->T2 healing.
 import '@neurodesk/webapp-components/styles/imaging-workspace.css';
+import { mountImagingWorkspace } from '@neurodesk/webapp-components/core/mount-imaging-workspace';
 import { createConsole, createInfoDialog } from '@neurodesk/webapp-components/ui';
 import { createViewerToolbar } from '@neurodesk/webapp-components/elements/viewer-toolbar-base';
 import { imageFiles } from '@neurodesk/webapp-components/automation';
@@ -37,7 +38,14 @@ const loadRevision = { t1: 0, t2: 0 };
 
 const ws = mountDentalWorkspace({
   app: APP,
-  subtitle: 'Endodontic 3D lesion volumetry & CBCTPAI',
+  workspace: mountImagingWorkspace({
+    controls: '#controls',
+    viewer: '#viewer',
+    status: '#status',
+    title: APP.title,
+    subtitle: 'Endodontic 3D lesion volumetry & CBCTPAI',
+    controlsContract: { about: '#aboutBtn', privacy: '#privacyBtn' },
+  }),
   toolbar: createViewerToolbar({
     views: [
       { active: true, id: 't1', label: 'Baseline T1' },

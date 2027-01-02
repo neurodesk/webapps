@@ -1,6 +1,7 @@
 // Bitewing Contact Overlap: interactive interproximal contact overlap & crown-span
 // quantification in a Web Worker using @neurodesk/dental-core and shared UI components.
 import "@neurodesk/webapp-components/styles/imaging-workspace.css";
+import { mountImagingWorkspace } from "@neurodesk/webapp-components/core/mount-imaging-workspace";
 import "@neurodesk/dental-core/styles/dental-workspace.css";
 import { createConsole, createInfoDialog } from "@neurodesk/webapp-components/ui";
 import { createViewerToolbar } from "@neurodesk/webapp-components/elements/viewer-toolbar-base";
@@ -70,7 +71,14 @@ let viewer = null;
 
 const ws = mountDentalWorkspace({
   app: APP,
-  subtitle: "Interproximal contact overlap & crown span QC",
+  workspace: mountImagingWorkspace({
+    controls: "#controls",
+    viewer: "#viewer",
+    status: "#status",
+    title: APP.title,
+    subtitle: "Interproximal contact overlap & crown span QC",
+    controlsContract: { about: "#aboutBtn", privacy: "#privacyBtn" },
+  }),
   toolbar: createViewerToolbar({
     views: [
       { id: "overlay", label: "Contacts", active: true },

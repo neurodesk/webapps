@@ -1,5 +1,6 @@
 // Root Resorption: Linge & Linge (1983) magnification-corrected EARR & Malmgren (1982) grading.
 import '@neurodesk/webapp-components/styles/imaging-workspace.css';
+import { mountImagingWorkspace } from '@neurodesk/webapp-components/core/mount-imaging-workspace';
 import { bindFileInputDrop, createConsole, createInfoDialog } from '@neurodesk/webapp-components/ui';
 import { createViewerToolbar } from '@neurodesk/webapp-components/elements/viewer-toolbar-base';
 import {
@@ -39,7 +40,14 @@ let lastCanvasSize = { w: 820, h: 520 };
 
 const ws = mountDentalWorkspace({
   app: APP,
-  subtitle: 'Linge & Linge EARR tracker',
+  workspace: mountImagingWorkspace({
+    controls: '#controls',
+    viewer: '#viewer',
+    status: '#status',
+    title: APP.title,
+    subtitle: 'Linge & Linge EARR tracker',
+    controlsContract: { about: '#aboutBtn', privacy: '#privacyBtn' },
+  }),
   toolbar: createViewerToolbar({
     views: [
       { active: true, id: 'compare', label: 'T1 / T2 Compare' },

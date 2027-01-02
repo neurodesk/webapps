@@ -1,6 +1,7 @@
 // Dental Age: panoramic dental maturation age estimation (Demirjian 1973, Willems 2001,
 // Cameriere 2006 open-apex regression, and Mincer 1993 third-molar reference).
 import "@neurodesk/webapp-components/styles/imaging-workspace.css";
+import { mountImagingWorkspace } from "@neurodesk/webapp-components/core/mount-imaging-workspace";
 import "@neurodesk/dental-core/styles/dental-workspace.css";
 import { createConsole, createInfoDialog } from "@neurodesk/webapp-components/ui";
 import { createViewerToolbar } from "@neurodesk/webapp-components/elements/viewer-toolbar-base";
@@ -70,7 +71,14 @@ function viewerTokens() {
 
 const ws = mountDentalWorkspace({
   app: APP,
-  subtitle: "Panoramic dental age (Willems, Cameriere & Mincer)",
+  workspace: mountImagingWorkspace({
+    controls: "#controls",
+    viewer: "#viewer",
+    status: "#status",
+    title: APP.title,
+    subtitle: "Panoramic dental age (Willems, Cameriere & Mincer)",
+    controlsContract: { about: "#aboutBtn", privacy: "#privacyBtn" },
+  }),
   toolbar: createViewerToolbar({
     views: [
       { id: "radiograph", label: "Radiograph", active: true },

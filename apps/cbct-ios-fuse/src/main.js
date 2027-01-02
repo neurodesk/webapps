@@ -1,5 +1,6 @@
 // CBCT-IOS Fuse: Rigid CBCT-to-optical intraoral scan registration with MPR contour QA.
 import '@neurodesk/webapp-components/styles/imaging-workspace.css';
+import { mountImagingWorkspace } from '@neurodesk/webapp-components/core/mount-imaging-workspace';
 import { createConsole, createInfoDialog } from '@neurodesk/webapp-components/ui';
 import { createViewerToolbar } from '@neurodesk/webapp-components/elements/viewer-toolbar-base';
 import { imageFiles } from '@neurodesk/webapp-components/automation';
@@ -56,7 +57,14 @@ const FORM_FIELDS = [
 
 const ws = mountDentalWorkspace({
   app: APP,
-  subtitle: 'CBCT-to-IOS rigid fusion & QA',
+  workspace: mountImagingWorkspace({
+    controls: '#controls',
+    viewer: '#viewer',
+    status: '#status',
+    title: APP.title,
+    subtitle: 'CBCT-to-IOS rigid fusion & QA',
+    controlsContract: { about: '#aboutBtn', privacy: '#privacyBtn' },
+  }),
   toolbar: createViewerToolbar({
     views: [
       { active: true, id: 'mpr', label: 'MPR Overlay' },

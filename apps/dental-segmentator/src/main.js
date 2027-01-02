@@ -1,5 +1,6 @@
 // DentalSegmentator: browser-local 3D nnU-Net v2 multi-class dental CBCT segmentation.
 import '@neurodesk/webapp-components/styles/imaging-workspace.css';
+import { mountImagingWorkspace } from '@neurodesk/webapp-components/core/mount-imaging-workspace';
 import { createConsole, createInfoDialog } from '@neurodesk/webapp-components/ui';
 import { createViewerToolbar } from '@neurodesk/webapp-components/elements/viewer-toolbar-base';
 import { imageFiles } from '@neurodesk/webapp-components/automation';
@@ -46,7 +47,14 @@ const segWorker = createPersistentWorker(workerUrl, {
 
 const ws = mountDentalWorkspace({
   app: APP,
-  subtitle: 'nnU-Net 3D CBCT · Jaws · Teeth · Mandibular Canal',
+  workspace: mountImagingWorkspace({
+    controls: '#controls',
+    viewer: '#viewer',
+    status: '#status',
+    title: APP.title,
+    subtitle: 'nnU-Net 3D CBCT · Jaws · Teeth · Mandibular Canal',
+    controlsContract: { about: '#aboutBtn', privacy: '#privacyBtn' },
+  }),
   toolbar: createViewerToolbar({
     views: [
       { id: 'mpr', label: '3-Plane MPR', active: true },

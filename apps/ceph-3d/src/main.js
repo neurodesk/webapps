@@ -1,5 +1,6 @@
 // Ceph 3D: 3D CBCT cephalometry, Swennen anatomical frame, bilateral symmetry & cants.
 import "@neurodesk/webapp-components/styles/imaging-workspace.css";
+import { mountImagingWorkspace } from "@neurodesk/webapp-components/core/mount-imaging-workspace";
 import { createConsole, createInfoDialog } from "@neurodesk/webapp-components/ui";
 import { createViewerToolbar } from "@neurodesk/webapp-components/elements/viewer-toolbar-base";
 import { imageFiles } from "@neurodesk/webapp-components/automation";
@@ -36,7 +37,14 @@ let loadSeq = 0;
 
 const ws = mountDentalWorkspace({
   app: APP,
-  subtitle: "3D CBCT cephalometry & symmetry",
+  workspace: mountImagingWorkspace({
+    controls: "#controls",
+    viewer: "#viewer",
+    status: "#status",
+    title: APP.title,
+    subtitle: "3D CBCT cephalometry & symmetry",
+    controlsContract: { about: "#aboutBtn", privacy: "#privacyBtn" },
+  }),
   toolbar: createViewerToolbar({
     views: [
       { active: true, id: "mpr", label: "MPR View" },

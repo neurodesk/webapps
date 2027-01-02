@@ -1,5 +1,6 @@
 // Prep Checker: 3D crown preparation axial taper, undercut, and occlusal reduction analyzer.
 import "@neurodesk/webapp-components/styles/imaging-workspace.css";
+import { mountImagingWorkspace } from "@neurodesk/webapp-components/core/mount-imaging-workspace";
 import { createConsole, createInfoDialog } from "@neurodesk/webapp-components/ui";
 import { createViewerToolbar } from "@neurodesk/webapp-components/elements/viewer-toolbar-base";
 import { buildDentalOutputs } from "@neurodesk/dental-core";
@@ -14,7 +15,14 @@ let activeRunAbort = null;
 
 const ws = mountDentalWorkspace({
   app: APP,
-  subtitle: "Crown preparation taper & undercut QA",
+  workspace: mountImagingWorkspace({
+    controls: "#controls",
+    viewer: "#viewer",
+    status: "#status",
+    title: APP.title,
+    subtitle: "Crown preparation taper & undercut QA",
+    controlsContract: { about: "#aboutBtn", privacy: "#privacyBtn" },
+  }),
   toolbar: createViewerToolbar({
     views: [
       { active: true, id: "3d", label: "Taper Map" },

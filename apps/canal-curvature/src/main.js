@@ -1,6 +1,7 @@
 // Canal Curvature: browser-native endodontic root canal curvature (Schneider 1971,
 // Weine 1982), Pruett radius (Pruett et al. 1997), and Catmull-Rom working length.
 import "@neurodesk/webapp-components/styles/imaging-workspace.css";
+import { mountImagingWorkspace } from "@neurodesk/webapp-components/core/mount-imaging-workspace";
 import "@neurodesk/dental-core/styles/dental-workspace.css";
 import { createConsole, createInfoDialog } from "@neurodesk/webapp-components/ui";
 import { createViewerToolbar } from "@neurodesk/webapp-components/elements/viewer-toolbar-base";
@@ -69,7 +70,14 @@ let viewer = null;
 
 const ws = mountDentalWorkspace({
   app: APP,
-  subtitle: "Endodontic root canal curvature, radius & working length",
+  workspace: mountImagingWorkspace({
+    controls: "#controls",
+    viewer: "#viewer",
+    status: "#status",
+    title: APP.title,
+    subtitle: "Endodontic root canal curvature, radius & working length",
+    controlsContract: { about: "#aboutBtn", privacy: "#privacyBtn" },
+  }),
   toolbar: createViewerToolbar({
     views: [
       { id: "annotated", label: "Annotated", active: true },

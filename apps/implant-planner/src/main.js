@@ -1,6 +1,7 @@
 // Implant Site Planner: virtual dental implant placement, alveolar ridge dimensions,
 // 3D canal/sinus clearance, relative CBCT grey-value summary, and STL export in CBCT.
 import "@neurodesk/webapp-components/styles/imaging-workspace.css";
+import { mountImagingWorkspace } from "@neurodesk/webapp-components/core/mount-imaging-workspace";
 import "@neurodesk/dental-core/styles/dental-workspace.css";
 import { createConsole, createInfoDialog } from "@neurodesk/webapp-components/ui";
 import { createViewerToolbar } from "@neurodesk/webapp-components/elements/viewer-toolbar-base";
@@ -71,7 +72,14 @@ function makeSupersededError(message = "Superseded by a newer load.") {
 
 const ws = mountDentalWorkspace({
   app: APP,
-  subtitle: "CBCT virtual implant planning & 3D clearance",
+  workspace: mountImagingWorkspace({
+    controls: "#controls",
+    viewer: "#viewer",
+    status: "#status",
+    title: APP.title,
+    subtitle: "CBCT virtual implant planning & 3D clearance",
+    controlsContract: { about: "#aboutBtn", privacy: "#privacyBtn" },
+  }),
   toolbar: createViewerToolbar({
     views: [
       { id: "plan", label: "Plan", active: true },

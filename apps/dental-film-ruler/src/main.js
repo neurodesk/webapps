@@ -1,6 +1,7 @@
 // Dental Film Ruler: calibrated linear distance, polyline perimeter, and 3-point angle
 // measurement on 2D dental radiographs with explicit spatial calibration provenance.
 import "@neurodesk/webapp-components/styles/imaging-workspace.css";
+import { mountImagingWorkspace } from "@neurodesk/webapp-components/core/mount-imaging-workspace";
 import "@neurodesk/dental-core/styles/dental-workspace.css";
 import { createConsole, createInfoDialog } from "@neurodesk/webapp-components/ui";
 import { createViewerToolbar } from "@neurodesk/webapp-components/elements/viewer-toolbar-base";
@@ -51,7 +52,14 @@ let viewer = null;
 
 const ws = mountDentalWorkspace({
   app: APP,
-  subtitle: "Calibrated distances & angles on dental radiographs",
+  workspace: mountImagingWorkspace({
+    controls: "#controls",
+    viewer: "#viewer",
+    status: "#status",
+    title: APP.title,
+    subtitle: "Calibrated distances & angles on dental radiographs",
+    controlsContract: { about: "#aboutBtn", privacy: "#privacyBtn" },
+  }),
   toolbar: createViewerToolbar({
     views: [
       { id: "viewer", label: "Radiograph", active: true },

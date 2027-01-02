@@ -1,6 +1,7 @@
 // PA Ceph: interactive posteroanterior (PA) frontal cephalometric tracing and
 // Grummons (1987) + Ricketts (1978, 1981) asymmetry analysis in a Web Worker.
 import "@neurodesk/webapp-components/styles/imaging-workspace.css";
+import { mountImagingWorkspace } from "@neurodesk/webapp-components/core/mount-imaging-workspace";
 import "@neurodesk/dental-core/styles/dental-workspace.css";
 import { createConsole, createInfoDialog } from "@neurodesk/webapp-components/ui";
 import { createViewerToolbar } from "@neurodesk/webapp-components/elements/viewer-toolbar-base";
@@ -63,7 +64,14 @@ let wasPlacingR2 = false;
 
 const ws = mountDentalWorkspace({
   app: APP,
-  subtitle: "PA frontal cephalometry · Grummons & Ricketts asymmetry",
+  workspace: mountImagingWorkspace({
+    controls: "#controls",
+    viewer: "#viewer",
+    status: "#status",
+    title: APP.title,
+    subtitle: "PA frontal cephalometry · Grummons & Ricketts asymmetry",
+    controlsContract: { about: "#aboutBtn", privacy: "#privacyBtn" },
+  }),
   toolbar: createViewerToolbar({
     views: [
       { id: "overlay", label: "Overlay", active: true },

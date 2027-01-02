@@ -1,6 +1,7 @@
 // Arch Analysis: 3D intraoral scan (STL/PLY/OBJ) Bolton ratio, Little's Irregularity Index,
 // transverse arch widths, arch-length discrepancy, and rotation-invariant Curve of Spee analyzer.
 import "@neurodesk/webapp-components/styles/imaging-workspace.css";
+import { mountImagingWorkspace } from "@neurodesk/webapp-components/core/mount-imaging-workspace";
 import { createConsole, createInfoDialog } from "@neurodesk/webapp-components/ui";
 import { createViewerToolbar } from "@neurodesk/webapp-components/elements/viewer-toolbar-base";
 import { buildDentalOutputs, generateDentalArchPairPhantom, populateSelect } from "@neurodesk/dental-core";
@@ -17,7 +18,14 @@ let activeToothFdi = "41";
 
 const ws = mountDentalWorkspace({
   app: APP,
-  subtitle: "3D digital study model orthodontics",
+  workspace: mountImagingWorkspace({
+    controls: "#controls",
+    viewer: "#viewer",
+    status: "#status",
+    title: APP.title,
+    subtitle: "3D digital study model orthodontics",
+    controlsContract: { about: "#aboutBtn", privacy: "#privacyBtn" },
+  }),
   toolbar: createViewerToolbar({
     views: [
       { active: true, id: "3d", label: "3D Model" },

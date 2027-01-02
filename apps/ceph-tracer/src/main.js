@@ -1,6 +1,7 @@
 // Ceph Tracer: interactive lateral cephalometric landmark tracing and multi-school
 // orthodontic analysis in a browser Web Worker.
 import "@neurodesk/webapp-components/styles/imaging-workspace.css";
+import { mountImagingWorkspace } from "@neurodesk/webapp-components/core/mount-imaging-workspace";
 import "@neurodesk/dental-core/styles/dental-workspace.css";
 import { createConsole, createInfoDialog } from "@neurodesk/webapp-components/ui";
 import { createViewerToolbar } from "@neurodesk/webapp-components/elements/viewer-toolbar-base";
@@ -57,7 +58,14 @@ let input = null;
 
 const ws = mountDentalWorkspace({
   app: APP,
-  subtitle: "Lateral cephalometric tracing & orthodontic analysis",
+  workspace: mountImagingWorkspace({
+    controls: "#controls",
+    viewer: "#viewer",
+    status: "#status",
+    title: APP.title,
+    subtitle: "Lateral cephalometric tracing & orthodontic analysis",
+    controlsContract: { about: "#aboutBtn", privacy: "#privacyBtn" },
+  }),
   toolbar: createViewerToolbar({
     views: [
       { id: "overlay", label: "Overlay", active: true },

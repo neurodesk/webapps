@@ -1,5 +1,6 @@
 // Smile Design: Rotation-invariant frontal dental esthetics (Ward 2001 RED & Sarver 2001 smile arc).
 import '@neurodesk/webapp-components/styles/imaging-workspace.css';
+import { mountImagingWorkspace } from '@neurodesk/webapp-components/core/mount-imaging-workspace';
 import { createConsole, createInfoDialog } from '@neurodesk/webapp-components/ui';
 import { createViewerToolbar } from '@neurodesk/webapp-components/elements/viewer-toolbar-base';
 import {
@@ -35,7 +36,14 @@ let lastCanvasSize = { w: 760, h: 520 };
 
 const ws = mountDentalWorkspace({
   app: APP,
-  subtitle: 'Ward RED & Sarver smile arc analysis',
+  workspace: mountImagingWorkspace({
+    controls: '#controls',
+    viewer: '#viewer',
+    status: '#status',
+    title: APP.title,
+    subtitle: 'Ward RED & Sarver smile arc analysis',
+    controlsContract: { about: '#aboutBtn', privacy: '#privacyBtn' },
+  }),
   toolbar: createViewerToolbar({
     views: [
       { active: true, id: 'photo', label: 'Smile Overlay' },

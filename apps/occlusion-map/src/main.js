@@ -1,5 +1,6 @@
 // Occlusion Map: 3D articulated upper/lower intraoral scan occlusal contact & clearance mapper.
 import "@neurodesk/webapp-components/styles/imaging-workspace.css";
+import { mountImagingWorkspace } from "@neurodesk/webapp-components/core/mount-imaging-workspace";
 import { createConsole, createInfoDialog } from "@neurodesk/webapp-components/ui";
 import { createViewerToolbar } from "@neurodesk/webapp-components/elements/viewer-toolbar-base";
 import { buildDentalOutputs } from "@neurodesk/dental-core";
@@ -14,7 +15,14 @@ let activeRunAbort = null;
 
 const ws = mountDentalWorkspace({
   app: APP,
-  subtitle: "3D occlusal contact & clearance heatmap",
+  workspace: mountImagingWorkspace({
+    controls: "#controls",
+    viewer: "#viewer",
+    status: "#status",
+    title: APP.title,
+    subtitle: "3D occlusal contact & clearance heatmap",
+    controlsContract: { about: "#aboutBtn", privacy: "#privacyBtn" },
+  }),
   toolbar: createViewerToolbar({
     views: [
       { active: true, id: "heatmap", label: "Heatmap" },

@@ -1,6 +1,7 @@
 // Mandibular Canal Tracer: 3D inferior alveolar nerve canal centerline tracing,
 // orthogonal radial diameter profiling, optional root-apex clearance, and STL/NIfTI export.
 import "@neurodesk/webapp-components/styles/imaging-workspace.css";
+import { mountImagingWorkspace } from "@neurodesk/webapp-components/core/mount-imaging-workspace";
 import "@neurodesk/dental-core/styles/dental-workspace.css";
 import { createConsole, createInfoDialog } from "@neurodesk/webapp-components/ui";
 import { createViewerToolbar } from "@neurodesk/webapp-components/elements/viewer-toolbar-base";
@@ -41,7 +42,14 @@ function fmtCoords(pt) {
 
 const ws = mountDentalWorkspace({
   app: APP,
-  subtitle: "3D inferior alveolar canal tracing & STL/NIfTI export",
+  workspace: mountImagingWorkspace({
+    controls: "#controls",
+    viewer: "#viewer",
+    status: "#status",
+    title: APP.title,
+    subtitle: "3D inferior alveolar canal tracing & STL/NIfTI export",
+    controlsContract: { about: "#aboutBtn", privacy: "#privacyBtn" },
+  }),
   toolbar: createViewerToolbar({
     views: [
       { id: "mpr", label: "MPR", active: true },

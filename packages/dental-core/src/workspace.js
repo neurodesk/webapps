@@ -388,6 +388,7 @@ export function mountDentalWorkspace({
   toolbar,
   log,
   info,
+  workspace: providedWorkspace = null,
   doc = globalThis.document,
   controls = '#controls',
   viewer = '#viewer',
@@ -428,7 +429,7 @@ export function mountDentalWorkspace({
   const defaultChannel = channels ? 'analysis' : undefined;
   const technicalChannel = channels ? 'technical' : undefined;
 
-  const workspace = mountImagingWorkspace({
+  const workspace = providedWorkspace || mountImagingWorkspace({
     document: doc,
     controls,
     viewer,

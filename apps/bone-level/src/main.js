@@ -2,6 +2,7 @@
 // (Schei projection ratio, calibrated CEJ-to-crest mm, angular defect angle,
 // and 2018 World Workshop RBL reference categories) in a Web Worker.
 import "@neurodesk/webapp-components/styles/imaging-workspace.css";
+import { mountImagingWorkspace } from "@neurodesk/webapp-components/core/mount-imaging-workspace";
 import "@neurodesk/dental-core/styles/dental-workspace.css";
 import { createConsole, createInfoDialog } from "@neurodesk/webapp-components/ui";
 import { createViewerToolbar } from "@neurodesk/webapp-components/elements/viewer-toolbar-base";
@@ -69,7 +70,14 @@ let viewer = null;
 
 const ws = mountDentalWorkspace({
   app: APP,
-  subtitle: "Alveolar bone level & Schei % radiographic bone loss",
+  workspace: mountImagingWorkspace({
+    controls: "#controls",
+    viewer: "#viewer",
+    status: "#status",
+    title: APP.title,
+    subtitle: "Alveolar bone level & Schei % radiographic bone loss",
+    controlsContract: { about: "#aboutBtn", privacy: "#privacyBtn" },
+  }),
   toolbar: createViewerToolbar({
     views: [
       { id: "radiograph", label: "Radiograph", active: true },

@@ -1,6 +1,7 @@
 // TMJ Joint Space: corrected oblique condylar CBCT reslicing, Ikeda-Kawamura
 // sagittal & coronal joint spaces, and Pullinger-Hollender concentricity.
 import "@neurodesk/webapp-components/styles/imaging-workspace.css";
+import { mountImagingWorkspace } from "@neurodesk/webapp-components/core/mount-imaging-workspace";
 import "@neurodesk/dental-core/styles/dental-workspace.css";
 import { createConsole, createInfoDialog } from "@neurodesk/webapp-components/ui";
 import { createViewerToolbar } from "@neurodesk/webapp-components/elements/viewer-toolbar-base";
@@ -58,7 +59,14 @@ function makeSupersededError() {
 
 const ws = mountDentalWorkspace({
   app: APP,
-  subtitle: "Corrected oblique condylar CBCT reslicing & joint-space morphometry",
+  workspace: mountImagingWorkspace({
+    controls: "#controls",
+    viewer: "#viewer",
+    status: "#status",
+    title: APP.title,
+    subtitle: "Corrected oblique condylar CBCT reslicing & joint-space morphometry",
+    controlsContract: { about: "#aboutBtn", privacy: "#privacyBtn" },
+  }),
   toolbar: createViewerToolbar({
     views: [
       { id: "mpr", label: "MPR Panels", active: true },

@@ -1,6 +1,7 @@
 // Soft Profile: interactive lateral soft-tissue facial profile tracing and
 // orthodontic analysis (Ricketts, Steiner, Holdaway, Merrifield) in a Web Worker.
 import "@neurodesk/webapp-components/styles/imaging-workspace.css";
+import { mountImagingWorkspace } from "@neurodesk/webapp-components/core/mount-imaging-workspace";
 import "@neurodesk/dental-core/styles/dental-workspace.css";
 import { createConsole, createInfoDialog } from "@neurodesk/webapp-components/ui";
 import { createViewerToolbar } from "@neurodesk/webapp-components/elements/viewer-toolbar-base";
@@ -81,7 +82,14 @@ let loadSeq = 0;
 
 const ws = mountDentalWorkspace({
   app: APP,
-  subtitle: "Soft-tissue facial profile analysis (Holdaway, Ricketts, Steiner, Merrifield)",
+  workspace: mountImagingWorkspace({
+    controls: "#controls",
+    viewer: "#viewer",
+    status: "#status",
+    title: APP.title,
+    subtitle: "Soft-tissue facial profile analysis (Holdaway, Ricketts, Steiner, Merrifield)",
+    controlsContract: { about: "#aboutBtn", privacy: "#privacyBtn" },
+  }),
   toolbar: createViewerToolbar({
     views: [
       { id: "overlay", label: "Overlay", active: true },

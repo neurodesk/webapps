@@ -2,6 +2,7 @@
 // (Baccetti, Franchi & McNamara 2005 CS1–CS6; Mito, Sato & Mitani 2002 female CVBA)
 // in a browser Web Worker.
 import "@neurodesk/webapp-components/styles/imaging-workspace.css";
+import { mountImagingWorkspace } from "@neurodesk/webapp-components/core/mount-imaging-workspace";
 import "@neurodesk/dental-core/styles/dental-workspace.css";
 import { createConsole, createInfoDialog } from "@neurodesk/webapp-components/ui";
 import { createViewerToolbar } from "@neurodesk/webapp-components/elements/viewer-toolbar-base";
@@ -63,7 +64,14 @@ let loadSeq = 0;
 
 const ws = mountDentalWorkspace({
   app: APP,
-  subtitle: "Cervical vertebral maturation (Baccetti CS1–CS6 & Mito CVBA)",
+  workspace: mountImagingWorkspace({
+    controls: "#controls",
+    viewer: "#viewer",
+    status: "#status",
+    title: APP.title,
+    subtitle: "Cervical vertebral maturation (Baccetti CS1–CS6 & Mito CVBA)",
+    controlsContract: { about: "#aboutBtn", privacy: "#privacyBtn" },
+  }),
   toolbar: createViewerToolbar({
     views: [
       { id: "overlay", label: "Overlay", active: true },

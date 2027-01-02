@@ -1,6 +1,7 @@
 // CBCT-to-Ceph: calibrated lateral, half-skull, and PA cephalogram DRR synthesizer
 // running off-main-thread in a cancellable Web Worker.
 import "@neurodesk/webapp-components/styles/imaging-workspace.css";
+import { mountImagingWorkspace } from "@neurodesk/webapp-components/core/mount-imaging-workspace";
 import "@neurodesk/dental-core/styles/dental-workspace.css";
 import { sendHandoff } from "@neurodesk/webapp-components/handoff";
 import { createConsole, createInfoDialog } from "@neurodesk/webapp-components/ui";
@@ -47,7 +48,14 @@ function isSupersededError(error) {
 
 const ws = mountDentalWorkspace({
   app: APP,
-  subtitle: "Siddon ray-sum CBCT-to-Cephalogram synthesizer",
+  workspace: mountImagingWorkspace({
+    controls: "#controls",
+    viewer: "#viewer",
+    status: "#status",
+    title: APP.title,
+    subtitle: "Siddon ray-sum CBCT-to-Cephalogram synthesizer",
+    controlsContract: { about: "#aboutBtn", privacy: "#privacyBtn" },
+  }),
   toolbar: createViewerToolbar({
     views: [
       { id: "ceph", label: "Cephalogram", active: true },

@@ -1,6 +1,7 @@
 // Airway & Sinus Volumetry: 3D CBCT pharyngeal airway MCA & volume and
 // maxillary sinus volumetry + virtual sinus-floor graft fill in a Web Worker.
 import "@neurodesk/webapp-components/styles/imaging-workspace.css";
+import { mountImagingWorkspace } from "@neurodesk/webapp-components/core/mount-imaging-workspace";
 import "@neurodesk/dental-core/styles/dental-workspace.css";
 import { createConsole, createInfoDialog } from "@neurodesk/webapp-components/ui";
 import { createViewerToolbar } from "@neurodesk/webapp-components/elements/viewer-toolbar-base";
@@ -40,7 +41,14 @@ function makeSupersededError() {
 
 const ws = mountDentalWorkspace({
   app: APP,
-  subtitle: "CBCT pharyngeal airway axial MCA & maxillary sinus volumetry",
+  workspace: mountImagingWorkspace({
+    controls: "#controls",
+    viewer: "#viewer",
+    status: "#status",
+    title: APP.title,
+    subtitle: "CBCT pharyngeal airway axial MCA & maxillary sinus volumetry",
+    controlsContract: { about: "#aboutBtn", privacy: "#privacyBtn" },
+  }),
   toolbar: createViewerToolbar({
     views: [
       { id: "mpr", label: "MPR + Profile", active: true },

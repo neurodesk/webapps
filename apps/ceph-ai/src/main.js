@@ -1,5 +1,6 @@
 // Ceph AI: automatic 29-landmark HRNet-W32 lateral cephalogram tracing & cephalometric analysis.
 import '@neurodesk/webapp-components/styles/imaging-workspace.css';
+import { mountImagingWorkspace } from '@neurodesk/webapp-components/core/mount-imaging-workspace';
 import { createConsole, createInfoDialog } from '@neurodesk/webapp-components/ui';
 import { createViewerToolbar } from '@neurodesk/webapp-components/elements/viewer-toolbar-base';
 import { imageFiles } from '@neurodesk/webapp-components/automation';
@@ -52,7 +53,14 @@ const aiWorker = createPersistentWorker(workerUrl, {
 
 const ws = mountDentalWorkspace({
   app: APP,
-  subtitle: '29-Landmark HRNet-W32 · Steiner · Tweed · McNamara',
+  workspace: mountImagingWorkspace({
+    controls: '#controls',
+    viewer: '#viewer',
+    status: '#status',
+    title: APP.title,
+    subtitle: '29-Landmark HRNet-W32 · Steiner · Tweed · McNamara',
+    controlsContract: { about: '#aboutBtn', privacy: '#privacyBtn' },
+  }),
   toolbar: createViewerToolbar({
     views: [
       { id: 'tracing', label: 'Tracing', active: true },
