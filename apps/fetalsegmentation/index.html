@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Fetal Segmentation — NeuroDesk</title>
+  </head>
+  <body>
+    <header id="controls">
+      <details class="nd-sidebar-section" id="inputSection" open>
+        <summary class="nd-section-title">Input image</summary>
+        <div class="nd-section-content">
+          <div id="exampleControl"></div>
+          <label class="nd-file" id="dropZone">
+            <input id="imageInput" type="file" data-neurodesk-input="image" multiple aria-label="Choose a 3D fetal MRI NIfTI or DICOM scan" />
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            <span>Drop 3D fetal MRI (NIfTI or DICOM)</span>
+          </label>
+          <p id="fileInfo" class="nd-file-info" hidden></p>
+          <div id="seriesField" class="nd-field" hidden>
+            <label for="seriesSelect">DICOM series</label>
+            <select id="seriesSelect"></select>
+          </div>
+          <p class="nd-hint">3D T2w fetal brain MRI (e.g. from NeSVoR).
+            <span class="nd-info-icon" tabindex="0" aria-label="About input scans">i<span class="nd-info-tooltip">Provide a 3D super-resolution reconstructed T2w fetal brain MRI in NIfTI or DICOM format. Scans are resampled into SVRTK standard LAS 0.6 mm space for BOUNTI inference and restored to the input scan's exact geometry and affine on output.</span></span>
+          </p>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="taskSection" open>
+        <summary class="nd-section-title">Segmentation</summary>
+        <div class="nd-section-content">
+          <div class="nd-field">
+            <label for="protocolSelect">Protocol
+              <span class="nd-info-icon" tabindex="0" aria-label="About BOUNTI protocols">i<span class="nd-info-tooltip">BOUNTI segments 19 bilateral and midline fetal brain tissue classes (eCSF, cortical GM, fetal WM, lateral/3rd/4th ventricles, cavum, brainstem, cerebellum, vermis, basal ganglia, thalamus). Choose BOUNTI Early for 16–21 weeks GA, or Brain Extraction (BET) for a fast binary brain mask only.</span></span>
+            </label>
+            <select id="protocolSelect">
+              <option value="bounti">BOUNTI 19-label (21–38w GA)</option>
+              <option value="bounti-early">BOUNTI Early 19-label (16–21w GA)</option>
+              <option value="bet">Brain Extraction only (BET)</option>
+            </select>
+          </div>
+
+          <div class="nd-field" id="modeField">
+            <label for="modeSelect">Mode
+              <span class="nd-info-icon" tabindex="0" aria-label="About BOUNTI inference modes">i<span class="nd-info-tooltip">Standard runs one overlapping 256-scale AttentionUNet pass (~15 MB). High accuracy adds left–right flip test-time augmentation with paired label unswapping (2× compute, no extra download) for improved bilateral symmetry and Dice parity.</span></span>
+            </label>
+            <select id="modeSelect">
+              <option value="standard">Standard (single pass)</option>
+              <option value="flip-tta">High accuracy (L/R flip TTA)</option>
+            </select>
+          </div>
+
+          <div class="nd-field" id="gaField">
+            <label for="gaInput">Gestational age <small>weeks, optional</small>
+              <span class="nd-info-icon" tabindex="0" aria-label="About gestational age centiles">i<span class="nd-info-tooltip">Enter gestational age (16–40 weeks). For 20–40 weeks, computes normative BOUNTI fetal brain tissue volume percentiles and z-scores from Uus et al. (eLife 2023). Ages 16–19 weeks are recorded in the report without normative centiles.</span></span>
+            </label>
+            <input id="gaInput" type="number" min="16" max="40" step="0.5" placeholder="Optional (16–40)" />
+          </div>
+
+          <p id="modelHint" class="nd-hint">2 models · 75 MB download, cached locally.</p>
+
+          <details class="nd-sidebar-section" id="advancedSettings">
+            <summary class="nd-section-title">Advanced settings</summary>
+            <div class="nd-section-content">
+              <div class="nd-field">
+                <label for="backend">Processing</label>
+                <select id="backend">
+                  <option value="auto">Automatic</option>
+                  <option value="wasm">CPU</option>
+                </select>
+                <p class="nd-hint">Automatic uses WebGPU when a hardware GPU is available.</p>
+              </div>
+              <label class="nd-check" id="skipBetField">
+                <input id="skipBet" type="checkbox" /> Skip brain extraction (already masked)
+              </label>
+            </div>
+          </details>
+
+          <button id="runButton" class="nd-btn nd-btn-primary" type="button" disabled>Run segmentation</button>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="outputSection">
+        <summary class="nd-section-title">Output</summary>
+        <div class="nd-section-content">
+          <div id="resultList"></div>
+        </div>
+      </details>
+
+      <button id="privacyBtn" type="button" hidden>Privacy</button>
+    </header>
+
+    <main id="viewer">
+      <div class="nd-viewer-canvas-wrapper">
+        <canvas id="gl1" aria-label="Image viewer"></canvas>
+        <p id="emptyState" class="nd-viewer-empty">Drop a 3D fetal brain MRI scan anywhere, or choose an example.</p>
+        <p id="viewerNotice" class="nd-viewer-notice" hidden></p>
+        <section id="reportView" class="nd-viewer-report" aria-label="Fetal brain volumetry" hidden>
+          <div class="nd-report-controls">
+            <div class="nd-field">
+              <label for="reportGroupFilter">Tissue group</label>
+              <select id="reportGroupFilter">
+                <option value="all">All groups</option>
+              </select>
+            </div>
+            <div class="nd-field">
+              <label for="reportSearch">Filter</label>
+              <input id="reportSearch" type="search" placeholder="Search structures…" />
+            </div>
+            <button id="downloadCsvBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button">Download CSV</button>
+            <button id="downloadJsonBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button">Download JSON</button>
+          </div>
+          <p id="reportSummary" class="nd-report-notes"></p>
+          <div class="nd-table-scroll">
+            <table id="reportTable" class="nd-data-table nd-wrap-words">
+              <thead>
+                <tr>
+                  <th scope="col" class="nd-numeric">ID</th>
+                  <th scope="col">Structure</th>
+                  <th scope="col">Group</th>
+                  <th scope="col" class="nd-numeric">Volume (mm³)</th>
+                  <th scope="col" class="nd-numeric">Volume (mL)</th>
+                  <th scope="col" class="nd-numeric">Mean</th>
+                  <th scope="col" class="nd-numeric">SD</th>
+                  <th scope="col" class="nd-numeric">Percentile</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+          <div class="nd-table-scroll" id="compositeTableWrap" hidden>
+            <table id="compositeTable" class="nd-data-table nd-wrap-words">
+              <thead>
+                <tr>
+                  <th scope="col">Composite region</th>
+                  <th scope="col" class="nd-numeric">Volume (mm³)</th>
+                  <th scope="col" class="nd-numeric">Volume (mL)</th>
+                  <th scope="col" class="nd-numeric">Percentile</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+      <div class="nd-viewer-info"><span id="location" class="nd-viewer-info-primary"></span></div>
+    </main>
+
+    <footer id="status">
+      <span class="nd-status-label">Status</span>
+      <span id="statusText" class="nd-status-text" role="status" aria-live="polite">Drag and drop files</span>
+      <span id="elapsed" class="nd-status-elapsed"></span>
+      <progress id="progress" max="1" value="0" aria-label="Processing progress"></progress>
+      <button id="cancelButton" class="nd-btn-cancel" type="button" title="Cancel processing" aria-label="Cancel processing" hidden>×</button>
+    </footer>
+
+    <template id="privacyContent">
+      <p>Fetal MRI scans are processed locally in your browser and are never uploaded. SVRTK BOUNTI ONNX models are downloaded on demand from Hugging Face, verified against their pinned SHA-256 checksums, and cached in your browser.</p>
+    </template>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

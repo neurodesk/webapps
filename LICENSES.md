@@ -215,6 +215,15 @@ canonical source commit and declared licence for each app are recorded in
   bundle and endings weights (Apache-2.0, `models/tractseg.manifest.json`) to ONNX
   for ONNX Runtime Web, and uses OpenNeuro `ds006676` diffusion MRI data (CC0) as
   its pinned example and reference validation dataset
+- `apps/fetalsegmentation` and `packages/fetalsegmentation`: GPL-3.0-only
+  (`apps/fetalsegmentation/LICENSE`, `packages/fetalsegmentation/LICENSE`,
+  `apps/fetalsegmentation/NOTICE`, `packages/fetalsegmentation/NOTICE`); exports
+  the official SVRTK `auto-proc-svrtk` BOUNTI 3D fetal brain extraction and
+  19-label tissue parcellation MONAI checkpoints (GPL-3.0-only,
+  `models/fetalsegmentation.manifest.json`) to ONNX for ONNX Runtime Web with
+  SVRTK/MIRTK (Apache-2.0) preprocessing conventions, and uses the KCL dHCP
+  30-week T2w fetal brain MRI atlas volume (CC0-1.0) as its pinned example and
+  reference validation dataset
 
 Model and atlas licences are separate from application source licences. Scientific
 asset manifests record their known licence and provenance; `NOASSERTION` means the
@@ -293,6 +302,7 @@ Complete inventory of every application in `registry/apps.yml` and every workspa
 | `apps/topofit` | `GPL-3.0-only` | `packages/topofit/LICENSE`, `packages/topofit/NOTICE` |
 | `apps/totalsegmentator` | `Apache-2.0` | `packages/totalsegmentator/LICENSE`, `packages/totalsegmentator/NOTICE` |
 | `apps/tractseg` | `Apache-2.0` | `apps/tractseg/LICENSE`, `apps/tractseg/NOTICE` |
+| `apps/fetalsegmentation` | `GPL-3.0-only` | `apps/fetalsegmentation/LICENSE`, `apps/fetalsegmentation/NOTICE` |
 | `apps/tumour-report` | `Apache-2.0` | `packages/tumour-report/LICENSE`, `packages/tumour-report/NOTICE` |
 | `apps/videpe` | `AGPL-3.0-only` | `apps/videpe/LICENSE`, `apps/videpe/NOTICE` |
 | `apps/white-matter-lesions` | `Apache-2.0` | `packages/white-matter-lesions/LICENSE`, `packages/white-matter-lesions/NOTICE` |
@@ -362,5 +372,6 @@ Complete inventory of every application in `registry/apps.yml` and every workspa
 | `packages/topofit` | `GPL-3.0-only` | `packages/topofit/LICENSE`, `packages/topofit/NOTICE` |
 | `packages/totalsegmentator` | `Apache-2.0` | `packages/totalsegmentator/LICENSE`, `packages/totalsegmentator/NOTICE` |
 | `packages/tractseg` | `Apache-2.0` | `packages/tractseg/LICENSE`, `packages/tractseg/NOTICE` |
+| `packages/fetalsegmentation` | `GPL-3.0-only` | `packages/fetalsegmentation/LICENSE`, `packages/fetalsegmentation/NOTICE` |
 | `packages/tumour-report` | `Apache-2.0` | `packages/tumour-report/LICENSE`, `packages/tumour-report/NOTICE` |
 | `packages/white-matter-lesions` | `Apache-2.0` | `packages/white-matter-lesions/LICENSE`, `packages/white-matter-lesions/NOTICE` |

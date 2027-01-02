@@ -8438,3 +8438,43 @@ apps:
         reference: "Mason D. SU-E-T-33: pydicom: An Open Source DICOM Library. Medical Physics. 2011;38(6Part10):3493."
         doi: 10.1118/1.3611983
         code: https://github.com/pydicom/dicom-validator
+
+  fetalsegmentation:
+    about:
+      - "Segment 19 bilateral and midline fetal brain tissue structures and extract binary fetal brain masks from 3D super-resolution reconstructed T2w MRI (such as outputs from NeSVoR) directly in your browser using the SVRTK BOUNTI deep-learning pipeline (King's College London) on WebGPU or WebAssembly."
+      - "Runs the official SVRTK MONAI 3D AttentionUNet checkpoints (standard 21–38 weeks GA, early 16–21 weeks GA, and BET brain extraction) with optional left–right flip test-time augmentation, resampled into SVRTK standard LAS 0.6 mm space and restored to your input scan's exact geometry and affine on output."
+      - "The Volumes view and downloadable CSV/JSON reports quantify per-structure and composite region volumes (mm³ and mL), signal intensity statistics, and optional 20–40 week gestational-age normative volume percentiles from Uus et al. (eLife 2023). Research and educational use only — not a cleared clinical diagnostic device."
+    packages:
+      - { name: "SVRTK / auto-proc-svrtk (BOUNTI)", url: https://github.com/SVRTK/auto-proc-svrtk, role: "BOUNTI 3D fetal brain extraction and 19-label tissue parcellation MONAI checkpoints and volumetry curves (GPL-3.0-only)" }
+      - { name: "@neurodesk/fetalsegmentation", url: https://github.com/neurodesk/webapps/tree/main/packages/fetalsegmentation, role: "SVRTK/MIRTK standard-space preprocessing, 3D sliding-window ONNX pipeline, and volumetry engine" }
+      - { name: ONNX Runtime Web, url: https://onnxruntime.ai, role: "3D AttentionUNet inference on WebGPU or WebAssembly" }
+      - { name: dcm2niix, url: https://github.com/rordenlab/dcm2niix, role: "local DICOM to NIfTI conversion" }
+      - { name: NiiVue, url: https://github.com/niivue/niivue, role: "multiplanar fetal MRI and 19-label overlay viewer" }
+    citations:
+      - group: Fetal brain tissue parcellation
+        title: BOUNTI (Brain vOlumetry and aUtomated parcellatioN for 3D feTal MRI)
+        reference: "Uus AU, Kyriakopoulou V, Makropoulos A, Fukami-Gartner A, Cromb D, Davidson A, Cordero-Grande L, Price AN, Grigorescu I, Williams LZJ, Robinson EC, Lloyd D, Pushparajah K, Story L, Hutter J, Counsell SJ, Edwards AD, Rutherford MA, Hajnal JV, Deprez M. BOUNTI: Brain vOlumetry and aUtomated parcellatioN for 3D feTal MRI. eLife. 2023;12:RP88818."
+        doi: 10.7554/eLife.88818.1
+        code: https://github.com/SVRTK/auto-proc-svrtk
+      - group: Automated fetal MRI processing
+        title: SVRTK automated fetal MRI pipelines
+        reference: "Uus A, Grigorescu I, van Poppel M, Steinweg JK, Roberts T, Rutherford M, Hajnal J, Lloyd D, Pushparajah K, Deprez M. Automated 3D reconstruction of the fetal thorax in the standard atlas space from motion-corrupted MRI stacks for 21–36 weeks GA range. Medical Image Analysis. 2022;80:102484."
+        doi: 10.1016/j.media.2022.102484
+        code: https://github.com/SVRTK/SVRTK
+      - group: Example data & fetal atlas
+        title: dHCP multi-channel spatio-temporal fetal brain MRI atlas
+        reference: "Uus A, Kyriakopoulou V, Cordero-Grande L, Christiaens D, Pietsch M, Price A, Wilson S, Patkee P, Karolis S, Schuh A, Gartner A, Williams L, Hughes E, Arichi T, O'Muircheartaigh J, Hutter J, Robinson E, Tournier JD, Rueckert D, Counsell S, Rutherford M, Deprez M, Hajnal JV, Edwards AD. Multi-channel spatio-temporal MRI atlas of normal fetal brain development from the developing Human Connectome Project. G-Node Open Data. 2023."
+        doi: 10.12751/g-node.ysgsy1
+      - group: Browser inference
+        title: ONNX Runtime Web
+        reference: "Microsoft. ONNX Runtime: cross-platform, high performance ML inferencing and training accelerator [Computer software]."
+        url: https://onnxruntime.ai
+      - group: DICOM conversion
+        title: dcm2niix
+        reference: "Li X, Morgan PS, Ashburner J, Smith J, Rorden C. The first step for neuroimaging data analysis: DICOM to NIfTI conversion. Journal of Neuroscience Methods. 2016;264:47–56."
+        doi: 10.1016/j.jneumeth.2016.03.001
+        code: https://github.com/rordenlab/dcm2niix
+      - group: Visualization
+        title: NiiVue
+        reference: "NiiVue Contributors. NiiVue: a WebGL2 medical image viewer [Computer software]."
+        url: https://github.com/niivue/niivue

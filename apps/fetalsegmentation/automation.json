@@ -1,0 +1,100 @@
+{
+  "schemaVersion": 2,
+  "app": "fetalsegmentation",
+  "title": "Fetal Segmentation",
+  "description": "Segment 19 fetal brain tissue structures and quantify volumes in 3D T2w fetal MRI with SVRTK BOUNTI.",
+  "defaultOperation": "segment",
+  "operations": {
+    "segment": {
+      "title": "Run fetal brain segmentation",
+      "description": "Run SVRTK BOUNTI 3D fetal brain extraction and 19-label anatomical tissue parcellation in the input scan's geometry, returning label NIfTI mask(s) and per-structure volumetry reports.",
+      "mode": "batch",
+      "inputs": {
+        "image": {
+          "source": "files",
+          "type": "neuro:volume",
+          "formats": [
+            "nifti",
+            "dicom"
+          ],
+          "space": "native",
+          "description": "3D reconstructed T2w fetal brain MRI volume (NIfTI .nii/.nii.gz or DICOM series, e.g. from NeSVoR)",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "protocol": {
+          "type": "string",
+          "enum": [
+            "bounti",
+            "bounti-early",
+            "bet"
+          ],
+          "default": "bounti",
+          "description": "Segmentation protocol: bounti (19 labels, 21–38w GA), bounti-early (19 labels, 16–21w GA), or bet (binary fetal brain mask only)."
+        },
+        "mode": {
+          "type": "string",
+          "enum": [
+            "standard",
+            "flip-tta"
+          ],
+          "default": "standard",
+          "description": "Inference mode for BOUNTI: standard (single AttentionUNet pass) or flip-tta (2-pass left–right flip test-time augmentation)."
+        },
+        "gaWeeks": {
+          "type": "number",
+          "minimum": 16,
+          "maximum": 40,
+          "description": "Optional gestational age in weeks (16–40; normative BOUNTI volume percentiles apply for 20–40 weeks)."
+        },
+        "skipBet": {
+          "type": "boolean",
+          "default": false,
+          "description": "Skip Stage 1 fetal brain extraction when the input volume is already brain-masked."
+        },
+        "backend": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "wasm"
+          ],
+          "default": "auto",
+          "description": "Requested inference backend; WebGPU failures automatically fall back to WASM CPU."
+        }
+      },
+      "artifacts": {
+        "segmentation": {
+          "type": "neuro:label-map",
+          "mediaType": "application/gzip",
+          "minimum": 1,
+          "maximum": 1,
+          "space": "native"
+        },
+        "brain_mask": {
+          "type": "neuro:label-map",
+          "mediaType": "application/gzip",
+          "minimum": 0,
+          "maximum": 1,
+          "space": "native"
+        },
+        "volumetry_csv": {
+          "type": "neuro:table",
+          "mediaType": "text/csv",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "volumetry_json": {
+          "type": "neuro:json",
+          "mediaType": "application/json",
+          "minimum": 0,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

@@ -1,0 +1,42 @@
+{
+  "name": "@neurodesk/fetalsegmentation",
+  "version": "0.1.20270101",
+  "description": "SVRTK BOUNTI 3D fetal brain extraction, 19-label tissue parcellation, and volumetry for T2w fetal MRI",
+  "type": "module",
+  "license": "GPL-3.0-only",
+  "engines": {
+    "node": ">=22"
+  },
+  "exports": {
+    ".": "./src/index.js",
+    "./labels": "./src/labels.js",
+    "./nifti": "./src/nifti.js",
+    "./preprocess": "./src/preprocess.js",
+    "./pipeline": "./src/pipeline.js",
+    "./volumetry": "./src/volumetry.js",
+    "./models": "./src/models.js"
+  },
+  "files": [
+    "src",
+    "LICENSE",
+    "NOTICE",
+    "README.md"
+  ],
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "test:reference": "node --test test/reference-parity.mjs",
+    "lint": "node --check src/index.js && node --check src/labels.js && node --check src/nifti.js && node --check src/preprocess.js && node --check src/pipeline.js && node --check src/volumetry.js && node --check src/models.js"
+  },
+  "dependencies": {
+    "@neurodesk/webapp-components": "workspace:*",
+    "fflate": "0.8.3"
+  },
+  "devDependencies": {
+    "onnxruntime-web": "1.29.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/neurodesk/webapps.git",
+    "directory": "packages/fetalsegmentation"
+  }
+}

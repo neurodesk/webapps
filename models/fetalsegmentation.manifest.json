@@ -1,0 +1,67 @@
+{
+  "schema_version": 1,
+  "app": "fetalsegmentation",
+  "repository": "neurodeskorg/webapps",
+  "revision": "27d0805e6a89f999a2c0c14f5d26832d4a85cb51",
+  "base_url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/27d0805e6a89f999a2c0c14f5d26832d4a85cb51/fetalsegmentation/models/",
+  "license": "GPL-3.0-only",
+  "license_note": "WebGPU- and WASM-native FP16-weight / FP32-compute ONNX (opset 17) exports of SVRTK auto-proc-svrtk BOUNTI 3D fetal brain segmentation MONAI AttentionUNet checkpoints from Neurodesk fetalsegmentation_20241116_20260722 (GPL-3.0-only; Uus et al., eLife 2023, DOI: 10.7554/eLife.88818.1). 3D ConvTranspose layers are rewritten via exact dynamic-shape polyphase Conv + Reshape + Transpose + Reshape for native ONNX Runtime WebGPU execution. Research and educational use only; not a cleared clinical diagnostic device.",
+  "preprocessing_contract": {
+    "source": "packages/fetalsegmentation/src/preprocess.js",
+    "orientation": "Resampled into SVRTK standard LAS 0.6 mm space (brain-ref-space.nii.gz geometry) centered on the input brain, then restored to the exact input scan orientation and voxel grid via MIRTK transform-image -labels interpolation (>0.5 linear probability winner with nearest-neighbor fallback)",
+    "normalization": "NaN/negative/>1e6 zeroing (mirtk nan), foreground threshold 0.005 + tight crop, then continuous min-max scaling to [0, 1] matching MIRTK prepare-for-monai floating-point output + MONAI ScaleIntensityd",
+    "resampling": "Trilinear resampling (order=1) into standard LAS 0.6 mm space and isotropic prepare-for-monai cubic grids (128^3 for BET, 256-scale tight foreground crop for BOUNTI); MIRTK -labels interpolation back to native input grid",
+    "layout": "NCDHW [1, 1, X, Y, Z] in C-order matching nibabel + MONAI",
+    "prediction": "Stage 1: BET AttentionUNet at 128^3 -> largest 26-connected component -> MIRTK boundary-preserving dilate 4 / erode 2 (26-conn) -> mask & crop. Stage 2: BOUNTI 19-label AttentionUNet (single pass or 2-pass L/R flip TTA with replace_dhcp channel swap) via Gaussian-weighted 3D overlapping 160^3 sliding window over the 256-scale tight foreground volume."
+  },
+  "assets": [
+    {
+      "id": "bet-attunet-1lab",
+      "key": "model:bet",
+      "label": "SVRTK Fetal Brain Extraction (BET AttentionUNet)",
+      "filename": "svrtk-bet-attunet-1lab.onnx",
+      "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/27d0805e6a89f999a2c0c14f5d26832d4a85cb51/fetalsegmentation/models/svrtk-bet-attunet-1lab.onnx",
+      "bytes": 60191772,
+      "sha256": "2dcd2a8d755a0a29573a148a0579ae80c0a98d159fae568c31c5983b8b01a9fb",
+      "float16_max_logit_change": 0.48084,
+      "checkpoint_sha256": "a941ffb32642e4ecc66c431e66ff2f2e3add42a6c1a60b757520cb83f1b70237",
+      "network": "MONAI AttentionUnet (32,64,128,256,512)",
+      "stage": "bet",
+      "gestational_age": "all",
+      "num_classes": 2,
+      "reference_grid": 128
+    },
+    {
+      "id": "bounti-attunet-19lab",
+      "key": "model:bounti-attunet",
+      "label": "BOUNTI 19-label AttentionUNet (21–38w GA)",
+      "filename": "svrtk-bounti-attunet-19lab.onnx",
+      "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/27d0805e6a89f999a2c0c14f5d26832d4a85cb51/fetalsegmentation/models/svrtk-bounti-attunet-19lab.onnx",
+      "bytes": 15087256,
+      "sha256": "fb2c24a5bd078df7abc391f0588780fddb184ade1e98082354ac5c9ce3333f4d",
+      "float16_max_logit_change": 0.04906,
+      "checkpoint_sha256": "14981e42469673e378bd09e8944a4d19e9a6fce3d48a5f3533a9f3ea04ea793a",
+      "network": "MONAI AttentionUnet (16,32,64,128,256)",
+      "stage": "bounti",
+      "gestational_age": "21-38w",
+      "num_classes": 20,
+      "reference_grid": 256
+    },
+    {
+      "id": "early-bounti-attunet-19lab",
+      "key": "model:early-bounti-attunet",
+      "label": "BOUNTI Early 19-label AttentionUNet (16–21w GA)",
+      "filename": "svrtk-early-bounti-attunet-19lab.onnx",
+      "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/27d0805e6a89f999a2c0c14f5d26832d4a85cb51/fetalsegmentation/models/svrtk-early-bounti-attunet-19lab.onnx",
+      "bytes": 15087256,
+      "sha256": "555b01537ed9d5618673a320a92523d018e56d72f19ff25fb2ca413a0265cd99",
+      "float16_max_logit_change": 0.04262,
+      "checkpoint_sha256": "74f9ec08fa7f1419ac4cf7c8880599049bb2b8a93400dab65b1c3068dfced90e",
+      "network": "MONAI AttentionUnet (16,32,64,128,256)",
+      "stage": "bounti-early",
+      "gestational_age": "16-21w",
+      "num_classes": 20,
+      "reference_grid": 256
+    }
+  ]
+}

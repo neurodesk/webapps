@@ -253,6 +253,7 @@ const REQUIRED_METHODS = {
   blastct: ['10.1016/S2589-7500(20)30085-6', '10.1016/j.media.2016.10.004', '10.1016/j.jneumeth.2016.03.001', 'onnxruntime.ai', 'github.com/niivue/niivue'],
   brkraw: ['10.5281/zenodo.3818614', 'github.com/niivue/niivue'],
   tractseg: ['10.1016/j.neuroimage.2018.07.070', '10.1016/j.media.2019.101559', '10.1016/j.neuroimage.2007.02.016', 'onnxruntime.ai', '10.1016/j.jneumeth.2016.03.001', 'github.com/niivue/niivue'],
+  fetalsegmentation: ['10.7554/eLife.88818.1', '10.1016/j.media.2022.102484', '10.12751/g-node.ysgsy1', 'onnxruntime.ai', '10.1016/j.jneumeth.2016.03.001', 'github.com/niivue/niivue'],
   petpvc: [
     '10.1088/0031-9155/61/22/7975',
     'jnm.snmjournals.org/content/39/5/904',

@@ -1,0 +1,29 @@
+SVRTK Fetal Segmentation (BOUNTI) Neurodesk Webapp
+Copyright 2027 Neurodesk Contributors
+
+Licensed under the GNU General Public License v3.0 (GPL-3.0-only; see LICENSE).
+
+This product includes code ported from and ONNX model weights exported from:
+
+1. SVRTK / auto-proc-svrtk (King's College London, https://github.com/SVRTK/auto-proc-svrtk)
+   - BOUNTI 3D fetal brain extraction and 19-label tissue parcellation models and scripts
+   - Licensed under the GNU General Public License v3.0 (GPL-3.0-only)
+   - Reference: Uus AU, Kyriakopoulou V, Makropoulos A, Fukami-Gartner A, Cromb D,
+     Davidson A, Cordero-Grande L, Price AN, Grigorescu I, Williams LZJ, Robinson EC,
+     Lloyd D, Pushparajah K, Story L, Hutter J, Counsell SJ, Edwards AD, Rutherford MA,
+     Hajnal JV, Deprez M. "BOUNTI: Brain vOlumetry and aUtomated parcellatioN for 3D
+     feTal MRI." eLife 2023;12:RP88818. DOI: 10.7554/eLife.88818.1
+
+2. SVRTK / MIRTK (King's College London & Imperial College London,
+   https://github.com/SVRTK/SVRTK, https://github.com/BioMedIA/MIRTK)
+   - Preprocessing resampling, cropping, and morphological conventions
+   - Licensed under the Apache License, Version 2.0
+
+3. dHCP Multi-Channel Spatio-Temporal Fetal Brain MRI Atlas
+   (Centre for the Developing Brain, King's College London,
+   https://gin.g-node.org/kcl_cdb/fetal_brain_mri_atlas)
+   - Example 30-week gestational age T2w fetal brain MRI volume and 19-label colour scheme
+   - Licensed under Creative Commons CC0 1.0 Universal (Public Domain Dedication)
+   - Reference: Uus A et al. G-Node Open Data, 2023. DOI: 10.12751/g-node.ysgsy1
+
+Research and educational use only — not a cleared clinical diagnostic device.

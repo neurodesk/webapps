@@ -11779,6 +11779,37 @@
       "contentType": "application/gzip",
       "kind": "example",
       "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f87eaf664807f468de826e93fd300a05826fb7d/fetalsegmentation/examples/dhcp-fetal-t2w-30w.nii.gz": {
+      "sha256": "68545a5b60a4c66f506083d583138f85f1f0cca46c39524352baf27395fd9b12",
+      "bytes": 3377520,
+      "contentType": "application/gzip",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/27d0805e6a89f999a2c0c14f5d26832d4a85cb51/fetalsegmentation/models/svrtk-bet-attunet-1lab.onnx": {
+      "sha256": "2dcd2a8d755a0a29573a148a0579ae80c0a98d159fae568c31c5983b8b01a9fb",
+      "bytes": 60191772,
+      "contentType": "application/octet-stream",
+      "kind": "model",
+      "license": "GPL-3.0-only",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/27d0805e6a89f999a2c0c14f5d26832d4a85cb51/fetalsegmentation/models/svrtk-bounti-attunet-19lab.onnx": {
+      "sha256": "fb2c24a5bd078df7abc391f0588780fddb184ade1e98082354ac5c9ce3333f4d",
+      "bytes": 15087256,
+      "contentType": "application/octet-stream",
+      "kind": "model",
+      "license": "GPL-3.0-only",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/27d0805e6a89f999a2c0c14f5d26832d4a85cb51/fetalsegmentation/models/svrtk-early-bounti-attunet-19lab.onnx": {
+      "sha256": "555b01537ed9d5618673a320a92523d018e56d72f19ff25fb2ca413a0265cd99",
+      "bytes": 15087256,
+      "contentType": "application/octet-stream",
+      "kind": "model",
+      "license": "GPL-3.0-only",
+      "dependencies": []
     }
   },
   "apps": {
@@ -14765,6 +14796,12 @@
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/dicomview/xa60-multiseries-dicom/README.md",
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/dicomview/xa60-multiseries-dicom/LICENSE",
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/dicomview/xa60-multiseries-dicom/NOTICE.txt"
+    ],
+    "fetalsegmentation": [
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f87eaf664807f468de826e93fd300a05826fb7d/fetalsegmentation/examples/dhcp-fetal-t2w-30w.nii.gz",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/27d0805e6a89f999a2c0c14f5d26832d4a85cb51/fetalsegmentation/models/svrtk-bet-attunet-1lab.onnx",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/27d0805e6a89f999a2c0c14f5d26832d4a85cb51/fetalsegmentation/models/svrtk-bounti-attunet-19lab.onnx",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/27d0805e6a89f999a2c0c14f5d26832d4a85cb51/fetalsegmentation/models/svrtk-early-bounti-attunet-19lab.onnx"
     ]
   }
 }

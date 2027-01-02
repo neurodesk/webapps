@@ -2152,6 +2152,33 @@ try {
     await expect(page.locator('#resultList')).toContainText('Lag time (maxtime, s)');
     await expect(page.locator('#resultList')).toContainText('Max correlation (maxcorr, r)');
   });
+  await check('fetalsegmentation', async (page) => {
+    await expect(page.locator('#statusText')).toHaveText('Drag and drop files', { timeout: 60000 });
+    await expect(page.locator('#technicalLog')).toHaveClass(/collapsed/);
+    await expect(page.locator('#runButton')).toBeDisabled();
+    const advSummary = page.locator('#advancedSettings > summary');
+    await expect(page.locator('#backend')).toBeHidden();
+    await advSummary.tap();
+    await page.locator('#backend').selectOption('wasm');
+    await page.locator('#skipBet').check();
+    await advSummary.tap();
+    await expect(page.locator('#backend')).toBeHidden();
+    await advSummary.tap();
+    await expect(page.locator('#backend')).toHaveValue('wasm');
+    await expect(page.locator('#skipBet')).toBeChecked();
+    await page.locator('#protocolSelect').selectOption('bounti-early');
+    await page.locator('#modeSelect').selectOption('flip-tta');
+    await page.locator('#gaInput').fill('18');
+    await page.locator('#taskSection > summary').tap();
+    await expect(page.locator('#protocolSelect')).toBeHidden();
+    await page.locator('#taskSection > summary').tap();
+    await expect(page.locator('#protocolSelect')).toHaveValue('bounti-early');
+    await expect(page.locator('#modeSelect')).toHaveValue('flip-tta');
+    await expect(page.locator('#gaInput')).toHaveValue('18');
+    await page.locator('#imageInput').setInputFiles(nifti('fetal_t2w.nii'));
+    await expect(page.locator('#fileInfo')).toContainText('fetal_t2w.nii', { timeout: 30000 });
+    await expect(page.locator('#runButton')).toBeEnabled();
+  });
 } finally { await browser.close(); await site.close(); }
 if (failures.length) throw new Error(failures.join('\n'));
 requireChecked(checked, selection, 'Interface workflows');

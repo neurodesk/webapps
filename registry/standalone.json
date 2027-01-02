@@ -9190,6 +9190,22 @@
       "assets": [],
       "downloads": [],
       "containers": []
+    },
+    "fetalsegmentation": {
+      "desktop": true,
+      "profile": "interactive",
+      "assets": [],
+      "downloads": [],
+      "containers": [
+        {
+          "id": "fetalsegmentation",
+          "label": "SVRTK Fetal Segmentation 20241116 (20260722)",
+          "url": "https://hub.docker.com/r/vnmd/fetalsegmentation_20241116",
+          "dockerImage": "vnmd/fetalsegmentation_20241116:20260722",
+          "apptainerUrl": "https://neurocontainers.neurodesk.workers.dev/fetalsegmentation_20241116_20260722.simg",
+          "apptainerName": "fetalsegmentation_20241116_20260722"
+        }
+      ]
     }
   },
   "scanners": {
