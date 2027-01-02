@@ -469,15 +469,37 @@ test('no workflow calls more than 50 unique reusable workflows or nests more tha
 // package; test/independent-workflows.test.mjs).
 test('the workflows native.yml calls upload artifacts under names no other one uses', async () => {
   const steps = (flow, action) => Object.values(flow.jobs).flatMap((job) => job.steps ?? []).filter((step) => step.uses?.startsWith(`actions/${action}-artifact@`));
+  const expandArtifacts = (artifact, job) => {
+    const rows = job.strategy?.matrix?.include;
+    if (!Array.isArray(rows) || !artifact.includes('${{')) return [artifact.replaceAll(/\$\{\{[^}]+\}\}/g, 'x')];
+    return rows.map((row) => artifact.replaceAll(/\$\{\{\s*matrix\.(\w+)\s*\}\}/g, (_, key) => String(row[key] ?? 'x')));
+  };
   const owners = new Map();
+  const expandedOwners = new Map();
   for (const [name, flow] of nativeCalls) {
-    for (const { with: { name: artifact } } of steps(flow, 'upload')) {
-      assert.ok(artifact && (!owners.has(artifact) || owners.get(artifact) === name), `${name} and ${owners.get(artifact)} both upload ${artifact}`);
-      owners.set(artifact, name);
+    for (const job of Object.values(flow.jobs)) {
+      for (const { with: { name: artifact } } of (job.steps ?? []).filter((step) => step.uses?.startsWith('actions/upload-artifact@'))) {
+        assert.ok(artifact && (!owners.has(artifact) || owners.get(artifact) === name), `${name} and ${owners.get(artifact)} both upload ${artifact}`);
+        owners.set(artifact, name);
+        for (const concrete of expandArtifacts(artifact, job)) {
+          assert.ok(!expandedOwners.has(concrete) || expandedOwners.get(concrete) === name, `${name} and ${expandedOwners.get(concrete)} both upload ${concrete}`);
+          expandedOwners.set(concrete, name);
+        }
+      }
     }
   }
   for (const [name, flow] of nativeCalls) {
-    for (const step of steps(flow, 'download')) assert.equal(owners.get(step.with?.name), name, `${name} downloads only its own artifacts, by name`);
+    for (const step of steps(flow, 'download')) {
+      if (step.with?.name) {
+        assert.equal(owners.get(step.with.name), name, `${name} downloads only its own artifacts, by name`);
+      } else {
+        const pattern = step.with?.pattern;
+        assert.ok(pattern, `${name} downloads artifacts by name or pattern`);
+        const matcher = pathGlob(pattern);
+        const matches = [...expandedOwners.entries()].filter(([artifact]) => matcher.test(artifact));
+        assert.ok(matches.length > 0 && matches.every(([, owner]) => owner === name), `${name} download pattern ${pattern} must match only its own artifacts`);
+      }
+    }
   }
   assert.ok(owners.size > 3);
 });

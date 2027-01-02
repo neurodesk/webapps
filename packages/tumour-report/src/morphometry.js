@@ -4,33 +4,11 @@
 // Euclidean diameter, mask-supported automated axial bidimensional diameters
 // (never bridging holes or concave gaps), and exact nearest-surface-distance
 // native multifocality (distinct from Raidionics MNI 6-CC HD95 multifocality).
+import { computeIbsiMeshMetrics } from '@neurodesk/image-ops/marching-cubes';
 import { applyAffinePoint, labelComponents26, voxelVolumeMl } from './preprocess.js';
-import MC_TRI_TABLE from './data/marching_cubes.json' with { type: 'json' };
 
 export const MULTIFOCAL_VOLUME_THRESHOLD_ML = 0.1;
 export const MULTIFOCAL_DISTANCE_THRESHOLD_MM = 5.0;
-
-// 12 edges of the unit cube [0,1]^3 with corners indexed by x + 2*y + 4*z.
-const CUBE_OFFSETS = [
-  [0, 0, 0],
-  [1, 0, 0],
-  [0, 1, 0],
-  [1, 1, 0],
-  [0, 0, 1],
-  [1, 0, 1],
-  [0, 1, 1],
-  [1, 1, 1],
-];
-
-const MC_EDGE_MID_OFFSETS = [
-  [0, 1], [1, 3], [2, 3], [0, 2],
-  [4, 5], [5, 7], [6, 7], [4, 6],
-  [0, 4], [1, 5], [3, 7], [2, 6],
-].map(([a, b]) => [
-  0.5 * (CUBE_OFFSETS[a][0] + CUBE_OFFSETS[b][0]),
-  0.5 * (CUBE_OFFSETS[a][1] + CUBE_OFFSETS[b][1]),
-  0.5 * (CUBE_OFFSETS[a][2] + CUBE_OFFSETS[b][2]),
-]);
 
 // Determine which image axis aligns most closely with superior-inferior (RAS Z)
 // so axial slices follow anatomical axial orientation even on sagittal/coronal acquisitions.
@@ -48,107 +26,8 @@ export function axialAxisIndex(affine) {
   return best;
 }
 
-// Physical-space IBSI surface mesh via Lorensen Marching Cubes (isovalue 0.5)
-// on the component's 1-voxel zero-padded bounding box. Matches IBSI / scikit-image
-// marching_cubes exactly and handles anisotropic, oblique, and sheared affines.
-function computeIbsiMeshMetrics(voxels, bbox, affine, originMm) {
-  const [minX, minY, minZ, maxX, maxY, maxZ] = bbox;
-  const gx = maxX - minX + 2;
-  const gy = maxY - minY + 2;
-  const gz = maxZ - minZ + 2;
-  const grid = new Uint8Array(gx * gy * gz);
-  const gSlice = gx * gy;
-  for (let i = 0; i < voxels.length; i++) {
-    const [x, y, z] = voxels[i];
-    grid[(x - minX + 1) + gx * (y - minY + 1) + gSlice * (z - minZ + 1)] = 1;
-  }
-
-  let areaMm2 = 0;
-  let signedVol6 = 0;
-  const vertMap = new Map();
-  const trianglesMm = [];
-
-  for (let iz = 0; iz < gz - 1; iz++) {
-    const zBase = iz * gSlice;
-    const vz0 = minZ - 1 + iz;
-    for (let iy = 0; iy < gy - 1; iy++) {
-      const yBase = zBase + iy * gx;
-      const vy0 = minY - 1 + iy;
-      for (let ix = 0; ix < gx - 1; ix++) {
-        const base = yBase + ix;
-        const bits = (grid[base])
-          | (grid[base + 1] << 1)
-          | (grid[base + gx] << 2)
-          | (grid[base + gx + 1] << 3)
-          | (grid[base + gSlice] << 4)
-          | (grid[base + gSlice + 1] << 5)
-          | (grid[base + gSlice + gx] << 6)
-          | (grid[base + gSlice + gx + 1] << 7);
-        const tris = MC_TRI_TABLE[bits];
-        if (!tris.length) continue;
-
-        const vx0 = minX - 1 + ix;
-        const edgeVertex = (e) => {
-          const m = MC_EDGE_MID_OFFSETS[e];
-          const hx = 2 * vx0 + Math.round(2 * m[0]);
-          const hy = 2 * vy0 + Math.round(2 * m[1]);
-          const hz = 2 * vz0 + Math.round(2 * m[2]);
-          const key = `${hx},${hy},${hz}`;
-          let pt = vertMap.get(key);
-          if (!pt) {
-            pt = applyAffinePoint(affine, vx0 + m[0], vy0 + m[1], vz0 + m[2]);
-            vertMap.set(key, pt);
-          }
-          return pt;
-        };
-
-        for (let t = 0; t < tris.length; t += 3) {
-          const p0 = edgeVertex(tris[t]);
-          const p1 = edgeVertex(tris[t + 1]);
-          const p2 = edgeVertex(tris[t + 2]);
-          const e1x = p1[0] - p0[0];
-          const e1y = p1[1] - p0[1];
-          const e1z = p1[2] - p0[2];
-          const e2x = p2[0] - p0[0];
-          const e2y = p2[1] - p0[1];
-          const e2z = p2[2] - p0[2];
-          const nx = e1y * e2z - e1z * e2y;
-          const ny = e1z * e2x - e1x * e2z;
-          const nz = e1x * e2y - e1y * e2x;
-          const area2 = Math.hypot(nx, ny, nz);
-          if (area2 > 1e-15) {
-            areaMm2 += 0.5 * area2;
-            trianglesMm.push([p0, p1, p2]);
-          }
-
-          const ax = p0[0] - originMm[0];
-          const ay = p0[1] - originMm[1];
-          const az = p0[2] - originMm[2];
-          const bx = p1[0] - originMm[0];
-          const by = p1[1] - originMm[1];
-          const bz = p1[2] - originMm[2];
-          const cx = p2[0] - originMm[0];
-          const cy = p2[1] - originMm[1];
-          const cz = p2[2] - originMm[2];
-          signedVol6 += ax * (by * cz - bz * cy) + ay * (bz * cx - bx * cz) + az * (bx * cy - by * cx);
-        }
-      }
-    }
-  }
-
-  const meshVolumeMm3 = Math.abs(signedVol6) / 6;
-  const rawSphericity = areaMm2 > 0
-    ? (Math.cbrt(Math.PI) * Math.pow(6 * meshVolumeMm3, 2 / 3)) / areaMm2
-    : 0;
-  return {
-    meshVolumeMm3,
-    meshVolumeMl: meshVolumeMm3 * 1e-3,
-    surfaceAreaMm2: areaMm2,
-    sphericity: Math.min(1, Math.max(0, rawSphericity)),
-    verticesMm: Array.from(vertMap.values()),
-    trianglesMm,
-  };
-}
+// Physical-space IBSI surface mesh via Lorensen Marching Cubes is provided by
+// @neurodesk/image-ops/marching-cubes (imported above as computeIbsiMeshMetrics).
 
 // Compute mask-supported 2D bidimensional measurement (longest in-mask diameter
 // and longest mask-supported perpendicular chord intersecting it) over all axial slices.

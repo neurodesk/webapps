@@ -17,6 +17,8 @@
 //     mass toward the unaffected hemisphere). For severe stroke a
 //     follow-up affine pass (Phase 16 v2) is the right fix.
 
+import { eigenSym3x3 } from '@neurodesk/math-fit/eigen';
+
 // Compute the voxel-space centroid of a binary mask (i.e. average over
 // the indices of all non-zero voxels). Throws on empty mask or dim
 // mismatch.
@@ -97,87 +99,10 @@ export function covarianceOfMask(mask, dims, centroid) {
   ];
 }
 
-// Phase 26: Jacobi eigendecomposition of a symmetric 3x3 matrix.
-// Returns:
-//   { eigenvalues: [λ0, λ1, λ2],
-//     eigenvectors: [v0, v1, v2]   // each vk is a unit-length [x, y, z] }
-//
-// Order matches: eigenvectors[i] corresponds to eigenvalues[i]. They are
-// NOT sorted; principalAxisAlign assigns them to canonical MNI axes using
-// the source affine's world-space directions. For 3x3 the off-diagonal
-// sweep usually converges in <10 iterations; we cap at 50 to be safe.
+// Phase 26: Jacobi eigendecomposition of a symmetric 3x3 matrix backed by @neurodesk/math-fit/eigen.
 export function jacobiEigen3x3(M) {
-  // Working copy.
-  let A = [
-    [M[0][0], M[0][1], M[0][2]],
-    [M[1][0], M[1][1], M[1][2]],
-    [M[2][0], M[2][1], M[2][2]]
-  ];
-  // Eigenvectors accumulated as the rotation matrix V. Columns are the
-  // current eigenvector estimates.
-  let V = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
-
-  for (let iter = 0; iter < 50; iter++) {
-    // Find off-diagonal entry of largest magnitude.
-    let p = 0, q = 1;
-    let maxAbs = Math.abs(A[0][1]);
-    if (Math.abs(A[0][2]) > maxAbs) { maxAbs = Math.abs(A[0][2]); p = 0; q = 2; }
-    if (Math.abs(A[1][2]) > maxAbs) { maxAbs = Math.abs(A[1][2]); p = 1; q = 2; }
-    if (maxAbs < 1e-12) break;
-
-    const apq = A[p][q];
-    const app = A[p][p];
-    const aqq = A[q][q];
-    // Givens rotation angle: choose t such that the (p,q) entry zeroes.
-    let t;
-    if (Math.abs(apq) < 1e-30) {
-      t = 0;
-    } else {
-      const theta = (aqq - app) / (2 * apq);
-      if (Math.abs(theta) > 1e10) {
-        t = 1 / (2 * theta);
-      } else {
-        t = Math.sign(theta) / (Math.abs(theta) + Math.sqrt(theta * theta + 1));
-        if (theta === 0) t = 1; // Sign(0) is 0; default to +1.
-      }
-    }
-    const c = 1 / Math.sqrt(t * t + 1);
-    const s = t * c;
-
-    // Apply rotation in the (p, q) plane: A' = R^T A R.
-    const newA = [
-      [A[0][0], A[0][1], A[0][2]],
-      [A[1][0], A[1][1], A[1][2]],
-      [A[2][0], A[2][1], A[2][2]]
-    ];
-    newA[p][p] = app - t * apq;
-    newA[q][q] = aqq + t * apq;
-    newA[p][q] = newA[q][p] = 0;
-    for (let i = 0; i < 3; i++) {
-      if (i !== p && i !== q) {
-        newA[i][p] = newA[p][i] = c * A[i][p] - s * A[i][q];
-        newA[i][q] = newA[q][i] = c * A[i][q] + s * A[i][p];
-      }
-    }
-    A = newA;
-
-    // V' = V R.
-    const newV = V.map(row => row.slice());
-    for (let i = 0; i < 3; i++) {
-      newV[i][p] = c * V[i][p] - s * V[i][q];
-      newV[i][q] = c * V[i][q] + s * V[i][p];
-    }
-    V = newV;
-  }
-
-  // Extract: eigenvalues from diagonal; eigenvectors from columns of V.
-  const eigenvalues = [A[0][0], A[1][1], A[2][2]];
-  const eigenvectors = [
-    [V[0][0], V[1][0], V[2][0]],
-    [V[0][1], V[1][1], V[2][1]],
-    [V[0][2], V[1][2], V[2][2]]
-  ];
-  return { eigenvalues, eigenvectors };
+  const { values, vectors } = eigenSym3x3(M);
+  return { eigenvalues: values, eigenvectors: vectors };
 }
 
 // Phase 26+: full principal-axis prealign. Combines centroid match

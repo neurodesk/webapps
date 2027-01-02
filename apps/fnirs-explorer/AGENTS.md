@@ -1,8 +1,8 @@
-# fNIRS Explorer (`apps/fnirs-explorer`, `packages/fnirs-explorer`)
+# fNIRS Explorer (`apps/fnirs-explorer`)
 
 ## Invariants
 
-- **SNIRF HDF5 Parsing & Privacy (`packages/fnirs-explorer/src/snirf.js`):**
+- **SNIRF HDF5 Parsing & Privacy (`apps/fnirs-explorer/src/core/snirf.js`):**
   - Uses `h5wasm@0.11.1` (NIST wrapper + The HDF Group `libhdf5` WASM) via its default ESM in-memory filesystem identically in Node offline tests and Browser Web Workers (no `/tmp` files). `h5wasm` must remain under `dependencies` (never `devDependencies`) so `scripts/lib/license-staging.mjs` automatically stages `LICENSE.txt`.
   - Privacy: strictly reads only `LengthUnit` and `TimeUnit` from `metaDataTags` (and never echoes unrecognized unit tag text in warnings); `SubjectID`, `DateOfBirth`, `sex`, `MeasurementDate`, `MeasurementTime`, arbitrary tags, and input filenames are never written into UI summaries, CSV tables, WebMCP outputs, or provenance JSON. Free-text CSV cells neutralize leading formula characters (`=`, `+`, `-`, `@`, `\t`, `\r`) while leaving numeric columns untouched.
   - Multi-wavelength SNIRF files (> 2 wavelengths per pair) select the widest wavelength pair bracketing the ~800 nm Hb/HbO2 isosbestic point and emit a warning.
@@ -11,7 +11,7 @@
   - Sampling rate uses exact MNE uniform convention `(N - 1) / (t[N - 1] - t[0])` after rejecting gaps exceeding 5% relative step deviation. Identical Homer3 duplicate stimulus groups (`stim01` == `stim1`) are deduplicated.
   - Geometry safety: if declared units under `lengthUnit: "auto"` produce implausible median separations (`< 5 mm` or `> 100 mm`), non-positive separations, or 2D-only flattened layouts, OD/SCI/TDDR still complete while quantitative `µM` MBLL conversion is withheld (`mbllAvailable: false`) until geometry units are explicitly confirmed.
 - **Quantitative Numerics (`optical.js`, `qc.js`, `tddr.js`, `scr.js`, `mbll.js`, `hrf.js`, `montage.js`):**
-  - Reuses `designButterworthSos`, `computeSosFiltZi`, `defaultSosPadlen`, `sosFilt`, and `sosFiltFilt` from `@neurodesk/eeg-explorer/filter` with zero local Butterworth duplication.
+  - Reuses `designButterworthSos`, `computeSosFiltZi`, `defaultSosPadlen`, `sosFilt`, and `sosFiltFilt` from `@neurodesk/math-fit/filter` with zero local Butterworth duplication.
   - TDDR uses exact `padlen = 0` forward-backward 3rd-order `0.5 Hz` Butterworth filtering (forward initialized with `zi * x[0]`, backward initialized with `zi * y_fwd[n - 1]`) and Tukey biweight IRLS with explicit `|mu - mu0| < D * max(|mu|, |mu0|)` stopping criterion, matching MNE `_TDDR` to `<= 1e-11 OD`.
   - Short-channel regression matches candidates strictly by nominal wavelength index (Scholkmann et al. 2014 Eq. 26–27, matching `mne-nirs` PR #745 `65bd6e8` when `requireGoodShortChannels: false`, and preferring good-SCI short channels by default; never reproducing the `mne-nirs <= 0.7.3` cross-wavelength bug).
   - Modified Beer–Lambert Law embeds the 201-row `600–1000 nm` Prahl/OMLC extinction table (`× 0.2303`, `* 1e3` → `µM`, matching MNE `beer_lambert_law` to `<= 1e-12 µM`) with relative condition-number guarding (`cond(EL) <= 1e6`).

@@ -1,6 +1,6 @@
 // Pure NIfTI-1 3D/4D volume I/O, RAS canonical reorientation, DWI/b0 ADC calculation,
 // normalization, padding, and binary mask morphology for OpenADS.
-import { inflateGzip } from '@neurodesk/webapp-components/file-io/nifti';
+import { inflateGzip } from '@neurodesk/nifti-io';
 
 const HEADER_SIZE = 348;
 const VOX_OFFSET = 352;

@@ -10,6 +10,7 @@
  * For reference-grade numerical parity with the official TractSeg container, supply
  * precomputed 9-channel MRtrix3 `sh2peaks` outputs directly.
  */
+import { eigenSym3x3 as eigenSym3x3Core } from '@neurodesk/math-fit/eigen';
 import { label3D6Connected } from './postprocess.js';
 
 /**
@@ -520,50 +521,8 @@ function solveCholesky(A, b, n, xOut) {
 }
 
 function eigenSym3x3(dxx, dyy, dzz, dxy, dxz, dyz) {
-  const A = [
-    [dxx, dxy, dxz],
-    [dxy, dyy, dyz],
-    [dxz, dyz, dzz],
-  ];
-  const V = [
-    [1, 0, 0],
-    [0, 1, 0],
-    [0, 0, 1],
-  ];
-  for (let iter = 0; iter < 15; iter++) {
-    let p = 0, q = 1;
-    let maxOff = Math.abs(A[0][1]);
-    if (Math.abs(A[0][2]) > maxOff) { maxOff = Math.abs(A[0][2]); p = 0; q = 2; }
-    if (Math.abs(A[1][2]) > maxOff) { maxOff = Math.abs(A[1][2]); p = 1; q = 2; }
-    if (maxOff < 1e-12) break;
-
-    const app = A[p][p], aqq = A[q][q], apq = A[p][q];
-    const tau = (aqq - app) / (2 * apq);
-    const t = tau >= 0 ? 1 / (tau + Math.sqrt(1 + tau * tau)) : -1 / (-tau + Math.sqrt(1 + tau * tau));
-    const c = 1 / Math.sqrt(1 + t * t);
-    const s = t * c;
-
-    A[p][p] = app - t * apq;
-    A[q][q] = aqq + t * apq;
-    A[p][q] = A[q][p] = 0;
-    for (let r = 0; r < 3; r++) {
-      if (r !== p && r !== q) {
-        const arp = A[r][p], arq = A[r][q];
-        A[r][p] = A[p][r] = c * arp - s * arq;
-        A[r][q] = A[q][r] = s * arp + c * arq;
-      }
-      const vrp = V[r][p], vrq = V[r][q];
-      V[r][p] = c * vrp - s * vrq;
-      V[r][q] = s * vrp + c * vrq;
-    }
-  }
-  const vals = [A[0][0], A[1][1], A[2][2]];
-  const order = [0, 1, 2].sort((a, b) => vals[b] - vals[a]);
-  const e0 = order[0];
-  return {
-    evals: [vals[order[0]], vals[order[1]], vals[order[2]]],
-    e1: [V[0][e0], V[1][e0], V[2][e0]],
-  };
+  const { values, vectors } = eigenSym3x3Core(dxx, dyy, dzz, dxy, dxz, dyz);
+  return { evals: values, e1: vectors[0] };
 }
 
 /**

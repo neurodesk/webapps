@@ -10,6 +10,7 @@ import { repoRoot } from '../scripts/lib/apps-registry.mjs';
 import { injectCompositeTheme } from '../scripts/lib/composite-theme.mjs';
 import { buildShellAssets, minifyRuntimeComponents } from '../scripts/lib/shell-assets.mjs';
 import { COMPUTE_SHELL_COMPONENTS, SHELL_COMPONENTS, SHELL_ENTRIES, stageStandaloneAssets } from '../scripts/lib/standalone.mjs';
+import { stageScientificLibs } from '../scripts/lib/vendor-scientific-libs.mjs';
 
 test('split shell entries and minified runtime modules keep the same public API', async t => {
   const dist = await mkdtemp(join(tmpdir(), 'neurodesk-components-'));
@@ -19,6 +20,7 @@ test('split shell entries and minified runtime modules keep the same public API'
   for (const name of modules) {
     await cp(join(repoRoot, 'packages/components/src', name), join(runtime, name));
   }
+  await stageScientificLibs({ repoRoot, componentsSrc: runtime });
   await minifyRuntimeComponents(dist, modules);
   await stageStandaloneAssets(dist);
   for (const name of [...SHELL_ENTRIES, ...COMPUTE_SHELL_COMPONENTS]) {

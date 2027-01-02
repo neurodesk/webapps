@@ -5,7 +5,7 @@ import {
   readNiftiVolume,
   readNiftiVolumeAsync,
   writeNiftiVolume,
-} from '@neurodesk/webapp-components/file-io/nifti-volume';
+} from '@neurodesk/nifti-io/volume';
 import { applyWorldRemap, INPUT_WORLD_REMAP } from './orient.js';
 
 export const UPSTREAM_REVISION = '51a90203f497cea6b3cf01e34bd113f8c2a6292c';

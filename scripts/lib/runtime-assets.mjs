@@ -5,6 +5,7 @@ import { basename, dirname, extname, join, relative, resolve, sep } from 'node:p
 import { transform } from 'esbuild';
 import { isUrlWithinServiceWorkerScope } from './runtime-support.mjs';
 import { stageOperationParameters } from './operation-parameters-runtime.mjs';
+import { stageScientificLibs } from './vendor-scientific-libs.mjs';
 import { writeCompositeRuntimeCacheManifests } from './runtime-cache.mjs';
 
 const TEXT_EXTENSIONS = new Set(['.html', '.js', '.mjs']);
@@ -428,6 +429,7 @@ export async function assembleRuntimeAssetStore({ repoRoot, siteDist, registry }
 
   const sharedSource = join(runtimeRoot, 'webapp-components', '0.1.2', 'src');
   await cp(join(repoRoot, 'packages', 'components', 'src'), sharedSource, { recursive: true });
+  await stageScientificLibs({ repoRoot, componentsSrc: sharedSource });
   await stageOperationParameters({ repoRoot, componentsSrc: sharedSource });
   const nvMcp = manifest.families.find(family => family.id === 'nv-mcp');
   if (nvMcp) {

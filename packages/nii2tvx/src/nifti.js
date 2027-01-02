@@ -1,14 +1,11 @@
-// Pure, zero-dependency NIfTI-1 lesion reader, validator, binarizer and
-// exact axis-flip/permutation reorienter for nii2tvx.
-//
-// Why this lives in JS rather than only in nii2tvx.c:
-//  - Handles little- and big-endian NIfTI-1 and every scalar datatype (int8..float64)
-//    plus scl_slope/scl_inter without rebuilding WASM.
-//  - Rejects 4D volumes and continuous anatomical scans before scoring.
-//  - Treats NaN/Inf as background and thresholds non-binary [0, 1] spline/probabilistic
-//    lesion maps at > 0.5 with explicit user-visible notices.
-//  - Reorients exact axis flips/permutations (such as RAS TemplateFlow/fMRIPrep masks
-//    on the 182x218x182 MNI152NLin6Asym grid) to match the TVX atlas grid exactly.
+// Pure NIfTI-1 lesion reader, validator, binarizer and exact axis-flip/permutation
+// reorienter for nii2tvx, built on shared nifti-io affine and NIfTI utilities.
+import {
+  applyAffinePoint as applyAffine,
+  invertAffine4x4 as invertAffine4,
+  multiplyAffine4x4 as multiplyAffine4,
+  orientationCode,
+} from '@neurodesk/nifti-io';
 
 const NIFTI1_HEADER_SIZE = 348;
 const NIFTI1_VOX_OFFSET = 352;
@@ -33,74 +30,6 @@ const DATATYPE_INFO = Object.freeze({
 
 function closeEnough(a, b) {
   return Math.abs(a - b) <= 1e-4 * Math.max(1, Math.abs(a));
-}
-
-function invertAffine4(m) {
-  const [[a, b, c, tx], [d, e, f, ty], [g, h, i, tz]] = m;
-  const det = a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g);
-  if (!Number.isFinite(det) || Math.abs(det) < 1e-12) return null;
-  const r00 = (e * i - f * h) / det;
-  const r01 = (c * h - b * i) / det;
-  const r02 = (b * f - c * e) / det;
-  const r10 = (f * g - d * i) / det;
-  const r11 = (a * i - c * g) / det;
-  const r12 = (c * d - a * f) / det;
-  const r20 = (d * h - e * g) / det;
-  const r21 = (b * g - a * h) / det;
-  const r22 = (a * e - b * d) / det;
-  return [
-    [r00, r01, r02, -(r00 * tx + r01 * ty + r02 * tz)],
-    [r10, r11, r12, -(r10 * tx + r11 * ty + r12 * tz)],
-    [r20, r21, r22, -(r20 * tx + r21 * ty + r22 * tz)],
-    [0, 0, 0, 1],
-  ];
-}
-
-function multiplyAffine4(a, b) {
-  const out = [
-    [0, 0, 0, 0],
-    [0, 0, 0, 0],
-    [0, 0, 0, 0],
-    [0, 0, 0, 1],
-  ];
-  for (let r = 0; r < 3; r += 1) {
-    for (let c = 0; c < 4; c += 1) {
-      out[r][c] = (
-        a[r][0] * b[0][c]
-        + a[r][1] * b[1][c]
-        + a[r][2] * b[2][c]
-        + a[r][3] * (c === 3 ? 1 : 0)
-      );
-    }
-  }
-  return out;
-}
-
-function applyAffine(m, x, y, z) {
-  return [
-    m[0][0] * x + m[0][1] * y + m[0][2] * z + m[0][3],
-    m[1][0] * x + m[1][1] * y + m[1][2] * z + m[1][3],
-    m[2][0] * x + m[2][1] * y + m[2][2] * z + m[2][3],
-  ];
-}
-
-function orientationCode(affine) {
-  const pos = ['R', 'A', 'S'];
-  const neg = ['L', 'P', 'I'];
-  let code = '';
-  for (let col = 0; col < 3; col += 1) {
-    let bestRow = 0;
-    let bestVal = Math.abs(affine[0][col]);
-    for (let row = 1; row < 3; row += 1) {
-      const val = Math.abs(affine[row][col]);
-      if (val > bestVal) {
-        bestVal = val;
-        bestRow = row;
-      }
-    }
-    code += affine[bestRow][col] >= 0 ? pos[bestRow] : neg[bestRow];
-  }
-  return code;
 }
 
 /** Read target grid { dim, sform } from an uncompressed TVX atlas buffer. */
@@ -369,7 +298,6 @@ export function matchAxisReorientation(srcDims, srcAffine, dstDims, dstAffine) {
     if (Math.abs(m[bestRow][3] - expectedOffset) > 0.02) return null;
   }
 
-  // Verify every volume corner maps to the same physical RAS coordinate.
   for (const dx of [0, dstDims[0] - 1]) {
     for (const dy of [0, dstDims[1] - 1]) {
       for (const dz of [0, dstDims[2] - 1]) {
@@ -431,8 +359,8 @@ export function writeUint8Nifti1(mask, dims, sform) {
   view.setInt16(44, dims[1], true);
   view.setInt16(46, dims[2], true);
   view.setInt16(48, 1, true);
-  view.setInt16(70, 2, true); // DT_UINT8
-  view.setInt16(72, 8, true); // bitpix
+  view.setInt16(70, 2, true);
+  view.setInt16(72, 8, true);
   view.setFloat32(76, 1, true);
   for (let a = 0; a < 3; a += 1) {
     const sp = Math.hypot(sform[0][a], sform[1][a], sform[2][a]);
@@ -447,9 +375,9 @@ export function writeUint8Nifti1(mask, dims, sform) {
     view.setFloat32(296 + c * 4, sform[1][c], true);
     view.setFloat32(312 + c * 4, sform[2][c], true);
   }
-  out[344] = 0x6e; // 'n'
-  out[345] = 0x2b; // '+'
-  out[346] = 0x31; // '1'
+  out[344] = 0x6e;
+  out[345] = 0x2b;
+  out[346] = 0x31;
   out[347] = 0x00;
   out.set(mask, NIFTI1_VOX_OFFSET);
   return out;

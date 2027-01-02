@@ -9,7 +9,7 @@ import {
   computeOpticalDensity,
   parseSnirf,
   projectMontage2D,
-} from "@neurodesk/fnirs-explorer";
+} from "./core/index.js";
 import { APP } from "./config.js";
 import { buildHrfSvg, buildMontageSvg } from "./render.js";
 

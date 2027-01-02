@@ -13,7 +13,7 @@ import { createHmcRegistration } from '@neurodesk/hmc-registration';
 import { createLayniiRunner } from '@neurodesk/laynii';
 import { createN4 } from '@neurodesk/n4';
 import { loadNodeNiftyReg } from '@neurodesk/niftyreg/node';
-import { createNiftiFromData, decodeNiftiBuffer, readNiftiFrames } from '@neurodesk/webapp-components/file-io/nifti';
+import { createNiftiFromData, decodeNiftiBuffer, readNiftiFrames } from '@neurodesk/nifti-io';
 import manifest from '../model.manifest.json' with { type: 'json' };
 import packageJson from '../package.json' with { type: 'json' };
 import { createAnts2D } from './ants2d.js';

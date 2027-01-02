@@ -53,6 +53,10 @@ jobs:
         packages/components/**
         packages/node-drivers/package.json
         packages/node-drivers/src/niimath.js
+        packages/image-ops/**
+        packages/math-fit/**
+        packages/nifti-io/**
+        packages/onnx-inference/**
 
   # Registers the pinned example through the built web app and compares its download with
   # packages/edgereg/validation/t1-mni-reference.json, the reference the archives are held to.

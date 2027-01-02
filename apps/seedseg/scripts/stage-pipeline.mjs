@@ -1,23 +1,32 @@
-import { cp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-const source = fileURLToPath(new URL('../../../packages/seedseg/', import.meta.url));
-const destination = fileURLToPath(new URL('../web/vendor/seedseg/', import.meta.url));
+import { rewriteStagedAppPackage } from '../../../scripts/lib/vendor-scientific-libs.mjs';
+
+const repoRoot = fileURLToPath(new URL('../../../', import.meta.url));
+const source = join(repoRoot, 'packages', 'seedseg');
+const appRoot = fileURLToPath(new URL('../web', import.meta.url));
+const destination = join(appRoot, 'vendor', 'seedseg');
 await rm(destination, { recursive: true, force: true });
 await mkdir(destination, { recursive: true });
-await cp(join(source, 'src'), join(destination, 'src'), { recursive: true, filter: path => !path.endsWith('/node.js') });
+await cp(join(source, 'src'), join(destination, 'src'), {
+  recursive: true,
+  filter: (path) => !path.endsWith('/node.js'),
+});
 await cp(join(source, 'model.manifest.json'), join(destination, 'model.manifest.json'));
 await cp(join(source, 'browser-runtime.manifest.json'), join(destination, 'browser-runtime.manifest.json'));
-for (const name of await readdir(join(destination, 'src'))) {
-  const path = join(destination, 'src', name);
-  let text = await readFile(path, 'utf8');
-  text = text.replaceAll('@neurodesk/webapp-components/file-io/nifti', '../../../vendor/webapp-components/src/file-io/NiftiUtils.js')
-    .replaceAll('@neurodesk/webapp-components/volume', '../../../vendor/webapp-components/src/volume/index.js');
-  await writeFile(path, text);
-}
+await rewriteStagedAppPackage({
+  repoRoot,
+  appRoot,
+  destDir: join(destination, 'src'),
+  extraSpecifiers: {
+    '@neurodesk/webapp-components/file-io/nifti': 'file-io/NiftiUtils.js',
+    '@neurodesk/webapp-components/volume': 'volume/index.js',
+  },
+});
 
 const dicompareSource = fileURLToPath(new URL('../../dicompare/public/', import.meta.url));
-const dicompareDestination = fileURLToPath(new URL('../web/vendor/dicompare/', import.meta.url));
+const dicompareDestination = join(appRoot, 'vendor', 'dicompare');
 await mkdir(dicompareDestination, { recursive: true });
 for (const name of ['DicompareController.js', 'dicompare-worker.js']) {
   await cp(join(dicompareSource, 'embed', name), join(dicompareDestination, name));

@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { readNifti } from '@neurodesk/webapp-components/file-io/nifti';
+import { readNifti } from '@neurodesk/nifti-io';
 import { browserReference } from './browser-reference.mjs';
 import { outputNames } from '../src/results.js';
 import { MODEL_ASSETS, resolveModels } from '../src/assets.js';

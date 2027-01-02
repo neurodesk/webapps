@@ -15,7 +15,7 @@
     "lint": "node --check src/*.js test/*.test.js"
   },
   "dependencies": {
-    "@neurodesk/webapp-components": "workspace:*"
+    "@neurodesk/nifti-io": "workspace:*"
   },
   "devDependencies": {
     "onnxruntime-node": "1.29.0"

@@ -78,6 +78,7 @@ jobs:
         packages/node-drivers/src/dcm2niix.js
         packages/node-drivers/src/mindgrab-worker.js
         packages/node-drivers/src/mindgrab.js
+        packages/nifti-io/**
 
   test:
     needs: gate

@@ -1,3 +1,4 @@
+import { eigenSym3x3 as eigenSym3x3Core } from "@neurodesk/math-fit/eigen";
 import { mat4Det3, mat4Invert, mat4Multiply, polarRotation3x3 } from "./geometry.js";
 
 export const B0_THRESHOLD = 50;
@@ -191,79 +192,12 @@ export function rotateBvecs(bvecs, bvals, forwardRas, srcAffine, dstAffine = src
 }
 
 /**
- * Exact 3x3 symmetric eigendecomposition via Jacobi rotations.
+ * Exact 3x3 symmetric eigendecomposition via Jacobi rotations (upper-triangle arg order).
  * Returns eigenvalues sorted descending [l1, l2, l3] and corresponding unit eigenvectors [v1, v2, v3].
  */
 export function eigenSym3x3(dxx, dxy, dxz, dyy, dyz, dzz) {
-  const a = [
-    [dxx, dxy, dxz],
-    [dxy, dyy, dyz],
-    [dxz, dyz, dzz],
-  ];
-  const v = [
-    [1, 0, 0],
-    [0, 1, 0],
-    [0, 0, 1],
-  ];
-
-  for (let iter = 0; iter < 25; iter++) {
-    // Find largest off-diagonal element
-    let p = 0;
-    let q = 1;
-    let maxOff = Math.abs(a[0][1]);
-    if (Math.abs(a[0][2]) > maxOff) {
-      maxOff = Math.abs(a[0][2]);
-      p = 0;
-      q = 2;
-    }
-    if (Math.abs(a[1][2]) > maxOff) {
-      maxOff = Math.abs(a[1][2]);
-      p = 1;
-      q = 2;
-    }
-    if (maxOff < 1e-13) break;
-
-    const app = a[p][p];
-    const aqq = a[q][q];
-    const apq = a[p][q];
-    const tau = (aqq - app) / (2 * apq);
-    const t = tau >= 0
-      ? 1 / (tau + Math.sqrt(1 + tau * tau))
-      : -1 / (-tau + Math.sqrt(1 + tau * tau));
-    const c = 1 / Math.sqrt(1 + t * t);
-    const s = t * c;
-
-    a[p][p] = app - t * apq;
-    a[q][q] = aqq + t * apq;
-    a[p][q] = 0;
-    a[q][p] = 0;
-
-    const r = 3 - p - q;
-    const arp = a[r][p];
-    const arq = a[r][q];
-    a[r][p] = c * arp - s * arq;
-    a[p][r] = a[r][p];
-    a[r][q] = s * arp + c * arq;
-    a[q][r] = a[r][q];
-
-    for (let k = 0; k < 3; k++) {
-      const vkp = v[k][p];
-      const vkq = v[k][q];
-      v[k][p] = c * vkp - s * vkq;
-      v[k][q] = s * vkp + c * vkq;
-    }
-  }
-
-  const pairs = [
-    { val: a[0][0], vec: [v[0][0], v[1][0], v[2][0]] },
-    { val: a[1][1], vec: [v[0][1], v[1][1], v[2][1]] },
-    { val: a[2][2], vec: [v[0][2], v[1][2], v[2][2]] },
-  ];
-  pairs.sort((x, y) => y.val - x.val);
-  return {
-    values: [pairs[0].val, pairs[1].val, pairs[2].val],
-    vectors: [pairs[0].vec, pairs[1].vec, pairs[2].vec],
-  };
+  const { values, vectors } = eigenSym3x3Core(dxx, dyy, dzz, dxy, dxz, dyz);
+  return { values, vectors };
 }
 
 /**

@@ -5,7 +5,7 @@ import {
   parseNiftiVolumeHeader,
   writeNiftiVolume,
 } from "@neurodesk/webapp-components/file-io/nifti-volume";
-import { computeSphericalHarmonicsBasis, generateMeshgrid } from "@neurodesk/shim-toolbox";
+import { computeSphericalHarmonicsBasis, generateMeshgrid } from "../src/core/index.js";
 import { parseIsocenterInput, parseOrdersPreset, runShimPipeline } from "../src/pipeline.js";
 
 function toArrayBuffer(bytes) {

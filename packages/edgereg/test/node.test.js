@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
-import { createNiftiFromVolume } from '@neurodesk/webapp-components/file-io/nifti';
+import { createNiftiFromVolume } from '@neurodesk/nifti-io';
 import { Niimath } from '@niivue/niimath';
 import { OUTPUT_DATA_TYPE, registeredName, registrationChain } from '../src/registration.js';
 

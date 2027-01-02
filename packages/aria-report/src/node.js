@@ -14,7 +14,7 @@ import { loadGreedySingleThread } from '@neurodesk/greedy/single';
 import { readVolume, writeVolume } from '@neurodesk/synthsr';
 import { runSynthstrip } from '@neurodesk/synthstrip';
 import { invertAffine4, multiplyAffine4, resampleFromTo, validateVolume, voxelSpacingMm } from '@neurodesk/tumour-report/preprocess';
-import { readNiftiVolume } from '@neurodesk/webapp-components/file-io/nifti-volume';
+import { readNiftiVolume } from '@neurodesk/nifti-io/volume';
 import { runFolds, toNetworkResolution } from '@neurodesk/white-matter-lesions';
 import packageJson from '../package.json' with { type: 'json' };
 import { FLAMES_FOLDS, SHIVA_CMB_FOLDS, SYNTHSTRIP, manifest, mniAtlasAssets } from './assets.js';

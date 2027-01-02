@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import * as ort from 'onnxruntime-node';
-import { decodeNiftiBuffer, parseNiftiVolume } from '@neurodesk/webapp-components/file-io/nifti';
+import { decodeNiftiBuffer, parseNiftiVolume } from '@neurodesk/nifti-io';
 import { CPU_OUTPUT_PATCH, segmentHeadCt } from '../src/pipeline.js';
 import { compareMultiClassLabels, measureLesions } from '../src/results.js';
 

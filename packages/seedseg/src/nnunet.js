@@ -1,6 +1,6 @@
 // Adapted from astewartau/prostate c9b328a2e0bc1768c0b75640f5532e2853e7ef31.
 // Volumes use NIfTI memory order (x fastest), with dimensions in z,y,x order.
-import { connectedComponents3D } from "@neurodesk/webapp-components/volume";
+import { connectedComponents3D } from "@neurodesk/image-ops";
 
 // ---------- preprocessing ----------
 

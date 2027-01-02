@@ -54,6 +54,7 @@ jobs:
       workflow: disconnectome-native
       shared_paths: |
         packages/components/package.json
+        packages/nifti-io/**
 
   portable:
     needs: gate

@@ -56,6 +56,10 @@ jobs:
         packages/node-drivers/src/mindgrab-worker.js
         packages/node-drivers/src/mindgrab.js
         packages/node-drivers/src/niimath.js
+        packages/image-ops/**
+        packages/math-fit/**
+        packages/nifti-io/**
+        packages/onnx-inference/**
 
   # Runs quality control of the pinned example through the built web app on its CPU backend and
   # compares its downloads with packages/browserqc/validation/reference.json, the reference the

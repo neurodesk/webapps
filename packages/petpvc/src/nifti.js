@@ -1,22 +1,24 @@
-// NIfTI-1/2 PET and 3D/4D parcellation mask reader & writer built on the shared
-// `@neurodesk/webapp-components/file-io/nifti-volume` module.
+// NIfTI-1/2 PET and 3D/4D parcellation mask reader & writer built on @neurodesk/nifti-io.
 import {
+  SPATIAL_UNIT_MM,
   affineDeterminant3,
+  inflateGzip,
+  isGzipped,
+  maxCornerDiscrepancyMm as maxCornerDisplacementMm,
   parseNiftiVolumeHeader,
   readNiftiVolumeAsync,
+  spacingFromAffine as voxelSpacing,
   writeNiftiVolume,
-} from '@neurodesk/webapp-components/file-io/nifti-volume';
+} from '@neurodesk/nifti-io';
 
 export const MAX_VOXELS = 16_000_000;
 export const MAX_REGIONS = 256;
 export const MAX_4D_MASK_BYTES = 256 * 1024 * 1024; // 256 MiB dense 4D mask ceiling
 export const MAX_DECOMPRESSED_BYTES = 512 * 1024 * 1024;
 export const SPACING_TOLERANCE_MM = 1e-3;
-export const AFFINE_TOLERANCE_MM = 1e-2; // max Euclidean physical displacement across all 8 volume corners
-export const SHEAR_TOLERANCE = 1e-3; // max cosine between voxel axes (~0.06 deg)
+export const AFFINE_TOLERANCE_MM = 1e-2;
+export const SHEAR_TOLERANCE = 1e-3;
 export const MASK_SUM_TOLERANCE = 1e-3;
-
-const SPATIAL_UNIT_MM = Object.freeze({ 1: 1000, 2: 1, 3: 0.001 });
 
 const SCALAR_TYPES = Object.freeze({
   2: { method: 'getUint8', bytes: 1, bigint: false },
@@ -40,60 +42,35 @@ function toUint8(bufferLike) {
   throw new Error('Expected an ArrayBuffer or typed array.');
 }
 
-function isGzipBytes(bytes) {
-  return bytes.byteLength >= 2 && bytes[0] === 0x1f && bytes[1] === 0x8b;
-}
-
 async function maybeInflate(bufferLike, { decompress = null, maxDecompressedBytes = MAX_DECOMPRESSED_BYTES } = {}) {
   const bytes = toUint8(bufferLike);
-  if (!isGzipBytes(bytes)) return bytes;
+  if (!isGzipped(bytes)) return bytes;
   if (typeof decompress === 'function') {
     return toUint8(await decompress(bytes, { maxOutputLength: maxDecompressedBytes }));
   }
-  if (typeof DecompressionStream !== 'function') {
-    throw new Error('Compressed NIfTI input requires DecompressionStream or a decompress function.');
-  }
-  const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
-  const reader = stream.getReader();
-  const chunks = [];
-  let total = 0;
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    total += value.byteLength;
-    if (total > maxDecompressedBytes) {
-      await reader.cancel().catch(() => {});
+  try {
+    return await inflateGzip(bytes, { maxOutputBytes: maxDecompressedBytes });
+  } catch (error) {
+    if (/exceeds the maximum allowed size/i.test(error?.message ?? '')) {
       throw new Error(`Decompressed NIfTI exceeds the ${(maxDecompressedBytes / (1024 * 1024)).toFixed(0)} MiB browser limit.`);
     }
-    chunks.push(value);
+    throw error;
   }
-  const merged = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) {
-    merged.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return merged;
 }
 
 /** Extract physical voxel spacing in mm from a 4x4 affine already scaled to mm. */
 export function spacingFromAffine(affine) {
-  return [0, 1, 2].map((col) => Math.hypot(affine[0][col], affine[1][col], affine[2][col]));
+  return voxelSpacing(affine);
 }
 
-/**
- * Verify that NIfTI affine axes are orthogonal (no shear) and agree with `pixdim[1..3]` in mm
- * so the browser's separable Gaussian PSF matches ITK / native PETPVC.
- */
 function validateOrthogonalHeaderSpacing(header, label) {
   const affine = header.affine;
   const spacingMm = spacingFromAffine(affine);
-  for (let a = 0; a < 3; a++) {
+  for (let a = 0; a < 3; a += 1) {
     if (!Number.isFinite(spacingMm[a]) || spacingMm[a] <= 0) {
       throw new Error(`${label} has invalid voxel spacing along axis ${a}.`);
     }
   }
-  // Check orthogonality (no shear) between all pairs of affine columns
   for (const [a, b] of [[0, 1], [0, 2], [1, 2]]) {
     const dot = affine[0][a] * affine[0][b] + affine[1][a] * affine[1][b] + affine[2][a] * affine[2][b];
     const cos = Math.abs(dot) / (spacingMm[a] * spacingMm[b]);
@@ -103,10 +80,9 @@ function validateOrthogonalHeaderSpacing(header, label) {
       );
     }
   }
-  // Check pixdim[1..3] agreement with affine column norms (ITK reads spacing from pixdim)
   const unitScale = SPATIAL_UNIT_MM[header.xyztUnits & 7] ?? 1;
   const pixdimMm = [1, 2, 3].map((i) => Math.abs(header.pixDims[i]) * unitScale);
-  for (let a = 0; a < 3; a++) {
+  for (let a = 0; a < 3; a += 1) {
     if (pixdimMm[a] > 0 && Math.abs(pixdimMm[a] - spacingMm[a]) > SPACING_TOLERANCE_MM) {
       throw new Error(
         `${label} NIfTI pixdim (${pixdimMm.map((v) => v.toFixed(3)).join(' × ')} mm) disagrees with affine column spacing (${spacingMm.map((v) => v.toFixed(3)).join(' × ')} mm). Normalize the NIfTI header so voxel spacing matches native PETPVC.`,
@@ -116,11 +92,6 @@ function validateOrthogonalHeaderSpacing(header, label) {
   return spacingMm;
 }
 
-/**
- * Read a static 3D PET NIfTI volume into Float32Array.
- * Explicitly refuses 4D dynamic PET volumes (upstream PETPVC silently reads frame 0),
- * sheared affines, pixdim/affine spacing disagreements, and non-finite voxels.
- */
 export async function readPetNifti(bufferLike, { decompress = null } = {}) {
   const bytes = await maybeInflate(bufferLike, { decompress, maxDecompressedBytes: MAX_DECOMPRESSED_BYTES });
   const header = parseNiftiVolumeHeader(bytes);
@@ -137,7 +108,7 @@ export async function readPetNifti(bufferLike, { decompress = null } = {}) {
     maxVoxels: MAX_VOXELS,
     maxDecompressedBytes: MAX_DECOMPRESSED_BYTES,
   });
-  for (let i = 0; i < vol.data.length; i++) {
+  for (let i = 0; i < vol.data.length; i += 1) {
     if (!Number.isFinite(vol.data[i])) {
       throw new Error('PET volume contains non-finite (NaN or Infinity) voxel values. Clean the volume before running PETPVC.');
     }
@@ -150,15 +121,6 @@ export async function readPetNifti(bufferLike, { decompress = null } = {}) {
   };
 }
 
-/**
- * Read a parcellation mask NIfTI volume:
- * - 3D integer label map (`dim[0] === 3`) -> compact `kind: 'discrete'` (`Int16Array` labels,
- *   dense `Uint8Array` `regionIndices`, sorted `labelIds`, matching `pvc_make4d`).
- * - 4D probabilistic/binary mask (`dim[0] >= 4`, `(X, Y, Z, R)` with `R >= 2`) -> `kind: 'fuzzy'`
- *   (`Float32Array` of `R * N`), enforcing `[0, 1]`, non-empty channels, and voxelwise `sum <= 1 + 1e-3`,
- *   reporting incomplete coverage without normalizing.
- * - Singleton 4D mask `(X, Y, Z, 1)` is refused explicitly instead of silently converting to a 2-region 3D map.
- */
 export async function readMaskNifti(bufferLike, { decompress = null } = {}) {
   const bytes = await maybeInflate(bufferLike, { decompress, maxDecompressedBytes: MAX_DECOMPRESSED_BYTES });
   const header = parseNiftiVolumeHeader(bytes);
@@ -227,10 +189,9 @@ export async function readMaskNifti(bufferLike, { decompress = null } = {}) {
   const interBig = exactIntOffset ? BigInt(inter) : 0n;
 
   if (!is4D) {
-    // 3D integer parcellation matching upstream pvc_make4d (signed int16 labels, sorted ascending).
     const labels = new Int16Array(voxels);
     const seen = new Set();
-    for (let i = 0; i < voxels; i++) {
+    for (let i = 0; i < voxels; i += 1) {
       const raw = view[type.method](dataOffset + i * type.bytes, header.littleEndian);
       let val;
       if (type.bigint) {
@@ -269,9 +230,8 @@ export async function readMaskNifti(bufferLike, { decompress = null } = {}) {
       throw new Error(`3D parcellation has ${labelIds.length} distinct labels, exceeding the browser limit of ${MAX_REGIONS} regions.`);
     }
     const indexByLabel = new Map(labelIds.map((id, idx) => [id, idx]));
-    // Dense 1-byte-per-voxel region lookup avoids Map.get inside tight GTM/IY/RBV loops (R <= 256).
     const regionIndices = new Uint8Array(voxels);
-    for (let i = 0; i < voxels; i++) {
+    for (let i = 0; i < voxels; i += 1) {
       regionIndices[i] = indexByLabel.get(labels[i]);
     }
     return {
@@ -292,13 +252,12 @@ export async function readMaskNifti(bufferLike, { decompress = null } = {}) {
     };
   }
 
-  // 4D probabilistic/binary region mask (X, Y, Z, R)
   const data = new Float32Array(totalValues);
   const voxelSums = new Float64Array(voxels);
-  for (let r = 0; r < regionCount; r++) {
+  for (let r = 0; r < regionCount; r += 1) {
     const base = r * voxels;
     let channelSum = 0.0;
-    for (let i = 0; i < voxels; i++) {
+    for (let i = 0; i < voxels; i += 1) {
       const idx = base + i;
       const raw = view[type.method](dataOffset + idx * type.bytes, header.littleEndian);
       if (type.bigint && (raw < MIN_SAFE_BIG || raw > MAX_SAFE_BIG)) {
@@ -326,15 +285,15 @@ export async function readMaskNifti(bufferLike, { decompress = null } = {}) {
 
   let uncoveredVoxels = 0;
   let incompleteCoverageVoxels = 0;
-  for (let i = 0; i < voxels; i++) {
+  for (let i = 0; i < voxels; i += 1) {
     const s = voxelSums[i];
     if (s > 1.0 + MASK_SUM_TOLERANCE) {
       throw new Error(
         `4D mask region memberships sum to ${s.toFixed(4)} (> 1.0) at voxel ${i}. Region channels must sum to <= 1 at every voxel.`,
       );
     }
-    if (s === 0) uncoveredVoxels++;
-    else if (s < 1.0 - MASK_SUM_TOLERANCE) incompleteCoverageVoxels++;
+    if (s === 0) uncoveredVoxels += 1;
+    else if (s < 1.0 - MASK_SUM_TOLERANCE) incompleteCoverageVoxels += 1;
   }
 
   const warnings = [];
@@ -365,45 +324,24 @@ export async function readMaskNifti(bufferLike, { decompress = null } = {}) {
   };
 }
 
-/**
- * Validate 3D grid, spacing, and physical world alignment across all eight volume corners
- * between PET and parcellation mask.
- * Deliberately stricter than upstream PETPVC (which overwrites mask direction with PET direction).
- */
 export function gridMismatchRefusal(pet, mask) {
-  for (let i = 0; i < 3; i++) {
+  for (let i = 0; i < 3; i += 1) {
     if (pet.dims[i] !== mask.dims[i]) {
       return `Mask grid (${mask.dims.join(' × ')}) does not match PET grid (${pet.dims.join(' × ')}). Resample the parcellation onto the PET grid first.`;
     }
   }
-  for (let i = 0; i < 3; i++) {
+  for (let i = 0; i < 3; i += 1) {
     if (Math.abs(pet.spacingMm[i] - mask.spacingMm[i]) > SPACING_TOLERANCE_MM) {
       return `Mask voxel spacing (${mask.spacingMm.map((v) => v.toFixed(3)).join(' × ')} mm) does not match PET (${pet.spacingMm.map((v) => v.toFixed(3)).join(' × ')} mm).`;
     }
   }
-  const [nx, ny, nz] = pet.dims;
-  let maxDisplacementMm = 0.0;
-  for (let corner = 0; corner < 8; corner++) {
-    const x = (corner & 1) ? nx - 1 : 0;
-    const y = (corner & 2) ? ny - 1 : 0;
-    const z = (corner & 4) ? nz - 1 : 0;
-    let distSq = 0.0;
-    for (let row = 0; row < 3; row++) {
-      const pRow = pet.affine[row];
-      const mRow = mask.affine[row];
-      const d = (pRow[0] - mRow[0]) * x + (pRow[1] - mRow[1]) * y + (pRow[2] - mRow[2]) * z + (pRow[3] - mRow[3]);
-      distSq += d * d;
-    }
-    const dist = Math.sqrt(distSq);
-    if (!Number.isFinite(dist) || dist > maxDisplacementMm) maxDisplacementMm = dist;
-  }
+  const maxDisplacementMm = maxCornerDisplacementMm(pet.affine, mask.affine, pet.dims);
   if (!Number.isFinite(maxDisplacementMm) || maxDisplacementMm > AFFINE_TOLERANCE_MM) {
     return `Mask affine/orientation does not match PET (max corner displacement ${maxDisplacementMm.toFixed(3)} mm exceeds ${AFFINE_TOLERANCE_MM} mm). Co-register and resample the mask onto the PET space first.`;
   }
   return null;
 }
 
-/** Write a physical Float32 NIfTI volume preserving the input PET spatial transforms with identity scaling. */
 export function writeCorrectedPetNifti(correctedPet, petVolume, description = 'PETPVC corrected PET') {
   const buf = writeNiftiVolume(
     {

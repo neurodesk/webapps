@@ -42,6 +42,8 @@ jobs:
       pull-requests: read
     with:
       workflow: mt-mri-native
+      shared_paths: |
+        packages/nifti-io/**
       portable_app_paths: |
         apps/mt-mri/automation.json
         apps/mt-mri/package.json

@@ -180,6 +180,10 @@
     "node": ">=22"
   },
   "dependencies": {
+    "@neurodesk/image-ops": "workspace:*",
+    "@neurodesk/math-fit": "workspace:*",
+    "@neurodesk/nifti-io": "workspace:*",
+    "@neurodesk/onnx-inference": "workspace:*",
     "fflate": "0.8.3",
     "geotiff": "3.0.5",
     "zod": "^4.6.5",

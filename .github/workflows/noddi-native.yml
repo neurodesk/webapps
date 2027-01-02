@@ -57,6 +57,10 @@ jobs:
         packages/node-drivers/src/mindgrab-worker.js
         packages/node-drivers/src/mindgrab.js
         packages/node-drivers/src/niimath.js
+        packages/image-ops/**
+        packages/math-fit/**
+        packages/nifti-io/**
+        packages/onnx-inference/**
 
   # Fits the pinned example and the two-shell phantom through the built web app, the example given
   # the command line's MindGrab mask, and compares every download with

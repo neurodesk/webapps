@@ -47,6 +47,10 @@ jobs:
       workflow: calmar-native
       shared_paths: |
         packages/components/**
+        packages/image-ops/**
+        packages/math-fit/**
+        packages/nifti-io/**
+        packages/onnx-inference/**
 
   portable:
     needs: gate

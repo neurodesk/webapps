@@ -3,7 +3,7 @@ import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promise
 import { availableParallelism, homedir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { gunzipSync } from 'node:zlib';
-import { parseNiftiVolume } from '@neurodesk/webapp-components/file-io/nifti';
+import { parseNiftiVolume } from '@neurodesk/nifti-io';
 import { createMuscleMapPipeline } from './pipeline.js';
 import { MODELS } from './model-catalog.generated.js';
 import { metricsCsv, outputNames } from './results.js';

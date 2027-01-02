@@ -1,0 +1,61 @@
+{
+  "name": "@neurodesk/math-fit",
+  "version": "0.1.0",
+  "description": "Pure, DOM-free numerical linear algebra, 3x3 eigensolvers, Jacobi SVD, Levenberg-Marquardt, NNLS, 1D Brent/golden-section optimization, FFT, Butterworth IIR zero-phase filtering, and descriptive statistics.",
+  "type": "module",
+  "license": "MIT",
+  "private": true,
+  "engines": {
+    "node": ">=22"
+  },
+  "types": "./src/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./src/index.d.ts",
+      "default": "./src/index.js"
+    },
+    "./linalg": {
+      "types": "./src/linalg.d.ts",
+      "default": "./src/linalg.js"
+    },
+    "./eigen": {
+      "types": "./src/eigen.d.ts",
+      "default": "./src/eigen.js"
+    },
+    "./svd": {
+      "types": "./src/svd.d.ts",
+      "default": "./src/svd.js"
+    },
+    "./lm": {
+      "types": "./src/lm.d.ts",
+      "default": "./src/lm.js"
+    },
+    "./nnls": {
+      "types": "./src/nnls.d.ts",
+      "default": "./src/nnls.js"
+    },
+    "./optimize": {
+      "types": "./src/optimize.d.ts",
+      "default": "./src/optimize.js"
+    },
+    "./fft": {
+      "types": "./src/fft.d.ts",
+      "default": "./src/fft.js"
+    },
+    "./filter": {
+      "types": "./src/filter.d.ts",
+      "default": "./src/filter.js"
+    },
+    "./stats": {
+      "types": "./src/stats.d.ts",
+      "default": "./src/stats.js"
+    }
+  },
+  "files": [
+    "src"
+  ],
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "lint": "node --check src/*.js"
+  }
+}

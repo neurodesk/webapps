@@ -86,6 +86,10 @@ jobs:
       shared_paths: |
         packages/components/**
         packages/runtime-support/**
+        packages/image-ops/**
+        packages/math-fit/**
+        packages/nifti-io/**
+        packages/onnx-inference/**
 
   build:
     needs: gate

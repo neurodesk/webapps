@@ -70,8 +70,7 @@ canonical source commit and declared licence for each app are recorded in
 - `packages/synthsr`: Apache-2.0 (`packages/synthsr/LICENSE`); shared browser/native SynthSR pipeline
 - `apps/seedseg` web application: MIT (`apps/seedseg/web/LICENSE`)
 - `apps/deface`: BSD-2-Clause (`apps/deface/LICENSE`)
-- `apps/study-deidentify` and `packages/study-deidentify`: MIT (`apps/study-deidentify/LICENSE`,
-  `packages/study-deidentify/LICENSE`); attribution in `apps/study-deidentify/NOTICE`. The app runs
+- `apps/study-deidentify`: MIT (`apps/study-deidentify/LICENSE`); attribution in `apps/study-deidentify/NOTICE`. The app runs
   `@neurodesk/deface` (BSD-2-Clause: niimath and MindGrab), the dcm2niix WebAssembly build and
   fflate (MIT); the MNI152NLin2009cAsym template keeps the permissive notice of the McConnell
   Brain Imaging Centre (`packages/deface/NOTICE`), and the example DICOM series is CC BY 4.0
@@ -169,8 +168,8 @@ canonical source commit and declared licence for each app are recorded in
   (Apache-2.0, BSD-3-Clause) and the sdc command line. Its archives bundle the SyN-SDC prior with its
   notices: sdcflows' distortion atlas (CC-BY-4.0, Treiber et al. 2016) and affine (Apache-2.0), and the
   MNI152NLin2009cAsym template under its own licence
-- `apps/shim-toolbox` and `packages/shim-toolbox`: GPL-3.0-only (`apps/shim-toolbox/LICENSE`,
-  `apps/shim-toolbox/NOTICE`, `packages/shim-toolbox/LICENSE`, `packages/shim-toolbox/NOTICE`):
+- `apps/shim-toolbox`: GPL-3.0-only (`apps/shim-toolbox/LICENSE`,
+  `apps/shim-toolbox/NOTICE`):
   browser-native port of B0 shimming algorithms from Shimming Toolbox v1.5.0 (NeuroPoly Lab, GPL-3.0)
 - `packages/niftyreg`: BSD-3-Clause (`packages/niftyreg/LICENSE`, `packages/niftyreg/NOTICE`), compiled from upstream NiftyReg (`reg_aladin`) in single-threaded WebAssembly
 - `packages/niimath`: BSD-2-Clause (`packages/niimath/LICENSE`); niimath attribution in `packages/niimath/NOTICE`
@@ -350,7 +349,6 @@ Complete inventory of every application in `registry/apps.yml` and every workspa
 | `packages/registration` | `Apache-2.0` | `packages/registration/LICENSE`, `packages/registration/NOTICE` |
 | `packages/samsrf` | `SEE LICENSE IN LICENSE` | `packages/samsrf/LICENSE`, `packages/samsrf/NOTICE` |
 | `packages/sdc` | `GPL-3.0-or-later AND Apache-2.0 AND BSD-3-Clause` | `packages/sdc/LICENSE`, `packages/sdc/NOTICE` |
-| `packages/shim-toolbox` | `GPL-3.0-only` | `packages/shim-toolbox/LICENSE`, `packages/shim-toolbox/NOTICE` |
 | `packages/shoreline` | `Apache-2.0 AND BSD-3-Clause` | `packages/shoreline/LICENSE`, `packages/shoreline/NOTICE` |
 | `packages/spot-detection` | `BSD-3-Clause` | `packages/spot-detection/LICENSE`, `packages/spot-detection/NOTICE` |
 | `packages/stardist` | `BSD-3-Clause` | `packages/stardist/LICENSE`, `packages/stardist/NOTICE` |

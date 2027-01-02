@@ -1,6 +1,6 @@
 // LayNii v2.10.0 (LN2_LAYERS and LN2_PROFILE) in a single-threaded WebAssembly module.
 // Runs without SharedArrayBuffer and enforces grid, affine, rim-label and memory checks before allocation.
-import { inflateGzip } from '@neurodesk/webapp-components/file-io/nifti';
+import { inflateGzip } from '@neurodesk/nifti-io';
 
 // Measured worst-case peak memory (dense rim with equivol + thickness + curvature + equalCounts)
 // is ~202 bytes/voxel (~1.6 GiB at 8M voxels, leaving ~400 MiB headroom under wasm32's 2048 MiB limit).

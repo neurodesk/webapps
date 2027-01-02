@@ -6,9 +6,15 @@
 import { realpathSync } from "node:fs";
 import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
+import {
+  loadScientificLibExportMap,
+  rewriteScientificImportsInSource,
+  stageScientificLibs,
+} from "../../../scripts/lib/vendor-scientific-libs.mjs";
 
 const target = new URL("../public/bison-runtime/", import.meta.url);
 const packages = new URL("../../../packages/", import.meta.url);
+const repoRoot = fileURLToPath(new URL("../../../", import.meta.url));
 
 export const KERNELS = {
   "hmc-registration": {
@@ -28,16 +34,24 @@ export const KERNELS = {
 // These module workers run outside Vite and cannot resolve workspace package names.
 export async function stageKernelSources(name, to) {
   await mkdir(to, { recursive: true });
-  const reader = "@neurodesk/webapp-components/file-io/nifti";
+  const exportMap = await loadScientificLibExportMap(repoRoot);
+  let usesScientificLibs = false;
   for (const file of KERNELS[name].src) {
     const source = await readFile(new URL(`${name}/src/${file}`, packages), "utf8");
-    const staged = source.replaceAll(`'${reader}'`, "'./NiftiUtils.js'").replaceAll(`"${reader}"`, '"./NiftiUtils.js"');
+    const staged = rewriteScientificImportsInSource(
+      source,
+      exportMap,
+      (libRelPath) => `./_libs/${libRelPath}`,
+    );
     if (staged !== source) {
-      await cp(new URL(import.meta.resolve(reader)), new URL("NiftiUtils.js", to));
+      usesScientificLibs = true;
     }
     const unresolved = staged.match(/\b(?:from\s*|import\s*(?:\(\s*)?)["'](@neurodesk\/[^"']+)["']/);
     if (unresolved) throw new Error(`${name}/src/${file}: resolve ${unresolved[1]} before staging the BISON worker.`);
     await writeFile(new URL(file, to), staged);
+  }
+  if (usesScientificLibs) {
+    await stageScientificLibs({ repoRoot, componentsSrc: fileURLToPath(to) });
   }
 }
 

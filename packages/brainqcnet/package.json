@@ -20,7 +20,7 @@
     "lint": "node --check src/*.js && node --check bin/brainqcnet.js && node --check validation/*.mjs"
   },
   "dependencies": {
-    "@neurodesk/webapp-components": "workspace:*",
+    "@neurodesk/nifti-io": "workspace:*",
     "onnxruntime-node": "1.29.0"
   },
   "files": [

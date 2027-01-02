@@ -2203,9 +2203,9 @@ importers:
 
   apps/fnirs-explorer:
     dependencies:
-      '@neurodesk/fnirs-explorer':
+      '@neurodesk/math-fit':
         specifier: workspace:*
-        version: link:../../packages/fnirs-explorer
+        version: link:../../packages/math-fit
       '@neurodesk/webapp-components':
         specifier: workspace:*
         version: link:../../packages/components
@@ -4769,12 +4769,15 @@ importers:
       '@neurodesk/b1-b0-mapping':
         specifier: workspace:*
         version: link:../../packages/b1-b0-mapping
+      '@neurodesk/image-ops':
+        specifier: workspace:*
+        version: link:../../packages/image-ops
+      '@neurodesk/nifti-io':
+        specifier: workspace:*
+        version: link:../../packages/nifti-io
       '@neurodesk/runtime-support':
         specifier: workspace:*
         version: link:../../packages/runtime-support
-      '@neurodesk/shim-toolbox':
-        specifier: workspace:*
-        version: link:../../packages/shim-toolbox
       '@neurodesk/webapp-components':
         specifier: workspace:*
         version: link:../../packages/components
@@ -5042,22 +5045,19 @@ importers:
       '@neurodesk/runtime-support':
         specifier: workspace:*
         version: link:../../packages/runtime-support
-      '@neurodesk/study-deidentify':
-        specifier: workspace:*
-        version: link:../../packages/study-deidentify
       '@neurodesk/webapp-components':
         specifier: workspace:*
         version: link:../../packages/components
       '@niivue/niivue':
         specifier: 1.0.0-rc.300
         version: 1.0.0-rc.300(@webgpu/types@0.1.71)
+      fflate:
+        specifier: 0.8.3
+        version: 0.8.3
     devDependencies:
       '@playwright/test':
         specifier: 1.64.0
         version: 1.64.0
-      fflate:
-        specifier: 0.8.3
-        version: 0.8.3
       vite:
         specifier: ^6.4.6
         version: 6.4.6(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.14)(yaml@2.9.1)
@@ -5996,21 +5996,30 @@ importers:
         specifier: workspace:*
         version: link:../registration
     devDependencies:
-      '@neurodesk/webapp-components':
+      '@neurodesk/nifti-io':
         specifier: workspace:*
-        version: link:../components
+        version: link:../nifti-io
 
   packages/ants-denoise:
     dependencies:
-      '@neurodesk/webapp-components':
+      '@neurodesk/nifti-io':
         specifier: workspace:*
-        version: link:../components
+        version: link:../nifti-io
 
   packages/aria-report:
     dependencies:
       '@neurodesk/greedy':
         specifier: workspace:*
         version: link:../greedy
+      '@neurodesk/image-ops':
+        specifier: workspace:*
+        version: link:../image-ops
+      '@neurodesk/math-fit':
+        specifier: workspace:*
+        version: link:../math-fit
+      '@neurodesk/nifti-io':
+        specifier: workspace:*
+        version: link:../nifti-io
       '@neurodesk/synthsr':
         specifier: workspace:*
         version: link:../synthsr
@@ -6020,9 +6029,6 @@ importers:
       '@neurodesk/tumour-report':
         specifier: workspace:*
         version: link:../tumour-report
-      '@neurodesk/webapp-components':
-        specifier: workspace:*
-        version: link:../components
       '@neurodesk/white-matter-lesions':
         specifier: workspace:*
         version: link:../white-matter-lesions
@@ -6030,24 +6036,35 @@ importers:
         specifier: 1.29.0
         version: 1.29.0
 
-  packages/asl-perfusion: {}
+  packages/asl-perfusion:
+    dependencies:
+      '@neurodesk/nifti-io':
+        specifier: workspace:*
+        version: link:../nifti-io
 
   packages/aurora:
     dependencies:
       '@neurodesk/brats-preprocess':
         specifier: workspace:*
         version: link:../brats-preprocess
+      '@neurodesk/nifti-io':
+        specifier: workspace:*
+        version: link:../nifti-io
       '@neurodesk/node-drivers':
         specifier: workspace:*
         version: link:../node-drivers
-      '@neurodesk/webapp-components':
-        specifier: workspace:*
-        version: link:../components
       onnxruntime-node:
         specifier: 1.29.0
         version: 1.29.0
 
-  packages/b1-b0-mapping: {}
+  packages/b1-b0-mapping:
+    dependencies:
+      '@neurodesk/math-fit':
+        specifier: workspace:*
+        version: link:../math-fit
+      '@neurodesk/nifti-io':
+        specifier: workspace:*
+        version: link:../nifti-io
 
   packages/bison:
     dependencies:
@@ -6081,9 +6098,9 @@ importers:
 
   packages/blastct:
     dependencies:
-      '@neurodesk/webapp-components':
+      '@neurodesk/nifti-io':
         specifier: workspace:*
-        version: link:../components
+        version: link:../nifti-io
     devDependencies:
       onnxruntime-node:
         specifier: 1.29.0
@@ -6138,30 +6155,30 @@ importers:
 
   packages/brainchomp:
     dependencies:
+      '@neurodesk/nifti-io':
+        specifier: workspace:*
+        version: link:../nifti-io
       '@neurodesk/node-drivers':
         specifier: workspace:*
         version: link:../node-drivers
-      '@neurodesk/webapp-components':
-        specifier: workspace:*
-        version: link:../components
 
   packages/brainchop:
     dependencies:
       '@brainchop/core':
         specifier: 1.0.0
         version: 1.0.0
+      '@neurodesk/nifti-io':
+        specifier: workspace:*
+        version: link:../nifti-io
       '@neurodesk/node-drivers':
         specifier: workspace:*
         version: link:../node-drivers
-      '@neurodesk/webapp-components':
-        specifier: workspace:*
-        version: link:../components
 
   packages/brainqcnet:
     dependencies:
-      '@neurodesk/webapp-components':
+      '@neurodesk/nifti-io':
         specifier: workspace:*
-        version: link:../components
+        version: link:../nifti-io
       onnxruntime-node:
         specifier: 1.29.0
         version: 1.29.0
@@ -6177,6 +6194,9 @@ importers:
       '@neurodesk/greedy':
         specifier: workspace:*
         version: link:../greedy
+      '@neurodesk/nifti-io':
+        specifier: workspace:*
+        version: link:../nifti-io
       '@neurodesk/node-drivers':
         specifier: workspace:*
         version: link:../node-drivers
@@ -6195,6 +6215,9 @@ importers:
 
   packages/brkraw:
     dependencies:
+      '@neurodesk/nifti-io':
+        specifier: workspace:*
+        version: link:../nifti-io
       fflate:
         specifier: 0.8.2
         version: 0.8.2
@@ -6211,9 +6234,9 @@ importers:
         specifier: 1.4.20260928
         version: 1.4.20260928
     devDependencies:
-      '@neurodesk/webapp-components':
+      '@neurodesk/nifti-io':
         specifier: workspace:*
-        version: link:../components
+        version: link:../nifti-io
 
   packages/calcium-imaging:
     dependencies:
@@ -6223,6 +6246,15 @@ importers:
 
   packages/calmar:
     dependencies:
+      '@neurodesk/math-fit':
+        specifier: workspace:*
+        version: link:../math-fit
+      '@neurodesk/nifti-io':
+        specifier: workspace:*
+        version: link:../nifti-io
+      '@neurodesk/onnx-inference':
+        specifier: workspace:*
+        version: link:../onnx-inference
       '@neurodesk/webapp-components':
         specifier: workspace:*
         version: link:../components
@@ -6237,7 +6269,11 @@ importers:
         specifier: 1.64.0
         version: 1.64.0
 
-  packages/cardiac-cine: {}
+  packages/cardiac-cine:
+    dependencies:
+      '@neurodesk/nifti-io':
+        specifier: workspace:*
+        version: link:../nifti-io
 
   packages/carotid-flow:
     dependencies:
@@ -6245,7 +6281,14 @@ importers:
         specifier: workspace:*
         version: link:../components
 
-  packages/cartilage-t1rho: {}
+  packages/cartilage-t1rho:
+    dependencies:
+      '@neurodesk/image-ops':
+        specifier: workspace:*
+        version: link:../image-ops
+      '@neurodesk/nifti-io':
+        specifier: workspace:*
+        version: link:../nifti-io
 
   packages/cellpose:
     dependencies:
@@ -6259,10 +6302,29 @@ importers:
         specifier: 1.29.0
         version: 1.29.0
 
-  packages/cest-mri: {}
+  packages/cest-mri:
+    dependencies:
+      '@neurodesk/math-fit':
+        specifier: workspace:*
+        version: link:../math-fit
+      '@neurodesk/nifti-io':
+        specifier: workspace:*
+        version: link:../nifti-io
 
   packages/components:
     dependencies:
+      '@neurodesk/image-ops':
+        specifier: workspace:*
+        version: link:../image-ops
+      '@neurodesk/math-fit':
+        specifier: workspace:*
+        version: link:../math-fit
+      '@neurodesk/nifti-io':
+        specifier: workspace:*
+        version: link:../nifti-io
+      '@neurodesk/onnx-inference':
+        specifier: workspace:*
+        version: link:../onnx-inference
       fflate:
         specifier: 0.8.3
         version: 0.8.3
@@ -6309,7 +6371,14 @@ importers:
         specifier: 2.6.0
         version: 2.6.0
 
-  packages/dce-mri: {}
+  packages/dce-mri:
+    dependencies:
+      '@neurodesk/math-fit':
+        specifier: workspace:*
+        version: link:../math-fit
+      '@neurodesk/nifti-io':
+        specifier: workspace:*
+        version: link:../nifti-io
 
   packages/deconvolution:
     dependencies:
@@ -6483,9 +6552,20 @@ importers:
         specifier: 1.64.0
         version: 1.64.0
 
-  packages/dixon-fat: {}
+  packages/dixon-fat:
+    dependencies:
+      '@neurodesk/nifti-io':
+        specifier: workspace:*
+        version: link:../nifti-io
 
-  packages/dsc-mri: {}
+  packages/dsc-mri:
+    dependencies:
+      '@neurodesk/math-fit':
+        specifier: workspace:*
+        version: link:../math-fit
+      '@neurodesk/nifti-io':
+        specifier: workspace:*
+        version: link:../nifti-io
 
   packages/dwi2trx:
     dependencies:
@@ -6522,27 +6602,27 @@ importers:
 
   packages/easy-mp2rage:
     dependencies:
-      '@neurodesk/webapp-components':
+      '@neurodesk/nifti-io':
         specifier: workspace:*
-        version: link:../components
+        version: link:../nifti-io
 
   packages/edgereg:
     dependencies:
+      '@neurodesk/nifti-io':
+        specifier: workspace:*
+        version: link:../nifti-io
       '@neurodesk/node-drivers':
         specifier: workspace:*
         version: link:../node-drivers
-      '@neurodesk/webapp-components':
-        specifier: workspace:*
-        version: link:../components
       '@niivue/niimath':
         specifier: 1.4.20260909
         version: 1.4.20260909
 
   packages/eeg-explorer:
     dependencies:
-      '@neurodesk/webapp-components':
+      '@neurodesk/math-fit':
         specifier: workspace:*
-        version: link:../components
+        version: link:../math-fit
 
   packages/elastix:
     dependencies:
@@ -6561,12 +6641,12 @@ importers:
       '@itk-wasm/transform-io':
         specifier: 1.1.0
         version: 1.1.0
+      '@neurodesk/nifti-io':
+        specifier: workspace:*
+        version: link:../nifti-io
       '@neurodesk/registration':
         specifier: workspace:*
         version: link:../registration
-      '@neurodesk/webapp-components':
-        specifier: workspace:*
-        version: link:../components
       '@xmldom/xmldom':
         specifier: 0.9.12
         version: 0.9.12
@@ -6583,7 +6663,11 @@ importers:
         specifier: 0.7.5
         version: 0.7.5
 
-  packages/emg-explorer: {}
+  packages/emg-explorer:
+    dependencies:
+      '@neurodesk/math-fit':
+        specifier: workspace:*
+        version: link:../math-fit
 
   packages/expression-de:
     dependencies:
@@ -6593,15 +6677,15 @@ importers:
 
   packages/fastprep:
     dependencies:
+      '@neurodesk/nifti-io':
+        specifier: workspace:*
+        version: link:../nifti-io
       '@neurodesk/pipeline-drivers':
         specifier: workspace:*
         version: link:../pipeline-drivers
       '@neurodesk/sdc':
         specifier: workspace:*
         version: link:../sdc
-      '@neurodesk/webapp-components':
-        specifier: workspace:*
-        version: link:../components
       '@niivue/meica':
         specifier: 0.1.20261021
         version: 0.1.20261021
@@ -6627,25 +6711,20 @@ importers:
       '@fireants/fireants':
         specifier: 0.1.20260913
         version: 0.1.20260913
-      '@neurodesk/webapp-components':
+      '@neurodesk/nifti-io':
         specifier: workspace:*
-        version: link:../components
+        version: link:../nifti-io
       ml-matrix:
         specifier: 6.15.1
         version: 6.15.1
 
   packages/flim-phasor: {}
 
-  packages/fnirs-explorer:
+  packages/frap-kinetics:
     dependencies:
-      '@neurodesk/eeg-explorer':
+      '@neurodesk/math-fit':
         specifier: workspace:*
-        version: link:../eeg-explorer
-      h5wasm:
-        specifier: 0.11.1
-        version: 0.11.1
-
-  packages/frap-kinetics: {}
+        version: link:../math-fit
 
   packages/genomics-core:
     dependencies:
@@ -6665,15 +6744,21 @@ importers:
       '@neurodesk/brats-preprocess':
         specifier: workspace:*
         version: link:../brats-preprocess
+      '@neurodesk/image-ops':
+        specifier: workspace:*
+        version: link:../image-ops
+      '@neurodesk/nifti-io':
+        specifier: workspace:*
+        version: link:../nifti-io
       '@neurodesk/node-drivers':
         specifier: workspace:*
         version: link:../node-drivers
+      '@neurodesk/onnx-inference':
+        specifier: workspace:*
+        version: link:../onnx-inference
       '@neurodesk/synthsr':
         specifier: workspace:*
         version: link:../synthsr
-      '@neurodesk/webapp-components':
-        specifier: workspace:*
-        version: link:../components
       onnxruntime-node:
         specifier: 1.29.0
         version: 1.29.0
@@ -6691,12 +6776,12 @@ importers:
       '@neurodesk/n4':
         specifier: workspace:*
         version: link:../n4
+      '@neurodesk/nifti-io':
+        specifier: workspace:*
+        version: link:../nifti-io
       '@neurodesk/niftyreg':
         specifier: workspace:*
         version: link:../niftyreg
-      '@neurodesk/webapp-components':
-        specifier: workspace:*
-        version: link:../components
       onnxruntime-node:
         specifier: 1.29.0
         version: 1.29.0
@@ -6742,6 +6827,8 @@ importers:
         specifier: 1.64.0
         version: 1.64.0
 
+  packages/image-ops: {}
+
   packages/instanseg:
     dependencies:
       '@neurodesk/webapp-components':
@@ -6761,13 +6848,20 @@ importers:
         specifier: workspace:*
         version: link:../genomics-core
 
-  packages/ivim-dki: {}
+  packages/ivim-dki:
+    dependencies:
+      '@neurodesk/math-fit':
+        specifier: workspace:*
+        version: link:../math-fit
+      '@neurodesk/nifti-io':
+        specifier: workspace:*
+        version: link:../nifti-io
 
   packages/laynii:
     dependencies:
-      '@neurodesk/webapp-components':
+      '@neurodesk/nifti-io':
         specifier: workspace:*
-        version: link:../components
+        version: link:../nifti-io
 
   packages/lcmodel:
     dependencies:
@@ -6802,12 +6896,15 @@ importers:
 
   packages/limbstack:
     dependencies:
+      '@neurodesk/math-fit':
+        specifier: workspace:*
+        version: link:../math-fit
+      '@neurodesk/nifti-io':
+        specifier: workspace:*
+        version: link:../nifti-io
       '@neurodesk/node-drivers':
         specifier: workspace:*
         version: link:../node-drivers
-      '@neurodesk/webapp-components':
-        specifier: workspace:*
-        version: link:../components
       fflate:
         specifier: 0.8.3
         version: 0.8.3
@@ -6819,6 +6916,9 @@ importers:
       '@neurodesk/greedy':
         specifier: workspace:*
         version: link:../greedy
+      '@neurodesk/nifti-io':
+        specifier: workspace:*
+        version: link:../nifti-io
       '@neurodesk/runtime-support':
         specifier: workspace:*
         version: link:../runtime-support
@@ -6842,9 +6942,22 @@ importers:
         specifier: 1.29.0
         version: 1.29.0
 
-  packages/lung-ct-densitometry: {}
+  packages/lung-ct-densitometry:
+    dependencies:
+      '@neurodesk/nifti-io':
+        specifier: workspace:*
+        version: link:../nifti-io
 
-  packages/microct-bone: {}
+  packages/math-fit: {}
+
+  packages/microct-bone:
+    dependencies:
+      '@neurodesk/image-ops':
+        specifier: workspace:*
+        version: link:../image-ops
+      '@neurodesk/nifti-io':
+        specifier: workspace:*
+        version: link:../nifti-io
 
   packages/microscope-qc:
     dependencies:
@@ -6868,18 +6981,32 @@ importers:
         specifier: 1.64.0
         version: 1.64.0
 
-  packages/mt-mri: {}
+  packages/mt-mri:
+    dependencies:
+      '@neurodesk/nifti-io':
+        specifier: workspace:*
+        version: link:../nifti-io
 
   packages/musclemap:
     dependencies:
-      '@neurodesk/webapp-components':
+      '@neurodesk/image-ops':
         specifier: workspace:*
-        version: link:../components
+        version: link:../image-ops
+      '@neurodesk/nifti-io':
+        specifier: workspace:*
+        version: link:../nifti-io
       onnxruntime-node:
         specifier: 1.29.0
         version: 1.29.0
 
-  packages/myelin-water: {}
+  packages/myelin-water:
+    dependencies:
+      '@neurodesk/math-fit':
+        specifier: workspace:*
+        version: link:../math-fit
+      '@neurodesk/nifti-io':
+        specifier: workspace:*
+        version: link:../nifti-io
 
   packages/n4:
     dependencies:
@@ -6902,6 +7029,9 @@ importers:
 
   packages/nesvor:
     dependencies:
+      '@neurodesk/nifti-io':
+        specifier: workspace:*
+        version: link:../nifti-io
       '@neurodesk/synthsr':
         specifier: workspace:*
         version: link:../synthsr
@@ -6921,13 +7051,15 @@ importers:
 
   packages/neuromorph: {}
 
+  packages/nifti-io: {}
+
   packages/niftyreg: {}
 
   packages/nii2tvx:
     dependencies:
-      '@neurodesk/webapp-components':
+      '@neurodesk/nifti-io':
         specifier: workspace:*
-        version: link:../components
+        version: link:../nifti-io
 
   packages/niimath:
     dependencies:
@@ -7008,8 +7140,20 @@ importers:
         specifier: 0.8.3
         version: 0.8.3
 
+  packages/onnx-inference:
+    dependencies:
+      '@neurodesk/image-ops':
+        specifier: workspace:*
+        version: link:../image-ops
+      '@neurodesk/math-fit':
+        specifier: workspace:*
+        version: link:../math-fit
+
   packages/openads:
     dependencies:
+      '@neurodesk/nifti-io':
+        specifier: workspace:*
+        version: link:../nifti-io
       '@neurodesk/node-drivers':
         specifier: workspace:*
         version: link:../node-drivers
@@ -7019,36 +7163,44 @@ importers:
       '@neurodesk/synthstrip':
         specifier: workspace:*
         version: link:../synthstrip
-      '@neurodesk/webapp-components':
-        specifier: workspace:*
-        version: link:../components
       onnxruntime-node:
         specifier: 1.29.0
         version: 1.29.0
 
-  packages/pc-flow: {}
+  packages/pc-flow:
+    dependencies:
+      '@neurodesk/nifti-io':
+        specifier: workspace:*
+        version: link:../nifti-io
 
   packages/pepolar: {}
 
-  packages/pet-kinetics: {}
+  packages/pet-kinetics:
+    dependencies:
+      '@neurodesk/nifti-io':
+        specifier: workspace:*
+        version: link:../nifti-io
 
   packages/petpvc:
     dependencies:
-      '@neurodesk/webapp-components':
+      '@neurodesk/math-fit':
         specifier: workspace:*
-        version: link:../components
+        version: link:../math-fit
+      '@neurodesk/nifti-io':
+        specifier: workspace:*
+        version: link:../nifti-io
 
   packages/phantomkit:
     dependencies:
-      '@neurodesk/webapp-components':
+      '@neurodesk/nifti-io':
         specifier: workspace:*
-        version: link:../components
+        version: link:../nifti-io
 
   packages/pipeline-drivers:
     dependencies:
-      '@neurodesk/webapp-components':
+      '@neurodesk/nifti-io':
         specifier: workspace:*
-        version: link:../components
+        version: link:../nifti-io
     devDependencies:
       '@neurodesk/registration':
         specifier: workspace:*
@@ -7065,14 +7217,18 @@ importers:
 
   packages/qsmbly:
     devDependencies:
-      '@neurodesk/webapp-components':
+      '@neurodesk/nifti-io':
         specifier: workspace:*
-        version: link:../components
+        version: link:../nifti-io
       '@playwright/test':
         specifier: 1.64.0
         version: 1.64.0
 
-  packages/r2star-iron: {}
+  packages/r2star-iron:
+    dependencies:
+      '@neurodesk/nifti-io':
+        specifier: workspace:*
+        version: link:../nifti-io
 
   packages/read-mapper:
     dependencies:
@@ -7082,9 +7238,9 @@ importers:
 
   packages/registration:
     dependencies:
-      '@neurodesk/webapp-components':
+      '@neurodesk/nifti-io':
         specifier: workspace:*
-        version: link:../components
+        version: link:../nifti-io
 
   packages/runtime-support:
     dependencies:
@@ -7168,9 +7324,12 @@ importers:
 
   packages/seedseg:
     dependencies:
-      '@neurodesk/webapp-components':
+      '@neurodesk/image-ops':
         specifier: workspace:*
-        version: link:../components
+        version: link:../image-ops
+      '@neurodesk/nifti-io':
+        specifier: workspace:*
+        version: link:../nifti-io
       onnxruntime-node:
         specifier: 1.30.0
         version: 1.30.0
@@ -7178,8 +7337,6 @@ importers:
       '@playwright/test':
         specifier: 1.64.0
         version: 1.64.0
-
-  packages/shim-toolbox: {}
 
   packages/shoreline: {}
 
@@ -7204,6 +7361,9 @@ importers:
 
   packages/spinalcordtoolbox:
     dependencies:
+      '@neurodesk/onnx-inference':
+        specifier: workspace:*
+        version: link:../onnx-inference
       '@neurodesk/webapp-components':
         specifier: workspace:*
         version: link:../components
@@ -7240,6 +7400,9 @@ importers:
 
   packages/structure-tensor:
     dependencies:
+      '@neurodesk/math-fit':
+        specifier: workspace:*
+        version: link:../math-fit
       '@neurodesk/webapp-components':
         specifier: workspace:*
         version: link:../components
@@ -7252,21 +7415,6 @@ importers:
       pngjs:
         specifier: 7.0.0
         version: 7.0.0
-
-  packages/study-deidentify:
-    dependencies:
-      '@neurodesk/deface':
-        specifier: workspace:*
-        version: link:../deface
-      '@neurodesk/mri2vid':
-        specifier: workspace:*
-        version: link:../mri2vid
-      '@neurodesk/webapp-components':
-        specifier: workspace:*
-        version: link:../components
-      fflate:
-        specifier: 0.8.3
-        version: 0.8.3
 
   packages/syncro:
     devDependencies:
@@ -7295,6 +7443,9 @@ importers:
 
   packages/synthsr:
     dependencies:
+      '@neurodesk/image-ops':
+        specifier: workspace:*
+        version: link:../image-ops
       nifti-reader-js:
         specifier: 0.8.0
         version: 0.8.0
@@ -7315,9 +7466,17 @@ importers:
         specifier: 1.29.0
         version: 1.29.0
 
-  packages/t1-mapping: {}
+  packages/t1-mapping:
+    dependencies:
+      '@neurodesk/nifti-io':
+        specifier: workspace:*
+        version: link:../nifti-io
 
-  packages/t2-mapping: {}
+  packages/t2-mapping:
+    dependencies:
+      '@neurodesk/nifti-io':
+        specifier: workspace:*
+        version: link:../nifti-io
 
   packages/topofit:
     dependencies:
@@ -7337,6 +7496,18 @@ importers:
 
   packages/totalsegmentator:
     dependencies:
+      '@neurodesk/image-ops':
+        specifier: workspace:*
+        version: link:../image-ops
+      '@neurodesk/math-fit':
+        specifier: workspace:*
+        version: link:../math-fit
+      '@neurodesk/nifti-io':
+        specifier: workspace:*
+        version: link:../nifti-io
+      '@neurodesk/onnx-inference':
+        specifier: workspace:*
+        version: link:../onnx-inference
       '@neurodesk/synthsr':
         specifier: workspace:*
         version: link:../synthsr
@@ -7349,9 +7520,12 @@ importers:
 
   packages/tractseg:
     dependencies:
-      '@neurodesk/webapp-components':
+      '@neurodesk/math-fit':
         specifier: workspace:*
-        version: link:../components
+        version: link:../math-fit
+      '@neurodesk/nifti-io':
+        specifier: workspace:*
+        version: link:../nifti-io
       fflate:
         specifier: 0.8.3
         version: 0.8.3
@@ -7360,22 +7534,32 @@ importers:
         specifier: 1.29.0
         version: 1.29.0
 
-  packages/tumor-kinetics: {}
+  packages/tumor-kinetics:
+    dependencies:
+      '@neurodesk/math-fit':
+        specifier: workspace:*
+        version: link:../math-fit
+      '@neurodesk/nifti-io':
+        specifier: workspace:*
+        version: link:../nifti-io
 
   packages/tumour-report:
     dependencies:
       '@neurodesk/greedy':
         specifier: workspace:*
         version: link:../greedy
+      '@neurodesk/image-ops':
+        specifier: workspace:*
+        version: link:../image-ops
+      '@neurodesk/nifti-io':
+        specifier: workspace:*
+        version: link:../nifti-io
       '@neurodesk/node-drivers':
         specifier: workspace:*
         version: link:../node-drivers
       '@neurodesk/synthsr':
         specifier: workspace:*
         version: link:../synthsr
-      '@neurodesk/webapp-components':
-        specifier: workspace:*
-        version: link:../components
       onnxruntime-node:
         specifier: 1.29.0
         version: 1.29.0
@@ -7407,12 +7591,21 @@ importers:
 
   packages/vesselcharter:
     dependencies:
+      '@neurodesk/image-ops':
+        specifier: workspace:*
+        version: link:../image-ops
       '@neurodesk/webapp-components':
         specifier: workspace:*
         version: link:../components
 
   packages/white-matter-lesions:
     dependencies:
+      '@neurodesk/image-ops':
+        specifier: workspace:*
+        version: link:../image-ops
+      '@neurodesk/onnx-inference':
+        specifier: workspace:*
+        version: link:../onnx-inference
       '@neurodesk/synthsr':
         specifier: workspace:*
         version: link:../synthsr

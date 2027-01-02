@@ -59,6 +59,10 @@ jobs:
         packages/node-drivers/src/mindgrab-worker.js
         packages/node-drivers/src/mindgrab.js
         packages/node-drivers/src/niimath.js
+        packages/image-ops/**
+        packages/math-fit/**
+        packages/nifti-io/**
+        packages/onnx-inference/**
 
   # Fits the pinned example through the built web app, given the command line's MindGrab mask, and
   # compares its maps with packages/dwi2trx/validation/dwi-gradients-reference.json, the reference

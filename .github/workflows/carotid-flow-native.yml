@@ -57,6 +57,10 @@ jobs:
         packages/components/package.json
         packages/components/src/file-io/**
         packages/components/src/volume/**
+        packages/image-ops/**
+        packages/math-fit/**
+        packages/nifti-io/**
+        packages/onnx-inference/**
 
   portable:
     needs: gate

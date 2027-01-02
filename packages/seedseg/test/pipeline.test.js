@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createNiftiFromVolume, readNifti } from '@neurodesk/webapp-components/file-io/nifti';
+import { createNiftiFromVolume, readNifti } from '@neurodesk/nifti-io';
 import { runInference } from '../src/pipeline.js';
 
 const input = createNiftiFromVolume({ img: Float32Array.of(1, 2, 3, 4, 5, 6, 7, 8), hdr: {

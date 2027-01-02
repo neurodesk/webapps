@@ -27,6 +27,7 @@
     "lint": "node --check src/*.js test/*.test.js"
   },
   "dependencies": {
-    "@neurodesk/webapp-components": "workspace:*"
+    "@neurodesk/math-fit": "workspace:*",
+    "@neurodesk/nifti-io": "workspace:*"
   }
 }

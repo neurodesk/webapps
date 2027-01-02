@@ -1,5 +1,5 @@
 import { parseNifti1Header, prepareNiftiForItk } from "@neurodesk/registration/nifti";
-import { decodeNiftiBuffer, isGzipped } from "@neurodesk/webapp-components/file-io/nifti";
+import { decodeNiftiBuffer, isGzipped } from "@neurodesk/nifti-io";
 import { chooseLevel, classifySource, urlName, zarrFolderEntries } from "./sources.js";
 import { normalizeSpatialUnits } from "./outputs.js";
 

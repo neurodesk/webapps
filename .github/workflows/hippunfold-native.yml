@@ -63,6 +63,8 @@ jobs:
         packages/node-drivers/package.json
         packages/node-drivers/src/mindgrab-worker.js
         packages/node-drivers/src/mindgrab.js
+        packages/image-ops/**
+        packages/nifti-io/**
       portable_app_paths: |
         apps/hippunfold/automation.json
         apps/hippunfold/package.json

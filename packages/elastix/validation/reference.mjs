@@ -9,7 +9,7 @@ import { gunzipSync } from 'node:zlib';
 import ZipFileStore from '@zarrita/storage/zip';
 import * as zarr from 'zarrita';
 import { readTransformNode } from '@itk-wasm/transform-io';
-import { parseNiftiHeader, readNiftiFrames, sameNiftiGrid } from '@neurodesk/webapp-components/file-io/nifti';
+import { parseNiftiHeader, readNiftiFrames, sameNiftiGrid } from '@neurodesk/nifti-io';
 import { fetchPinnedExample } from '../../../test-utils/registration-similarity.mjs';
 import { outputNames } from '../src/outputs.js';
 import { parameterFileNames, PRESETS as PRESET_STAGES } from '../src/parameter-maps.js';

@@ -2,15 +2,16 @@
 // smoothing for longitudinal FLAIR ARIA-E comparison and susceptibility preprocessing.
 //
 // All 3D volumes use NIfTI Fortran linear order: x + nx * (y + ny * z).
+import { gaussianSmooth3d } from '@neurodesk/image-ops/gaussian';
+import { dilateMask3D, erodeMask3D } from '@neurodesk/image-ops/morphology';
+import { interiorDistanceTransformMm } from '@neurodesk/image-ops/edt';
+import { quantileSorted as quantileSortedCore } from '@neurodesk/math-fit/stats';
+
+export { gaussianSmooth3d, interiorDistanceTransformMm };
 
 export function quantileSorted(sorted, q) {
   if (!sorted.length) return 0;
-  const clamped = Math.min(1, Math.max(0, q));
-  const pos = clamped * (sorted.length - 1);
-  const lo = Math.floor(pos);
-  const hi = Math.min(sorted.length - 1, lo + 1);
-  const frac = pos - lo;
-  return sorted[lo] * (1 - frac) + sorted[hi] * frac;
+  return quantileSortedCore(sorted, q);
 }
 
 export function maskedPositiveValues(data, mask) {
@@ -183,219 +184,20 @@ export function matchIntensityLandmarksRobust(
   );
 }
 
-function gaussianKernel1d(sigmaVoxels) {
-  if (!Number.isFinite(sigmaVoxels) || sigmaVoxels <= 0.05) return Float32Array.of(1);
-  const radius = Math.max(1, Math.ceil(sigmaVoxels * 3));
-  const k = new Float32Array(2 * radius + 1);
-  let sum = 0;
-  for (let i = -radius; i <= radius; i++) {
-    const w = Math.exp(-0.5 * (i / sigmaVoxels) ** 2);
-    k[i + radius] = w;
-    sum += w;
-  }
-  for (let i = 0; i < k.length; i++) k[i] /= sum;
-  return k;
-}
-
 /**
- * Separable 3D Gaussian blur in physical mm (clamped boundary).
- * `sigmaMm` may be a scalar (isotropic mm) or a 3-element array [sx, sy, sz] in mm.
- */
-export function gaussianSmooth3d(data, dims, spacingMm, sigmaMm) {
-  const sigmas = Array.isArray(sigmaMm) ? sigmaMm : [sigmaMm, sigmaMm, sigmaMm];
-  if (sigmas.every((s) => !Number.isFinite(s) || s <= 0)) return Float32Array.from(data);
-  const [nx, ny, nz] = dims;
-  const slice = nx * ny;
-  const kx = gaussianKernel1d(sigmas[0] / spacingMm[0]);
-  const ky = gaussianKernel1d(sigmas[1] / spacingMm[1]);
-  const kz = gaussianKernel1d(sigmas[2] / spacingMm[2]);
-
-  const tmp1 = new Float32Array(data.length);
-  const rx = (kx.length - 1) >> 1;
-  for (let z = 0; z < nz; z++) {
-    const zBase = z * slice;
-    for (let y = 0; y < ny; y++) {
-      const rowBase = zBase + y * nx;
-      for (let x = 0; x < nx; x++) {
-        let acc = 0;
-        for (let d = -rx; d <= rx; d++) {
-          const xx = Math.min(nx - 1, Math.max(0, x + d));
-          acc += data[rowBase + xx] * kx[d + rx];
-        }
-        tmp1[rowBase + x] = acc;
-      }
-    }
-  }
-
-  const tmp2 = new Float32Array(data.length);
-  const ry = (ky.length - 1) >> 1;
-  for (let z = 0; z < nz; z++) {
-    const zBase = z * slice;
-    for (let y = 0; y < ny; y++) {
-      for (let x = 0; x < nx; x++) {
-        let acc = 0;
-        for (let d = -ry; d <= ry; d++) {
-          const yy = Math.min(ny - 1, Math.max(0, y + d));
-          acc += tmp1[zBase + yy * nx + x] * ky[d + ry];
-        }
-        tmp2[zBase + y * nx + x] = acc;
-      }
-    }
-  }
-
-  const out = new Float32Array(data.length);
-  const rz = (kz.length - 1) >> 1;
-  for (let z = 0; z < nz; z++) {
-    for (let y = 0; y < ny; y++) {
-      const yOff = y * nx;
-      for (let x = 0; x < nx; x++) {
-        let acc = 0;
-        for (let d = -rz; d <= rz; d++) {
-          const zz = Math.min(nz - 1, Math.max(0, z + d));
-          acc += tmp2[zz * slice + yOff + x] * kz[d + rz];
-        }
-        out[z * slice + yOff + x] = acc;
-      }
-    }
-  }
-  return out;
-}
-
-/**
- * Binary 3D dilation with a 6-connected or 26-connected structuring element.
+ * Binary 3D dilation with a 6-connected structuring element.
  */
 export function dilateMask3d(mask, dims, iterations = 1) {
-  const [nx, ny, nz] = dims;
-  const slice = nx * ny;
-  let cur = Uint8Array.from(mask, (v) => (v ? 1 : 0));
-  for (let it = 0; it < iterations; it++) {
-    const next = Uint8Array.from(cur);
-    for (let z = 0; z < nz; z++) {
-      const zBase = z * slice;
-      for (let y = 0; y < ny; y++) {
-        const yBase = zBase + y * nx;
-        for (let x = 0; x < nx; x++) {
-          const idx = yBase + x;
-          if (!cur[idx]) continue;
-          if (x > 0) next[idx - 1] = 1;
-          if (x + 1 < nx) next[idx + 1] = 1;
-          if (y > 0) next[idx - nx] = 1;
-          if (y + 1 < ny) next[idx + nx] = 1;
-          if (z > 0) next[idx - slice] = 1;
-          if (z + 1 < nz) next[idx + slice] = 1;
-        }
-      }
-    }
-    cur = next;
-  }
-  return cur;
+  return dilateMask3D(mask, dims, iterations, Uint8Array);
 }
 
 /**
  * Binary 3D erosion with a 6-connected structuring element (volume borders treated as outside).
  */
 export function erodeMask3d(mask, dims, iterations = 1) {
-  const [nx, ny, nz] = dims;
-  const slice = nx * ny;
   let cur = Uint8Array.from(mask, (v) => (v ? 1 : 0));
-  for (let it = 0; it < iterations; it++) {
-    const next = new Uint8Array(cur.length);
-    for (let z = 1; z < nz - 1; z++) {
-      const zBase = z * slice;
-      for (let y = 1; y < ny - 1; y++) {
-        const yBase = zBase + y * nx;
-        for (let x = 1; x < nx - 1; x++) {
-          const idx = yBase + x;
-          if (
-            cur[idx]
-            && cur[idx - 1]
-            && cur[idx + 1]
-            && cur[idx - nx]
-            && cur[idx + nx]
-            && cur[idx - slice]
-            && cur[idx + slice]
-          ) {
-            next[idx] = 1;
-          }
-        }
-      }
-    }
-    cur = next;
+  for (let it = 0; it < iterations; it += 1) {
+    cur = erodeMask3D(cur, dims, Uint8Array, { borderOutside: true });
   }
   return cur;
-}
-
-/**
- * Exact 3D Euclidean distance transform inside a binary mask (distance to nearest
- * outside voxel, in mm), using Felzenszwalb & Huttenlocher's O(N) 1D parabolic envelope.
- */
-function edt1dSquared(f, n, spacing, out) {
-  const v = new Int32Array(n);
-  const z = new Float64Array(n + 1);
-  const s2 = spacing * spacing;
-  let k = 0;
-  v[0] = 0;
-  z[0] = -Infinity;
-  z[1] = Infinity;
-  for (let q = 1; q < n; q++) {
-    let s = ((f[q] + q * q * s2) - (f[v[k]] + v[k] * v[k] * s2)) / (2 * s2 * (q - v[k]));
-    while (k > 0 && s <= z[k]) {
-      k--;
-      s = ((f[q] + q * q * s2) - (f[v[k]] + v[k] * v[k] * s2)) / (2 * s2 * (q - v[k]));
-    }
-    k++;
-    v[k] = q;
-    z[k] = s;
-    z[k + 1] = Infinity;
-  }
-  k = 0;
-  for (let q = 0; q < n; q++) {
-    while (z[k + 1] < q) k++;
-    const diff = q - v[k];
-    out[q] = s2 * diff * diff + f[v[k]];
-  }
-}
-
-export function interiorDistanceTransformMm(mask, dims, spacingMm) {
-  const [nx, ny, nz] = dims;
-  const slice = nx * ny;
-  const INF = 1e12;
-  const dist2 = new Float32Array(mask.length);
-  for (let i = 0; i < mask.length; i++) {
-    dist2[i] = mask[i] ? INF : 0;
-  }
-
-  const maxDim = Math.max(nx, ny, nz);
-  const lineIn = new Float64Array(maxDim);
-  const lineOut = new Float64Array(maxDim);
-
-  // X pass
-  for (let z = 0; z < nz; z++) {
-    const zBase = z * slice;
-    for (let y = 0; y < ny; y++) {
-      const rowBase = zBase + y * nx;
-      for (let x = 0; x < nx; x++) lineIn[x] = dist2[rowBase + x];
-      edt1dSquared(lineIn, nx, spacingMm[0], lineOut);
-      for (let x = 0; x < nx; x++) dist2[rowBase + x] = lineOut[x];
-    }
-  }
-  // Y pass
-  for (let z = 0; z < nz; z++) {
-    const zBase = z * slice;
-    for (let x = 0; x < nx; x++) {
-      for (let y = 0; y < ny; y++) lineIn[y] = dist2[zBase + y * nx + x];
-      edt1dSquared(lineIn, ny, spacingMm[1], lineOut);
-      for (let y = 0; y < ny; y++) dist2[zBase + y * nx + x] = lineOut[y];
-    }
-  }
-  // Z pass
-  for (let y = 0; y < ny; y++) {
-    const yOff = y * nx;
-    for (let x = 0; x < nx; x++) {
-      for (let z = 0; z < nz; z++) lineIn[z] = dist2[z * slice + yOff + x];
-      edt1dSquared(lineIn, nz, spacingMm[2], lineOut);
-      for (let z = 0; z < nz; z++) dist2[z * slice + yOff + x] = Math.sqrt(Math.max(0, lineOut[z]));
-    }
-  }
-  return dist2;
 }

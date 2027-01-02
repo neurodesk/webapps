@@ -1,43 +1,32 @@
 /**
- * NIfTI-1 3D/4D reader & gzipped writer built on @neurodesk/webapp-components/file-io/nifti.
+ * NIfTI-1 3D/4D reader & gzipped writer built on @neurodesk/nifti-io.
  * Validates NIfTI magic, dimensionality, positive dimensions, voxel offset, finite affine,
  * honours xyzt_units spatial scaling, and computes exact determinant voxel volume in mm^3.
  */
 import { gunzipSync, gzipSync } from 'fflate';
 import {
+  SPATIAL_UNIT_MM,
+  affineDeterminant3,
+  affineToQuaternion,
   createNiftiFromData,
   createNiftiHeaderFromVolume,
+  isGzipped,
+  isOrthonormalAffine,
   isValidNifti1,
   parseNiftiHeader,
   readNiftiFrames,
   sameNiftiGrid,
-} from '@neurodesk/webapp-components/file-io/nifti';
+} from '@neurodesk/nifti-io';
 
-export { sameNiftiGrid };
-
-// NIfTI-1 xyzt_units spatial codes (bits 0..2): 1=meters, 2=mm, 3=micrometers. 0 (unspecified) -> mm.
-export const SPATIAL_UNIT_MM = Object.freeze({
-  0: 1,
-  1: 1000,
-  2: 1,
-  3: 0.001,
-});
-
-function isGzip(bytes) {
-  return bytes.length >= 2 && bytes[0] === 0x1f && bytes[1] === 0x8b;
-}
+export { SPATIAL_UNIT_MM, sameNiftiGrid };
 
 export function maybeGunzip(bytes) {
   const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
-  return isGzip(u8) ? gunzipSync(u8) : u8;
+  return isGzipped(u8) ? gunzipSync(u8) : u8;
 }
 
 export function det3x3(affine) {
-  return (
-    affine[0][0] * (affine[1][1] * affine[2][2] - affine[1][2] * affine[2][1]) -
-    affine[0][1] * (affine[1][0] * affine[2][2] - affine[1][2] * affine[2][0]) +
-    affine[0][2] * (affine[1][0] * affine[2][1] - affine[1][1] * affine[2][0])
-  );
+  return affineDeterminant3(affine);
 }
 
 /**
@@ -58,7 +47,7 @@ function validateAffine(affine) {
     throw new Error('Invalid NIfTI affine: expected 4x4 matrix.');
   }
   const plain = [];
-  for (let r = 0; r < 4; r++) {
+  for (let r = 0; r < 4; r += 1) {
     const row = affine[r];
     if (!row || row.length !== 4) {
       throw new Error('Invalid NIfTI affine: each row must have 4 entries.');
@@ -76,45 +65,6 @@ function validateAffine(affine) {
   return plain;
 }
 
-/**
- * Convert a 3x3 proper rotation matrix R into NIfTI quaternion (quatern_b, quatern_c, quatern_d).
- */
-function rotationMatrixToQuaternion(R) {
-  const trace = R[0][0] + R[1][1] + R[2][2];
-  let a, b, c, d;
-  if (trace > 0) {
-    const s = 0.5 / Math.sqrt(trace + 1);
-    a = 0.25 / s;
-    b = (R[2][1] - R[1][2]) * s;
-    c = (R[0][2] - R[2][0]) * s;
-    d = (R[1][0] - R[0][1]) * s;
-  } else if (R[0][0] > R[1][1] && R[0][0] > R[2][2]) {
-    const s = 2 * Math.sqrt(Math.max(1e-12, 1 + R[0][0] - R[1][1] - R[2][2]));
-    a = (R[2][1] - R[1][2]) / s;
-    b = 0.25 * s;
-    c = (R[0][1] + R[1][0]) / s;
-    d = (R[0][2] + R[2][0]) / s;
-  } else if (R[1][1] > R[2][2]) {
-    const s = 2 * Math.sqrt(Math.max(1e-12, 1 + R[1][1] - R[0][0] - R[2][2]));
-    a = (R[0][2] - R[2][0]) / s;
-    b = (R[0][1] + R[1][0]) / s;
-    c = 0.25 * s;
-    d = (R[1][2] + R[2][1]) / s;
-  } else {
-    const s = 2 * Math.sqrt(Math.max(1e-12, 1 + R[2][2] - R[0][0] - R[1][1]));
-    a = (R[1][0] - R[0][1]) / s;
-    b = (R[0][2] + R[2][0]) / s;
-    c = (R[1][2] + R[2][1]) / s;
-    d = 0.25 * s;
-  }
-  if (a < 0) {
-    b = -b;
-    c = -c;
-    d = -d;
-  }
-  return [b, c, d];
-}
-
 export function parseNifti(inputBytes) {
   const raw = maybeGunzip(inputBytes);
   if (raw.byteLength < 348 || !isValidNifti1(raw)) {
@@ -125,7 +75,7 @@ export function parseNifti(inputBytes) {
   if (!Number.isInteger(ndim) || ndim < 3 || ndim > 7) {
     throw new Error(`Unsupported NIfTI dimensionality: dim[0]=${ndim} (expected 3D or 4D).`);
   }
-  for (let d = 5; d <= ndim; d++) {
+  for (let d = 5; d <= ndim; d += 1) {
     if (header.dims[d] > 1) {
       throw new Error(`Unsupported ${ndim}D NIfTI volume (dim[${d}]=${header.dims[d]}); only 3D and 4D volumes are supported.`);
     }
@@ -173,17 +123,12 @@ function buildSyntheticHeader(dims, affine, xyztUnits) {
   const is4D = dims.length >= 4 && dims[3] > 1;
   const [nx, ny, nz] = dims;
   const nt = is4D ? dims[3] : 1;
-  const colNorm = (j) => Math.hypot(affine[0][j], affine[1][j], affine[2][j]) || 1;
-  const sx = colNorm(0);
-  const sy = colNorm(1);
-  const sz = colNorm(2);
-  const det = det3x3(affine);
-  const qfac = det < 0 ? -1 : 1;
+  const { qfac, pixdim, quatern, qoffset } = affineToQuaternion(affine);
 
   const headerBuf = createNiftiHeaderFromVolume({
     hdr: {
       dims: [is4D ? 4 : 3, nx, ny, nz, nt, 1, 1, 1],
-      pixDims: [qfac, sx, sy, sz, 1, 1, 1, 1],
+      pixDims: [qfac, pixdim[0], pixdim[1], pixdim[2], 1, 1, 1, 1],
       affine,
       qform_code: 0,
       sform_code: 1,
@@ -193,24 +138,14 @@ function buildSyntheticHeader(dims, affine, xyztUnits) {
   const dv = new DataView(headerBuf);
   bytes[123] = xyztUnits;
 
-  // Populate qform when the normalized linear part is orthogonal (matches NIfTI-1 spec)
-  const R = [
-    [affine[0][0] / sx, affine[0][1] / sy, (affine[0][2] / sz) * qfac],
-    [affine[1][0] / sx, affine[1][1] / sy, (affine[1][2] / sz) * qfac],
-    [affine[2][0] / sx, affine[2][1] / sy, (affine[2][2] / sz) * qfac],
-  ];
-  const dot01 = R[0][0] * R[0][1] + R[1][0] * R[1][1] + R[2][0] * R[2][1];
-  const dot02 = R[0][0] * R[0][2] + R[1][0] * R[1][2] + R[2][0] * R[2][2];
-  const dot12 = R[0][1] * R[0][2] + R[1][1] * R[1][2] + R[2][1] * R[2][2];
-  if (Math.abs(dot01) < 1e-4 && Math.abs(dot02) < 1e-4 && Math.abs(dot12) < 1e-4) {
-    const [qb, qc, qd] = rotationMatrixToQuaternion(R);
+  if (isOrthonormalAffine(affine)) {
     dv.setInt16(252, 1, true);
-    dv.setFloat32(256, qb, true);
-    dv.setFloat32(260, qc, true);
-    dv.setFloat32(264, qd, true);
-    dv.setFloat32(268, affine[0][3], true);
-    dv.setFloat32(272, affine[1][3], true);
-    dv.setFloat32(276, affine[2][3], true);
+    dv.setFloat32(256, quatern[0], true);
+    dv.setFloat32(260, quatern[1], true);
+    dv.setFloat32(264, quatern[2], true);
+    dv.setFloat32(268, qoffset[0], true);
+    dv.setFloat32(272, qoffset[1], true);
+    dv.setFloat32(276, qoffset[2], true);
   }
   return headerBuf;
 }

@@ -1,0 +1,45 @@
+{
+  "name": "@neurodesk/onnx-inference",
+  "version": "0.1.0",
+  "description": "Pure, DOM-free 3D sliding-window ONNX inference, Gaussian blending, mirror TTA, activation, normalization, and IEEE-754 float16 utilities.",
+  "type": "module",
+  "license": "MIT",
+  "private": true,
+  "engines": {
+    "node": ">=22"
+  },
+  "types": "./src/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./src/index.d.ts",
+      "default": "./src/index.js"
+    },
+    "./float16": {
+      "types": "./src/float16.d.ts",
+      "default": "./src/float16.js"
+    },
+    "./activations": {
+      "types": "./src/activations.d.ts",
+      "default": "./src/activations.js"
+    },
+    "./normalize": {
+      "types": "./src/normalize.d.ts",
+      "default": "./src/normalize.js"
+    },
+    "./sliding-window": {
+      "types": "./src/sliding-window.d.ts",
+      "default": "./src/sliding-window.js"
+    }
+  },
+  "files": [
+    "src"
+  ],
+  "dependencies": {
+    "@neurodesk/image-ops": "workspace:*",
+    "@neurodesk/math-fit": "workspace:*"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "lint": "node --check src/*.js"
+  }
+}

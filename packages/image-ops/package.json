@@ -1,0 +1,61 @@
+{
+  "name": "@neurodesk/image-ops",
+  "version": "0.1.0",
+  "description": "Pure, DOM-free 3D neuroimaging array, resampling, morphology, connected-components, EDT, Marching Cubes, Gaussian, thresholding, and evaluation metric primitives.",
+  "type": "module",
+  "license": "MIT",
+  "private": true,
+  "engines": {
+    "node": ">=22"
+  },
+  "types": "./src/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./src/index.d.ts",
+      "default": "./src/index.js"
+    },
+    "./geometry": {
+      "types": "./src/geometry.d.ts",
+      "default": "./src/geometry.js"
+    },
+    "./resample": {
+      "types": "./src/resample.d.ts",
+      "default": "./src/resample.js"
+    },
+    "./connected-components": {
+      "types": "./src/connected-components.d.ts",
+      "default": "./src/connected-components.js"
+    },
+    "./morphology": {
+      "types": "./src/morphology.d.ts",
+      "default": "./src/morphology.js"
+    },
+    "./gaussian": {
+      "types": "./src/gaussian.d.ts",
+      "default": "./src/gaussian.js"
+    },
+    "./threshold": {
+      "types": "./src/threshold.d.ts",
+      "default": "./src/threshold.js"
+    },
+    "./edt": {
+      "types": "./src/edt.d.ts",
+      "default": "./src/edt.js"
+    },
+    "./marching-cubes": {
+      "types": "./src/marching-cubes.d.ts",
+      "default": "./src/marching-cubes.js"
+    },
+    "./metrics": {
+      "types": "./src/metrics.d.ts",
+      "default": "./src/metrics.js"
+    }
+  },
+  "files": [
+    "src"
+  ],
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "lint": "node --check src/*.js"
+  }
+}

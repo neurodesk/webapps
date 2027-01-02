@@ -42,6 +42,8 @@ jobs:
       pull-requests: read
     with:
       workflow: frap-kinetics-native
+      shared_paths: |
+        packages/math-fit/**
       portable_app_paths: |
         apps/frap-kinetics/automation.json
         apps/frap-kinetics/package.json

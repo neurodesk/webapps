@@ -14,43 +14,14 @@
  *   AIC, BIC, and AICc when n > k_eff + 1, plus deltaBic weak-evidence flag).
  */
 
+import { solveLinearSystem as solveLinearSystemCore } from '@neurodesk/math-fit/linalg';
+import { eigenSymNxN } from '@neurodesk/math-fit/eigen';
+
 const LN2 = Math.LN2;
 
 function solveLinearSystem(A, b) {
-  const n = b.length;
-  const M = A.map((row, i) => [...row, b[i]]);
-  for (let col = 0; col < n; col += 1) {
-    let pivot = col;
-    let maxAbs = Math.abs(M[col][col]);
-    for (let r = col + 1; r < n; r += 1) {
-      const v = Math.abs(M[r][col]);
-      if (v > maxAbs) {
-        maxAbs = v;
-        pivot = r;
-      }
-    }
-    if (!(maxAbs > 1e-18)) return null;
-    if (pivot !== col) {
-      const tmp = M[col];
-      M[col] = M[pivot];
-      M[pivot] = tmp;
-    }
-    const diag = M[col][col];
-    for (let r = col + 1; r < n; r += 1) {
-      const f = M[r][col] / diag;
-      for (let c = col; c <= n; c += 1) {
-        M[r][c] -= f * M[col][c];
-      }
-    }
-  }
-  const x = new Array(n).fill(0);
-  for (let r = n - 1; r >= 0; r -= 1) {
-    let s = M[r][n];
-    for (let c = r + 1; c < n; c += 1) s -= M[r][c] * x[c];
-    x[r] = s / M[r][r];
-    if (!Number.isFinite(x[r])) return null;
-  }
-  return x;
+  const sol = solveLinearSystemCore(A, b, b.length, { pivotTol: 1e-18 });
+  return sol ? Array.from(sol) : null;
 }
 
 /**
@@ -69,45 +40,7 @@ function jacobianConditionNumber(J) {
       }
     }
   }
-  // Symmetric Jacobi eigenvalues on p x p matrix (p <= 3)
-  const A = G.map((r) => [...r]);
-  for (let iter = 0; iter < 50; iter += 1) {
-    let maxOff = 0;
-    let pi = 0;
-    let qi = 1;
-    for (let a = 0; a < p; a += 1) {
-      for (let b = a + 1; b < p; b += 1) {
-        if (Math.abs(A[a][b]) > maxOff) {
-          maxOff = Math.abs(A[a][b]);
-          pi = a;
-          qi = b;
-        }
-      }
-    }
-    if (maxOff < 1e-18) break;
-    const diff = A[qi][qi] - A[pi][pi];
-    const tau = diff / (2 * A[pi][qi]);
-    const t = tau >= 0 ? 1 / (tau + Math.hypot(1, tau)) : -1 / (-tau + Math.hypot(1, tau));
-    const c = 1 / Math.hypot(1, t);
-    const s = t * c;
-    const app = A[pi][pi];
-    const aqq = A[qi][qi];
-    const apq = A[pi][qi];
-    A[pi][pi] = app - t * apq;
-    A[qi][qi] = aqq + t * apq;
-    A[pi][qi] = 0;
-    A[qi][pi] = 0;
-    for (let k = 0; k < p; k += 1) {
-      if (k === pi || k === qi) continue;
-      const akp = A[k][pi];
-      const akq = A[k][qi];
-      A[k][pi] = c * akp - s * akq;
-      A[pi][k] = A[k][pi];
-      A[k][qi] = s * akp + c * akq;
-      A[qi][k] = A[k][qi];
-    }
-  }
-  const eigs = Array.from({ length: p }, (_, i) => A[i][i]);
+  const { values: eigs } = eigenSymNxN(G, { maxSweeps: 50, tol: 1e-18 });
   const lMax = Math.max(...eigs);
   const lMin = Math.min(...eigs);
   if (!(lMax > 0) || !(lMin > 0)) return Infinity;

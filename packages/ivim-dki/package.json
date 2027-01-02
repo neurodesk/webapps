@@ -19,5 +19,9 @@
   },
   "scripts": {
     "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "@neurodesk/math-fit": "workspace:*",
+    "@neurodesk/nifti-io": "workspace:*"
   }
 }

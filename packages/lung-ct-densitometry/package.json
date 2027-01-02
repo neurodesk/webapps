@@ -21,5 +21,8 @@
   "scripts": {
     "test": "node --test test/*.test.mjs",
     "lint": "eslint src test bin validation"
+  },
+  "dependencies": {
+    "@neurodesk/nifti-io": "workspace:*"
   }
 }

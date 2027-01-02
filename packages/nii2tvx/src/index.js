@@ -7,7 +7,7 @@
 //     its buffer, so that one is freed immediately.
 //   - The only channel for a failure reason is stderr, so printErr is captured and attached to
 //     the thrown error.
-import { inflateGzip } from '@neurodesk/webapp-components/file-io/nifti';
+import { inflateGzip } from '@neurodesk/nifti-io';
 import createModule from '../wasm/nii2tvx.mjs';
 import {
   inspectLesionData,

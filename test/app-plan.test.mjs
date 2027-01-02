@@ -3009,7 +3009,15 @@ test('only the packages every app is built from are reached by most apps', async
     }
   }
   const hubs = [...users].filter(([, count]) => count > registry.apps.length / 2).map(([node]) => node).sort();
-  assert.deepEqual(hubs, ['packages/analytics', 'packages/components', 'packages/runtime-support']);
+  assert.deepEqual(hubs, [
+    'packages/analytics',
+    'packages/components',
+    'packages/image-ops',
+    'packages/math-fit',
+    'packages/nifti-io',
+    'packages/onnx-inference',
+    'packages/runtime-support',
+  ]);
   // The lint inventory excludes files by exact path; it reads no package.
   const inventory = [...workspace.edges.get('scripts/quality/lint-inventory.mjs')];
   assert.deepEqual(inventory.filter((node) => /^(?:packages|exes)\/[^/]+$/.test(node)), []);

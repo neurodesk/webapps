@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { createGaussianConvolver } from '../src/index.js';
-import { readNiftiVolume, writeNiftiVolume } from '@neurodesk/webapp-components/file-io/nifti-volume';
+import { readNiftiVolume, writeNiftiVolume } from '@neurodesk/nifti-io/volume';
 
 const { values } = parseArgs({ options: { executable: { type: 'string' } } });
 const command = values.executable

@@ -64,6 +64,7 @@ jobs:
         packages/node-drivers/src/mindgrab-worker.js
         packages/node-drivers/src/mindgrab.js
         packages/node-drivers/src/niimath.js
+        packages/nifti-io/**
 
   browser-reference:
     needs: gate

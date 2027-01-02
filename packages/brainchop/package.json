@@ -27,8 +27,8 @@
   },
   "dependencies": {
     "@brainchop/core": "1.0.0",
-    "@neurodesk/node-drivers": "workspace:*",
-    "@neurodesk/webapp-components": "workspace:*"
+    "@neurodesk/nifti-io": "workspace:*",
+    "@neurodesk/node-drivers": "workspace:*"
   },
   "repository": {
     "type": "git",

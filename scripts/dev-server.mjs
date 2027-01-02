@@ -26,7 +26,7 @@ import { createReadStream } from 'node:fs';
 import { mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { homedir } from 'node:os';
-import { dirname, join, normalize, resolve, sep } from 'node:path';
+import { dirname, extname, join, normalize, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
 import {
@@ -36,6 +36,11 @@ import {
   staticResponseHeaders,
 } from '../packages/local-http/src/node-http.js';
 import { COMPUTE_SHELL_COMPONENTS, SHELL_COMPONENTS } from './lib/standalone.mjs';
+import {
+  SCIENTIFIC_LIB_DIRS,
+  loadScientificLibExportMap,
+  rewriteScientificImportsInSource,
+} from './lib/vendor-scientific-libs.mjs';
 
 const args = process.argv.slice(2);
 function flagValue(name, fallback) {
@@ -301,6 +306,8 @@ async function themedIndex() {
   });
 }
 
+const scientificLibExportsPromise = loadScientificLibExportMap(repoRoot);
+
 async function serveShell(req, res, pathname) {
   if (pathname === '/' || pathname === '/index.html') {
     sendText(req, res, await themedIndex(), mimeType('index.html'));
@@ -310,10 +317,32 @@ async function serveShell(req, res, pathname) {
     sendText(req, res, 'export function initAnalytics() {}\n', mimeType('analytics.js'));
     return true;
   }
+  if (pathname.startsWith('/shell-adapters/libs/') && !pathname.includes('..')) {
+    const rest = pathname.slice('/shell-adapters/libs/'.length);
+    const slash = rest.indexOf('/');
+    const libId = slash === -1 ? '' : rest.slice(0, slash);
+    const subPath = slash === -1 ? '' : rest.slice(slash + 1);
+    if (!SCIENTIFIC_LIB_DIRS.includes(libId) || !subPath || subPath === 'node.js') return false;
+    const libSrcRoot = join(repoRoot, 'packages', libId, 'src');
+    const resolved = normalize(join(libSrcRoot, subPath));
+    if (!resolved.startsWith(libSrcRoot + sep)) return false;
+    let body = await readFile(resolved, 'utf8');
+    if (extname(resolved) === '.js' || extname(resolved) === '.mjs') {
+      const exportMap = await scientificLibExportsPromise;
+      body = rewriteScientificImportsInSource(body, exportMap, (rel) => `/shell-adapters/libs/${rel}`);
+    }
+    sendText(req, res, body, mimeType(resolved));
+    return true;
+  }
   const file = SHELL_FILES.get(pathname)
     ?? (pathname.startsWith('/shell-adapters/') && !pathname.startsWith('/shell-adapters/components/') && !pathname.includes('..') ? join('site', pathname) : undefined);
   if (!file) return false;
-  sendText(req, res, await readFile(join(repoRoot, file), 'utf8'), mimeType(file));
+  let body = await readFile(join(repoRoot, file), 'utf8');
+  if (pathname.startsWith('/shell-adapters/components/') && (extname(file) === '.js' || extname(file) === '.mjs')) {
+    const exportMap = await scientificLibExportsPromise;
+    body = rewriteScientificImportsInSource(body, exportMap, (rel) => `/shell-adapters/libs/${rel}`);
+  }
+  sendText(req, res, body, mimeType(file));
   return true;
 }
 

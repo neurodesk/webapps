@@ -31,7 +31,7 @@
     "lint": "node --check src/node.js && node --check bin/qsmbly.js && node --check scripts/stage-qsmxt.mjs"
   },
   "devDependencies": {
-    "@neurodesk/webapp-components": "workspace:*",
+    "@neurodesk/nifti-io": "workspace:*",
     "@playwright/test": "1.64.0"
   },
   "repository": {

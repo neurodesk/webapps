@@ -42,6 +42,8 @@ jobs:
       pull-requests: read
     with:
       workflow: pc-flow-native
+      shared_paths: |
+        packages/nifti-io/**
       portable_app_paths: |
         apps/pc-flow/automation.json
         apps/pc-flow/package.json

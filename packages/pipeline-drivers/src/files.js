@@ -1,6 +1,6 @@
 // In-memory files for one pipeline session (fastprep, SYNcro): path -> Blob (user inputs, read lazily) or Uint8Array.
 // `mtime` is a write counter, enough for the core's resume records within a session.
-import { inflateGzip } from '@neurodesk/webapp-components/file-io/nifti';
+import { inflateGzip } from '@neurodesk/nifti-io';
 
 export class Files {
   #entries = new Map();

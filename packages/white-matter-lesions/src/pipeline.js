@@ -5,6 +5,18 @@
 // the 1 mm target spacing and the 112-voxel patch side run along x. It never reorients, so
 // neither do we.
 
+import { cropBox } from '@neurodesk/image-ops/geometry';
+import { anisotropicAxis, resampleAnisotropic } from '@neurodesk/image-ops/resample';
+import { checkLogits } from '@neurodesk/onnx-inference/activations';
+import { normalizeInMask } from '@neurodesk/onnx-inference/normalize';
+import {
+  windowStarts as windowStartsCore,
+  windows as windowsCore,
+  gaussianWeights as gaussianWeightsCore,
+} from '@neurodesk/onnx-inference/sliding-window';
+
+export { anisotropicAxis, checkLogits };
+
 export const PLAN = Object.freeze({
   patch: Object.freeze([112, 128, 160]),
   spacing: Object.freeze([1, 0.9, 0.9]),
@@ -64,202 +76,35 @@ export function brainBox(mask, shape) {
 }
 
 export function cropVolume(data, shape, box) {
-  const out = new Float32Array(product(box.shape));
-  let o = 0;
-  for (let z = box.lo[0]; z < box.hi[0]; z++) {
-    for (let y = box.lo[1]; y < box.hi[1]; y++) {
-      const start = (z * shape[1] + y) * shape[2];
-      out.set(data.subarray(start + box.lo[2], start + box.hi[2]), o);
-      o += box.shape[2];
-    }
-  }
-  return out;
+  return cropBox(data, shape, box, Float32Array);
 }
 
 // Z-score inside the brain, zero outside: nnU-Net's ZScoreNormalization with use_mask_for_norm.
 export function normalizeInBrain(image, inside) {
-  let n = 0;
-  let sum = 0;
-  for (let i = 0; i < image.length; i++) {
-    if (inside[i]) {
-      n++;
-      sum += image[i];
-    }
-  }
-  const mean = sum / n;
-  let squares = 0;
-  for (let i = 0; i < image.length; i++) {
-    if (inside[i]) squares += (image[i] - mean) ** 2;
-  }
-  const std = Math.max(Math.sqrt(squares / n), 1e-8);
-  const out = new Float32Array(image.length);
-  for (let i = 0; i < image.length; i++) out[i] = inside[i] ? (image[i] - mean) / std : 0;
-  return out;
+  return normalizeInMask(image, inside, { float32: false, minStd: 1e-8 });
 }
 
 export function targetShape(shape, spacing, target = PLAN.spacing) {
   return shape.map((n, a) => Math.round(n * spacing[a] / target[a]));
 }
 
-// nnU-Net resampling (default_resampling.py): skimage.transform.resize, which is
-// scipy.ndimage.zoom with grid_mode=True and mode='nearest', clipped to the input range.
-// When one axis is more than three times coarser than another it resamples each slice in-plane
-// and takes the nearest slice along that axis.
-
-const POLE = Math.sqrt(3) - 2;
-const PAD = 12;
-
-// Cubic B-spline coefficients of a line, as scipy's spline_filter1d after edge padding by 12.
-function splineCoefficients(line) {
-  const n = line.length + 2 * PAD;
-  const c = new Float64Array(n);
-  for (let i = 0; i < n; i++) c[i] = 6 * line[Math.min(Math.max(i - PAD, 0), line.length - 1)];
-  const zn = POLE ** (n - 1);
-  let z = POLE;
-  let first = c[0] + zn * c[n - 1];
-  for (let i = 1; i < n - 1; i++) {
-    first += z * (c[i] + zn * c[n - 1 - i]);
-    z *= POLE;
-  }
-  c[0] = first / (1 - zn * zn);
-  for (let i = 1; i < n; i++) c[i] += POLE * c[i - 1];
-  c[n - 1] = (POLE * c[n - 2] + c[n - 1]) * POLE / (POLE * POLE - 1);
-  for (let i = n - 2; i >= 0; i--) c[i] = POLE * (c[i + 1] - c[i]);
-  return c;
-}
-
-const lineKernels = {
-  cubic: (line, out) => {
-    const c = splineCoefficients(line);
-    const scale = line.length / out.length;
-    for (let o = 0; o < out.length; o++) {
-      const x = (o + 0.5) * scale - 0.5 + PAD;
-      const f = Math.floor(x);
-      const t = x - f;
-      const w = [(1 - t) ** 3 / 6, (4 - 6 * t * t + 3 * t ** 3) / 6, (1 + 3 * t + 3 * t * t - 3 * t ** 3) / 6, t ** 3 / 6];
-      let v = 0;
-      for (let k = 0; k < 4; k++) v += w[k] * c[Math.min(Math.max(f - 1 + k, 0), c.length - 1)];
-      out[o] = v;
-    }
-  },
-  linear: (line, out) => {
-    const scale = line.length / out.length;
-    for (let o = 0; o < out.length; o++) {
-      const x = Math.min(Math.max((o + 0.5) * scale - 0.5, 0), line.length - 1);
-      const f = Math.floor(x);
-      const t = x - f;
-      out[o] = line[f] * (1 - t) + line[Math.min(f + 1, line.length - 1)] * t;
-    }
-  },
-  nearest: (line, out) => {
-    const scale = line.length / out.length;
-    for (let o = 0; o < out.length; o++) out[o] = line[Math.min(Math.max(Math.floor((o + 0.5) * scale), 0), line.length - 1)];
-  },
-};
-
-// Resamples one axis of a C-order volume with a 1D kernel.
-function resampleAxis(data, shape, axis, size, kernel) {
-  if (shape[axis] === size) return { data, shape };
-  const next = [...shape];
-  next[axis] = size;
-  const out = new Float32Array(product(next));
-  const stride = (dims) => [dims[1] * dims[2], dims[2], 1][axis];
-  const inStride = stride(shape);
-  const outStride = stride(next);
-  const [p, q] = [0, 1, 2].filter((a) => a !== axis);
-  const line = new Float64Array(shape[axis]);
-  const result = new Float64Array(size);
-  for (let i = 0; i < shape[p]; i++) {
-    for (let j = 0; j < shape[q]; j++) {
-      const at = (dims) => i * [dims[1] * dims[2], dims[2], 1][p] + j * [dims[1] * dims[2], dims[2], 1][q];
-      const inBase = at(shape);
-      const outBase = at(next);
-      for (let k = 0; k < shape[axis]; k++) line[k] = data[inBase + k * inStride];
-      kernel(line, result);
-      for (let k = 0; k < size; k++) out[outBase + k * outStride] = result[k];
-    }
-  }
-  return { data: out, shape: next };
-}
-
-function sliceIndices(shape, axis, index) {
-  const [p, q] = [0, 1, 2].filter((a) => a !== axis);
-  const strides = [shape[1] * shape[2], shape[2], 1];
-  const list = new Int32Array(shape[p] * shape[q]);
-  let n = 0;
-  for (let i = 0; i < shape[p]; i++) {
-    for (let j = 0; j < shape[q]; j++) list[n++] = index * strides[axis] + i * strides[p] + j * strides[q];
-  }
-  return list;
-}
-
-export function anisotropicAxis(spacing) {
-  const max = Math.max(...spacing);
-  if (max / Math.min(...spacing) <= 3) return null;
-  const axes = [0, 1, 2].filter((a) => spacing[a] === max);
-  return axes.length === 1 ? axes[0] : null;
-}
-
 // order 3 for images, 1 for probabilities, as nnU-Net's plans for FLAMeS.
 export function resample(data, shape, newShape, spacing, newSpacing, order) {
-  if (shape.every((n, a) => n === newShape[a])) return data;
-  const kernel = order === 3 ? lineKernels.cubic : lineKernels.linear;
-  const axis = anisotropicAxis(spacing) ?? anisotropicAxis(newSpacing);
-  let volume = { data, shape };
-  for (const a of [0, 1, 2]) {
-    if (a !== axis) volume = resampleAxis(volume.data, volume.shape, a, newShape[a], kernel);
-  }
-  const range = (values, indices) => {
-    let min = Infinity;
-    let max = -Infinity;
-    for (const i of indices) {
-      min = Math.min(min, values[i]);
-      max = Math.max(max, values[i]);
-    }
-    return [min, max];
-  };
-  if (axis === null) {
-    const [min, max] = range(data, data.keys());
-    for (let i = 0; i < volume.data.length; i++) volume.data[i] = Math.min(Math.max(volume.data[i], min), max);
-    return volume.data;
-  }
-  for (let k = 0; k < shape[axis]; k++) {
-    const [min, max] = range(data, sliceIndices(shape, axis, k));
-    for (const i of sliceIndices(volume.shape, axis, k)) volume.data[i] = Math.min(Math.max(volume.data[i], min), max);
-  }
-  return resampleAxis(volume.data, volume.shape, axis, newShape[axis], lineKernels.nearest).data;
+  return resampleAnisotropic(data, shape, newShape, spacing, newSpacing, order);
 }
 
 // Sliding-window origins along one axis, as nnU-Net's compute_steps_for_sliding_window.
 export function windowStarts(size, patch, step = PLAN.step) {
-  if (size <= patch) return [0];
-  const count = Math.ceil((size - patch) / (patch * step)) + 1;
-  const stride = (size - patch) / (count - 1);
-  return Array.from({ length: count }, (_, i) => Math.round(stride * i));
+  return windowStartsCore(size, patch, step, { round: Math.round });
 }
 
 export function windows(shape, patch = PLAN.patch) {
-  const list = [];
-  for (const z of windowStarts(shape[0], patch[0])) {
-    for (const y of windowStarts(shape[1], patch[1])) {
-      for (const x of windowStarts(shape[2], patch[2])) list.push([z, y, x]);
-    }
-  }
-  return list;
+  return windowsCore(shape, patch, PLAN.step, { round: Math.round });
 }
 
 // nnU-Net's Gaussian importance map: sigma is an eighth of the patch, peak at the centre.
 export function gaussianWeights(patch = PLAN.patch) {
-  const axis = (n) => Float32Array.from({ length: n }, (_, i) => Math.exp(-((i - Math.floor(n / 2)) ** 2) / (2 * (n / 8) ** 2)));
-  const [gz, gy, gx] = patch.map(axis);
-  const out = new Float32Array(product(patch));
-  let o = 0;
-  for (let z = 0; z < patch[0]; z++) {
-    for (let y = 0; y < patch[1]; y++) {
-      for (let x = 0; x < patch[2]; x++, o++) out[o] = gz[z] * gy[y] * gx[x];
-    }
-  }
-  return out;
+  return gaussianWeightsCore(patch);
 }
 
 function padCentered(image, shape, minimum) {
@@ -275,18 +120,6 @@ function padCentered(image, shape, minimum) {
     }
   }
   return { image: out, shape: padded, before };
-}
-
-// A network never scores every voxel and class alike. Some virtual GPUs (GitHub's macOS runners)
-// complete a WebGPU run and return all zeros; failing here lets the worker retry on the CPU.
-export function checkLogits(logits) {
-  const first = logits[0];
-  let varies = false;
-  for (const value of logits) {
-    if (!Number.isFinite(value)) throw new Error("the network returned non-finite scores");
-    if (value !== first) varies = true;
-  }
-  if (!varies) throw new Error("the network returned the same score for every voxel");
 }
 
 // Runs the network over overlapping patches and returns the lesion probability on the

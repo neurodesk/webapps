@@ -37,10 +37,12 @@
   },
   "dependencies": {
     "@neurodesk/greedy": "workspace:*",
+    "@neurodesk/image-ops": "workspace:*",
+    "@neurodesk/math-fit": "workspace:*",
+    "@neurodesk/nifti-io": "workspace:*",
     "@neurodesk/synthsr": "workspace:*",
     "@neurodesk/synthstrip": "workspace:*",
     "@neurodesk/tumour-report": "workspace:*",
-    "@neurodesk/webapp-components": "workspace:*",
     "@neurodesk/white-matter-lesions": "workspace:*",
     "onnxruntime-node": "1.29.0"
   },

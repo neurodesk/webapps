@@ -5,8 +5,8 @@
 // niimath's affine registration (AFNI 3dAllineate's fast engine) reslices the moving image onto the
 // fixed grid, uncompressed and in the moving image's datatype.
 
-import { decodeNiftiBuffer } from '@neurodesk/webapp-components/file-io/nifti';
-import { parseNiftiVolumeHeader } from '@neurodesk/webapp-components/file-io/nifti-volume';
+import { decodeNiftiBuffer } from '@neurodesk/nifti-io';
+import { parseNiftiVolumeHeader } from '@neurodesk/nifti-io/volume';
 
 export const OUTPUT_DATA_TYPE = 'input';
 

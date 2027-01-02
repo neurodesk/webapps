@@ -11,7 +11,7 @@ import {
   parseNiftiVolumeHeader,
   readNiftiVolume,
   writeNiftiVolume,
-} from '@neurodesk/webapp-components/file-io/nifti-volume';
+} from '@neurodesk/nifti-io/volume';
 import { analyze, checkInstallation, defaultCacheDir, downloadModels, validateParameters } from '../src/node.js';
 
 const BIN = fileURLToPath(new URL('../bin/tumour-report.js', import.meta.url));

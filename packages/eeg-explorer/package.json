@@ -9,7 +9,7 @@
     "./filter": "./src/filter.js"
   },
   "dependencies": {
-    "@neurodesk/webapp-components": "workspace:*"
+    "@neurodesk/math-fit": "workspace:*"
   },
   "scripts": {
     "test": "node --test test/*.test.js"

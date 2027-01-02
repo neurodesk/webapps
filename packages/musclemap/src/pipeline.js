@@ -1,5 +1,5 @@
-import { createNiftiFromData, parseNiftiVolume } from '@neurodesk/webapp-components/file-io/nifti';
-import { computeForegroundBBox, cropVolume, zScoreNormalize } from '@neurodesk/webapp-components/volume';
+import { createNiftiFromData, parseNiftiVolume } from '@neurodesk/nifti-io';
+import { computeForegroundBBox, cropVolume, zScoreNormalize } from '@neurodesk/image-ops';
 import { MuscleMapMonaiCompat } from './monai-compat.js';
 import { MuscleMapSlidingWindowPolicy } from './sliding-window-policy.js';
 import { MuscleMapLabelCodec } from './label-codec.js';

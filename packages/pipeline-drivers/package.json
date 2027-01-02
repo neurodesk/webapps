@@ -21,6 +21,6 @@
     "@niivue/niimath": "1.4.20261016"
   },
   "dependencies": {
-    "@neurodesk/webapp-components": "workspace:*"
+    "@neurodesk/nifti-io": "workspace:*"
   }
 }

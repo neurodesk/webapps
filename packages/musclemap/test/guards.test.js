@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { createNiftiFromVolume } from '@neurodesk/webapp-components/file-io/nifti';
+import { createNiftiFromVolume } from '@neurodesk/nifti-io';
 import { MODEL_KEYS, selectModel, segment, validateSettings, resolveThreads } from '../src/node.js';
 const cli = fileURLToPath(new URL('../bin/musclemap.js', import.meta.url));
 test('all seven checkpoint keys retain their own label space and verified asset', () => {

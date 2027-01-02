@@ -7,7 +7,7 @@ import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { readNifti } from '@neurodesk/webapp-components/file-io/nifti';
+import { readNifti } from '@neurodesk/nifti-io';
 import { pinnedExample, stageBids } from './example.mjs';
 import { compare, measure, violations } from './measure.mjs';
 import { ensureNativeModelDirectory, nativeModelAssets } from '../src/node.js';

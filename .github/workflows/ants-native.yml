@@ -53,6 +53,10 @@ jobs:
         apps/ants/package.json
       shared_paths: |
         packages/components/**
+        packages/image-ops/**
+        packages/math-fit/**
+        packages/nifti-io/**
+        packages/onnx-inference/**
 
   # Registers the pinned example through the built web app and compares its four downloads with
   # packages/ants/validation/t1-mni-reference.json, the reference the archives are held to.

@@ -38,6 +38,6 @@
     "directory": "packages/ants-denoise"
   },
   "dependencies": {
-    "@neurodesk/webapp-components": "workspace:*"
+    "@neurodesk/nifti-io": "workspace:*"
   }
 }

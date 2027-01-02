@@ -1,4 +1,4 @@
-import { inflateGzip } from '@neurodesk/webapp-components/file-io/nifti';
+import { inflateGzip } from '@neurodesk/nifti-io';
 import { formatKernelError, prepareNiftiForItk } from './nifti.js';
 
 // ANTsPy 0.6.1 type_of_transform='SyN', with explicit seed and float precision.

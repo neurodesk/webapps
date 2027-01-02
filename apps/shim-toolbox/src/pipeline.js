@@ -17,7 +17,7 @@ import {
   gridsMatch,
   resampleVolume,
   runB0Shimming,
-} from "@neurodesk/shim-toolbox";
+} from "./core/index.js";
 import { encodeNiftiGzBytes, readNiftiVolume, toFloat32Finite } from "./nifti-io.js";
 
 export function parseOrdersPreset(preset) {

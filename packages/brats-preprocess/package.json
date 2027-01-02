@@ -21,6 +21,7 @@
     "@brainchop/core": "1.0.0",
     "@neurodesk/brain-extraction": "workspace:*",
     "@neurodesk/greedy": "workspace:*",
+    "@neurodesk/nifti-io": "workspace:*",
     "@neurodesk/node-drivers": "workspace:*",
     "@neurodesk/synthsr": "workspace:*",
     "@neurodesk/synthstrip": "workspace:*",

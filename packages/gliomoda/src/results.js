@@ -1,4 +1,4 @@
-import { createUint8Nifti } from '@neurodesk/webapp-components/file-io/nifti';
+import { createUint8Nifti } from '@neurodesk/nifti-io';
 import { writeVolume } from '@neurodesk/synthsr';
 
 // BraTS 2023 labels and the three evaluation regions built from them.

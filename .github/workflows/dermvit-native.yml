@@ -54,6 +54,7 @@ jobs:
         packages/components/package.json
         packages/components/src/file-io/**
         packages/dermatology-core/**
+        packages/nifti-io/**
 
   portable:
     needs: gate

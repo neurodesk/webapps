@@ -67,6 +67,7 @@ jobs:
       shared_paths: |
         packages/components/package.json
         packages/components/src/file-io/**
+        packages/nifti-io/**
 
   test:
     needs: gate

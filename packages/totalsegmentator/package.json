@@ -24,6 +24,10 @@
     "lint": "node --check src/*.js && node --check bin/totalsegmentator.js"
   },
   "dependencies": {
+    "@neurodesk/image-ops": "workspace:*",
+    "@neurodesk/math-fit": "workspace:*",
+    "@neurodesk/nifti-io": "workspace:*",
+    "@neurodesk/onnx-inference": "workspace:*",
     "@neurodesk/synthsr": "workspace:*",
     "@neurodesk/webapp-components": "workspace:*",
     "onnxruntime-node": "1.29.0"

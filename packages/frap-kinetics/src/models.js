@@ -15,6 +15,7 @@ import {
   soumpasisDPhiDTauD,
   soumpasisPhi,
 } from "./bessel.js";
+import { invertMatrix, solveLinearSystem as solveLinearSystemCore } from "@neurodesk/math-fit/linalg";
 
 const LN2 = Math.LN2;
 
@@ -24,75 +25,15 @@ const Y0_UPPER = 1.25;
 const A_LOWER = 0.0;
 const A_UPPER = 2.0;
 
-// --- Small dense linear algebra (2x2 .. 5x5) ---
+// --- Small dense linear algebra (2x2 .. 5x5) backed by @neurodesk/math-fit/linalg ---
 
 function solveLinearSystem(A, b) {
-  const m = b.length;
-  const M = Array.from({ length: m }, (_, i) => Float64Array.from([...A[i], b[i]]));
-  for (let col = 0; col < m; col++) {
-    let piv = col;
-    let pivAbs = Math.abs(M[col][col]);
-    for (let r = col + 1; r < m; r++) {
-      const a = Math.abs(M[r][col]);
-      if (a > pivAbs) {
-        pivAbs = a;
-        piv = r;
-      }
-    }
-    if (!(pivAbs > 1e-15)) return null;
-    if (piv !== col) {
-      const tmp = M[col];
-      M[col] = M[piv];
-      M[piv] = tmp;
-    }
-    const diag = M[col][col];
-    for (let c = col; c <= m; c++) M[col][c] /= diag;
-    for (let r = 0; r < m; r++) {
-      if (r === col) continue;
-      const f = M[r][col];
-      if (f === 0) continue;
-      for (let c = col; c <= m; c++) M[r][c] -= f * M[col][c];
-    }
-  }
-  const x = new Float64Array(m);
-  for (let i = 0; i < m; i++) x[i] = M[i][m];
-  return x;
+  return solveLinearSystemCore(A, b, b.length, { pivotTol: 1e-15 });
 }
 
 function invertSymmetric(A) {
-  const m = A.length;
-  const M = Array.from({ length: m }, (_, i) => {
-    const row = new Float64Array(2 * m);
-    for (let j = 0; j < m; j++) row[j] = A[i][j];
-    row[m + i] = 1;
-    return row;
-  });
-  for (let col = 0; col < m; col++) {
-    let piv = col;
-    let pivAbs = Math.abs(M[col][col]);
-    for (let r = col + 1; r < m; r++) {
-      const a = Math.abs(M[r][col]);
-      if (a > pivAbs) {
-        pivAbs = a;
-        piv = r;
-      }
-    }
-    if (!(pivAbs > 1e-15)) return null;
-    if (piv !== col) {
-      const tmp = M[col];
-      M[col] = M[piv];
-      M[piv] = tmp;
-    }
-    const diag = M[col][col];
-    for (let c = 0; c < 2 * m; c++) M[col][c] /= diag;
-    for (let r = 0; r < m; r++) {
-      if (r === col) continue;
-      const f = M[r][col];
-      if (f === 0) continue;
-      for (let c = 0; c < 2 * m; c++) M[r][c] -= f * M[col][c];
-    }
-  }
-  return M.map((row) => row.slice(m));
+  const inv = invertMatrix(A, { pivotTol: 1e-15 });
+  return inv ? inv.map((row) => Float64Array.from(row)) : null;
 }
 
 function matrixNorm1(A) {

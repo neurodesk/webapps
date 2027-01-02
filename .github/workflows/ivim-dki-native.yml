@@ -42,6 +42,9 @@ jobs:
       pull-requests: read
     with:
       workflow: ivim-dki-native
+      shared_paths: |
+        packages/math-fit/**
+        packages/nifti-io/**
       portable_app_paths: |
         apps/ivim-dki/automation.json
         apps/ivim-dki/package.json

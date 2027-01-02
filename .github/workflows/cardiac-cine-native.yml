@@ -42,6 +42,8 @@ jobs:
       pull-requests: read
     with:
       workflow: cardiac-cine-native
+      shared_paths: |
+        packages/nifti-io/**
       portable_app_paths: |
         apps/cardiac-cine/automation.json
         apps/cardiac-cine/package.json

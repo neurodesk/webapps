@@ -25,5 +25,8 @@
     "test": "node --test test/*.test.js",
     "test:cli": "node validation/cli-check.mjs",
     "lint": "node ../../scripts/lint.mjs --workspace"
+  },
+  "dependencies": {
+    "@neurodesk/nifti-io": "workspace:*"
   }
 }

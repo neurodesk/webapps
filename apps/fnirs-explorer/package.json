@@ -8,13 +8,13 @@
     "dev": "vite",
     "build": "vite build && node ../../scripts/theme-app-dist.mjs --app fnirs-explorer",
     "preview": "vite preview",
-    "test": "pnpm --filter @neurodesk/fnirs-explorer test",
+    "test": "node --test test/*.test.mjs",
     "test:e2e": "playwright test",
     "test:offline": "node test/offline.mjs",
     "lint": "node ../../scripts/lint.mjs --workspace"
   },
   "dependencies": {
-    "@neurodesk/fnirs-explorer": "workspace:*",
+    "@neurodesk/math-fit": "workspace:*",
     "@neurodesk/webapp-components": "workspace:*",
     "h5wasm": "0.11.1"
   },
