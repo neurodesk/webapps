@@ -97,6 +97,7 @@ test.describe('DICOM Validator workflow', () => {
     await expect(page.locator('#statusText')).toContainText('Validated 2 files');
     await page.locator('.nd-view-tab[data-view="preview"]').click();
     await expect(page.locator('#gl1')).toBeVisible();
+    await expect(page.locator('#location')).toContainText('16×16');
     const dims = await page.locator('#gl1').evaluate((canvas) => ({ w: canvas.width, h: canvas.height }));
     expect(dims.w).toBe(16);
     expect(dims.h).toBe(16);
@@ -199,6 +200,7 @@ test.describe('DICOM Validator workflow', () => {
     await expect(page.locator('#statusText')).not.toContainText('invalid');
     await page.locator('.nd-view-tab[data-view="preview"]').click();
     await expect(page.locator('#gl1')).toBeVisible();
+    await expect(page.locator('#location')).toContainText('16×16');
     expect(await page.locator('#gl1').evaluate((c) => [c.width, c.height])).toEqual([16, 16]);
 
     // Truncated deflated stream is rejected as invalid
@@ -266,8 +268,8 @@ test.describe('DICOM Validator workflow', () => {
       sel.dispatchEvent(new Event('change', { bubbles: true }));
     });
     await page.waitForTimeout(400);
-    expect(await page.locator('#gl1').evaluate((c) => [c.width, c.height])).toEqual([16, 16]);
     await expect(page.locator('#location')).toContainText('16×16');
+    expect(await page.locator('#gl1').evaluate((c) => [c.width, c.height])).toEqual([16, 16]);
 
     // 3. 1-bit 3x3 2-frame contiguous bit-packing: frame 1 all 0, frame 2 all 255
     const segDcm = dicomFile('1.2.840.10008.1.2.1', [
