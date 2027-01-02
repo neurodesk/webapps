@@ -720,6 +720,25 @@ test('managed CodeQL is identified by workflow path and separated from per-PR co
   assert.match(measuresMarkdown(results), /include 20 from managed CodeQL/);
 });
 
+test('managed Dependabot dependency graph updates are classified as report instead of unclassified', () => {
+  const graphUpdate = run({
+    name: 'Graph Update: pip in /apps/musclemap/scripts #1845044413',
+    event: 'dynamic',
+    path: 'dynamic/dependabot/update-graph',
+  });
+  const results = summarizeMeasures({
+    runs: [graphUpdate],
+    jobs: new Map([[graphUpdate.id, [job('update-graph', 1)]]]),
+    pullRequests: [],
+    deploys: [],
+  });
+  assert.equal(results.minutes.total, 1);
+  assert.equal(results.minutes.roles.report, 1);
+  assert.equal(results.minutes.roles.unclassified, 0);
+  assert.deepEqual(results.minutes.unclassified, []);
+  assert.equal(results.idle.reasons['report only'], 1);
+});
+
 test('a complete release must verify each worker and Pages together, even on partial retries', () => {
   const push = run({ name: 'main-ci', event: 'push', head_branch: 'main', run_attempt: 2 });
   const checks = ['check-main', 'deploy-workers (hub, url)', 'deploy-workers (msk, url)', 'deploy', 'verify-workers (msk, url)'];

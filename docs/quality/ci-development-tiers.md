@@ -366,7 +366,8 @@ Each listing must reach the API's total of distinct job IDs, even past
 ID. The report charges only the first attempt with the same name, runner,
 start, end and conclusion. It retains distinct jobs within that attempt.
 Managed CodeQL scans are identified by workflow path and shown separately
-within test minutes. Scheduled and dynamic runs are outside the per-PR cost.
+within test minutes; managed Dependabot dependency graph updates (`dynamic/dependabot/update-graph`)
+are classified as report minutes. Scheduled and dynamic runs are outside the per-PR cost.
 
 At 09:41, 14:41, 19:41 and 22:41 UTC `ci-usage-snapshot.yml` saves completed job listings
 for the current day, using up to 550 requests for jobs and quota checks.
