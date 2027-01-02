@@ -25,6 +25,9 @@
     "test": "node --test test/*.test.js",
     "lint": "node --check src/*.js test/*.test.js"
   },
+  "dependencies": {
+    "@neurodesk/node-drivers": "workspace:*"
+  },
   "repository": {
     "type": "git",
     "url": "https://github.com/neurodesk/webapps.git",

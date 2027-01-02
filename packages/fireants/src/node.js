@@ -1,8 +1,9 @@
-import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
-import { availableParallelism } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { checkSupport, register } from '@fireants/fireants';
+import { resolveThreads } from '@neurodesk/node-drivers/models';
+import { assertNewOutput } from '@neurodesk/node-drivers/output-dir';
 import {
   assessAffine,
   choosePlausibleRegistration,
@@ -26,11 +27,7 @@ const require = createRequire(import.meta.url);
 const enginePackage = require('@fireants/fireants/package.json');
 const engineDirectory = join(dirname(require.resolve('@fireants/fireants/package.json')), 'dist');
 
-export function resolveThreads(value = process.env.SLURM_CPUS_PER_TASK || availableParallelism()) {
-  const threads = typeof value === 'string' && /^[1-9]\d*$/.test(value) ? Number(value) : value;
-  if (!Number.isSafeInteger(threads) || threads < 1) throw new Error(`Threads must be a positive integer, not "${value}".`);
-  return threads;
-}
+export { resolveThreads };
 
 export async function checkInstallation() {
   const support = checkSupport();
@@ -45,17 +42,6 @@ export async function checkInstallation() {
     backend: 'cpu',
     threads: resolveThreads(),
   };
-}
-
-async function assertNewOutput(directory) {
-  let entries;
-  try {
-    entries = await readdir(directory);
-  } catch (error) {
-    if (error.code === 'ENOENT') return;
-    throw error;
-  }
-  if (entries.length) throw new Error(`Output directory ${directory} is not empty. Choose a new or empty directory.`);
 }
 
 export async function registerImages({ moving, fixed, output, transform = 'greedy', threads, verbose = 1, onLog = () => {} }) {

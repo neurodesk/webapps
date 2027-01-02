@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { parseArgs } from "node:util";
+import { validateSubcommandFlags } from "@neurodesk/node-drivers/cli";
 import { checkInstallation, classifyFile, downloadModels } from "../src/node.js";
 
 const HELP = `Usage: dermvit INPUT OUTPUT_DIR [options]
@@ -26,19 +27,7 @@ Research and educational use only — uncalibrated softmax scores are not a
 clinical diagnosis.`;
 
 const STRING_OPTIONS = ["threads", "cache-dir"];
-
-function validateOptions(values, allowed, context) {
-  const allowedSet = new Set(allowed);
-  for (const [key, value] of Object.entries(values)) {
-    if (value === undefined) continue;
-    if (!allowedSet.has(key)) {
-      throw new Error(`--${key} is not valid with ${context}.`);
-    }
-    if (STRING_OPTIONS.includes(key) && String(value).trim() === "") {
-      throw new Error(`--${key} requires a non-empty value.`);
-    }
-  }
-}
+const validateOptions = (values, allowed, context) => validateSubcommandFlags(values, allowed, context, STRING_OPTIONS);
 
 const reportProgress = () => {
   let previous;

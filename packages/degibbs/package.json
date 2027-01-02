@@ -32,6 +32,7 @@
     "lint": "node --check src/wasm.js && node --check src/pool.js && node --check src/worker.js && node --check src/outputs.js && node --check src/node.js && node --check bin/degibbs.js"
   },
   "dependencies": {
+    "@neurodesk/node-drivers": "workspace:*",
     "@neurodesk/webapp-components": "workspace:*"
   },
   "repository": {

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { parseArgs } from "node:util";
-import { rejectDisallowedOptions, rejectEmptyStringOptions } from "@neurodesk/genomics-core/cli-io";
+import { rejectDisallowedOptions, rejectEmptyStringOptions } from "@neurodesk/node-drivers/cli";
 import { checkInstallation, runCoverageQc } from "../src/node.js";
 
 const HELP = `Usage: coverage-qc ALIGNED.bam [ALIGNED.bam.bai] [TARGETS.bed] OUTPUT_DIR [options]

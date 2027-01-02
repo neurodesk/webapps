@@ -2,11 +2,19 @@
 // Runs the exact same preprocessing, quantized ViT ONNX model, softmax statistics,
 // optional 5x5 occlusion sensitivity, and output serializers as the DermViT web app.
 import "./ort-env.js";
-import { createHash, randomUUID } from "node:crypto";
-import { mkdir, lstat, open, readFile, readdir, rename, rm, rmdir, stat, writeFile } from "node:fs/promises";
-import { availableParallelism, homedir } from "node:os";
-import { join, resolve } from "node:path";
+import { resolve } from "node:path";
 import * as ort from "onnxruntime-node";
+import {
+  createModelCache,
+  offlineByDefault,
+  probeOnnxRuntime,
+  resolveThreads,
+} from "@neurodesk/node-drivers/models";
+import {
+  LOCK_FILENAME as SHARED_OUTPUT_LOCK,
+  publishOutputs,
+  reserveOutputDir as baseReserveOutputDir,
+} from "@neurodesk/node-drivers/output-dir";
 import manifest from "../model.manifest.json" with { type: "json" };
 import packageJson from "../package.json" with { type: "json" };
 import {
@@ -31,18 +39,18 @@ import { encodeSaliencyPng, outputStem, predictionsCsv, provenanceJson } from ".
 import { readRasterImageFile } from "@neurodesk/dermatology-core/raster";
 
 export const MODEL_ASSETS = manifest.assets;
+export { SHARED_OUTPUT_LOCK, publishOutputs, resolveThreads };
 
-// A one-node ONNX graph (Identity, float32[1], opset 13) proves the native CPU runtime executes.
-const IDENTITY_MODEL = Buffer.from("CAc6NwoQCgF4EgF5IghJZGVudGl0eRIBZ1oPCgF4EgoKCAgBEgQKAggBYg8KAXkSCgoICAESBAoCCAFCAhAN", "base64");
+const modelCache = createModelCache({
+  app: "dermvit",
+  tool: "dermvit",
+  envVar: "NEURODESK_DERMVIT_MODEL_DIR",
+  assets: MODEL_ASSETS,
+  revision: manifest.revision,
+  baseUrl: manifest.base_url,
+});
 
-const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
-const offlineByDefault = () => process.env.NEURODESK_OFFLINE === "1";
-
-export function defaultCacheDir() {
-  if (process.env.NEURODESK_DERMVIT_MODEL_DIR) return process.env.NEURODESK_DERMVIT_MODEL_DIR;
-  const cache = process.env.XDG_CACHE_HOME || join(homedir(), ".cache");
-  return join(cache, "neurodesk", "dermvit", manifest.revision);
-}
+export const defaultCacheDir = () => modelCache.defaultCacheDir();
 
 function resolveCacheDir(cacheDir) {
   if (cacheDir === undefined) return defaultCacheDir();
@@ -52,181 +60,8 @@ function resolveCacheDir(cacheDir) {
   return cacheDir;
 }
 
-function installedSha256(assets) {
-  const entries = assets.map(({ filename, sha256: digest }) => [filename, digest]).sort(([a], [b]) => (a < b ? -1 : 1));
-  return sha256(JSON.stringify(Object.fromEntries(entries)));
-}
-
-async function writeAtomically(filePath, bytes) {
-  const partial = `${filePath}.${randomUUID()}.partial`;
-  try {
-    await writeFile(partial, bytes, { flag: "wx" });
-    await rename(partial, filePath);
-  } catch (error) {
-    await rm(partial, { force: true });
-    throw error;
-  }
-}
-
-export const SHARED_OUTPUT_LOCK = ".neurodesk-cli.lock";
-
-export async function reserveOutputDir(outputDir, { overwrite = false, tool = "dermvit" } = {}) {
-  const dir = resolve(outputDir);
-  let createdDir = false;
-  try {
-    const info = await stat(dir);
-    if (!info.isDirectory()) {
-      throw new Error(`Output path ${dir} exists and is not a directory.`);
-    }
-  } catch (error) {
-    if (error.code !== "ENOENT") throw error;
-    await mkdir(dir, { recursive: true });
-    createdDir = true;
-  }
-
-  const lockName = SHARED_OUTPUT_LOCK;
-  const lockPath = join(dir, lockName);
-  let handle;
-  try {
-    handle = await open(lockPath, "wx");
-  } catch (error) {
-    if (createdDir) {
-      await rmdir(dir).catch(() => {});
-    }
-    if (error.code === "EEXIST") {
-      throw new Error(
-        `Output directory ${dir} is locked by another Neurodesk CLI run (${lockName}). Wait for it to finish or remove a stale lock file.`,
-      );
-    }
-    throw error;
-  }
-
-  let released = false;
-  const release = async ({ removeIfEmpty = false } = {}) => {
-    if (released) return;
-    released = true;
-    await rm(lockPath, { force: true }).catch(() => {});
-    if (removeIfEmpty && createdDir) {
-      const remaining = await readdir(dir).catch(() => null);
-      if (remaining && remaining.length === 0) {
-        await rmdir(dir).catch(() => {});
-      }
-    }
-  };
-
-  try {
-    const meta = JSON.stringify({ pid: process.pid, tool, startedAt: new Date().toISOString() });
-    await handle.writeFile(`${meta}\n`, "utf8");
-    await handle.close();
-    handle = null;
-
-    const entries = await readdir(dir);
-    const others = entries.filter((entry) => entry !== lockName);
-    if (!overwrite && others.length > 0) {
-      throw new Error(`Output directory ${dir} is not empty. Choose a new directory or pass --overwrite.`);
-    }
-  } catch (error) {
-    if (handle) await handle.close().catch(() => {});
-    await release({ removeIfEmpty: true });
-    throw error;
-  }
-
-  return { dir, lockPath, createdDir, release };
-}
-
-export async function publishOutputs(
-  dir,
-  files,
-  { overwrite = false, writeFileImpl = writeFile, renameImpl = rename } = {},
-) {
-  const token = randomUUID();
-  const staged = [];
-  const backups = [];
-  const committed = [];
-
-  try {
-    for (const { name, bytes } of files) {
-      const target = join(dir, name);
-      const partial = join(dir, `.${name}.${token}.partial`);
-      const item = { name, target, partial, moved: false };
-      staged.push(item);
-      await writeFileImpl(partial, bytes, { flag: "wx" });
-    }
-
-    for (const item of staged) {
-      let existingInfo = null;
-      try {
-        existingInfo = await lstat(item.target);
-      } catch (error) {
-        if (error.code !== "ENOENT") throw error;
-      }
-      if (existingInfo) {
-        if (existingInfo.isDirectory()) {
-          throw new Error(`Output file path ${item.target} is a directory.`);
-        }
-        if (!overwrite) {
-          throw new Error(`Output file ${item.target} already exists. Pass --overwrite to replace it.`);
-        }
-        const backup = join(dir, `.${item.name}.${token}.backup`);
-        await renameImpl(item.target, backup);
-        backups.push({ target: item.target, backup });
-      }
-      await renameImpl(item.partial, item.target);
-      item.moved = true;
-      committed.push(item.target);
-    }
-
-    for (const { backup } of backups) {
-      await rm(backup, { force: true }).catch(() => {});
-    }
-    return committed;
-  } catch (error) {
-    const backedUpTargets = new Set(backups.map((b) => b.target));
-    for (const target of [...committed].reverse()) {
-      if (!backedUpTargets.has(target)) {
-        await rm(target, { force: true }).catch(() => {});
-      }
-    }
-    for (const { target, backup } of [...backups].reverse()) {
-      await renameImpl(backup, target).catch(() => {});
-    }
-    for (const item of staged) {
-      if (!item.moved) {
-        await rm(item.partial, { force: true }).catch(() => {});
-      }
-    }
-    throw error;
-  }
-}
-
-async function loadAsset(asset, { cacheDir, offline, onProgress }) {
-  const filePath = join(cacheDir, asset.filename);
-  const verified = (bytes) => bytes.length === asset.bytes && sha256(bytes) === asset.sha256;
-  let bytes;
-  try {
-    bytes = await readFile(filePath);
-  } catch (error) {
-    if (error.code !== "ENOENT") throw error;
-  }
-  if (bytes) {
-    if (!verified(bytes)) {
-      throw new Error(`Cached ${asset.filename} failed checksum verification. Delete ${filePath} and download it again.`);
-    }
-    return bytes;
-  }
-  if (offline) {
-    throw new Error(
-      `${asset.filename} is missing from the offline model directory ${cacheDir}. Run "dermvit download-models" while online, or reinstall the complete release.`,
-    );
-  }
-  onProgress?.(`Downloading ${asset.filename}…`);
-  const response = await fetch(new URL(asset.filename, manifest.base_url));
-  if (!response.ok) throw new Error(`Failed to download ${asset.filename}: HTTP ${response.status}`);
-  bytes = Buffer.from(await response.arrayBuffer());
-  if (!verified(bytes)) throw new Error(`${asset.filename} download failed checksum verification.`);
-  await mkdir(cacheDir, { recursive: true });
-  await writeAtomically(filePath, bytes);
-  return bytes;
+export function reserveOutputDir(outputDir, { overwrite = false, tool = "dermvit" } = {}) {
+  return baseReserveOutputDir(outputDir, { overwrite, tool });
 }
 
 export async function downloadModels({
@@ -234,23 +69,7 @@ export async function downloadModels({
   offline = offlineByDefault(),
   onProgress = () => {},
 } = {}) {
-  const resolvedCache = resolveCacheDir(cacheDir);
-  for (const asset of MODEL_ASSETS) {
-    await loadAsset(asset, { cacheDir: resolvedCache, offline, onProgress });
-  }
-  return {
-    directory: resolve(resolvedCache),
-    count: MODEL_ASSETS.length,
-    installedSha256: installedSha256(MODEL_ASSETS),
-  };
-}
-
-export function resolveThreads(value = process.env.SLURM_CPUS_PER_TASK || availableParallelism()) {
-  const threads = typeof value === "string" && /^[1-9]\d*$/.test(value.trim()) ? Number(value.trim()) : value;
-  if (!Number.isSafeInteger(threads) || threads < 1) {
-    throw new Error(`Threads must be a positive integer, not "${value}".`);
-  }
-  return threads;
+  return modelCache.downloadModels({ cacheDir: resolveCacheDir(cacheDir), offline, onProgress });
 }
 
 async function runForward(session, tensor) {
@@ -275,13 +94,7 @@ async function runForward(session, tensor) {
 
 export async function checkInstallation({ cacheDir } = {}) {
   const checkDir = cacheDir !== undefined ? resolveCacheDir(cacheDir) : process.env.NEURODESK_DERMVIT_MODEL_DIR;
-  const session = await ort.InferenceSession.create(IDENTITY_MODEL, { executionProviders: ["cpu"] });
-  try {
-    const { y } = await session.run({ x: new ort.Tensor("float32", Float32Array.of(42), [1]) });
-    if (y.data[0] !== 42) throw new Error("ONNX Runtime CPU check failed.");
-  } finally {
-    await session.release();
-  }
+  const runtime = await probeOnnxRuntime(ort);
   const models = checkDir ? await downloadModels({ cacheDir: checkDir, offline: true }) : null;
   return {
     ok: true,
@@ -291,8 +104,7 @@ export async function checkInstallation({ cacheDir } = {}) {
     arch: process.arch,
     node: process.version,
     executable: process.execPath,
-    onnxRuntime: ort.env.versions.node,
-    executionProvider: "cpu",
+    ...runtime,
     ...(models ? { models } : {}),
   };
 }
@@ -323,7 +135,7 @@ export async function classifyFile({
     const normalized = normalizeInputRgba(decoded.rgba, decoded.width, decoded.height);
 
     onProgress(0.15, "Loading verified DermViT ONNX model…");
-    const modelBytes = await loadAsset(MODEL_ASSETS[0], {
+    const modelBytes = await modelCache.loadAsset(MODEL_ASSETS[0], {
       cacheDir: resolvedCache,
       offline,
       onProgress: (message) => onProgress(0.2, message),

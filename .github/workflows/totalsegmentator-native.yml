@@ -57,6 +57,10 @@ jobs:
       workflow: totalsegmentator-native
       shared_paths: |
         packages/components/package.json
+        packages/node-drivers/package.json
+        packages/node-drivers/src/cli.js
+        packages/node-drivers/src/models.js
+        packages/node-drivers/src/output-dir.js
 
   portable:
     needs: gate

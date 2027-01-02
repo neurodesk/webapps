@@ -31,9 +31,12 @@ on:
       - 'packages/dermatology-core/**'
       - 'packages/genomics-core/**'
       - 'packages/node-drivers/package.json'
+      - 'packages/node-drivers/src/cli.js'
       - 'packages/node-drivers/src/dcm2niix.js'
+      - 'packages/node-drivers/src/emscripten.js'
       - 'packages/node-drivers/src/mindgrab-worker.js'
       - 'packages/node-drivers/src/mindgrab.js'
+      - 'packages/node-drivers/src/models.js'
       - 'packages/node-drivers/src/niimath.js'
       - 'packages/node-drivers/src/output-dir.js'
       - 'packages/runtime-support/**'
@@ -76,6 +79,7 @@ jobs:
         musclemap-native
         musclemap-parity
         n4-native
+        neuromorph-native
         niimath-native
         noddi-native
         node-drivers
@@ -83,6 +87,7 @@ jobs:
         openads-native
         petpvc-native
         plasmid-verify-native
+        qsmbly-native
         read-mapper-native
         sdc-native
         seedseg-native
@@ -94,6 +99,7 @@ jobs:
         structure-tensor-native
         synthseg-native
         synthseg-portable
+        topofit-native
         totalsegmentator-native
         tumour-report-native
         variant-effects-native
@@ -114,6 +120,7 @@ jobs:
         musclemap-native
         musclemap-parity
         n4-native
+        neuromorph-native
         niimath-native
         noddi-native
         node-drivers
@@ -121,6 +128,7 @@ jobs:
         openads-native
         petpvc-native
         plasmid-verify-native
+        qsmbly-native
         read-mapper-native
         sdc-native
         seedseg-native
@@ -131,6 +139,7 @@ jobs:
         stitching-native
         structure-tensor-native
         synthseg-portable
+        topofit-native
         totalsegmentator-native
         tumour-report-native
         variant-effects-native
@@ -261,6 +270,16 @@ jobs:
       id-token: write
       pull-requests: read
 
+  neuromorph-native:
+    needs: gate
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || (!github.event.pull_request.draft && github.event.action != 'converted_to_draft')) && needs.gate.outputs.withheld != 'true' && !(needs.gate.result == 'success' && startsWith(needs.gate.outputs.skips, '[') && endsWith(needs.gate.outputs.skips, ']') && contains(needs.gate.outputs.skips, '"neuromorph-native"')) }}
+    uses: ./.github/workflows/neuromorph-native.yml
+    permissions:
+      actions: read
+      contents: write
+      id-token: write
+      pull-requests: read
+
   niimath-native:
     needs: gate
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || (!github.event.pull_request.draft && github.event.action != 'converted_to_draft')) && needs.gate.outputs.withheld != 'true' && !(needs.gate.result == 'success' && startsWith(needs.gate.outputs.skips, '[') && endsWith(needs.gate.outputs.skips, ']') && contains(needs.gate.outputs.skips, '"niimath-native"')) }}
@@ -324,6 +343,16 @@ jobs:
     needs: gate
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || (!github.event.pull_request.draft && github.event.action != 'converted_to_draft')) && needs.gate.outputs.withheld != 'true' && !(needs.gate.result == 'success' && startsWith(needs.gate.outputs.skips, '[') && endsWith(needs.gate.outputs.skips, ']') && contains(needs.gate.outputs.skips, '"plasmid-verify-native"')) }}
     uses: ./.github/workflows/plasmid-verify-native.yml
+    permissions:
+      actions: read
+      contents: write
+      id-token: write
+      pull-requests: read
+
+  qsmbly-native:
+    needs: gate
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || (!github.event.pull_request.draft && github.event.action != 'converted_to_draft')) && needs.gate.outputs.withheld != 'true' && !(needs.gate.result == 'success' && startsWith(needs.gate.outputs.skips, '[') && endsWith(needs.gate.outputs.skips, ']') && contains(needs.gate.outputs.skips, '"qsmbly-native"')) }}
+    uses: ./.github/workflows/qsmbly-native.yml
     permissions:
       actions: read
       contents: write
@@ -433,6 +462,16 @@ jobs:
     needs: gate
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || (!github.event.pull_request.draft && github.event.action != 'converted_to_draft')) && needs.gate.outputs.withheld != 'true' && !(needs.gate.result == 'success' && startsWith(needs.gate.outputs.skips, '[') && endsWith(needs.gate.outputs.skips, ']') && contains(needs.gate.outputs.skips, '"synthseg-portable"')) }}
     uses: ./.github/workflows/synthseg-portable.yml
+    permissions:
+      actions: read
+      contents: write
+      id-token: write
+      pull-requests: read
+
+  topofit-native:
+    needs: gate
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || (!github.event.pull_request.draft && github.event.action != 'converted_to_draft')) && needs.gate.outputs.withheld != 'true' && !(needs.gate.result == 'success' && startsWith(needs.gate.outputs.skips, '[') && endsWith(needs.gate.outputs.skips, ']') && contains(needs.gate.outputs.skips, '"topofit-native"')) }}
+    uses: ./.github/workflows/topofit-native.yml
     permissions:
       actions: read
       contents: write

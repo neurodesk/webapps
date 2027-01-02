@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { realpathSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import { readFile, readdir, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import YAML from 'yaml';
@@ -48,8 +48,14 @@ if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToP
     const flow = YAML.parse(source);
     const directory = flow.jobs?.portable?.with?.package;
     if (!directory) continue;
-    const dependencies = commandLineClosure(repoRoot, directory)
-      .filter((entry) => entry.startsWith('packages/node-drivers/'));
+    const owned = (flow.on?.pull_request?.paths ?? [])
+      .map((filter) => filter.match(/^((?:packages|exes)\/[^/*]+)\/\*\*$/)?.[1])
+      .filter((dir) => dir && existsSync(`${repoRoot}/${dir}/package.json`));
+    const packages = [...new Set([directory, ...owned])];
+    const dependencies = [...new Set(
+      packages.flatMap((dir) => commandLineClosure(repoRoot, dir))
+        .filter((entry) => entry.startsWith('packages/node-drivers/')),
+    )].sort();
     if (!dependencies.length) continue;
     const updated = syncDriverPathsInSource(file, source, dependencies);
     if (source === updated) continue;

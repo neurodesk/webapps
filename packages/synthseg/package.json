@@ -35,6 +35,7 @@
     "build:wasm": "make wasm"
   },
   "dependencies": {
+    "@neurodesk/node-drivers": "workspace:*",
     "@neurodesk/webapp-components": "workspace:*",
     "onnxruntime-node": "1.29.0"
   },

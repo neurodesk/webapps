@@ -1,5 +1,6 @@
 // LayNii v2.10.0 (LN2_LAYERS and LN2_PROFILE) in a single-threaded WebAssembly module.
 // Runs without SharedArrayBuffer and enforces grid, affine, rim-label and memory checks before allocation.
+import { rmTreeEmscripten, runEmscriptenMain } from '@neurodesk/node-drivers/emscripten';
 import { inflateGzip } from '@neurodesk/webapp-components/file-io/nifti';
 
 // Measured worst-case peak memory (dense rim with equivol + thickness + curvature + equalCounts)
@@ -393,19 +394,6 @@ function readOptionalFile(FS, path) {
   }
 }
 
-function cleanupDir(FS, dir) {
-  try {
-    for (const name of FS.readdir(dir)) {
-      if (name !== '.' && name !== '..') {
-        FS.unlink(`${dir}/${name}`);
-      }
-    }
-    FS.rmdir(dir);
-  } catch {
-    // Ignore cleanup errors after an abort.
-  }
-}
-
 /**
  * Create a LayNii WASM runner. Instantiates a fresh WASM module per run so upstream C++
  * allocations that are not freed between CLI invocations never leak across repeated calls.
@@ -427,20 +415,14 @@ export async function createLayniiRunner({ createModule, wasmBinary, onLog = () 
       if (aborted) {
         throw new Error(`LayNii module aborted earlier (${aborted}).`);
       }
-      const exitCode = globalThis.process?.exitCode;
-      const stack = module.stackSave();
       let code;
       try {
-        code = module.callMain([command, ...args]);
+        code = runEmscriptenMain(module, [command, ...args], { saveStack: true, rethrowExitStatus: true });
       } catch (error) {
-        if (globalThis.process) {
-          globalThis.process.exitCode = exitCode;
-        }
         aborted = error instanceof Error ? error.message : `exception ${error}`;
         throw new Error(`LayNii ${command} aborted (${aborted}). See technical log.`, { cause: error });
       } finally {
         lastHeapBytes = module.HEAPU8?.byteLength ?? lastHeapBytes;
-        if (!aborted) module.stackRestore(stack);
       }
       if (code !== 0) {
         throw new Error(`LayNii ${command} failed (exit ${code}). See technical log.`);
@@ -453,7 +435,7 @@ export async function createLayniiRunner({ createModule, wasmBinary, onLog = () 
       return fn(module, invoke, dir);
     } finally {
       lastHeapBytes = module.HEAPU8?.byteLength ?? lastHeapBytes;
-      if (!aborted) cleanupDir(module.FS, dir);
+      if (!aborted) rmTreeEmscripten(module.FS, dir);
     }
   }
 

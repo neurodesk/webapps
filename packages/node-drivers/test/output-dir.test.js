@@ -5,7 +5,19 @@ import { access, lstat, mkdir, mkdtemp, readFile, readdir, readlink, rename, rm,
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { LOCK_FILENAME, claimOutputDir } from '../src/output-dir.js';
+import {
+  LOCK_FILENAME,
+  assertNewOutput,
+  claimOutputDir,
+  claimOutputDirectory,
+  commitOutputs,
+  publishOutputs,
+  readBoundedInputFile,
+  reserveOutputDir,
+  safeOutputStem,
+  writeAtomically,
+  writeStagedOutputs,
+} from '../src/output-dir.js';
 
 const OUTPUT_DIR_MODULE_URL = new URL('../src/output-dir.js', import.meta.url).href;
 
@@ -446,5 +458,105 @@ test('SIGTERM during failure-triggered rollback restores backups before releasin
     assert.deepEqual((await readdir(outDir)).sort(), ['mask.nii', 'report.json']);
   } finally {
     await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('assertNewOutput, writeAtomically, safeOutputStem, and readBoundedInputFile enforce limits and portable names', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'output-dir-helpers-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+
+  const fresh = join(root, 'does-not-exist');
+  await assertNewOutput(fresh);
+  const existing = join(root, 'non-empty');
+  await mkdir(existing);
+  await writeAtomically(join(existing, 'file.bin'), Buffer.from('hello'));
+  assert.equal(await readFile(join(existing, 'file.bin'), 'utf8'), 'hello');
+  await assert.rejects(() => assertNewOutput(existing), /not empty/);
+
+  assert.equal(safeOutputStem('CON.gb', /\.gb$/i, 'fallback'), 'CON_out');
+  assert.equal(safeOutputStem('...vcf', /\.vcf$/i, 'fallback'), 'fallback');
+  assert.equal(safeOutputStem('aux.r1.fastq', /\.fastq$/i, 'fallback'), 'aux_out.r1');
+  assert.equal(safeOutputStem(`${'\t'.repeat(20_000)}sample${' .'.repeat(20_000)}`, null, 'fallback'), 'sample');
+  assert.equal(safeOutputStem(`sample${' '.repeat(20_000)}.txt`, null, 'fallback', 10), 'sample');
+
+  const inputFile = join(existing, 'file.bin');
+  const readRes = await readBoundedInputFile(inputFile, { maxBytes: 100 });
+  assert.equal(readRes.name, 'file.bin');
+  assert.equal(readRes.size, 5);
+  await assert.rejects(
+    () => readBoundedInputFile(inputFile, { maxBytes: 3 }),
+    /exceeds the 3-byte limit/,
+  );
+  const lazyFile = await readBoundedInputFile(inputFile, { lazy: true });
+  assert.equal(await lazyFile.text(), 'hello');
+});
+
+test('commitOutputs refuses symlinks on overwrite and rolls back backups on failure', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'output-dir-commit-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+
+  const target = join(root, 'precious.txt');
+  await writeFile(target, 'precious');
+  const out = join(root, 'out');
+  await mkdir(out);
+  await symlink(target, join(out, 'sym.txt'));
+
+  await assert.rejects(
+    () => commitOutputs(out, [{ name: 'sym.txt', data: Buffer.from('new') }], { overwrite: true }),
+    /symbolic link/,
+  );
+  assert.equal(await readFile(target, 'utf8'), 'precious');
+
+  await writeFile(join(out, 'a.txt'), 'orig-a');
+  let renames = 0;
+  await assert.rejects(
+    () => commitOutputs(
+      out,
+      [{ name: 'a.txt', data: Buffer.from('new-a') }, { name: 'b.txt', data: Buffer.from('new-b') }],
+      {
+        overwrite: true,
+        renameFn: async (src, dst) => {
+          renames += 1;
+          if (renames === 3) throw new Error('boom-rename');
+          return rename(src, dst);
+        },
+      },
+    ),
+    /boom-rename/,
+  );
+  assert.equal(await readFile(join(out, 'a.txt'), 'utf8'), 'orig-a');
+  assert.deepEqual((await readdir(out)).sort(), ['a.txt', 'sym.txt']);
+});
+
+test('claimOutputDirectory + writeStagedOutputs pin ownership and reject symlinked output dirs', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'output-dir-staged-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+
+  const out = join(root, 'out');
+  const claim = await claimOutputDirectory(out);
+  try {
+    const written = await writeStagedOutputs(
+      claim.directory,
+      [{ name: 'a.txt', bytes: Buffer.from('AAA') }, { name: 'b.txt', bytes: Buffer.from('BBB') }],
+      { claim },
+    );
+    assert.deepEqual(written, ['a.txt', 'b.txt']);
+  } finally {
+    await claim.release();
+  }
+  assert.equal(await readFile(join(out, 'a.txt'), 'utf8'), 'AAA');
+
+  const symDir = join(root, 'sym-out');
+  await symlink(out, symDir);
+  await assert.rejects(() => claimOutputDirectory(symDir), /symbolic link/);
+
+  // reserveOutputDir + publishOutputs
+  const dermDir = join(root, 'derm');
+  const res = await reserveOutputDir(dermDir, { tool: 'derm' });
+  try {
+    const paths = await publishOutputs(res.dir, [{ name: 'out.csv', bytes: Buffer.from('k,v\n') }]);
+    assert.deepEqual(paths, [join(dermDir, 'out.csv')]);
+  } finally {
+    await res.release();
   }
 });

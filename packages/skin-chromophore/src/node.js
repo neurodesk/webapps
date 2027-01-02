@@ -1,9 +1,12 @@
 // Node command-line adapter for @neurodesk/skin-chromophore.
 // Runs the exact same CIE L*a*b*, ITA°, CIEDE2000, RGB EI/MI, fixed-basis melanin/hemoglobin
 // OD proxies, ROI analysis, and PNG/CSV/JSON serializers as the Skin Chromophore web app.
-import { randomUUID } from "node:crypto";
-import { lstat, mkdir, open, readdir, rename, rm, rmdir, stat, writeFile } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { resolve } from "node:path";
+import {
+  LOCK_FILENAME as SHARED_OUTPUT_LOCK,
+  publishOutputs,
+  reserveOutputDir as baseReserveOutputDir,
+} from "@neurodesk/node-drivers/output-dir";
 import packageJson from "../package.json" with { type: "json" };
 import {
   MAX_ANALYSIS_SIDE,
@@ -31,135 +34,10 @@ function parseStrictInteger(raw, label) {
   return value;
 }
 
-export const SHARED_OUTPUT_LOCK = ".neurodesk-cli.lock";
+export { SHARED_OUTPUT_LOCK, publishOutputs };
 
-export async function reserveOutputDir(outputDir, { overwrite = false, tool = "skin-chromophore" } = {}) {
-  const dir = resolve(outputDir);
-  let createdDir = false;
-  try {
-    const info = await stat(dir);
-    if (!info.isDirectory()) {
-      throw new Error(`Output path ${dir} exists and is not a directory.`);
-    }
-  } catch (error) {
-    if (error.code !== "ENOENT") throw error;
-    await mkdir(dir, { recursive: true });
-    createdDir = true;
-  }
-
-  const lockName = SHARED_OUTPUT_LOCK;
-  const lockPath = join(dir, lockName);
-  let handle;
-  try {
-    handle = await open(lockPath, "wx");
-  } catch (error) {
-    if (createdDir) {
-      await rmdir(dir).catch(() => {});
-    }
-    if (error.code === "EEXIST") {
-      throw new Error(
-        `Output directory ${dir} is locked by another Neurodesk CLI run (${lockName}). Wait for it to finish or remove a stale lock file.`,
-      );
-    }
-    throw error;
-  }
-
-  let released = false;
-  const release = async ({ removeIfEmpty = false } = {}) => {
-    if (released) return;
-    released = true;
-    await rm(lockPath, { force: true }).catch(() => {});
-    if (removeIfEmpty && createdDir) {
-      const remaining = await readdir(dir).catch(() => null);
-      if (remaining && remaining.length === 0) {
-        await rmdir(dir).catch(() => {});
-      }
-    }
-  };
-
-  try {
-    const meta = JSON.stringify({ pid: process.pid, tool, startedAt: new Date().toISOString() });
-    await handle.writeFile(`${meta}\n`, "utf8");
-    await handle.close();
-    handle = null;
-
-    const entries = await readdir(dir);
-    const others = entries.filter((entry) => entry !== lockName);
-    if (!overwrite && others.length > 0) {
-      throw new Error(`Output directory ${dir} is not empty. Choose a new directory or pass --overwrite.`);
-    }
-  } catch (error) {
-    if (handle) await handle.close().catch(() => {});
-    await release({ removeIfEmpty: true });
-    throw error;
-  }
-
-  return { dir, lockPath, createdDir, release };
-}
-
-export async function publishOutputs(
-  dir,
-  files,
-  { overwrite = false, writeFileImpl = writeFile, renameImpl = rename } = {},
-) {
-  const token = randomUUID();
-  const staged = [];
-  const backups = [];
-  const committed = [];
-
-  try {
-    for (const { name, bytes } of files) {
-      const target = join(dir, name);
-      const partial = join(dir, `.${name}.${token}.partial`);
-      const item = { name, target, partial, moved: false };
-      staged.push(item);
-      await writeFileImpl(partial, bytes, { flag: "wx" });
-    }
-
-    for (const item of staged) {
-      let existingInfo = null;
-      try {
-        existingInfo = await lstat(item.target);
-      } catch (error) {
-        if (error.code !== "ENOENT") throw error;
-      }
-      if (existingInfo) {
-        if (existingInfo.isDirectory()) {
-          throw new Error(`Output file path ${item.target} is a directory.`);
-        }
-        if (!overwrite) {
-          throw new Error(`Output file ${item.target} already exists. Pass --overwrite to replace it.`);
-        }
-        const backup = join(dir, `.${item.name}.${token}.backup`);
-        await renameImpl(item.target, backup);
-        backups.push({ target: item.target, backup });
-      }
-      await renameImpl(item.partial, item.target);
-      item.moved = true;
-      committed.push(item.target);
-    }
-
-    for (const { backup } of backups) {
-      await rm(backup, { force: true }).catch(() => {});
-    }
-    return committed;
-  } catch (error) {
-    const backedUpTargets = new Set(backups.map((b) => b.target));
-    for (const target of [...committed].reverse()) {
-      if (!backedUpTargets.has(target)) {
-        await rm(target, { force: true }).catch(() => {});
-      }
-    }
-    for (const { target, backup } of [...backups].reverse()) {
-      await renameImpl(backup, target).catch(() => {});
-    }
-    for (const item of staged) {
-      if (!item.moved) {
-        await rm(item.partial, { force: true }).catch(() => {});
-      }
-    }
-    throw error;
-  }
+export function reserveOutputDir(outputDir, { overwrite = false, tool = "skin-chromophore" } = {}) {
+  return baseReserveOutputDir(outputDir, { overwrite, tool });
 }
 
 /** Exact fractional premultiplied-alpha area-weighted downsampling of an RGBA image. */

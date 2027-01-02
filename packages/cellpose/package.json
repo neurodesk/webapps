@@ -8,6 +8,7 @@
     "node": ">=22"
   },
   "dependencies": {
+    "@neurodesk/node-drivers": "workspace:*",
     "@neurodesk/webapp-components": "workspace:*",
     "fast-png": "8.0.0",
     "onnxruntime-node": "1.29.0"

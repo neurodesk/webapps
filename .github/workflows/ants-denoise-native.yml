@@ -46,6 +46,8 @@ jobs:
       workflow: ants-denoise-native
       shared_paths: |
         packages/components/package.json
+        packages/node-drivers/package.json
+        packages/node-drivers/src/emscripten.js
       portable_app_paths: |
         apps/ants-denoise/automation.json
         apps/ants-denoise/package.json

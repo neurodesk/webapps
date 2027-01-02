@@ -46,6 +46,8 @@ jobs:
       workflow: laynii-native
       shared_paths: |
         packages/components/package.json
+        packages/node-drivers/package.json
+        packages/node-drivers/src/emscripten.js
       portable_app_paths: |
         apps/laynii/automation.json
         apps/laynii/package.json

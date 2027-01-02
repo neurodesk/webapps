@@ -1,13 +1,12 @@
 // Node.js execution and model cache driver for @neurodesk/tumour-report.
 // Shares the exact preprocessing, tiling, morphometry, MNI RADS and report
 // serialization code with the Brain Tumour Report web application.
-import { createHash, randomUUID } from 'node:crypto';
-import { createReadStream } from 'node:fs';
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
-import { availableParallelism, homedir } from 'node:os';
+import { readFile } from 'node:fs/promises';
+import { availableParallelism } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { loadGreedySingleThread } from '@neurodesk/greedy/single';
+import { createModelCache, offlineByDefault as offlineDefault, probeOnnxRuntime, sha256Bytes } from '@neurodesk/node-drivers/models';
 import { claimOutputDir } from '@neurodesk/node-drivers/output-dir';
 import { readNiftiVolume } from '@neurodesk/webapp-components/file-io/nifti-volume';
 import packageJson from '../package.json' with { type: 'json' };
@@ -27,10 +26,6 @@ export { ASSETS, TUMOUR_TYPES, manifest };
 
 const VALID_TUMOUR_TYPES = new Set(TUMOUR_TYPES.map((entry) => entry.id));
 const MAX_DECOMPRESSED_NIFTI_BYTES = 512 * 1024 * 1024;
-
-const digest = (bytes) => createHash('sha256').update(bytes).digest('hex');
-
-const offlineDefault = () => process.env.NEURODESK_OFFLINE === '1';
 
 const boundedGunzip = (bytes, { maxOutputLength = MAX_DECOMPRESSED_NIFTI_BYTES } = {}) =>
   gunzipSync(bytes, { maxOutputLength });
@@ -71,68 +66,19 @@ function assertAllowedKeys(options, allowed, label) {
   }
 }
 
-export function defaultCacheDir() {
-  const envDir = process.env.NEURODESK_TUMOUR_REPORT_MODEL_DIR;
-  if (envDir !== undefined) {
-    return requireNonEmptyString(envDir, 'NEURODESK_TUMOUR_REPORT_MODEL_DIR');
-  }
-  return join(
-    process.env.XDG_CACHE_HOME || join(homedir(), '.cache'),
-    'neurodesk',
-    'tumour-report',
-    digest(JSON.stringify(ASSETS)).slice(0, 16),
-  );
-}
+const MODEL_CACHE = createModelCache({
+  app: 'tumour-report',
+  envVar: 'NEURODESK_TUMOUR_REPORT_MODEL_DIR',
+  revision: sha256Bytes(JSON.stringify(ASSETS)).slice(0, 16),
+  strictEnv: true,
+  checksumErrorMessage: (asset, filePath) => `${asset.filename} failed checksum verification: ${filePath}`,
+  offlineErrorMessage: (asset, cacheDir) => `${asset.filename} is missing from offline model directory ${cacheDir}. Run "tumour-report download-models" while online.`,
+  progressMessage: (asset) => `Downloading ${asset.filename}`,
+});
 
-async function verifiedFile(path, asset) {
-  const hash = createHash('sha256');
-  let size = 0;
-  try {
-    for await (const chunk of createReadStream(path)) {
-      size += chunk.length;
-      hash.update(chunk);
-    }
-  } catch (error) {
-    if (error.code === 'ENOENT') return false;
-    throw error;
-  }
-  if (size !== asset.bytes || hash.digest('hex') !== asset.sha256) {
-    throw new Error(`${asset.filename} failed checksum verification: ${path}`);
-  }
-  return true;
-}
+export const defaultCacheDir = () => MODEL_CACHE.defaultCacheDir();
 
-async function ensureAsset(asset, { cacheDir, offline, onProgress, signal }) {
-  signal?.throwIfAborted();
-  const path = join(cacheDir, asset.filename);
-  if (await verifiedFile(path, asset)) return path;
-  if (offline) {
-    throw new Error(
-      `${asset.filename} is missing from offline model directory ${cacheDir}. Run "tumour-report download-models" while online.`,
-    );
-  }
-  if (!asset.url) {
-    throw new Error(`${asset.filename} has no download URL configured.`);
-  }
-  onProgress(`Downloading ${asset.filename}`);
-  const response = await fetch(asset.url, { signal });
-  if (!response.ok) {
-    throw new Error(`Download ${asset.filename}: HTTP ${response.status}`);
-  }
-  const bytes = Buffer.from(await response.arrayBuffer());
-  if (bytes.length !== asset.bytes || digest(bytes) !== asset.sha256) {
-    throw new Error(`${asset.filename} download failed checksum verification`);
-  }
-  await mkdir(cacheDir, { recursive: true });
-  const partial = `${path}.${randomUUID()}.partial`;
-  try {
-    await writeFile(partial, bytes, { flag: 'wx' });
-    await rename(partial, path);
-  } finally {
-    await rm(partial, { force: true });
-  }
-  return path;
-}
+const ensureAsset = (asset, opts) => MODEL_CACHE.ensureAsset(asset, opts);
 
 export async function downloadModels(options = {}) {
   assertAllowedKeys(options, VALID_DOWNLOAD_KEYS, 'downloadModels options');
@@ -225,26 +171,9 @@ export async function checkInstallation(options = {}) {
     requireNonEmptyString(cacheDir, 'cacheDir');
   }
 
-  const graph = Buffer.from(
-    'CAc6NwoQCgF4EgF5IghJZGVudGl0eRIBZ1oPCgF4EgoKCAgBEgQKAggBYg8KAXkSCgoICAESBAoCCAFCAhAN',
-    'base64',
-  );
-  const session = await ort.InferenceSession.create(graph, {
-    executionProviders: ['cpu'],
-    intraOpNumThreads: 1,
+  const { onnxRuntime, executionProvider } = await probeOnnxRuntime(ort, {
+    sessionOptions: { intraOpNumThreads: 1 },
   });
-  const input = new ort.Tensor('float32', Float32Array.of(42), [1]);
-  let result;
-  try {
-    result = await session.run({ x: input });
-    if (result.y.data[0] !== 42) {
-      throw new Error('ONNX Runtime CPU self-check failed');
-    }
-  } finally {
-    input.dispose();
-    result?.y.dispose();
-    await session.release();
-  }
 
   const greedy = await loadGreedySingleThread();
   if (!greedy || typeof greedy !== 'object') {
@@ -258,7 +187,7 @@ export async function checkInstallation(options = {}) {
   if (dirToVerify !== undefined) {
     const checkedDir = requireNonEmptyString(dirToVerify, 'cacheDir');
     for (const asset of ASSETS) {
-      const present = await verifiedFile(join(checkedDir, asset.filename), asset);
+      const present = await MODEL_CACHE.verifyAsset(join(checkedDir, asset.filename), asset);
       if (!present) {
         throw new Error(`${asset.filename} is missing from model directory ${checkedDir}`);
       }
@@ -271,8 +200,8 @@ export async function checkInstallation(options = {}) {
     executable: process.execPath,
     node: process.version,
     version: packageJson.version,
-    onnxRuntime: ort.env.versions.node,
-    executionProvider: 'cpu',
+    onnxRuntime,
+    executionProvider,
     greedy: 'wasm-single',
     assets: ASSETS.length,
     modelsVerified,

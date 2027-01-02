@@ -1,6 +1,7 @@
 // ANTs N4BiasFieldCorrection in WebAssembly, and the DWI procedure of MRtrix
 // `dwibiascorrect ants` (lib/mrtrix3/dwibiascorrect/ants.py, MPL-2.0) around it.
 
+import { rmTreeEmscripten, runEmscriptenMain } from "@neurodesk/node-drivers/emscripten";
 import { formatKernelError, prepareNiftiForItk } from "@neurodesk/registration/nifti";
 import { decodeNiftiBuffer, isGzipped, isValidNifti1, parseNiftiHeader } from "@neurodesk/webapp-components/file-io/nifti";
 
@@ -114,31 +115,20 @@ export async function createN4({ createModule, wasmBinary, onLog = () => {}, bui
       try {
         module.FS.writeFile(paths.input, imageBytes);
         if (weightBytes) module.FS.writeFile(paths.weight, weightBytes);
-        const stack = module.stackSave();
         let code;
-        let trapped = false;
-        let failure;
         try {
-          code = module.callMain(buildArguments({ ...paths, ...settings }));
+          code = runEmscriptenMain(module, buildArguments({ ...paths, ...settings }), { saveStack: true, rethrowExitStatus: true });
         } catch (error) {
-          trapped = true;
-          failure = formatKernelError(error, module, "N4 failed inside ITK. Check the image and weight grid and see the technical log.");
           if (threadCount > 1) {
             terminated = true;
             terminateThreads();
           }
+          throw formatKernelError(error, module, "N4 failed inside ITK. Check the image and weight grid and see the technical log.");
         }
-        try {
-          module.stackRestore(stack);
-        } catch (error) {
-          if (!trapped) throw error;
-        }
-        if (trapped) throw failure;
         if (code !== 0) throw new Error(`N4 failed (exit ${code}). See the technical log.`);
         return { corrected: module.FS.readFile(paths.corrected), bias: module.FS.readFile(paths.bias) };
       } finally {
-        for (const name of module.FS.readdir(dir)) if (name !== "." && name !== "..") module.FS.unlink(`${dir}/${name}`);
-        module.FS.rmdir(dir);
+        rmTreeEmscripten(module.FS, dir);
       }
     },
     /** Terminates any pooled Emscripten pthread workers owned by this instance. */

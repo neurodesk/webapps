@@ -1,10 +1,11 @@
 // The mri2vid command line: the web app's readers, series selection and frame pipeline,
 // with frames drawn into buffers (raster.js) and encoded by libvpx (encoder.js) instead of
 // a canvas and WebCodecs.
-import { randomUUID } from 'node:crypto';
-import { mkdir, open, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, open, readFile, readdir, stat } from 'node:fs/promises';
 import { basename, join, relative, resolve } from 'node:path';
+import { optionName } from '@neurodesk/node-drivers/cli';
 import { convertDicom as runDcm2niix } from '@neurodesk/node-drivers/dcm2niix';
+import { assertNewOutput, writeAtomically } from '@neurodesk/node-drivers/output-dir';
 import packageJson from '../package.json' with { type: 'json' };
 import { encodeVp9 } from './encoder.js';
 import { decodeVideo, inspectVideo } from './inspect.js';
@@ -33,8 +34,7 @@ export const OPTIONS = {
   mosaicReduce: { type: 'string', enum: VOLUME_REDUCTIONS, default: 'first', description: 'Collapse a 4D DICOM series, such as a Siemens mosaic run.' },
 };
 
-/** `colorNormalize` is `--color-normalize` on the command line. */
-export const optionName = (key) => key.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
+export { optionName };
 
 /** Settings from command-line strings (booleans as true), checked and with their defaults filled in. */
 export function parseOptions(values = {}) {
@@ -122,25 +122,6 @@ function chooseSource(sources, seriesUid) {
   if (candidates.length === 1) return candidates[0];
   if (seriesUid) throw new Error(`No DICOM series has SeriesInstanceUID ${seriesUid}. Found:\n${sources.map(describe).join('\n')}`);
   throw new Error(`The input holds ${sources.length} series or volumes. Give one file, or choose a DICOM series with --series-uid:\n${sources.map(describe).join('\n')}`);
-}
-
-async function assertNewOutput(directory) {
-  const entries = await readdir(directory).catch((error) => {
-    if (error.code === 'ENOENT') return [];
-    throw error;
-  });
-  if (entries.length) throw new Error(`Output directory ${directory} is not empty. Choose a new or empty directory.`);
-}
-
-async function writeAtomically(path, bytes) {
-  const partial = `${path}.${randomUUID()}.partial`;
-  try {
-    await writeFile(partial, bytes, { flag: 'wx' });
-    await rename(partial, path);
-  } catch (error) {
-    await rm(partial, { force: true });
-    throw error;
-  }
 }
 
 /**

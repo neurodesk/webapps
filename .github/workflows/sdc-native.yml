@@ -102,8 +102,11 @@ jobs:
         packages/runtime-support/package.json
         packages/runtime-support/src/mindgrab/**
         packages/node-drivers/package.json
+        packages/node-drivers/src/cli.js
+        packages/node-drivers/src/emscripten.js
         packages/node-drivers/src/mindgrab-worker.js
         packages/node-drivers/src/mindgrab.js
+        packages/node-drivers/src/output-dir.js
 
   rust:
     needs: gate

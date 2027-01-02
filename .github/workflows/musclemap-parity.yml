@@ -52,6 +52,10 @@ jobs:
       shared_paths: |
         packages/components/package.json
         packages/components/src/volume/**
+        packages/node-drivers/package.json
+        packages/node-drivers/src/cli.js
+        packages/node-drivers/src/models.js
+        packages/node-drivers/src/output-dir.js
 
   parity:
     needs: gate

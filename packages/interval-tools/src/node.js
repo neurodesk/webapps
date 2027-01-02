@@ -3,16 +3,18 @@ import { linkSync } from "node:fs";
 import {
   assertOutputDirNotInputFile,
   assertPlainOptions,
-  claimOutputDirectory,
   logWarnings,
   parseBooleanOption,
   parseNumericOption,
   parseStringOption,
+  validateCacheDir,
+} from "@neurodesk/node-drivers/cli";
+import {
+  claimOutputDirectory,
   readInputAsFile,
   safeOutputStem,
-  validateCacheDir,
   writeStagedOutputs,
-} from "@neurodesk/genomics-core/cli-io";
+} from "@neurodesk/node-drivers/output-dir";
 import { generateSyntheticIntervals } from "@neurodesk/genomics-core/fixtures-wave2";
 import {
   complementIntervals,
@@ -36,7 +38,7 @@ const ALLOWED_OPTION_KEYS = new Set(["op", "strand-specific", "merge-distance", 
 const OPERATIONS = ["intersect", "merge", "subtract", "complement", "jaccard"];
 
 export function parseCliOptions(values = {}) {
-  const opts = assertPlainOptions(values, ALLOWED_OPTION_KEYS);
+  const opts = assertPlainOptions(values, ALLOWED_OPTION_KEYS, { prefixFlag: true, typeError: true });
   const operation = parseStringOption(opts, "op", {
     defaultValue: "intersect",
     allowed: OPERATIONS,

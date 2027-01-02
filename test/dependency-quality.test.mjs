@@ -439,6 +439,34 @@ test('inline type imports retain runtime side effects for verbatimModuleSyntax',
   assert.equal(findings.filter(({ rule }) => rule === 'cycle').length, 2);
 });
 
+test('isomorphic node-drivers helpers are browser-safe while Node CLI kit modules stay Node-only', async (t) => {
+  const findings = await checkFixture(t, {
+    'apps/example/src/main.js': [
+      "import '../../../packages/node-drivers/src/emscripten.js';",
+      "import '../../../packages/node-drivers/src/niimath.js';",
+      "import '../../../packages/node-drivers/src/mindgrab-cli.js';",
+      "import '../../../packages/node-drivers/src/output-dir.js';",
+      "import '../../../packages/node-drivers/src/cli.js';",
+      "import '../../../packages/node-drivers/src/models.js';",
+      '',
+    ].join('\n'),
+    'packages/node-drivers/src/emscripten.js': leaf,
+    'packages/node-drivers/src/niimath.js': leaf,
+    'packages/node-drivers/src/mindgrab-cli.js': leaf,
+    'packages/node-drivers/src/output-dir.js': leaf,
+    'packages/node-drivers/src/cli.js': leaf,
+    'packages/node-drivers/src/models.js': leaf,
+  });
+  assert.deepEqual(
+    findings.filter(({ rule }) => rule === 'browser-to-node').map(({ to }) => to).sort(),
+    [
+      'packages/node-drivers/src/cli.js',
+      'packages/node-drivers/src/models.js',
+      'packages/node-drivers/src/output-dir.js',
+    ],
+  );
+});
+
 test('source and asset inventory resolution is stable through a symlinked checkout', async (t) => {
   const scratch = await mkdtemp(join(tmpdir(), 'dependency-checkout-'));
   t.after(() => rm(scratch, { recursive: true, force: true }));

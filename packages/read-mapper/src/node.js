@@ -5,15 +5,17 @@ import {
   assertDistinctPaths,
   assertOutputDirNotInputFile,
   assertPlainOptions,
-  claimOutputDirectory,
   logWarnings,
   parseBooleanOption,
   parseNumericOption,
+  validateCacheDir,
+} from "@neurodesk/node-drivers/cli";
+import {
+  claimOutputDirectory,
   readInputAsFile,
   safeOutputStem,
-  validateCacheDir,
   writeStagedOutputs,
-} from "@neurodesk/genomics-core/cli-io";
+} from "@neurodesk/node-drivers/output-dir";
 import { generateSyntheticReadMapper } from "@neurodesk/genomics-core/fixtures-wave4";
 import { mapReadsToReference } from "@neurodesk/genomics-core/mapper";
 import { buildProvenanceReport } from "@neurodesk/genomics-core/report";
@@ -23,7 +25,7 @@ const ALLOWED_OPTION_KEYS = new Set(["k", "w", "min-mapq", "circular", "offline"
 const READ_ONLY_EXT_RE = /\.(?:fastq|fq|ab1)(?:\.gz)?$/i;
 
 export function parseCliOptions(values = {}) {
-  const opts = assertPlainOptions(values, ALLOWED_OPTION_KEYS);
+  const opts = assertPlainOptions(values, ALLOWED_OPTION_KEYS, { prefixFlag: true, typeError: true });
   const k = parseNumericOption(opts, "k", { defaultValue: 11, min: 7, max: 15, integer: true });
   const w = parseNumericOption(opts, "w", { defaultValue: 5, min: 1, max: 15, integer: true });
   const minMapq = parseNumericOption(opts, "min-mapq", { defaultValue: 0, min: 0, max: 60, integer: true });

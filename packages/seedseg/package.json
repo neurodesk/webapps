@@ -34,6 +34,7 @@
     "test:runtime": "node ../../scripts/fetch-app-runtime.mjs --dest runtime qsm-wasm:qsm_wasm.js,qsm_wasm_bg.wasm && node --test test/runtime/*.test.js"
   },
   "dependencies": {
+    "@neurodesk/node-drivers": "workspace:*",
     "@neurodesk/webapp-components": "workspace:*",
     "onnxruntime-node": "1.30.0"
   },

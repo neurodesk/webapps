@@ -1,15 +1,15 @@
 // The noddi command line: the web app's fit (same noddi.wasm, chunks and output names) on Node,
 // with worker threads in place of Web Workers and MindGrab's CPU modules for the brain mask.
-import { randomUUID } from 'node:crypto';
-import { link, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
 import { availableParallelism } from 'node:os';
-import { basename, dirname, join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { Worker } from 'node:worker_threads';
 import { gzipSync } from 'node:zlib';
 import { parseBvalBvec } from '@neurodesk/dwi2trx/gradients';
 import { NIIMATH_VERSION } from '@neurodesk/dwi2trx/niimath-version';
 import { runNiimath } from '@neurodesk/dwi2trx/node-runner';
 import { loadMindgrabCpu } from '@neurodesk/node-drivers/mindgrab';
+import { assertNewOutput, writeAtomically } from '@neurodesk/node-drivers/output-dir';
 import { createNiftiFromData, decodeNiftiBuffer, isValidNifti1, readNiftiFrames } from '@neurodesk/webapp-components/file-io/nifti';
 import { binaryMask, readBrainMask } from '@neurodesk/webapp-components/file-io/brain-mask';
 import packageJson from '../package.json' with { type: 'json' };
@@ -53,28 +53,9 @@ export function threadCount(threads) {
   return threads;
 }
 
-async function assertNewOutput(directory) {
-  let entries;
-  try {
-    entries = await readdir(directory);
-  } catch (error) {
-    if (error.code === 'ENOENT') return;
-    throw error;
-  }
-  if (entries.length) throw new Error(`Output directory ${directory} is not empty. Choose a new or empty directory.`);
-}
-
 // Each file appears under its name complete, and never replaces one a concurrent run wrote there:
 // link() fails when the name exists.
-async function publish(path, bytes) {
-  const partial = join(dirname(path), `.${randomUUID().slice(0, 8)}.partial`);
-  try {
-    await writeFile(partial, bytes, { flag: 'wx' });
-    await link(partial, path);
-  } finally {
-    await rm(partial, { force: true });
-  }
-}
+const publish = (path, bytes) => writeAtomically(path, bytes, { noOverwrite: true });
 
 async function readNifti(path, role) {
   const buffer = await decodeNiftiBuffer(new Uint8Array(await readFile(path)));

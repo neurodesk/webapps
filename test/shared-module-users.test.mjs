@@ -536,7 +536,6 @@ test('a change to one genomics-core module selects only the apps that load it', 
   assert.deepEqual(selected(`${genomicsCore}/src/newick.js`), ['tree-view']);
   assert.deepEqual(selected(`${genomicsCore}/src/fastq.js`), ['fastq-qc']);
   assert.deepEqual(selected(`${genomicsCore}/src/de.js`), ['expression-de']);
-  assert.deepEqual(selected(`${genomicsCore}/src/cli-io.js`), []);
   const mapper = selected(`${genomicsCore}/src/mapper.js`);
   assert.deepEqual(mapper.sort(), ['plasmid-verify', 'read-mapper']);
   const wave4Plots = selected(`${genomicsCore}/src/plots-wave4.js`);

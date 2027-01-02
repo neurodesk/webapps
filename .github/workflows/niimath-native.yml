@@ -44,6 +44,7 @@ jobs:
       workflow: niimath-native
       shared_paths: |
         packages/node-drivers/package.json
+        packages/node-drivers/src/emscripten.js
         packages/node-drivers/src/niimath.js
 
   # Runs every command the web app offers on its pinned examples through the built web app and

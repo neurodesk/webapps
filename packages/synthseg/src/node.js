@@ -1,10 +1,11 @@
 // The synthseg command line: the web app's pipeline (./pipeline.js and the Rust wasm) with ONNX Runtime's
 // CPU provider in place of WebGPU. It writes the app's downloads for one input.
-import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
-import { availableParallelism, homedir } from 'node:os';
+import { randomUUID } from 'node:crypto';
+import { mkdir, readFile } from 'node:fs/promises';
 import { basename, join, resolve } from 'node:path';
 import * as ort from 'onnxruntime-node';
+import { createModelCache, offlineByDefault, probeOnnxRuntime, resolveThreads, sha256Bytes as sha256 } from '@neurodesk/node-drivers/models';
+import { assertNewOutput, writeAtomically } from '@neurodesk/node-drivers/output-dir';
 import { summarizeLabels } from '@neurodesk/webapp-components/automation';
 import freesurferLut from '@neurodesk/webapp-components/automation/freesurfer-lut' with { type: 'json' };
 import { operationParametersSchema } from '@neurodesk/webapp-components/automation/parameters';
@@ -22,59 +23,23 @@ export const MODEL_ASSETS = Object.freeze(manifest.assets.map((asset) => Object.
 
 const SCHEMA = operationParametersSchema(PARAMETERS);
 
-// A one-node ONNX graph (Identity, float32[1], opset 13) proves the native CPU runtime executes.
-const IDENTITY_MODEL = Buffer.from('CAc6NwoQCgF4EgF5IghJZGVudGl0eRIBZ1oPCgF4EgoKCAgBEgQKAggBYg8KAXkSCgoICAESBAoCCAFCAhAN', 'base64');
+export { resolveThreads };
 
-const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const arrayBuffer = (bytes) => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
-const offlineByDefault = () => process.env.NEURODESK_OFFLINE === '1';
+
+const MODEL_CACHE = createModelCache({
+  app: 'synthseg',
+  envVar: 'NEURODESK_SYNTHSEG_MODEL_DIR',
+  assets: MODEL_ASSETS,
+  revision: MODEL_ASSETS[0].sha256.slice(0, 16),
+  progressMessage: (asset) => `Downloading ${asset.filename} (${Math.round(asset.bytes / 1e6)} MB)…`,
+});
 
 // Named after the model's digest, so a re-pinned model never meets a stale cached copy.
-export function defaultCacheDir() {
-  if (process.env.NEURODESK_SYNTHSEG_MODEL_DIR) return process.env.NEURODESK_SYNTHSEG_MODEL_DIR;
-  const cache = process.env.XDG_CACHE_HOME || join(homedir(), '.cache');
-  return join(cache, 'neurodesk', 'synthseg', MODEL_ASSETS[0].sha256.slice(0, 16));
-}
-
-async function writeAtomically(path, bytes) {
-  const partial = `${path}.${randomUUID()}.partial`;
-  try {
-    await writeFile(partial, bytes, { flag: 'wx' });
-    await rename(partial, path);
-  } catch (error) {
-    await rm(partial, { force: true });
-    throw error;
-  }
-}
-
-async function loadAsset(asset, { cacheDir, offline, onProgress }) {
-  const path = join(cacheDir, asset.filename);
-  const verified = (bytes) => bytes.length === asset.bytes && sha256(bytes) === asset.sha256;
-  let bytes;
-  try {
-    bytes = await readFile(path);
-  } catch (error) {
-    if (error.code !== 'ENOENT') throw error;
-  }
-  if (bytes) {
-    if (!verified(bytes)) throw new Error(`Cached ${asset.filename} failed checksum verification. Delete ${path} and download it again.`);
-    return bytes;
-  }
-  if (offline) {
-    throw new Error(`${asset.filename} is missing from the offline model directory ${cacheDir}. Run "synthseg download-models" while online, or reinstall the complete release.`);
-  }
-  onProgress(`Downloading ${asset.filename} (${Math.round(asset.bytes / 1e6)} MB)…`);
-  const response = await fetch(asset.url);
-  if (!response.ok) throw new Error(`Failed to download ${asset.filename}: HTTP ${response.status}`);
-  bytes = Buffer.from(await response.arrayBuffer());
-  if (!verified(bytes)) throw new Error(`${asset.filename} download failed checksum verification.`);
-  await mkdir(cacheDir, { recursive: true });
-  await writeAtomically(path, bytes);
-  return bytes;
-}
+export const defaultCacheDir = () => MODEL_CACHE.defaultCacheDir();
 
 export async function downloadModels({ cacheDir = defaultCacheDir(), offline = offlineByDefault(), onProgress = () => {} } = {}) {
-  for (const asset of MODEL_ASSETS) await loadAsset(asset, { cacheDir, offline, onProgress });
+  for (const asset of MODEL_ASSETS) await MODEL_CACHE.loadAsset(asset, { cacheDir, offline, onProgress });
   return { directory: resolve(cacheDir), count: MODEL_ASSETS.length, sha256: MODEL_ASSETS[0].sha256 };
 }
 
@@ -83,10 +48,7 @@ async function loadWasm() {
 }
 
 export async function checkInstallation() {
-  const session = await ort.InferenceSession.create(IDENTITY_MODEL, { executionProviders: ['cpu'] });
-  const { y } = await session.run({ x: new ort.Tensor('float32', Float32Array.of(42), [1]) });
-  await session.release();
-  if (y.data[0] !== 42) throw new Error('ONNX Runtime CPU check failed.');
+  const { onnxRuntime, executionProvider } = await probeOnnxRuntime(ort);
   await loadWasm();
   const models = process.env.NEURODESK_SYNTHSEG_MODEL_DIR ? await downloadModels({ offline: true }) : null;
   return {
@@ -94,19 +56,11 @@ export async function checkInstallation() {
     arch: process.arch,
     node: process.version,
     executable: process.execPath,
-    onnxRuntime: ort.env.versions.node,
-    executionProvider: 'cpu',
+    onnxRuntime,
+    executionProvider,
     preprocessing: 'synthseg.wasm',
     ...(models ? { models } : {}),
   };
-}
-
-const positiveInteger = (value) => (typeof value === 'string' && /^[1-9]\d*$/.test(value) ? Number(value) : value);
-
-export function resolveThreads(value = process.env.SLURM_CPUS_PER_TASK || availableParallelism()) {
-  const threads = positiveInteger(value);
-  if (!Number.isSafeInteger(threads) || threads < 1) throw new Error(`Threads must be a positive integer, not "${value}".`);
-  return threads;
 }
 
 /** The app's `segment` parameters, checked against the same schema; `ct` stays undefined to detect it. */
@@ -117,17 +71,6 @@ export function parseParameters(values = {}) {
   const key = String(issue.path[0] ?? '');
   const choices = PARAMETERS[key]?.enum ? ` (${PARAMETERS[key].enum.join(' or ')})` : '';
   throw new Error(`--${key}: ${issue.message}${choices}.`);
-}
-
-async function assertNewOutput(directory) {
-  let entries;
-  try {
-    entries = await readdir(directory);
-  } catch (error) {
-    if (error.code === 'ENOENT') return;
-    throw error;
-  }
-  if (entries.length) throw new Error(`Output directory ${directory} is not empty. Choose a new or empty directory.`);
 }
 
 // onnxruntime-node wrapped in the session contract runSynthseg expects. ORT output is NCDHW.
@@ -172,7 +115,7 @@ export async function segment({
   if (!/\.nii(\.gz)?$/i.test(input)) throw new Error('Choose a .nii or .nii.gz image.');
   const source = await readFile(input);
   // The model is verified before any computation, so a missing or corrupt file fails at once.
-  const model = await loadAsset(MODEL_ASSETS[0], { cacheDir, offline, onProgress: (message) => onProgress(undefined, message) });
+  const model = await MODEL_CACHE.loadAsset(MODEL_ASSETS[0], { cacheDir, offline, onProgress: (message) => onProgress(undefined, message) });
   if (parameters.ct === undefined) {
     parameters.ct = looksLikeCt((await readNifti(arrayBuffer(source))).data);
     if (parameters.ct) onProgress(undefined, 'Detected Hounsfield-unit CT; enabling CT mode (0–80 HU).');

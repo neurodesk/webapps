@@ -52,6 +52,9 @@ jobs:
       shared_paths: |
         packages/components/package.json
         packages/components/src/file-io/**
+        packages/node-drivers/package.json
+        packages/node-drivers/src/cli.js
+        packages/node-drivers/src/output-dir.js
 
   # Runs the web app's pinned example through the built web app and compares each download with
   # packages/dwidenoise/validation/browser-reference.json, the reference the archives are held to.

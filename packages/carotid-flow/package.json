@@ -29,6 +29,7 @@
     "lint": "node --check src/*.js && node --check bin/carotid-flow.js"
   },
   "dependencies": {
+    "@neurodesk/node-drivers": "workspace:*",
     "@neurodesk/webapp-components": "workspace:*"
   },
   "repository": {

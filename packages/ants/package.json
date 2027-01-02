@@ -26,6 +26,7 @@
     "lint": "node --check src/node.js && node --check src/outputs.js && node --check bin/ants.js"
   },
   "dependencies": {
+    "@neurodesk/node-drivers": "workspace:*",
     "@neurodesk/registration": "workspace:*"
   },
   "devDependencies": {

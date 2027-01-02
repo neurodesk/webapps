@@ -2,6 +2,8 @@
 // runs it on the matching browser runtime over in-memory files. Unknown options fail rather than being ignored.
 // Paths may be absolute (fastprep: /work/...) or relative (SYNcro: work/..., outputs at the root).
 
+import { createMindgrabDriver, parseDeclaredArgv } from '@neurodesk/node-drivers/mindgrab-cli';
+import { createNiimathDriver } from '@neurodesk/node-drivers/niimath';
 import { encodeFor, gunzip, parent } from './files.js';
 
 const text = (s) => new TextEncoder().encode(s);
@@ -10,24 +12,7 @@ const text = (s) => new TextEncoder().encode(s);
  * Split argv into options (with their declared arity) and positionals; reject anything undeclared. An arity of
  * Infinity takes every remaining argument (Greedy's `-r` chain).
  */
-export function parse(argv, arity) {
-  const opts = new Map();
-  const pos = [];
-  for (let i = 1; i < argv.length; i++) {
-    const a = argv[i];
-    if (a in arity) {
-      const n = arity[a] === Infinity ? argv.length - i - 1 : arity[a];
-      const vals = argv.slice(i + 1, i + 1 + n);
-      if (vals.length < n) throw new Error(`${argv[0]}: ${a} needs ${n} value(s)`);
-      opts.set(a, [...(opts.get(a) ?? []), vals]);
-      i += n;
-    } else if (a.startsWith('-')) {
-      throw new Error(`${argv[0]}: option ${a} is not supported in the browser`);
-    } else pos.push(a);
-  }
-  const one = (k) => opts.get(k)?.at(-1);
-  return { opts, pos, one, has: (k) => opts.has(k) };
-}
+export const parse = parseDeclaredArgv;
 
 /**
  * niimath through its Emscripten module, one fresh module per command (no state leaks; an abort cannot poison the
@@ -35,83 +20,14 @@ export function parse(argv, arity) {
  * build has no zstd, so `.nii.zst` intermediates are kept raw: the name keeps `.zst` (the core's paths stay native)
  * while the module sees `.nii`.
  */
-export function niimathDriver(createModule) {
-  return async (argv, { files, fslOut }) => {
-    const zst = fslOut === 'NIFTI_ZST';
-    const real = (p) => (p.endsWith('.nii.zst') ? p.slice(0, -4) : p);
-    const log = [];
-    const mod = await createModule({
-      noInitialRun: true,
-      print: (l) => log.push(l),
-      printErr: (l) => log.push(l),
-      // libc copies ENV in its startup constructors, so it is set here, not before callMain
-      preRun: [(m) => Object.assign(m.ENV, { FSLOUTPUTTYPE: zst ? 'NIFTI' : (fslOut ?? 'NIFTI_GZ'), NIIMATH_GZ_LEVEL: '1' })],
-    });
-    // A relative path lives below the module's working directory, /.
-    const dirOf = (p) => (p.includes('/') ? parent(p) : '.');
-    const dirs = new Set();
-    const staged = new Set();
-    for (const a of argv.slice(1)) {
-      const p = a.startsWith('@') ? a.slice(1) : a;
-      if (!p.startsWith('/') && !files.has(p) && !/\.nii(\.gz|\.zst)?$/.test(p)) continue;
-      const dir = dirOf(real(p));
-      dirs.add(dir);
-      if (dir !== '.') mod.FS.mkdirTree(dir);
-      if (files.has(p)) {
-        mod.FS.writeFile(real(p), await files.bytes(p));
-        staged.add(real(p));
-      }
-    }
-    const args = argv.slice(1).map((a) => (a.startsWith('@') ? `@${real(a.slice(1))}` : real(a)));
-    let code;
-    const hostExitCode = globalThis.process?.exitCode; // Emscripten's Node glue records exit() there
-    try {
-      code = mod.callMain(args);
-    } catch (e) {
-      if (typeof e?.status !== 'number') throw e;
-      code = e.status;
-    } finally {
-      if (globalThis.process) globalThis.process.exitCode = hostExitCode;
-    }
-    if (code === 0) {
-      for (const dir of dirs) {
-        for (const f of mod.FS.readdir(dir)) {
-          const p = dir === '.' ? f : `${dir}/${f}`;
-          if (f === '.' || f === '..' || staged.has(p) || !mod.FS.isFile(mod.FS.stat(p).mode)) continue;
-          files.put(zst && p.endsWith('.nii') ? `${p}.zst` : p, mod.FS.readFile(p));
-        }
-      }
-    }
-    return { code, stdout: log.join('\n'), stderr: '' };
-  };
-}
+export const niimathDriver = createNiimathDriver;
 
 /**
  * brainchop-mindgrab / brainchop-mindmap through @brainchop/core's segment() and segmentTissues(). The native
  * backend and thread options name hardware the browser chooses itself, so they are accepted and ignored.
  */
-export function mindgrabDriver({ segment, segmentTissues }, options = {}) {
-  const arity = { '-backend': 1, '-cpu': 1, '-o': 1, '--mask': 1, '--pve': 0 };
-  return async (argv, { files }) => {
-    const a = parse(argv, arity);
-    const [input] = a.pos;
-    const out = a.one('-o')?.[0];
-    if (!input || !out || a.pos.length !== 1) throw new Error(`${argv[0]}: expected -o OUT and one input`);
-    const bytes = await files.bytes(input);
-    const gzipOutput = out.endsWith('.gz');
-    if (argv[0] === 'brainchop-mindmap') {
-      if (!a.has('--pve')) throw new Error('brainchop-mindmap: only --pve is supported in the browser');
-      const { tissues } = await segmentTissues(bytes, { ...options, model: 'mindmap', gzipOutput });
-      const stem = out.replace(/\.nii(\.gz)?$/, '');
-      for (const t of ['gm', 'wm', 'csf']) files.put(`${stem}_${t}${out.slice(stem.length)}`, new Uint8Array(tissues[t]));
-    } else {
-      const mask = a.one('--mask')?.[0];
-      const r = await segment(bytes, { ...options, model: 'mindgrab', mask: Boolean(mask), gzipOutput });
-      files.put(out, new Uint8Array(r.image));
-      if (mask) files.put(mask, await encodeFor(mask, new Uint8Array(r.mask)));
-    }
-    return { code: 0, stdout: '', stderr: '' };
-  };
+export function mindgrabDriver(runtime, options = {}) {
+  return createMindgrabDriver(runtime, options, { encodeFor });
 }
 
 /**

@@ -1,5 +1,6 @@
-import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { basename, join, resolve } from 'node:path';
+import { assertNewOutput } from '@neurodesk/node-drivers/output-dir';
 import { inflateNifti } from '@neurodesk/registration';
 import { REGISTRATION_WASM_SHA256, loadRegistration } from '@neurodesk/registration/node';
 import { artifactFiles } from './outputs.js';
@@ -17,17 +18,6 @@ export async function checkInstallation() {
     registrationWasmSha256: REGISTRATION_WASM_SHA256,
     heapBytes: ants.memoryBytes(),
   };
-}
-
-async function assertNewOutput(directory) {
-  let entries;
-  try {
-    entries = await readdir(directory);
-  } catch (error) {
-    if (error.code === 'ENOENT') return;
-    throw error;
-  }
-  if (entries.length) throw new Error(`Output directory ${directory} is not empty. Choose a new or empty directory.`);
 }
 
 // NIfTI-1 and NIfTI-2 begin with their header size, 348 or 540, in the file's byte order.

@@ -1,3 +1,4 @@
+import { rmTreeEmscripten, runEmscriptenMain } from '@neurodesk/node-drivers/emscripten';
 import { inflateGzip } from '@neurodesk/webapp-components/file-io/nifti';
 import { decodeCppException, inspectAndHarmonizeNifti, SHEARED_SFORM_MESSAGE } from './nifti.js';
 
@@ -92,16 +93,9 @@ export async function createDenoiser({ createModule, wasmBinary, onLog = () => {
           module.FS.writeFile(maskPath, maskBytes);
         }
         let code;
-        // In Node an Emscripten abort also sets process.exitCode. The abort becomes the error thrown
-        // here, so the caller decides how the process ends.
-        const exitCode = globalThis.process?.exitCode;
-        const stack = module.stackSave();
         try {
-          code = module.callMain(args);
+          code = runEmscriptenMain(module, args, { saveStack: true, rethrowExitStatus: true });
         } catch (error) {
-          if (globalThis.process) {
-            globalThis.process.exitCode = exitCode;
-          }
           if (error instanceof Error) {
             aborted = error.message;
           } else if (typeof error === 'number') {
@@ -121,7 +115,6 @@ export async function createDenoiser({ createModule, wasmBinary, onLog = () => {
           }
           throw new Error(`ANTs DenoiseImage aborted (${aborted}). See processing log.`, { cause: error });
         } finally {
-          if (!aborted) module.stackRestore(stack);
           forwardLog();
         }
         if (code !== 0) {
@@ -129,14 +122,7 @@ export async function createDenoiser({ createModule, wasmBinary, onLog = () => {
         }
         return module.FS.readFile(output);
       } finally {
-        if (!aborted) {
-          for (const name of module.FS.readdir(dir)) {
-            if (name !== '.' && name !== '..') {
-              module.FS.unlink(`${dir}/${name}`);
-            }
-          }
-          module.FS.rmdir(dir);
-        }
+        if (!aborted) rmTreeEmscripten(module.FS, dir);
       }
     },
     memoryBytes: () => module.HEAPU8?.byteLength ?? null,

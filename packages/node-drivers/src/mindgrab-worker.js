@@ -4,6 +4,7 @@
 // (globalThis.Worker, process.exitCode) out of the host.
 
 import { parentPort, workerData } from 'node:worker_threads';
+import { runEmscriptenMain } from './emscripten.js';
 
 const { moduleUrl, model, args, input, outputs, threads } = workerData;
 // Emscripten sizes its pthread pool from navigator.hardwareConcurrency and brainchopC its
@@ -25,7 +26,7 @@ const module = await createModule({
 module.FS.writeFile('/in.nii', input);
 const started = performance.now();
 try {
-  module.callMain([...args, ...(threads ? ['-cpu', String(threads)] : ['-backend', 'cpu']), '-o', '/out.nii', '/in.nii']);
+  runEmscriptenMain(module, [...args, ...(threads ? ['-cpu', String(threads)] : ['-backend', 'cpu']), '-o', '/out.nii', '/in.nii'], { rethrowExitStatus: true });
 } catch (error) {
   if (typeof error?.status === 'number') {
     settle(error.status);

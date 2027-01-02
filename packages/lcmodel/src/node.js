@@ -4,11 +4,11 @@
 // the app makes, and the app's downloads are written under the app's names.
 // Library basis sets come from a model directory and are checked against
 // model.manifest.json on every load.
-import { createHash, randomUUID } from "node:crypto";
-import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
-import { homedir } from "node:os";
+import { mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { gunzipSync } from "node:zlib";
+import { createModelCache, offlineByDefault, sha256Bytes as sha256 } from "@neurodesk/node-drivers/models";
+import { assertNewOutput } from "@neurodesk/node-drivers/output-dir";
 import { fetchBytesWithRetry } from "@neurodesk/webapp-components/fetch";
 import packageJson from "../package.json" with { type: "json" };
 import manifest from "../model.manifest.json" with { type: "json" };
@@ -58,9 +58,6 @@ const APP = `lcmodel command line ${packageJson.version}`;
 const LIBRARY = basisLibrary(manifest);
 const FRACTIONS = ["fractionGM", "fractionWM", "fractionCSF"];
 
-const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
-const offlineByDefault = () => process.env.NEURODESK_OFFLINE === "1";
-
 /** The command-line option for an automation parameter: basisSet is --basis-set, frequencyMHz --frequency-mhz. */
 export function optionName(key) {
   return key.replace(/[A-Z]+/g, (letters) => `-${letters.toLowerCase()}`);
@@ -97,68 +94,31 @@ export function parseParameters(values = {}) {
 // Basis sets
 // ---------------------------------------------------------------------------
 
-function installedSha256() {
-  const entries = manifest.assets.map(({ filename, sha256: digest }) => [filename, digest]).sort(([a], [b]) => (a < b ? -1 : 1));
-  return sha256(JSON.stringify(Object.fromEntries(entries)));
-}
+const MODEL_CACHE = createModelCache({
+  app: "lcmodel",
+  envVar: "NEURODESK_LCMODEL_MODEL_DIR",
+  assets: manifest.assets,
+  baseUrl: manifest.base_url,
+  fetchBytes: async (url, asset) => {
+    try {
+      return await fetchBytesWithRetry(url, {}, { retryTransient: true });
+    } catch (error) {
+      throw new Error(`Failed to download ${asset.filename}: ${error.message}. Try again while online.`, { cause: error });
+    }
+  },
+});
 
 // Named after the installed set, so a re-pinned basis set never meets a stale cached copy.
-export function defaultCacheDir() {
-  if (process.env.NEURODESK_LCMODEL_MODEL_DIR) return process.env.NEURODESK_LCMODEL_MODEL_DIR;
-  const cache = process.env.XDG_CACHE_HOME || join(homedir(), ".cache");
-  return join(cache, "neurodesk", "lcmodel", installedSha256().slice(0, 16));
-}
-
-async function writeAtomically(path, bytes) {
-  const partial = `${path}.${randomUUID()}.partial`;
-  try {
-    await writeFile(partial, bytes, { flag: "wx" });
-    await rename(partial, path);
-  } catch (error) {
-    await rm(partial, { force: true });
-    throw error;
-  }
-}
-
-/** One manifest asset, from the model directory or downloaded into it; checked every time. */
-async function loadAsset(asset, { cacheDir, offline, onProgress }) {
-  const path = join(cacheDir, ...asset.filename.split("/"));
-  const verified = (bytes) => bytes.length === asset.bytes && sha256(bytes) === asset.sha256;
-  let bytes;
-  try {
-    bytes = await readFile(path);
-  } catch (error) {
-    if (error.code !== "ENOENT") throw error;
-  }
-  if (bytes) {
-    if (!verified(bytes)) throw new Error(`Cached ${asset.filename} failed checksum verification. Delete ${path} and download it again.`);
-    return bytes;
-  }
-  if (offline) {
-    throw new Error(`${asset.filename} is missing from the offline model directory ${cacheDir}. Run "lcmodel download-models" while online, or reinstall the complete release.`);
-  }
-  onProgress(`Downloading ${asset.filename}…`);
-  const url = asset.url ?? manifest.base_url + asset.filename;
-  try {
-    bytes = await fetchBytesWithRetry(url, {}, { retryTransient: true });
-  } catch (error) {
-    throw new Error(`Failed to download ${asset.filename}: ${error.message}. Try again while online.`, { cause: error });
-  }
-  if (!verified(bytes)) throw new Error(`${asset.filename} download failed checksum verification.`);
-  await mkdir(join(path, ".."), { recursive: true });
-  await writeAtomically(path, bytes);
-  return bytes;
-}
+export const defaultCacheDir = () => MODEL_CACHE.defaultCacheDir();
 
 /** Every library basis set, downloaded once and verified. */
 export async function downloadModels({ cacheDir = defaultCacheDir(), offline = offlineByDefault(), onProgress = () => {} } = {}) {
-  for (const asset of manifest.assets) await loadAsset(asset, { cacheDir, offline, onProgress });
-  return { directory: resolve(cacheDir), count: manifest.assets.length, installedSha256: installedSha256() };
+  return MODEL_CACHE.downloadModels({ cacheDir, offline, onProgress });
 }
 
 async function libraryBasisText(library, options) {
   const asset = manifest.assets.find((a) => a.filename === library.file);
-  return gunzipSync(await loadAsset(asset, options)).toString("utf8");
+  return gunzipSync(await MODEL_CACHE.loadAsset(asset, options)).toString("utf8");
 }
 
 // ---------------------------------------------------------------------------
@@ -322,17 +282,6 @@ async function readBasisFile(path) {
   let bytes = await readFile(path);
   if (/\.gz$/i.test(path)) bytes = gunzipSync(bytes);
   return parseCustomBasis(basename(path), bytes.toString("utf8"));
-}
-
-async function assertNewOutput(directory) {
-  let entries;
-  try {
-    entries = await readdir(directory);
-  } catch (error) {
-    if (error.code === "ENOENT") return;
-    throw error;
-  }
-  if (entries.length) throw new Error(`Output directory ${directory} is not empty. Choose a new or empty directory.`);
 }
 
 /** Write every file, after checking that no two share a name (dataset names can meet once made safe for files). */

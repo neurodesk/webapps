@@ -1,12 +1,12 @@
 // The dwidenoise command line: the web app's workflow on a NIfTI file, with the same WebAssembly
 // module, the same three-pass pool (worker threads in place of Web Workers: one Cholesky solve per
 // volume), the same NIfTI writer and the same output names, so each output is the app's download.
-import { randomUUID } from 'node:crypto';
-import { access, link, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { access, mkdir, readFile, readdir } from 'node:fs/promises';
 import { availableParallelism } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { Worker } from 'node:worker_threads';
 import { gzipSync } from 'node:zlib';
+import { assertNewOutput, writeAtomically } from '@neurodesk/node-drivers/output-dir';
 import { parseBval } from '@neurodesk/webapp-components/file-io/gradients';
 import {
   allocateNifti,
@@ -115,29 +115,6 @@ async function readSidecar(path) {
   }
 }
 
-async function assertNewOutput(directory) {
-  let entries;
-  try {
-    entries = await readdir(directory);
-  } catch (error) {
-    if (error.code === 'ENOENT') return;
-    throw error;
-  }
-  if (entries.length) throw new Error(`Output directory ${directory} is not empty. Choose a new or empty directory.`);
-}
-
-// Each file appears under its name complete, and never replaces one a concurrent run wrote there:
-// link() fails when the name exists.
-async function writeAtomically(path, bytes) {
-  const partial = join(dirname(path), `.${randomUUID().slice(0, 8)}.partial`);
-  try {
-    await writeFile(partial, bytes, { flag: 'wx' });
-    await link(partial, path);
-  } finally {
-    await rm(partial, { force: true });
-  }
-}
-
 /**
  * Runs the shared pool on `threads` worker threads, as the web app runs it on its Web Workers.
  * The result goes into `output` when given (the voxels of the output NIfTI); `max` is its largest
@@ -207,7 +184,7 @@ export async function denoise({ input, output, bval, bvec, json, threads, onProg
   }
   written.push({ role: 'sidecar', name: names.sidecar, bytes: Buffer.from(`${JSON.stringify(derivativeSidecar(sidecar), null, 2)}\n`) });
   await mkdir(destination, { recursive: true });
-  for (const file of written) await writeAtomically(join(destination, file.name), file.bytes);
+  for (const file of written) await writeAtomically(join(destination, file.name), file.bytes, { noOverwrite: true });
   return {
     output: destination,
     files: written.map(({ role, name: fileName }) => ({ role, name: fileName })),

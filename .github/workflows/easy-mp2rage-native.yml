@@ -51,6 +51,9 @@ jobs:
       workflow: easy-mp2rage-native
       shared_paths: |
         packages/components/package.json
+        packages/node-drivers/package.json
+        packages/node-drivers/src/cli.js
+        packages/node-drivers/src/output-dir.js
 
   wasm-source:
     needs: gate

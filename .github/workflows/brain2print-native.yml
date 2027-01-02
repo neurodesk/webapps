@@ -61,9 +61,12 @@ jobs:
         packages/runtime-support/src/mindgrab/**
         packages/components/src/file-io/**
         packages/node-drivers/package.json
+        packages/node-drivers/src/cli.js
+        packages/node-drivers/src/emscripten.js
         packages/node-drivers/src/mindgrab-worker.js
         packages/node-drivers/src/mindgrab.js
         packages/node-drivers/src/niimath.js
+        packages/node-drivers/src/output-dir.js
 
   browser-reference:
     needs: gate

@@ -1,16 +1,13 @@
 // Node runtime entrypoint for @neurodesk/vesselcharter and the portable CLI.
-import { randomUUID } from 'node:crypto';
-import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
 import { basename, join, resolve } from 'node:path';
+import { optionName } from '@neurodesk/node-drivers/cli';
+import { assertNewOutput, writeAtomically } from '@neurodesk/node-drivers/output-dir';
 import packageJson from '../package.json' with { type: 'json' };
 import { PARAMETERS, characterizeVesselMask, characterizeVesselNifti, parseParameters } from './index.js';
 import { yBifurcationPhantom } from './phantom.js';
 
-export { PARAMETERS, parseParameters };
-
-/** `minSpurLengthMm` -> `--min-spur-length-mm` on the command line. */
-export const optionName = (parameter) =>
-  parameter.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
+export { PARAMETERS, optionName, parseParameters };
 
 /**
  * Coerces CLI string/boolean flags into typed parameter values and validates via Zod.
@@ -44,32 +41,6 @@ export function parseCliParameters(values = {}) {
     }
   }
   return parseParameters(coerced);
-}
-
-async function assertNewOutput(directory) {
-  let entries;
-  try {
-    entries = await readdir(directory);
-  } catch (error) {
-    if (error.code === 'ENOENT') {
-      return;
-    }
-    throw error;
-  }
-  if (entries.length > 0) {
-    throw new Error(`Output directory ${directory} is not empty. Choose a new or empty directory.`);
-  }
-}
-
-async function writeAtomically(path, bytes) {
-  const partial = `${path}.${randomUUID()}.partial`;
-  try {
-    await writeFile(partial, bytes, { flag: 'wx' });
-    await rename(partial, path);
-  } catch (error) {
-    await rm(partial, { force: true });
-    throw error;
-  }
 }
 
 /**

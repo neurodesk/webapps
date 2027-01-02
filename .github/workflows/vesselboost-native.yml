@@ -56,6 +56,10 @@ jobs:
         packages/components/src/worker/**
         packages/components/src/volume/**
         packages/components/src/file-io/**
+        packages/node-drivers/package.json
+        packages/node-drivers/src/cli.js
+        packages/node-drivers/src/models.js
+        packages/node-drivers/src/output-dir.js
 
   portable:
     needs: gate

@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { parseArgs } from "node:util";
+import { rejectDisallowedOptions, rejectEmptyStringOptions } from "@neurodesk/node-drivers/cli";
 import { checkInstallation, runStitching } from "../src/node.js";
 
 const HELP = `Usage: stitching INPUT [INPUT...] OUTPUT_DIR [options]
@@ -40,23 +41,6 @@ Options:
       Run strictly offline (stitching uses no network resources).
   -h, --help
       Show this help.`;
-
-function rejectEmptyStringOptions(values) {
-  for (const [key, value] of Object.entries(values)) {
-    if (typeof value === "string" && !value.trim()) {
-      throw new Error(`Option --${key} requires a non-empty value.`);
-    }
-  }
-}
-
-function rejectDisallowedOptions(subcommand, values, allowed) {
-  const allowedSet = new Set(allowed);
-  for (const [key, value] of Object.entries(values)) {
-    if (value !== undefined && !allowedSet.has(key)) {
-      throw new Error(`Option --${key} is not valid for ${subcommand}.`);
-    }
-  }
-}
 
 try {
   const { values, positionals } = parseArgs({

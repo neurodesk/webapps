@@ -44,9 +44,10 @@
     "test": "node --test test/*.test.js"
   },
   "dependencies": {
+    "@neurodesk/node-drivers": "workspace:*",
+    "@neurodesk/webapp-components": "workspace:*",
     "nifti-reader-js": "0.8.0",
-    "onnxruntime-node": "1.29.0",
-    "@neurodesk/webapp-components": "workspace:*"
+    "onnxruntime-node": "1.29.0"
   },
   "devDependencies": {
     "@playwright/test": "1.64.0"

@@ -4,12 +4,14 @@
  */
 import { createHash, randomUUID } from 'node:crypto';
 import { createWriteStream } from 'node:fs';
-import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
-import { availableParallelism, homedir } from 'node:os';
+import { mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { availableParallelism } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { gunzipSync } from 'node:zlib';
+import { defaultCacheDir as resolveCacheDir, offlineByDefault, probeOnnxRuntime, resolveThreads as baseResolveThreads, sha256Bytes as sha256 } from '@neurodesk/node-drivers/models';
+import { assertNewOutput } from '@neurodesk/node-drivers/output-dir';
 import packageJson from '../package.json' with { type: 'json' };
 import { prepareInput, segmentPrepared } from './segment.js';
 import { DEFAULT_TASK_ID, getTask, modelAsset, resultFileName, runSettings, runnableTasks } from './tasks.js';
@@ -18,19 +20,12 @@ import { DEFAULT_TASK_ID, getTask, modelAsset, resultFileName, runSettings, runn
 process.env.ORT_DISABLE_TELEMETRY ??= '1';
 const ort = await import('onnxruntime-node');
 
-// A one-node ONNX graph (Identity, float32[1], opset 13) proves the native CPU runtime executes.
-const IDENTITY_MODEL = Buffer.from('CAc6NwoQCgF4EgF5IghJZGVudGl0eRIBZ1oPCgF4EgoKCAgBEgQKAggBYg8KAXkSCgoICAESBAoCCAFCAhAN', 'base64');
-
 // Packaging installs the default task's model next to the launcher; every other task is downloaded on request.
 export const BUNDLED_TASKS = Object.freeze([DEFAULT_TASK_ID]);
 
-const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
-const offlineByDefault = () => process.env.NEURODESK_OFFLINE === '1';
-
 /** Models the user downloads: --cache-dir, else the user cache. */
 export function defaultCacheDir() {
-  const cache = process.env.XDG_CACHE_HOME || join(homedir(), '.cache');
-  return join(cache, 'neurodesk', 'sct-webapp');
+  return resolveCacheDir({ app: 'sct-webapp', revision: '' });
 }
 
 /** Read-only models installed with a portable release (set by its launcher). */
@@ -149,15 +144,7 @@ export async function listTasks({ cacheDir = defaultCacheDir() } = {}) {
 }
 
 export async function checkInstallation({ cacheDir = defaultCacheDir() } = {}) {
-  const session = await ort.InferenceSession.create(IDENTITY_MODEL, { executionProviders: ['cpu'] });
-  const input = new ort.Tensor('float32', Float32Array.of(42), [1]);
-  try {
-    const { y } = await session.run({ x: input });
-    if (y.data[0] !== 42) throw new Error('ONNX Runtime CPU check failed.');
-  } finally {
-    input.dispose();
-    await session.release();
-  }
+  const { onnxRuntime, executionProvider } = await probeOnnxRuntime(ort);
   const bundled = bundledModelDir();
   if (bundled) {
     for (const taskId of BUNDLED_TASKS) {
@@ -170,28 +157,17 @@ export async function checkInstallation({ cacheDir = defaultCacheDir() } = {}) {
     arch: process.arch,
     node: process.version,
     executable: process.execPath,
-    onnxRuntime: ort.env.versions.node,
-    executionProvider: 'cpu',
+    onnxRuntime,
+    executionProvider,
     version: packageJson.version,
     tasks: await listTasks({ cacheDir }),
   };
 }
 
 export function resolveThreads(value = Math.min(4, availableParallelism())) {
-  const threads = typeof value === 'string' && /^[1-9]\d*$/.test(value) ? Number(value) : value;
-  if (!Number.isSafeInteger(threads) || threads < 1 || threads > 256) throw new Error(`Threads must be a positive integer, not "${value}".`);
+  const threads = baseResolveThreads(value);
+  if (threads > 256) throw new Error(`Threads must be a positive integer, not "${value}".`);
   return threads;
-}
-
-async function assertNewOutput(directory) {
-  let entries;
-  try {
-    entries = await readdir(directory);
-  } catch (error) {
-    if (error.code === 'ENOENT') return;
-    throw error;
-  }
-  if (entries.length) throw new Error(`Output directory ${directory} is not empty. Choose a new or empty directory.`);
 }
 
 function maskVoxels(niftiData) {

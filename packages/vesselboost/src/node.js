@@ -1,9 +1,8 @@
-import { createHash, randomUUID } from 'node:crypto';
-import { createReadStream } from 'node:fs';
-import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
-import { availableParallelism, homedir } from 'node:os';
+import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
+import { availableParallelism } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { gunzipSync } from 'node:zlib';
+import { createModelCache, offlineByDefault as offlineDefault, probeOnnxRuntime, sha256Bytes as digest } from '@neurodesk/node-drivers/models';
 import { parseNiftiVolume } from '@neurodesk/webapp-components/file-io/nifti';
 import packageJson from '../package.json' with { type: 'json' };
 import { createVesselBoostPipeline } from './pipeline.js';
@@ -14,60 +13,23 @@ import { runSteps, validateParameters } from './options.js';
 process.env.ORT_DISABLE_TELEMETRY ??= '1';
 const ort = await import('onnxruntime-node');
 export { MODEL_ASSETS };
-const digest = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const toBuffer = (bytes) =>
   bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
-const offlineDefault = () => process.env.NEURODESK_OFFLINE === '1';
-export function defaultCacheDir() {
-  return (
-    process.env.NEURODESK_VESSELBOOST_MODEL_DIR ||
-    join(
-      process.env.XDG_CACHE_HOME || join(homedir(), '.cache'),
-      'neurodesk',
-      'vesselboost',
-      digest(JSON.stringify(MODEL_ASSETS)).slice(0, 16)
-    )
-  );
-}
-async function verifiedFile(path, asset) {
-  const hash = createHash('sha256');
-  let size = 0;
-  try {
-    for await (const bytes of createReadStream(path)) {
-      size += bytes.length;
-      hash.update(bytes);
-    }
-  } catch (error) {
-    if (error.code === 'ENOENT') return false;
-    throw error;
-  }
-  if (size !== asset.bytes || hash.digest('hex') !== asset.sha256)
-    throw new Error(`${asset.filename} failed checksum verification: ${path}`);
-  return true;
-}
-async function ensureAsset(asset, { cacheDir, offline, onProgress }) {
-  const path = join(cacheDir, asset.filename);
-  if (await verifiedFile(path, asset)) return path;
-  if (offline)
-    throw new Error(
-      `${asset.filename} is missing from offline model directory ${cacheDir}. Run "vesselboost download-models" while online.`
-    );
-  onProgress(`Downloading ${asset.filename}`);
-  const response = await fetch(asset.url);
-  if (!response.ok) throw new Error(`Download ${asset.filename}: HTTP ${response.status}`);
-  const bytes = Buffer.from(await response.arrayBuffer());
-  if (bytes.length !== asset.bytes || digest(bytes) !== asset.sha256)
-    throw new Error(`${asset.filename} download failed checksum verification`);
-  await mkdir(cacheDir, { recursive: true });
-  const partial = `${path}.${randomUUID()}.partial`;
-  try {
-    await writeFile(partial, bytes, { flag: 'wx' });
-    await rename(partial, path);
-  } finally {
-    await rm(partial, { force: true });
-  }
-  return path;
-}
+
+const MODEL_CACHE = createModelCache({
+  app: 'vesselboost',
+  envVar: 'NEURODESK_VESSELBOOST_MODEL_DIR',
+  revision: digest(JSON.stringify(MODEL_ASSETS)).slice(0, 16),
+  checksumErrorMessage: (asset, filePath) => `${asset.filename} failed checksum verification: ${filePath}`,
+  offlineErrorMessage: (asset, cacheDir) =>
+    `${asset.filename} is missing from offline model directory ${cacheDir}. Run "vesselboost download-models" while online.`,
+  progressMessage: (asset) => `Downloading ${asset.filename}`,
+});
+
+export const defaultCacheDir = () => MODEL_CACHE.defaultCacheDir();
+
+const ensureAsset = (asset, opts) => MODEL_CACHE.ensureAsset(asset, opts);
+
 export async function downloadModels({
   cacheDir = defaultCacheDir(),
   offline = offlineDefault(),
@@ -82,7 +44,7 @@ async function loadPreprocessing() {
   );
   for (const asset of manifest.files) {
     if (
-      !(await verifiedFile(new URL(`../preprocessing/${asset.filename}`, import.meta.url), asset))
+      !(await MODEL_CACHE.verifyAsset(new URL(`../preprocessing/${asset.filename}`, import.meta.url), asset))
     )
       throw new Error(`Required preprocessing artifact is missing: ${asset.filename}`);
   }
@@ -96,29 +58,14 @@ export async function checkInstallation() {
   const output = preprocessing.bilateral_denoise(Float32Array.of(1), 1, 1, 1, 2, 1.5, 0);
   if (output.length !== 1 || !Number.isFinite(output[0]))
     throw new Error('Preprocessing CPU self-check failed');
-  const graph = Buffer.from(
-    'CAc6NwoQCgF4EgF5IghJZGVudGl0eRIBZ1oPCgF4EgoKCAgBEgQKAggBYg8KAXkSCgoICAESBAoCCAFCAhAN',
-    'base64'
-  );
-  const session = await ort.InferenceSession.create(graph, {
-    executionProviders: ['cpu'],
-    intraOpNumThreads: 1,
+  const { onnxRuntime, executionProvider } = await probeOnnxRuntime(ort, {
+    sessionOptions: { intraOpNumThreads: 1 },
   });
-  const input = new ort.Tensor('float32', Float32Array.of(42), [1]);
-  let result;
-  try {
-    result = await session.run({ x: input });
-    if (result.y.data[0] !== 42) throw new Error('ONNX Runtime CPU self-check failed');
-  } finally {
-    input.dispose();
-    result?.y.dispose();
-    await session.release();
-  }
   return {
     executable: process.execPath,
     node: process.version,
-    onnxRuntime: ort.env.versions.node,
-    executionProvider: 'cpu',
+    onnxRuntime,
+    executionProvider,
     preprocessing: 'required Rust WebAssembly',
   };
 }

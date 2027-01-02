@@ -66,6 +66,7 @@ jobs:
         pnpm-lock.yaml
         pnpm-workspace.yaml
         packages/node-drivers/package.json
+        packages/node-drivers/src/emscripten.js
         packages/node-drivers/src/mindgrab-worker.js
         packages/node-drivers/src/mindgrab.js
 

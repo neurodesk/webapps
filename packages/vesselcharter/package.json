@@ -34,6 +34,7 @@
     "lint": "node --check src/*.js && node --check bin/vesselcharter.js"
   },
   "dependencies": {
+    "@neurodesk/node-drivers": "workspace:*",
     "@neurodesk/webapp-components": "workspace:*"
   },
   "repository": {

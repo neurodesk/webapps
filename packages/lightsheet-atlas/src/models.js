@@ -1,11 +1,12 @@
 // Pinned Allen CCFv3 50 um atlas asset management for Node: SHA-256 verified downloads,
 // atomic staging, bounded gunzip decompression, and offline mode.
-import { createHash, randomUUID } from "node:crypto";
 import { realpathSync, statSync } from "node:fs";
-import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
-import { homedir } from "node:os";
+import { mkdir, readFile } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { gunzipSync } from "node:zlib";
+import { validateCacheDir } from "@neurodesk/node-drivers/cli";
+import { defaultCacheDir as resolveCacheDir, offlineByDefault, sha256Bytes as sha256 } from "@neurodesk/node-drivers/models";
+import { writeAtomically } from "@neurodesk/node-drivers/output-dir";
 import { readNiftiImageData } from "@neurodesk/webapp-components/file-io/nifti";
 import manifest from "../model.manifest.json" with { type: "json" };
 
@@ -13,8 +14,7 @@ export const ATLAS_ASSETS = Object.freeze(manifest.assets);
 export const ATLAS_METADATA = Object.freeze(manifest.atlas);
 export const MAX_ATLAS_DECOMPRESSED_BYTES = 128 * 1024 * 1024;
 
-export const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
-export const offlineByDefault = () => process.env.NEURODESK_OFFLINE === "1";
+export { offlineByDefault, sha256 };
 
 /**
  * Decides whether `download-models` must stay offline:
@@ -61,29 +61,11 @@ export function resolveDownloadOffline({ explicitCacheDir, offlineFlag, env = pr
 }
 
 export function defaultCacheDir() {
-  if (process.env.NEURODESK_LIGHTSHEET_ATLAS_MODEL_DIR) {
-    return process.env.NEURODESK_LIGHTSHEET_ATLAS_MODEL_DIR;
-  }
-  const cache = process.env.XDG_CACHE_HOME || join(homedir(), ".cache");
-  return join(cache, "neurodesk", "lightsheet-atlas", "allen_mouse_50um");
-}
-
-function validateCacheDir(cacheDir) {
-  if (typeof cacheDir !== "string" || !cacheDir.trim()) {
-    throw new Error("cacheDir must be a non-empty path.");
-  }
-  return resolve(cacheDir);
-}
-
-async function writeAtomically(path, bytes) {
-  const partial = `${path}.${randomUUID()}.partial`;
-  try {
-    await writeFile(partial, bytes, { flag: "wx" });
-    await rename(partial, path);
-  } catch (error) {
-    await rm(partial, { force: true }).catch(() => {});
-    throw error;
-  }
+  return resolveCacheDir({
+    app: "lightsheet-atlas",
+    envVar: "NEURODESK_LIGHTSHEET_ATLAS_MODEL_DIR",
+    revision: "allen_mouse_50um",
+  });
 }
 
 async function readVerifiedAsset(directory, asset) {
