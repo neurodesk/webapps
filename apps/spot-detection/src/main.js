@@ -2,6 +2,7 @@
 // Gaussian sub-pixel fit, on one smFISH TIFF stack, with optional per-cell counts.
 // The numerics (src/bigfish.js, src/subpixel.js) run in a worker, one per run.
 import "@neurodesk/webapp-components/styles/imaging-workspace.css";
+import { mountImagingWorkspace } from "@neurodesk/webapp-components/core/mount-imaging-workspace";
 import NiiVue, { SLICE_TYPE } from "@niivue/niivue";
 import {
   createConsole,
@@ -62,7 +63,17 @@ let input = null;
 let labels = null;
 let outputs = {};
 
+const workspace = mountImagingWorkspace({
+  controls: "#controls",
+  viewer: "#viewer",
+  status: "#status",
+  title: APP.title,
+  subtitle: "smFISH spot detection (Big-FISH)",
+  controlsContract: { privacy: "#privacyBtn" },
+});
+
 const shell = mountMicroscopyWorkspace({
+  workspace,
   app: APP,
   subtitle: "smFISH spot detection (Big-FISH)",
   toolbar,
@@ -102,7 +113,7 @@ const shell = mountMicroscopyWorkspace({
   dropZoneId: "dropZone",
   onPrimaryFiles: (files) => loadFiles(files),
 });
-const { workspace, progress, results, status, report, begin, finish } = shell;
+const { progress, results, status, report, begin, finish } = shell;
 
 const preview = createNiivueVolumePreview({ viewer, ready: Promise.resolve(), emptyState: $("emptyState") });
 async function showVolume(volume, options) {

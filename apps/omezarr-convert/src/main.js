@@ -2,6 +2,7 @@
 // the pyramid and the writer are @neurodesk/omezarr-convert; this file is the interface, the
 // archive or folder the chunks go to, and the preview read back from what was written.
 import "@neurodesk/webapp-components/styles/imaging-workspace.css";
+import { mountImagingWorkspace } from "@neurodesk/webapp-components/core/mount-imaging-workspace";
 import NiiVue, { SLICE_TYPE } from "@niivue/niivue";
 import {
   bindInfoTooltips,
@@ -76,7 +77,17 @@ const nv = createNiivueController({
 
 const FORM_IDS = ["imageInput", "ngffVersion", "method", "sizeX", "sizeY", "sizeZ", "sizeUnit", "chunkSize", "compression", "destination", "mountedFolderSelect"];
 
+const workspace = mountImagingWorkspace({
+  controls: "#controls",
+  viewer: "#viewer",
+  status: "#status",
+  title: APP.title,
+  subtitle: "Microscopy images to OME-Zarr",
+  controlsContract: { privacy: "#privacyBtn" },
+});
+
 const shell = mountMicroscopyWorkspace({
+  workspace,
   app: APP,
   subtitle: "Microscopy images to OME-Zarr",
   toolbar,
@@ -107,7 +118,7 @@ const shell = mountMicroscopyWorkspace({
   dropZoneId: "dropZone",
   onPrimaryFiles: (files) => loadFiles(files),
 });
-const { workspace, progress, results, status, report, begin, finish } = shell;
+const { progress, results, status, report, begin, finish } = shell;
 
 const localMounts = getSharedLocalMounts(window);
 const hasDirPicker = typeof window.showDirectoryPicker === "function";

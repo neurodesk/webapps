@@ -2,6 +2,7 @@
 // ΔF/F and AR(1) deconvolution) in module workers. Numerics live in src/core, outputs in
 // src/outputs.js; this file is the workflow and the viewer.
 import "@neurodesk/webapp-components/styles/imaging-workspace.css";
+import { mountImagingWorkspace } from "@neurodesk/webapp-components/core/mount-imaging-workspace";
 import NiiVue, { SLICE_TYPE } from "@niivue/niivue";
 import {
   createConsole,
@@ -82,7 +83,17 @@ const nv = createNiivueController({
   },
 });
 
+const workspace = mountImagingWorkspace({
+  controls: "#controls",
+  viewer: "#viewer",
+  status: "#status",
+  title: APP.title,
+  subtitle: "Two-photon motion correction, ROIs, ΔF/F and spikes",
+  controlsContract: { about: "#aboutBtn", privacy: "#privacyBtn" },
+});
+
 const shell = mountMicroscopyWorkspace({
+  workspace,
   app: APP,
   subtitle: "Two-photon motion correction, ROIs, ΔF/F and spikes",
   toolbar,
@@ -111,7 +122,7 @@ const shell = mountMicroscopyWorkspace({
   dropZoneId: "dropZone",
   onPrimaryFiles: (files) => loadFiles(files),
 });
-const { workspace, progress, results, status, report, begin, finish } = shell;
+const { progress, results, status, report, begin, finish } = shell;
 
 function technical(message) {
   log.log(message, "info", "technical");

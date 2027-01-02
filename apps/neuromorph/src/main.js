@@ -1,6 +1,7 @@
 // NeuroMorph: SWC checks, a tube view coloured by neurite type, and NeuroM-defined
 // morphometrics with Sholl analysis. The science lives in ./morph; this file is the UI.
 import "@neurodesk/webapp-components/styles/imaging-workspace.css";
+import { mountImagingWorkspace } from "@neurodesk/webapp-components/core/mount-imaging-workspace";
 import NiiVue, { SLICE_TYPE } from "@niivue/niivue";
 import {
   createConsole,
@@ -68,7 +69,17 @@ let selected = 0;
 let measured = false;
 let lastSkipped = [];
 
+const workspace = mountImagingWorkspace({
+  controls: "#controls",
+  viewer: "#viewer",
+  status: "#status",
+  title: APP.title,
+  subtitle: "Neuron morphology from SWC reconstructions",
+  controlsContract: { about: "#aboutBtn", privacy: "#privacyBtn" },
+});
+
 const shell = mountMicroscopyWorkspace({
+  workspace,
   app: APP,
   subtitle: "Neuron morphology from SWC reconstructions",
   toolbar,
@@ -101,7 +112,7 @@ const shell = mountMicroscopyWorkspace({
   dropZoneId: "dropZone",
   onPrimaryFiles: (files) => loadFiles(files),
 });
-const { workspace, progress, results, status, report } = shell;
+const { progress, results, status, report } = shell;
 
 function callMorphWorker(job, signal, onProgress) {
   return runWorker(

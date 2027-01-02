@@ -2,6 +2,7 @@
 // (2D_versatile_fluo, 2D_versatile_he, 2D_paper_dsb2018, 3D_demo). The numerics live in
 // src/stardist.js and src/stardist3d.js; src/worker.js runs them with ONNX Runtime Web.
 import "@neurodesk/webapp-components/styles/imaging-workspace.css";
+import { mountImagingWorkspace } from "@neurodesk/webapp-components/core/mount-imaging-workspace";
 import NiiVue, { SLICE_TYPE } from "@niivue/niivue";
 import {
   createConsole,
@@ -60,7 +61,17 @@ const nv = createNiivueController({
   crosshairWidth: 0,
 });
 
+const workspace = mountImagingWorkspace({
+  controls: "#controls",
+  viewer: "#viewer",
+  status: "#status",
+  title: APP.title,
+  subtitle: "2D and 3D nucleus segmentation",
+  controlsContract: { about: "#aboutBtn", privacy: "#privacyBtn" },
+});
+
 const shell = mountMicroscopyWorkspace({
+  workspace,
   app: APP,
   subtitle: "2D and 3D nucleus segmentation",
   toolbar,
@@ -99,7 +110,7 @@ const shell = mountMicroscopyWorkspace({
     return true;
   },
 });
-const { workspace, progress, results, status, report, begin, finish } = shell;
+const { progress, results, status, report, begin, finish } = shell;
 const tracking = createTrackingFrames($("resultList"), { app: "stardist", title: "StarDist" }, status);
 
 // Populate the model selector from the manifest so labels stay in sync.

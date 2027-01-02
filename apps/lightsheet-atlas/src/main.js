@@ -1,6 +1,7 @@
 // Light-sheet atlas: register a cleared mouse brain to the Allen CCFv3 and count cell candidates per region.
 // The page owns the form, the viewer and the results; src/worker.js runs the science.
 import "@neurodesk/webapp-components/styles/imaging-workspace.css";
+import { mountImagingWorkspace } from "@neurodesk/webapp-components/core/mount-imaging-workspace";
 import NiiVue, { SLICE_TYPE } from "@niivue/niivue";
 import {
   createConsole,
@@ -54,7 +55,17 @@ let shown = null;
 
 const FORM_IDS = ["imageInput", "folderInput", "voxelZ", "voxelY", "voxelX", "orientation", "register", "detect", ...Object.keys(DETECTION_FIELDS)];
 
+const workspace = mountImagingWorkspace({
+  controls: "#controls",
+  viewer: "#viewer",
+  status: "#status",
+  title: APP.title,
+  subtitle: "Allen atlas registration and candidate counts",
+  controlsContract: { about: "#aboutBtn", privacy: "#privacyBtn" },
+});
+
 const shell = mountMicroscopyWorkspace({
+  workspace,
   app: APP,
   subtitle: "Allen atlas registration and candidate counts",
   toolbar,
@@ -84,7 +95,7 @@ const shell = mountMicroscopyWorkspace({
   dropZoneId: "dropZone",
   onPrimaryFiles: (files) => loadFiles(files),
 });
-const { workspace, progress, results, status, report, begin, finish } = shell;
+const { progress, results, status, report, begin, finish } = shell;
 
 function formVoxelSizeUm() {
   return [$("voxelZ").value, $("voxelY").value, $("voxelX").value];

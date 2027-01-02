@@ -1,6 +1,7 @@
 // Structure Tensor: fibre orientation, coherency and energy of a 2D image or 3D stack (the
 // OrientationJ method). Numerics are src/tensor.js, run in a module worker per analysis.
 import "@neurodesk/webapp-components/styles/imaging-workspace.css";
+import { mountImagingWorkspace } from "@neurodesk/webapp-components/core/mount-imaging-workspace";
 import NiiVue, { SLICE_TYPE } from "@niivue/niivue";
 import {
   createConsole,
@@ -74,7 +75,17 @@ const show = createPreviewQueue({
 let input = null;
 let outputs = {};
 
+const workspace = mountImagingWorkspace({
+  controls: "#controls",
+  viewer: "#viewer",
+  status: "#status",
+  title: APP.title,
+  subtitle: "Fibre orientation analysis",
+  controlsContract: { privacy: "#privacyBtn" },
+});
+
 const shell = mountMicroscopyWorkspace({
+  workspace,
   app: APP,
   subtitle: "Fibre orientation analysis",
   toolbar,
@@ -109,7 +120,7 @@ const shell = mountMicroscopyWorkspace({
   dropZoneId: "dropZone",
   onPrimaryFiles: (files) => loadFiles(files),
 });
-const { workspace, progress, results, status, report, begin, finish } = shell;
+const { progress, results, status, report, begin, finish } = shell;
 
 function analysisLog(message, level = "info") {
   log.log(message, level, "analysis");

@@ -2,6 +2,7 @@
 // Runs Aydin FGR (Boosted Trees / Ridge), Zero-Shot Noise2Noise (ZS-N2N), and Generalized
 // Anscombe VST + Non-Local Means inside a dedicated Web Worker with instant cancellation.
 import "@neurodesk/webapp-components/styles/imaging-workspace.css";
+import { mountImagingWorkspace } from "@neurodesk/webapp-components/core/mount-imaging-workspace";
 import NiiVue, { SLICE_TYPE } from "@niivue/niivue";
 import {
   createConsole,
@@ -103,7 +104,17 @@ function syncDependentFields() {
 $("method").addEventListener("change", syncDependentFields);
 syncDependentFields();
 
+const workspace = mountImagingWorkspace({
+  controls: "#controls",
+  viewer: "#viewer",
+  status: "#status",
+  title: APP.title,
+  subtitle: "Self-supervised denoising of 2D and 3D microscopy stacks",
+  controlsContract: { about: "#aboutBtn", privacy: "#privacyBtn" },
+});
+
 const shell = mountMicroscopyWorkspace({
+  workspace,
   app: APP,
   subtitle: "Self-supervised denoising of 2D and 3D microscopy stacks",
   toolbar,
@@ -141,7 +152,7 @@ const shell = mountMicroscopyWorkspace({
     if (!shell.running) void clearInput().catch(report);
   },
 });
-const { workspace, progress, results, status, report, begin, finish, exampleControl } = shell;
+const { progress, results, status, report, begin, finish, exampleControl } = shell;
 
 const preview = createNiivueVolumePreview({ viewer, ready: Promise.resolve(), emptyState: $("emptyState") });
 async function show(file, options) {

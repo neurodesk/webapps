@@ -2,6 +2,7 @@
 // models (cyto3 and nuclei). The numerics live in src/cellpose.js; src/worker.js runs the
 // ONNX U-Net on ONNX Runtime WebAssembly.
 import "@neurodesk/webapp-components/styles/imaging-workspace.css";
+import { mountImagingWorkspace } from "@neurodesk/webapp-components/core/mount-imaging-workspace";
 import NiiVue, { SLICE_TYPE } from "@niivue/niivue";
 import {
   clearFieldError,
@@ -63,7 +64,17 @@ const nv = createNiivueController({
   crosshairWidth: 0,
 });
 
+const workspace = mountImagingWorkspace({
+  controls: "#controls",
+  viewer: "#viewer",
+  status: "#status",
+  title: APP.title,
+  subtitle: "2D and 3D cell segmentation",
+  controlsContract: { about: "#aboutBtn", privacy: "#privacyBtn" },
+});
+
 const shell = mountMicroscopyWorkspace({
+  workspace,
   app: APP,
   subtitle: "2D and 3D cell segmentation",
   toolbar,
@@ -112,7 +123,7 @@ const shell = mountMicroscopyWorkspace({
     return true;
   },
 });
-const { workspace, progress, results, status, report, begin, finish } = shell;
+const { progress, results, status, report, begin, finish } = shell;
 const tracking = createTrackingFrames($("resultList"), { app: "cellpose", title: "Cellpose" }, status);
 
 // Populate the model selector from the manifest so labels stay in sync.

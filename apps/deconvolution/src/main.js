@@ -2,6 +2,7 @@
 // widefield or confocal stack, with a Gibson-Lanni or measured PSF. The numerics are the
 // @neurodesk/deconvolution WebAssembly module, run in a module worker per step.
 import "@neurodesk/webapp-components/styles/imaging-workspace.css";
+import { mountImagingWorkspace } from "@neurodesk/webapp-components/core/mount-imaging-workspace";
 import NiiVue, { SLICE_TYPE } from "@niivue/niivue";
 import {
   createConsole,
@@ -69,7 +70,17 @@ let outputs = {};
 
 const FORM_IDS = ["imageInput", "spacingXY", "spacingZ", "modality", "na", "immersionIndex", "emission", "excitation", "method", "iterations", "tvWeight", "sampleIndex", "depth", "psfXY", "psfZ", "clearPsf"];
 
+const workspace = mountImagingWorkspace({
+  controls: "#controls",
+  viewer: "#viewer",
+  status: "#status",
+  title: APP.title,
+  subtitle: "Richardson-Lucy deconvolution of microscopy stacks",
+  controlsContract: { about: "#aboutBtn", privacy: "#privacyBtn" },
+});
+
 const shell = mountMicroscopyWorkspace({
+  workspace,
   app: APP,
   subtitle: "Richardson-Lucy deconvolution of microscopy stacks",
   toolbar,
@@ -103,7 +114,7 @@ const shell = mountMicroscopyWorkspace({
   dropZoneId: "dropZone",
   onPrimaryFiles: (files) => loadFiles(files),
 });
-const { workspace, progress, results, status, report, begin, finish } = shell;
+const { progress, results, status, report, begin, finish } = shell;
 
 const preview = createNiivueVolumePreview({ viewer, ready: Promise.resolve(), emptyState: $("emptyState") });
 async function show(file, options) {

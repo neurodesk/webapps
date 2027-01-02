@@ -2,6 +2,7 @@
 // optimisation and linear-blending fusion. Numerics live in src/core, output files in
 // src/outputs.js and src/ome-zarr.js; this file is the workflow and the viewer.
 import "@neurodesk/webapp-components/styles/imaging-workspace.css";
+import { mountImagingWorkspace } from "@neurodesk/webapp-components/core/mount-imaging-workspace";
 import NiiVue, { DRAG_MODE, SLICE_TYPE } from "@niivue/niivue";
 import { createElement } from "@neurodesk/webapp-components/core";
 import {
@@ -84,7 +85,17 @@ let shown = null;
 let wanted = null;
 let rendering = null;
 
+const workspace = mountImagingWorkspace({
+  controls: "#controls",
+  viewer: "#viewer",
+  status: "#status",
+  title: APP.title,
+  subtitle: "Microscopy tile stitching",
+  controlsContract: { about: "#aboutBtn", privacy: "#privacyBtn" },
+});
+
 const shell = mountMicroscopyWorkspace({
+  workspace,
   app: APP,
   subtitle: "Microscopy tile stitching",
   toolbar,
@@ -119,7 +130,7 @@ const shell = mountMicroscopyWorkspace({
   dropZoneId: "dropZone",
   onPrimaryFiles: async (filesPromise) => loadTiles(await filesPromise),
 });
-const { workspace, progress, results, status, report } = shell;
+const { progress, results, status, report } = shell;
 
 function technical(message) {
   log.log(message, "info", "technical");

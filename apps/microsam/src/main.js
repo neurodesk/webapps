@@ -2,6 +2,7 @@
 // with Segment Anything for Microscopy. src/preprocess.js and src/segmentation.js hold the
 // numerics; src/worker.js caches slice embeddings and runs the prompt decoder per change.
 import "@neurodesk/webapp-components/styles/imaging-workspace.css";
+import { mountImagingWorkspace } from "@neurodesk/webapp-components/core/mount-imaging-workspace";
 import "./microsam.css";
 import {
   bindFileDrop,
@@ -78,7 +79,17 @@ let display = "filled";
 let opacity = 0.5;
 let outputs = {};
 
+const workspace = mountImagingWorkspace({
+  controls: "#controls",
+  viewer: "#viewer",
+  status: "#status",
+  title: APP.title,
+  subtitle: "Interactive microscopy segmentation",
+  controlsContract: { about: "#aboutBtn", privacy: "#privacyBtn" },
+});
+
 const shell = mountMicroscopyWorkspace({
+  workspace,
   app: APP,
   subtitle: "Interactive microscopy segmentation",
   toolbar,
@@ -117,7 +128,7 @@ const shell = mountMicroscopyWorkspace({
     stopWorker(embedding?.worker);
   },
 });
-const { workspace, progress, results, status, report, begin, finish, exampleControl } = shell;
+const { progress, results, status, report, begin, finish, exampleControl } = shell;
 
 // A held decode disables the picker button, but dropping a new image still replaces the session.
 bindFileDrop($("dropZone"), shell.importFiles, document, () => Boolean(shell.loading || embedRun || propagateRun));

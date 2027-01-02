@@ -461,6 +461,7 @@ export function createNiivueController({
  */
 export function mountMicroscopyWorkspace({
   app,
+  workspace: mountedWorkspace = null,
   subtitle = '',
   toolbar,
   log,
@@ -498,7 +499,7 @@ export function mountMicroscopyWorkspace({
     ...(hasPrivacy ? { privacy: `#${privacyBtnId}` } : {}),
   };
 
-  const workspace = mountImagingWorkspace({
+  const workspace = mountedWorkspace ?? mountImagingWorkspace({
     controls,
     viewer,
     status: statusSelector,

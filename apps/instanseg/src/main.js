@@ -1,6 +1,7 @@
 // InstanSeg in the browser: bounded 2D RGB brightfield histology in, calibrated 16/32-bit instance
 // label TIFF and per-nucleus morphometry CSV out.
 import "@neurodesk/webapp-components/styles/imaging-workspace.css";
+import { mountImagingWorkspace } from "@neurodesk/webapp-components/core/mount-imaging-workspace";
 import NiiVue, { SLICE_TYPE } from "@niivue/niivue";
 import {
   createConsole,
@@ -58,7 +59,16 @@ const nv = createNiivueController({
   onAttach: (v) => { toolbar.contrast?.attach(v); },
 });
 
+const workspace = mountImagingWorkspace({
+  controls: "#controls",
+  viewer: "#viewer",
+  status: "#status",
+  title: APP.title,
+  controlsContract: { privacy: "#privacyBtn" },
+});
+
 const shell = mountMicroscopyWorkspace({
+  workspace,
   app: APP,
   toolbar,
   log,
@@ -102,7 +112,7 @@ const shell = mountMicroscopyWorkspace({
   },
   onPageHide: () => cancelJob(),
 });
-const { workspace, progress, results, status, exampleControl } = shell;
+const { progress, results, status, exampleControl } = shell;
 
 function refreshControls() {
   const busy = job !== null;

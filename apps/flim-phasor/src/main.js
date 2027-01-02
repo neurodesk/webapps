@@ -3,6 +3,7 @@
 // phasor-ROI cursor back-projection, atomic Undo, and WebMCP automation.
 
 import "@neurodesk/webapp-components/styles/imaging-workspace.css";
+import { mountImagingWorkspace } from "@neurodesk/webapp-components/core/mount-imaging-workspace";
 import {
   createConsole,
   createFileField,
@@ -121,7 +122,16 @@ let hasPresetParams = false;
 let restoringUndo = false;
 let jobCounter = 0;
 
+const workspace = mountImagingWorkspace({
+  controls: "#controls",
+  viewer: "#viewer",
+  status: "#status",
+  title: APP.title,
+  controlsContract: { about: "#aboutBtn", privacy: "#privacyBtn" },
+});
+
 const shell = mountMicroscopyWorkspace({
+  workspace,
   app: APP,
   toolbar,
   log,
