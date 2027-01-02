@@ -5,33 +5,43 @@ import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { dirname, join, resolve, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { disabledAnalyticsModule, stripAnalyticsFromHtml } from './lib/disable-analytics.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
 export async function checkFrontend(directory) {
   const problems = [];
+  const checkRef = async (filename, ref) => {
+    if (/^(?:https?:|data:|blob:|#)/.test(ref)) return;
+    const target = resolve(ref.startsWith('/') ? directory : dirname(filename), ref.startsWith('/') ? `.${ref}` : ref.split(/[?#]/)[0]);
+    if (relative(directory, target).startsWith('..')) throw new Error(`Asset escapes frontend: ${ref}`);
+    try {
+      await stat(target);
+    } catch {
+      problems.push(`${relative(directory, filename)} -> ${ref}`);
+    }
+  };
   const walk = async path => {
     for (const entry of await readdir(path, { withFileTypes: true })) {
       const filename = join(path, entry.name);
       if (entry.isSymbolicLink()) throw new Error(`Symlink in frontend: ${filename}`);
       if (entry.isDirectory()) await walk(filename);
-      else if (/\.(html|css|js)$/.test(filename)) {
+      else if (filename.endsWith('.html')) {
         const text = await readFile(filename, 'utf8');
-        const refs = [];
-        if (filename.endsWith('.html')) {
-          for (const match of text.matchAll(/<(?:script|link|img)\b[^>]*?\b(?:src|href)=["']([^"']+)["']/g)) refs.push(match[1]);
+        for (const match of text.matchAll(/<(?:script|link|img)\b[^>]*?\b(?:src|href)=["']([^"']+)["']/g)) {
+          await checkRef(filename, match[1]);
         }
-        if (filename.endsWith('.css')) {
-          for (const match of text.matchAll(/url\(["']?([^\s)'";]+)["']?\)/g)) refs.push(match[1]);
+      } else if (filename.endsWith('.css')) {
+        const text = await readFile(filename, 'utf8');
+        for (const match of text.matchAll(/url\(["']?([^\s)'";]+)["']?\)/g)) {
+          await checkRef(filename, match[1]);
         }
-        if (filename.endsWith('.js')) {
-          for (const match of text.matchAll(/(?:from\s*|import\s*\(?\s*|new URL\(\s*)["']((?:\.\.?\/|\/)[^"']+)["']/g)) refs.push(match[1]);
-        }
-        for (const ref of refs) {
-          if (/^(?:https?:|data:|blob:|#)/.test(ref)) continue;
-          const path = resolve(ref.startsWith('/') ? directory : dirname(filename), ref.startsWith('/') ? `.${ref}` : ref.split(/[?#]/)[0]);
-          if (relative(directory, path).startsWith('..')) throw new Error(`Asset escapes frontend: ${ref}`);
-          try { await stat(path); } catch { problems.push(`${relative(directory, filename)} -> ${ref}`); }
+      } else if (/\.[cm]?js$/.test(filename)) {
+        const text = await readFile(filename, 'utf8');
+        // Built Vite bundles minify imports without whitespace (e.g. `import{a}from"./chunk.js"`,
+        // `import"./side.js"`, `export{a}from"./re.js"`, `new URL("./w.wasm",self.location.href)`).
+        for (const match of text.matchAll(/(?:from\s*|import\s*\(?\s*|new URL\(\s*)["']((?:\.\.?\/|\/)[^"']+)["']/g)) {
+          await checkRef(filename, match[1]);
         }
       }
     }
@@ -58,8 +68,12 @@ async function addFrontend(directory, id, frontend, { servedByServer = false } =
   delete computeServer?.download;
   if (id === 'nesvor' && computeServer) computeServer.bundled = true;
   await writeFile(catalogPath, `${JSON.stringify(catalog, null, 2)}\n`);
+  const analyticsPath = join(target, 'analytics.js');
+  if (existsSync(analyticsPath)) {
+    await writeFile(analyticsPath, disabledAnalyticsModule('offline'));
+  }
   const indexPath = join(target, 'index.html');
-  let index = (await readFile(indexPath, 'utf8')).replace(/\sdata-ga4-measurement-id="[^"]*"/g, '');
+  let index = stripAnalyticsFromHtml(await readFile(indexPath, 'utf8'));
   if (servedByServer) {
     if (!index.includes('<head>')) throw new Error(`${id}: index.html has no <head>`);
     index = index.replace('<head>', '<head>\n    <meta name="neurodesk-compute" content="same-origin" />');
@@ -78,7 +92,7 @@ This archive contains the compute server and the web page${cryoEm ? 's of NeSVoR
 | NeSVoR | Required, or start the server with \`--cpu\`, which takes an estimated day or longer per job with the default settings | \`${images.nesvor}\` |
 | Spinal Cord Toolbox | Not needed | \`${images.spinalcordtoolbox}\` |
 | Histology to MRI | Optional: Turing generation (2018) or newer, driver 525.60.13 or newer (tested with 535; Blackwell cards such as the RTX 50 series need 570.26 or newer); otherwise it runs on the CPU, much more slowly | \`${images.histo2mri}\` |
-${cryoEm ? '\nCryo-EM runs on a Slurm cluster with Apptainer instead of Docker. Run `./neurodesk-compute cryo-em` on the cluster (add `--allow-origin https://microscopyapps.sciget.org` to connect from the hosted page through an SSH tunnel) and follow "Quick start" in README.md; the steps below do not apply to it.\n' : ''}
+${cryoEm ? '\nCryo-EM runs on a Slurm cluster with Apptainer instead of Docker. Run `./neurodesk-compute cryo-em` on the cluster (it accepts the hosted Neurodesk and SciGet catalogues including `https://microscopyapps.sciget.org`; add `--allow-origin <origin>` for a custom site) and follow "Quick start" in README.md; the steps below do not apply to it.\n' : ''}
 ## Set up
 
 1. Install Docker using your site's supported procedure. To use a GPU, also install the NVIDIA driver and the NVIDIA Container Toolkit.
@@ -92,7 +106,7 @@ ${cryoEm ? '\nCryo-EM runs on a Slurm cluster with Apptainer instead of Docker. 
 
    The server never downloads the Spinal Cord Toolbox and Histology to MRI images itself. \`./neurodesk-compute pull --runner docker\` pulls only the NeSVoR image.
 3. Run \`./neurodesk-compute doctor\`. It says for each app whether it is ready and how to fix what is missing. It exits with 0 when at least one app is ready, and with 1 when none is or when the server would not start with the same flags.
-4. Start the server and leave the terminal open. It accepts its own page and webapps.neurodesk.org. To use an app on any other site, add that site to the command: for microscopyapps.sciget.org, the home of Histology to MRI${cryoEm ? ' and Cryo-EM' : ''}, add \`--allow-origin https://microscopyapps.sciget.org\`. Choose the certificate now too, because a second server cannot use the same port and data folder:
+4. Start the server and leave the terminal open. It accepts its own page and the hosted Neurodesk and SciGet catalogue sites (including \`webapps.neurodesk.org\` and \`microscopyapps.sciget.org\`). To use an app on another host, add \`--allow-origin <origin>\` to the command. Choose the certificate now too, because a second server cannot use the same port and data folder:
    - For routine or clinical use, start it with a certificate that your browsers already trust, for example one from your site: \`./start.sh --runner docker --tls-cert /path/to/cert.pem --tls-key /path/to/key.pem\`.
    - For testing, the server can make its own: \`./start.sh --runner docker\`.
 

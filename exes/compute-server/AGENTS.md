@@ -9,13 +9,15 @@
 - `exes/compute-server` (Rust, binary `neurodesk-compute`) and `test-utils/compute-reference-server.mjs`
   (Node, simulated tool, used by browser and desktop tests) implement protocol v1. Change the protocol
   document first, then both implementations, then run `test/remote-compute-protocol.test.mjs` against
-  both (`COMPUTE_SERVER_URL`/`COMPUTE_SERVER_TOKEN` select a running server). `apps/nesvor/src/spec.js`
-  is shared by the app and the reference server; `exes/compute-server/src/tools/nesvor.rs` mirrors it.
-- The container digest is pinned in the design document, `registry/neurocontainers.json`, the Rust tool
-  definition and the reference server. Update all four together. The SCT tool's image is pinned in
-  `apps/spinalcordtoolbox/web/js/app/analysis-spec.js`, `exes/compute-server/src/tools/sct.rs`,
-  `registry/neurocontainers.json`, the protocol document and both READMEs;
-  `apps/spinalcordtoolbox/test/native-analysis.test.js` fails when they disagree.
+  both (`COMPUTE_SERVER_URL`/`COMPUTE_SERVER_TOKEN` select a running server, or `test-utils/compute-server-harness.mjs`
+  drives `neurodesk-compute --runner simulate` directly).
+- Tool specifications and pinned container digests live in the shared JSON files (`apps/nesvor/src/spec.json`,
+  `apps/spinalcordtoolbox/web/js/app/analysis-spec.json`, `apps/histo2mri/src/remote-spec.json`, and
+  `packages/cryo-em/src/commands.json`) plus `registry/neurocontainers.json` and the design/protocol docs.
+  Both the JS web apps/reference server and Rust (`exes/compute-server/build.rs` + `include_str!`) consume
+  those JSON files directly; `test/compute-tool-specs.test.mjs` and `apps/spinalcordtoolbox/test/native-analysis.test.js`
+  fail when any copy disagrees. Built-in CORS origins come from `packages/local-http/src/catalog-origins.json`
+  (generated from `registry/apps.yml` by `scripts/generate-catalog-origins.mjs`).
 - An app whose processing is not in the browser overrides `execution` in `registry/app-information.yml`
   and states the data flow in its own Privacy template. The desktop suite reaches a compute server only
   through `NEURODESK_COMPUTE_ORIGINS`.

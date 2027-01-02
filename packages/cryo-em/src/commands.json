@@ -15,7 +15,9 @@
     "Output and argument templates take {option:NAME:03} to zero-pad an integer to three digits."
   ],
   "tool": "relion",
+  "label": "RELION",
   "version": "5.1.1",
+  "image": "vnmd/relion_5.1.1@sha256:14c760762a640c7dca9033cc261d80428ceee74239e9e60eb2a5080962c1c3a0",
   "constants": {
     "ctffindExecutable": "/opt/ctffind-4.1.14/bin/ctffind",
     "opticsGroupName": "opticsGroup1",

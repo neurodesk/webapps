@@ -17,103 +17,68 @@ variants, made by twix_rename_seq.py and twix_vb_to_vd.py). Downloads are
 kept in DEST/.download, so a second run only re-checks. Needs Python 3.9+,
 tar and zstd.
 """
-import gzip
-import hashlib
 import json
 import os
-import shutil
+from pathlib import Path
 import subprocess
 import sys
-import tempfile
-import time
-import urllib.request
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-MANIFEST = os.path.join(HERE, 'reference.manifest.json')
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[2]
+sys.path.insert(0, str(ROOT / "scripts/lib"))
+import fetch_hf_manifest
 
-
-def sha256(path):
-    h = hashlib.sha256()
-    with open(path, 'rb') as f:
-        for block in iter(lambda: f.read(1 << 22), b''):
-            h.update(block)
-    return h.hexdigest()
-
-
-def verified(path, entry):
-    return os.path.isfile(path) and os.path.getsize(path) == entry['bytes'] and sha256(path) == entry['sha256']
+MANIFEST = HERE / "reference.manifest.json"
+sha256 = fetch_hf_manifest.sha256_file
+verified = fetch_hf_manifest.is_verified
 
 
 def download(url, path, entry):
-    if verified(path, entry):
-        return
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    for attempt in range(1, 6):
-        try:
-            with urllib.request.urlopen(url, timeout=120) as r, open(path + '.part', 'wb') as f:
-                shutil.copyfileobj(r, f, 1 << 22)
-            os.replace(path + '.part', path)
-            break
-        except OSError as e:
-            if attempt == 5:
-                raise
-            print(f'  retrying ({e})', flush=True)
-            time.sleep(5 * attempt)
-    if not verified(path, entry):
-        sys.exit(f'{url}: size or sha256 does not match the manifest')
+    fetch_hf_manifest.download_verified(url, path, entry, attempts=5, log=lambda m: print(m, flush=True))
 
 
 def place(src, dest, rel):
-    out = os.path.join(dest, rel)
-    os.makedirs(os.path.dirname(out), exist_ok=True)
-    if os.path.lexists(out):
-        os.remove(out)
-    try:
-        os.link(src, out)
-    except OSError:
-        shutil.copyfile(src, out)
+    fetch_hf_manifest.hardlink_or_copy(src, os.path.join(dest, rel))
 
 
 def main(dest):
-    m = json.load(open(MANIFEST))
+    m = json.loads(MANIFEST.read_text(encoding="utf-8"))
     dest = os.path.abspath(dest)
-    cache = os.path.join(dest, '.download')
-    stamp = os.path.join(dest, '.manifest.sha256')
+    cache = os.path.join(dest, ".download")
+    stamp = os.path.join(dest, ".manifest.sha256")
     want = sha256(MANIFEST)
     if os.path.isfile(stamp) and open(stamp).read().strip() == want:
-        print(f'{dest} is up to date')
+        print(f"{dest} is up to date")
         return
-    for e in m['files']:
-        url = f"https://huggingface.co/datasets/{m['repository']}/resolve/{e['revision']}/{e['path']}"
-        local = os.path.join(cache, e['revision'][:12], e['path'])
+    for e in m["files"]:
+        url = fetch_hf_manifest.hf_resolve_url(m["repository"], e["revision"], e["path"])
+        local = os.path.join(cache, e["revision"][:12], e["path"])
         print(f"{e['path']} ({e['bytes'] / 1e6:.1f} MB)", flush=True)
         download(url, local, e)
-        if e.get('extract'):
-            subprocess.run(['tar', '--use-compress-program', 'zstd -d --long=31', '-xf', local, '-C', dest], check=True)
-        for rel in e.get('to', []):
-            if e.get('gunzip'):
-                os.makedirs(os.path.dirname(os.path.join(dest, rel)), exist_ok=True)
-                with gzip.open(local) as g, open(os.path.join(dest, rel), 'wb') as f:
-                    shutil.copyfileobj(g, f, 1 << 22)
+        if e.get("extract"):
+            subprocess.run(["tar", "--use-compress-program", "zstd -d --long=31", "-xf", local, "-C", dest], check=True)
+        for rel in e.get("to", []):
+            if e.get("gunzip"):
+                fetch_hf_manifest.gunzip_verified(local, os.path.join(dest, rel))
             else:
                 place(local, dest, rel)
-    for d in m['derived']:  # in order: a VD variant is made from its VB variant
-        out = os.path.join(dest, d['to'])
+    for d in m["derived"]:  # in order: a VD variant is made from its VB variant
+        out = os.path.join(dest, d["to"])
         if not verified(out, d):
             os.makedirs(os.path.dirname(out), exist_ok=True)
-            src = os.path.join(dest, d['from'])
-            subprocess.run([sys.executable, os.path.join(HERE, d['script']), src, out, *d.get('args', [])], check=True)
+            src = os.path.join(dest, d["from"])
+            subprocess.run([sys.executable, str(HERE / d["script"]), src, out, *d.get("args", [])], check=True)
             if not verified(out, d):
                 sys.exit(f"{d['to']}: {d['script']} did not reproduce the pinned sha256")
         print(f"{d['to']} (derived)", flush=True)
-    for rel, src in m['copies'].items():
+    for rel, src in m["copies"].items():
         place(os.path.join(dest, src), dest, rel)
-    with open(stamp, 'w') as f:
-        f.write(want + '\n')
-    print(f'{dest}: {len(m["files"])} downloads, {len(m["derived"])} derived files, {len(m["copies"])} copies')
+    with open(stamp, "w") as f:
+        f.write(want + "\n")
+    print(f"{dest}: {len(m['files'])} downloads, {len(m['derived'])} derived files, {len(m['copies'])} copies")
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     if len(sys.argv) != 2:
         sys.exit(__doc__)
     main(sys.argv[1])

@@ -11,26 +11,25 @@ import { availableParallelism, hostname as osHostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
-import { RELION_COMMANDS, RELION_DEFINITION, jobTypeDirectory, parseRelionLogLine, relionCommand, resolveInputPaths, validateRelionSpec } from '../packages/cryo-em/src/spec.js';
+import { RELION_COMMANDS, RELION_DEFINITION, RELION_IMAGE, jobTypeDirectory, parseRelionLogLine, relionCommand, resolveInputPaths, validateRelionSpec } from '../packages/cryo-em/src/spec.js';
+import { computeBuiltinOrigins } from '../packages/local-http/src/origins.js';
 import { canonicalRoots, compareBytes, isInside, listEntries, matchPattern, resolveFile } from './data-roots.mjs';
 import { checkReferences, isMrc, launchLines, missingOutputs, syntheticLog, writeJobEnd, writeOutputs } from './relion-simulator.mjs';
 import { isNifti1, readVolume, writeFloat32Volume } from './nifti-fixture.mjs';
 import { validateSctSpec, sctArgv, SCT_IMAGE, SCT_VERSION, SCT_COMMANDS } from '../apps/spinalcordtoolbox/web/js/app/analysis-spec.js';
-import { validateNesvorSpec, nesvorArgv } from '../apps/nesvor/src/spec.js';
+import { NESVOR_IMAGE, validateNesvorSpec, nesvorArgv } from '../apps/nesvor/src/spec.js';
 import { HISTO2MRI_COMMANDS, HISTO2MRI_IMAGE, HISTO2MRI_STEPS, HISTO2MRI_VERSION, OUTPUT_PREFIX, PREPROCESS_STAGES, histo2mriArgv, histo2mriOutputs, parseHisto2mriLogLine, validateHisto2mriSpec } from '../apps/histo2mri/src/remote-spec.js';
 import { QC_PNG, simulatedPreparedMri, syntheticTransformGrid } from './histo2mri-simulator.mjs';
 import { createPacsGateway } from './pacs-reference.mjs';
 
 export const REFERENCE_VERSION = '0.1.20260921';
-export const NESVOR_IMAGE = 'vnmd/nesvor_0.5.0@sha256:4a9b346297bd5c10af4047745b6fa82f2912e06c8fecaab615f2adcb32599f64';
-// The relion image is pinned by digest once the multi-arch rebuild is published.
-export const RELION_IMAGE = 'vnmd/relion_5.1.1@sha256:14c760762a640c7dca9033cc261d80428ceee74239e9e60eb2a5080962c1c3a0';
+export { NESVOR_IMAGE, RELION_IMAGE };
 export const SESSION_IDLE_DAYS = 14;
 const SESSION_IDLE_MS = SESSION_IDLE_DAYS * 24 * 60 * 60 * 1000;
 const SINGLE_OWNER = 'single-owner';
 const LOCAL_PROFILE = 'local';
 const ACTIVE = ['queued', 'running', 'cancelling'];
-const ALWAYS_ALLOWED = ['https://webapps.neurodesk.org', 'https://neurodesk.github.io'];
+const ALWAYS_ALLOWED = computeBuiltinOrigins;
 const HOST_NOT_ALLOWED_MESSAGE = 'This server does not know the name in the address. Open it by IP address or localhost, use HTTPS, or start it with --allow-host <name>.';
 
 function isIpHost(host) {

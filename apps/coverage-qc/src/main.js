@@ -1,23 +1,12 @@
 import "@neurodesk/webapp-components/styles/imaging-workspace.css";
 import { mountImagingWorkspace } from "@neurodesk/webapp-components/core/mount-imaging-workspace";
-import {
-  ProgressManager,
-  bindInfoTooltips,
-  createConsole,
-  createExampleSelector,
-  createInfoDialog,
-  createResultList,
-} from "@neurodesk/webapp-components/ui";
+import { createConsole, createInfoDialog } from "@neurodesk/webapp-components/ui";
 import { createViewerToolbar } from "@neurodesk/webapp-components/elements/viewer-toolbar-base";
-import { downloadFile } from "@neurodesk/webapp-components/file-io/download";
-import { sendHandoff } from "@neurodesk/webapp-components/handoff";
-import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
 import { parseBamHeader } from "@neurodesk/genomics-core/indexed";
-import { canvasToPngBlob, clearCanvas, readGenomicsPalette, watchThemeChange } from "@neurodesk/genomics-core/plots";
+import { canvasToPngBlob, readGenomicsPalette } from "@neurodesk/genomics-core/plots";
 import { drawCoveragePlot } from "@neurodesk/genomics-core/plots-wave3";
-import { createInputPreviewController } from "@neurodesk/genomics-core/preview";
-import { buildProvenanceReport, escapeHtml, renderDataTable, renderStatCards } from "@neurodesk/genomics-core/report";
-import { createGenomicsRunController, createHandoffActions } from "@neurodesk/genomics-core/runner";
+import { renderDataTable, renderStatCards, renderWarningsHtml } from "@neurodesk/genomics-core/report";
+import { genomicsConsole, genomicsToolbar, mountGenomicsWorkspace } from "@neurodesk/genomics-core/workspace";
 import {
   buildCoverageCsv,
   buildCoverageProvenanceSummary,
@@ -25,6 +14,7 @@ import {
   formatCoverageDoneMessage,
   formatCoverageHeadline,
 } from "./summary.js";
+import workerUrl from "./worker.js?worker&url";
 import examples from "../examples.json";
 import pkg from "../package.json";
 
@@ -32,7 +22,7 @@ const APP_ID = "coverage-qc";
 const APP_TITLE = "Coverage QC";
 const $ = (id) => document.getElementById(id);
 
-mountImagingWorkspace({
+const workspace = mountImagingWorkspace({
   controls: "#controls",
   viewer: "#viewer",
   status: "#status",
@@ -41,50 +31,19 @@ mountImagingWorkspace({
   controlsContract: { about: "#aboutBtn", privacy: "#privacyBtn" },
 });
 
-const toolbar = createViewerToolbar({
-  views: [
-    { id: "profile", label: "Depth Profile", active: true },
-    { id: "breadth", label: "Breadth Curve" },
-    { id: "report", label: "Summary" },
-  ],
-  viewsLabel: "Coverage QC view",
-  contrast: false,
-  window: false,
-  overlay: false,
-  colormap: false,
-  download: false,
-  screenshot: false,
-});
-$("viewer").prepend(toolbar);
+const toolbar = createViewerToolbar(genomicsToolbar([
+  { id: "profile", label: "Depth Profile", active: true },
+  { id: "breadth", label: "Breadth Curve" },
+  { id: "report", label: "Summary" },
+], "Coverage QC view"));
 
-const log = createConsole({
-  id: "technicalLog",
-  resizable: true,
-  channels: [
-    { id: "analysis", label: "Analysis" },
-    { id: "technical", label: "Technical" },
-  ],
-});
-$("viewer").append(log);
-
-const progress = new ProgressManager();
-bindInfoTooltips(document);
+const log = createConsole(genomicsConsole());
 const info = createInfoDialog();
-$("aboutBtn").onclick = () => info.open(`About ${APP_TITLE}`, $("aboutContent"));
-$("privacyBtn").onclick = () => info.open("Privacy", $("privacyContent"));
 
-let currentFiles = [];
-let currentTargetFile = null;
-let targetFromExample = false;
-const exampleTargetFiles = new WeakSet();
-let currentRun = null;
-let activeView = "profile";
 let exportVersion = 0;
 let activeAnalysisRunId = 0;
-
-const preview = createInputPreviewController({
-  onUpdate: () => renderActiveView(),
-});
+let committedRun = null;
+let committedDepthScale = null;
 
 function logScaleForMode(mode) {
   if (mode === "log") return true;
@@ -92,153 +51,184 @@ function logScaleForMode(mode) {
   return "auto";
 }
 
-function currentLogScale() {
-  return logScaleForMode($("depthScale")?.value);
-}
-
-function status(message, isError = false, channel = "technical") {
-  const el = $("statusText");
-  el.textContent = message;
-  el.classList.toggle("error", isError);
-  if (message) log.log(message, isError ? "error" : "info", channel);
-}
-
-const runner = createGenomicsRunController({
-  createWorker: () => new Worker(new URL("./worker.js", import.meta.url), { type: "module" }),
-  fileInput: $("datasetInput"),
-  onStatus: (msg) => status(msg, false, "technical"),
-  onLog: (msg, level) => log.log(msg, level, "analysis"),
-});
-
-function normalizeParams(raw = {}) {
-  const minMapq = raw.minMapq !== undefined ? Number(raw.minMapq) : Number($("minMapq").value);
-  const targetDepth = raw.targetDepth !== undefined ? Number(raw.targetDepth) : Number($("targetDepth").value);
-  const excludeDups = raw.excludeDups !== undefined ? Boolean(raw.excludeDups) : $("excludeDups").checked;
-  const rawScale = raw.depthScale !== undefined ? String(raw.depthScale) : $("depthScale").value;
-  const depthScale = ["auto", "linear", "log"].includes(rawScale) ? rawScale : "auto";
-  if (!Number.isFinite(minMapq) || minMapq < 0 || minMapq > 60) throw new Error("Min MAPQ must be between 0 and 60.");
-  if (!Number.isFinite(targetDepth) || targetDepth < 1 || targetDepth > 500) throw new Error("Target depth must be between 1 and 500.");
-  return { minMapq: Math.round(minMapq), targetDepth: Math.round(targetDepth), excludeDups, depthScale };
-}
-
 function renderReportHtml(result) {
-  const warningsHtml = result.warnings?.length
-    ? result.warnings.map((w) => `<p class="nd-hint"><strong>Notice:</strong> ${escapeHtml(w)}</p>`).join("")
-    : "";
   const spec = buildCoverageReportSpec(result);
   const cards = renderStatCards(spec.cards);
-  const table = renderDataTable(
-    spec.tableHeaders,
-    spec.tableRows,
-    { numericColumns: new Set([2, 3, 4, 5, 6, 7, 8]) },
-  );
-  return `${warningsHtml}${cards}<h3>${spec.tableTitle}</h3>${table}<p class="nd-hint">For research use only; not validated for clinical diagnostic sequencing QA.</p>`;
+  const table = renderDataTable(spec.tableHeaders, spec.tableRows, { numericColumns: new Set([2, 3, 4, 5, 6, 7, 8]) });
+  return `${renderWarningsHtml(result.warnings)}${cards}<h3>${spec.tableTitle}</h3>${table}<p class="nd-hint">For research use only; not validated for clinical diagnostic sequencing QA.</p>`;
 }
 
-function renderActiveView() {
-  const canvas = $("canvas");
-  const reportEl = $("report");
-  const emptyEl = $("emptyState");
-  const hasRun = Boolean(currentRun);
-  if (!hasRun) {
-    if (preview.hasPreview()) {
-      const pv = preview.getState();
-      emptyEl.hidden = true;
-      canvas.hidden = true;
-      reportEl.hidden = false;
-      reportEl.innerHTML = pv.html;
-      $("viewerPrimary").textContent = pv.primaryText || (currentFiles.length ? currentFiles.map((f) => f.name).join(" + ") : "");
-      $("viewerSecondary").textContent = pv.secondaryText || (currentTargetFile ? `Targets: ${currentTargetFile.name}` : "");
-      return;
-    }
-    emptyEl.hidden = false;
-    canvas.hidden = false;
-    reportEl.hidden = true;
-    clearCanvas(canvas, { palette: readGenomicsPalette(document) });
-    $("viewerPrimary").textContent = currentFiles.length ? currentFiles.map((f) => f.name).join(" + ") : "";
-    $("viewerSecondary").textContent = currentTargetFile ? `Targets: ${currentTargetFile.name}` : "";
-    return;
-  }
-  emptyEl.hidden = true;
-
-  const { result } = currentRun;
-  const palette = readGenomicsPalette(document);
-  const showReport = activeView === "report";
-  canvas.hidden = showReport;
-  reportEl.hidden = !showReport;
-
-  if (showReport) {
-    reportEl.innerHTML = renderReportHtml(result);
-  } else {
-    drawCoveragePlot(canvas, result, {
-      mode: activeView === "breadth" ? "breadth" : "profile",
-      palette,
-      logScale: currentLogScale(),
-    });
-  }
-
-  $("viewerPrimary").textContent = formatCoverageHeadline(result);
-  const readScopeLabel = result.qcScope === "targets" ? "target reads" : "mapped";
-  const dupScopeLabel = result.qcScope === "targets" ? "target dup" : "dup";
-  $("viewerSecondary").textContent = `${result.mappedReads.toLocaleString()} ${readScopeLabel} · ${result.duplicateReads.toLocaleString()} ${dupScopeLabel} · ${result.hasTargets ? `${result.perTarget.length} BED targets` : `${result.perContig.length} contigs`}`;
-}
-
-const results = createResultList({
-  element: $("resultList"),
-  onView: (stage) => {
-    const view = currentRun?.files?.[stage]?.view;
-    if (!view) return;
-    activeView = view;
-    toolbar.setActive(activeView);
-    renderActiveView();
+const app = mountGenomicsWorkspace({
+  app: APP_ID,
+  title: APP_TITLE,
+  version: pkg.version,
+  workspace,
+  toolbar,
+  log,
+  info,
+  examples,
+  workerUrl,
+  operation: "analyze",
+  defaultView: "profile",
+  inputs: {
+    multiple: true,
+    missingPrimaryError: "Load a BAM file first.",
+    secondary: {
+      inputId: "maskInput",
+      infoId: "targetInfo",
+      role: "mask",
+      label: "Targets",
+      attachMessage: (f) => `Attached targets ${f.name}`,
+    },
+    classifyDrop: (files, current) => {
+      const isTargetFile = (f) => /\.(?:bed|gff3?|gtf)(?:\.gz)?$/i.test(f.name || "");
+      const droppedTarget = files.find(isTargetFile) ?? null;
+      const bamFiles = files.filter((f) => !isTargetFile(f));
+      if (droppedTarget && bamFiles.length > 0) {
+        return {
+          primary: bamFiles,
+          secondary: droppedTarget,
+          announcePrimary: true,
+          announceSecondary: true,
+          statusMessage: `Loaded ${bamFiles.map((f) => f.name).join(", ")} + ${droppedTarget.name}`,
+        };
+      }
+      if (droppedTarget && bamFiles.length === 0 && current.files.length > 0) {
+        return {
+          primary: current.files,
+          secondary: droppedTarget,
+          announcePrimary: false,
+          announceSecondary: true,
+          statusMessage: `Attached targets ${droppedTarget.name}`,
+        };
+      }
+      return null;
+    },
+    classifyExample: (files) => ({
+      primary: files.filter((f) => /\.(?:bam|bai)$/i.test(f.name)),
+      secondary: files.find((f) => /\.(?:bed|gff3?|gtf)(?:\.gz)?$/i.test(f.name)) ?? null,
+    }),
   },
-  onDownload: (_stage, entry) => downloadFile(entry.file),
-});
-
-const handoffActions = createHandoffActions({
-  container: $("handoffActions"),
-  source: { app: APP_ID, title: "Coverage QC" },
-  sendHandoff,
-  progress,
-  onStatus: status,
-  runButton: $("runButton"),
-  isAnalysisRunning: () => runner.isRunning,
-  actions: [
+  params: {
+    minMapq: { id: "minMapq", type: "integer", min: 0, max: 60, strict: true, error: "Min MAPQ must be between 0 and 60." },
+    targetDepth: { id: "targetDepth", type: "integer", min: 1, max: 500, strict: true, error: "Target depth must be between 1 and 500." },
+    excludeDups: { id: "excludeDups", type: "boolean" },
+    depthScale: { id: "depthScale", type: "enum", values: ["auto", "linear", "log"], default: "auto" },
+  },
+  preview: {
+    kind: "bam",
+    actionLabel: "Compute coverage",
+    missingNote: ({ files }) => (!files.length ? "Attach a BAM alignment file (.bam) to compute coverage." : ""),
+    parsers: { parseBamHeader },
+  },
+  handoff: [
     {
       target: "genome-tracks",
       targetTitle: "Genome Tracks",
-      label: () => {
-        const hasBai = currentFiles.some((f) => /\.bai$/i.test(f.name));
+      label: (ctx) => {
+        const { files, secondary } = ctx.getInputs();
         const parts = ["BAM"];
-        if (hasBai) parts.push("BAI");
-        if (currentTargetFile) {
-          const clean = currentTargetFile.name.replace(/\.gz$/i, "");
+        if (files.some((f) => /\.bai$/i.test(f.name))) parts.push("BAI");
+        if (secondary) {
+          const clean = secondary.name.replace(/\.gz$/i, "");
           if (/\.gff3?$/i.test(clean)) parts.push("GFF");
           else if (/\.gtf$/i.test(clean)) parts.push("GTF");
           else parts.push("BED");
         }
         return `Open ${parts.join("+")} in Genome Tracks`;
       },
-      getFiles: () => (currentRun ? [...new Set([...currentFiles, ...(currentTargetFile ? [currentTargetFile] : [])])].filter(Boolean) : []),
+      getFiles: (ctx) => {
+        if (!ctx.getCurrentRun()) return [];
+        const { files, secondary } = ctx.getInputs();
+        return [...new Set([...files, ...(secondary ? [secondary] : [])])].filter(Boolean);
+      },
     },
   ],
-});
-
-toolbar.addEventListener("nd-view-change", ({ detail }) => {
-  activeView = detail.value;
-  renderActiveView();
+  stem: ({ files }) => (files.find((f) => /\.bam$/i.test(f.name)) || files[0])?.name.replace(/\.bam$/i, "") || "coverage",
+  beginMessage: ({ files }) => `Analyzing ${files[0].name}…`,
+  buildWorkerPayload: ({ files, secondary }, params) => ({ files, targetFile: secondary, options: params }),
+  onInputsChanged: () => {
+    activeAnalysisRunId = 0;
+    $("depthScale").disabled = false;
+    exportVersion += 1;
+  },
+  onRunStart: ({ run }) => {
+    activeAnalysisRunId = run.runId;
+    exportVersion += 1;
+    $("depthScale").disabled = true;
+    committedRun = null;
+    committedDepthScale = null;
+  },
+  onAfterParams: ({ params }) => {
+    $("depthScale").value = params.depthScale;
+  },
+  onRunError: () => { exportVersion += 1; },
+  onCommitted: ({ currentRun, params }) => {
+    exportVersion += 1;
+    committedRun = currentRun;
+    committedDepthScale = params.depthScale;
+  },
+  onRunFinally: ({ run, isOwner, ctx }) => {
+    if (activeAnalysisRunId === run.runId) {
+      activeAnalysisRunId = 0;
+      $("depthScale").disabled = false;
+    }
+    if (isOwner && committedRun && ctx.getCurrentRun() === committedRun && $("depthScale").value !== committedDepthScale) {
+      ctx.renderActiveView();
+      void refreshDepthScaleExport();
+    }
+  },
+  plotExport: { fileName: ({ stem }) => `${stem}_coverage.png`, view: "profile" },
+  drawPlot: ({ canvas, result, activeView, palette, params, isCapturingPlot }) => {
+    drawCoveragePlot(canvas, result, {
+      mode: activeView === "breadth" ? "breadth" : "profile",
+      palette,
+      logScale: logScaleForMode(isCapturingPlot ? params.depthScale : $("depthScale")?.value),
+    });
+  },
+  renderReport: renderReportHtml,
+  viewerInfoEmpty: ({ files, secondary }) => ({
+    primary: files.length ? files.map((f) => f.name).join(" + ") : "",
+    secondary: secondary ? `Targets: ${secondary.name}` : "",
+  }),
+  viewerInfo: (result) => {
+    const readScopeLabel = result.qcScope === "targets" ? "target reads" : "mapped";
+    const dupScopeLabel = result.qcScope === "targets" ? "target dup" : "dup";
+    return {
+      primary: formatCoverageHeadline(result),
+      secondary: `${result.mappedReads.toLocaleString()} ${readScopeLabel} · ${result.duplicateReads.toLocaleString()} ${dupScopeLabel} · ${result.hasTargets ? `${result.perTarget.length} BED targets` : `${result.perContig.length} contigs`}`,
+    };
+  },
+  buildOutputs: ({ result, params, stem, plotFile, makeProvenance }) => {
+    const coverageCsv = new File([buildCoverageCsv(result)], `${stem}_coverage.csv`, { type: "text/csv" });
+    const provenance = makeProvenance({
+      parameters: params,
+      summary: buildCoverageProvenanceSummary(result, params.targetDepth),
+    });
+    const summaryFile = new File([JSON.stringify(provenance, null, 2)], `${stem}_coverage_summary.json`, { type: "application/json" });
+    return {
+      files: {
+        coverageCsv: { description: "Coverage table (CSV)", viewable: true, view: "report", file: coverageCsv },
+        plot: { description: "Coverage plot (PNG)", viewable: true, view: "profile", file: plotFile },
+        summary: { description: "Summary report (JSON)", viewable: true, view: "report", file: summaryFile },
+      },
+      provenance,
+      doneMessage: formatCoverageDoneMessage(result, params.targetDepth),
+      logWarnings: false,
+    };
+  },
 });
 
 async function refreshDepthScaleExport() {
-  if (!currentRun?.result || !currentRun.files?.plot || !currentRun.files?.summary || !currentRun.provenance) return;
+  const runRef = app.getCurrentRun();
+  if (!runRef?.result || !runRef.files?.plot || !runRef.files?.summary || !runRef.provenance) return;
   const ver = ++exportVersion;
-  const runRef = currentRun;
   const rawScale = $("depthScale").value;
   const depthScale = ["auto", "linear", "log"].includes(rawScale) ? rawScale : "auto";
   const logScale = logScaleForMode(depthScale);
 
   let exportCanvas = $("canvas");
-  if (activeView !== "profile") {
+  if (app.getActiveView() !== "profile") {
     exportCanvas = document.createElement("canvas");
     drawCoveragePlot(exportCanvas, runRef.result, {
       mode: "profile",
@@ -249,315 +239,35 @@ async function refreshDepthScaleExport() {
 
   try {
     const plotBlob = await canvasToPngBlob(exportCanvas);
-    if (ver !== exportVersion || currentRun !== runRef) return;
+    if (ver !== exportVersion || app.getCurrentRun() !== runRef) return;
     const plotFile = new File([plotBlob], runRef.files.plot.file.name, { type: "image/png" });
     const updatedProvenance = {
       ...runRef.provenance,
-      parameters: {
-        ...runRef.provenance.parameters,
-        depthScale,
-      },
+      parameters: { ...runRef.provenance.parameters, depthScale },
     };
     const summaryFile = new File(
       [JSON.stringify(updatedProvenance, null, 2)],
       runRef.files.summary.file.name,
       { type: "application/json" },
     );
-    runRef.provenance = updatedProvenance;
-    runRef.files = {
-      ...runRef.files,
-      plot: { ...runRef.files.plot, file: plotFile },
-      summary: { ...runRef.files.summary, file: summaryFile },
-    };
-    results.render(runRef.files);
+    app.updateRunOutputs(
+      {
+        ...runRef.files,
+        plot: { ...runRef.files.plot, file: plotFile },
+        summary: { ...runRef.files.summary, file: summaryFile },
+      },
+      updatedProvenance,
+    );
   } catch (error) {
-    if (ver !== exportVersion || currentRun !== runRef) return;
-    status(`Could not update coverage PNG: ${error?.message || String(error)}`, true, "technical");
+    if (ver !== exportVersion || app.getCurrentRun() !== runRef) return;
+    app.status(`Could not update coverage PNG: ${error?.message || String(error)}`, true, "technical");
   }
 }
 
 $("depthScale").addEventListener("change", () => {
   if (activeAnalysisRunId !== 0) return;
-  renderActiveView();
+  app.renderActiveView();
   void refreshDepthScaleExport();
 });
 
-function updateInputUi() {
-  $("fileInfo").textContent = currentFiles.length
-    ? currentFiles.map((f) => `${f.name} (${f.size.toLocaleString()} B)`).join(" · ")
-    : "";
-  $("fileInfo").hidden = !currentFiles.length;
-  $("targetInfo").textContent = currentTargetFile
-    ? `${currentTargetFile.name} (${currentTargetFile.size.toLocaleString()} B)`
-    : "";
-  $("targetInfo").hidden = !currentTargetFile;
-  $("runButton").disabled = !currentFiles.length;
-}
-
-function announceTarget(file, { restoreWithUndo = false } = {}) {
-  const el = $("maskInput");
-  if (!el || typeof CustomEvent !== "function") return;
-  const detail = { files: file ? [file] : [] };
-  if (restoreWithUndo) detail.restoreWithUndo = true;
-  el.dispatchEvent(new CustomEvent("nd-files", { detail, bubbles: true }));
-}
-
-function setInputs(files, targetFile, { announcePrimary = true, announceSecondary = false, restoreSecondaryWithUndo = false, fromExample = false } = {}) {
-  runner.supersedeActive();
-  activeAnalysisRunId = 0;
-  $("depthScale").disabled = false;
-  exportVersion += 1;
-  currentFiles = Array.isArray(files) ? files.filter(Boolean) : [];
-  currentTargetFile = targetFile ?? null;
-  if (fromExample && currentTargetFile) exampleTargetFiles.add(currentTargetFile);
-  targetFromExample = Boolean(currentTargetFile && (fromExample || exampleTargetFiles.has(currentTargetFile)));
-  currentRun = null;
-  handoffActions.cancel();
-  results.render();
-  handoffActions.render();
-  $("outputSection").open = false;
-  updateInputUi();
-  progress.reset(currentFiles.length ? "Ready" : "Drag and drop files");
-  if (currentFiles.length || currentTargetFile) {
-    void preview.load(currentFiles, {
-      kind: "bam",
-      secondaryFiles: currentTargetFile ? [currentTargetFile] : [],
-      actionLabel: "Compute coverage",
-      missingNote: !currentFiles.length ? "Attach a BAM alignment file (.bam) to compute coverage." : "",
-      parsers: { parseBamHeader },
-    });
-  } else {
-    preview.clear();
-    renderActiveView();
-  }
-  if (announcePrimary) runner.announceFiles(currentFiles);
-  if (announceSecondary) announceTarget(currentTargetFile, { restoreWithUndo: restoreSecondaryWithUndo });
-}
-
-async function runAnalysis(externalSignal, overrideParams) {
-  if (!currentFiles.length) throw new Error("Load a BAM file first.");
-  const runFiles = [...currentFiles];
-  const runTarget = currentTargetFile;
-  const run = runner.beginRun(externalSignal);
-  activeAnalysisRunId = run.runId;
-  exportVersion += 1;
-  const previewWasLoading = preview.getState().status === "loading";
-  preview.cancel();
-  handoffActions.setBusy(true);
-  $("runButton").disabled = true;
-  $("depthScale").disabled = true;
-  progress.begin(`Analyzing ${runFiles[0].name}…`);
-  let committedRun = null;
-  let committedDepthScale = null;
-
-  try {
-    const params = normalizeParams(overrideParams);
-    $("depthScale").value = params.depthScale;
-    const result = await run.executeWorker(
-      { files: runFiles, targetFile: runTarget, options: params },
-      { onProgress: (msg) => progress.setProgress(msg.fraction ?? 0.5, msg.message) },
-    );
-    if (!run.isActive()) throw new DOMException("Cancelled", "AbortError");
-
-    const csvText = buildCoverageCsv(result);
-    const stem = (runFiles.find((f) => /\.bam$/i.test(f.name)) || runFiles[0]).name.replace(/\.bam$/i, "") || "coverage";
-    const coverageCsv = new File([csvText], `${stem}_coverage.csv`, { type: "text/csv" });
-    const provenance = buildProvenanceReport({
-      app: APP_ID,
-      version: pkg.version,
-      inputName: runTarget ? `${runFiles.map((f) => f.name).join(", ")}, ${runTarget.name}` : runFiles.map((f) => f.name).join(", "),
-      parameters: params,
-      summary: buildCoverageProvenanceSummary(result, params.targetDepth),
-    });
-    const summaryFile = new File([JSON.stringify(provenance, null, 2)], `${stem}_coverage_summary.json`, { type: "application/json" });
-
-    $("emptyState").hidden = true;
-    $("canvas").hidden = false;
-    $("report").hidden = true;
-    drawCoveragePlot($("canvas"), result, {
-      mode: "profile",
-      palette: readGenomicsPalette(document),
-      logScale: logScaleForMode(params.depthScale),
-    });
-    const plotBlob = await canvasToPngBlob($("canvas"));
-    if (!run.isActive()) throw new DOMException("Cancelled", "AbortError");
-    const plotFile = new File([plotBlob], `${stem}_coverage.png`, { type: "image/png" });
-
-    exportVersion += 1;
-    activeView = "profile";
-    toolbar.setActive("profile");
-    currentRun = {
-      result,
-      provenance,
-      files: {
-        coverageCsv: { description: "Coverage table (CSV)", viewable: true, view: "report", file: coverageCsv },
-        plot: { description: "Coverage plot (PNG)", viewable: true, view: "profile", file: plotFile },
-        summary: { description: "Summary report (JSON)", viewable: true, view: "report", file: summaryFile },
-      },
-    };
-    committedRun = currentRun;
-    committedDepthScale = params.depthScale;
-    renderActiveView();
-    results.render(currentRun.files);
-    handoffActions.render();
-    $("outputSection").open = true;
-
-    const doneMsg = formatCoverageDoneMessage(result, params.targetDepth);
-    log.log(doneMsg, "info", "analysis");
-    progress.end(doneMsg);
-    status(doneMsg, false, "technical");
-
-    return {
-      artifacts: [
-        { role: "coverageCsv", file: coverageCsv },
-        { role: "plot", file: plotFile },
-        { role: "summary", file: summaryFile },
-      ],
-      provenance,
-    };
-  } catch (error) {
-    if (run.isOwner()) {
-      exportVersion += 1;
-      currentRun = null;
-      results.render();
-      handoffActions.render();
-      $("outputSection").open = false;
-      if (error?.name !== "AbortError") {
-        preview.suppress();
-      } else if (previewWasLoading) {
-        void preview.reload();
-      }
-      renderActiveView();
-      progress.reset(currentFiles.length ? "Ready" : "Drag and drop files");
-      if (error?.name !== "AbortError") status(error?.message || String(error), true, "analysis");
-      else status("Cancelled", false, "technical");
-    }
-    throw error;
-  } finally {
-    run.dispose();
-    if (activeAnalysisRunId === run.runId) {
-      activeAnalysisRunId = 0;
-      $("depthScale").disabled = false;
-    }
-    if (run.isOwner()) {
-      handoffActions.setBusy(false);
-      $("runButton").disabled = !currentFiles.length;
-      if (committedRun && currentRun === committedRun && $("depthScale").value !== committedDepthScale) {
-        renderActiveView();
-        void refreshDepthScaleExport();
-      }
-    }
-  }
-}
-
-$("cancelButton").onclick = () => {
-  exampleControl.cancel();
-  handoffActions.cancel({ resetProgress: true });
-  runner.cancelActive();
-};
-
-$("datasetInput").addEventListener("change", (event) => {
-  const files = Array.from(event.target.files ?? []);
-  event.target.value = "";
-  if (!files.length) return;
-  exampleControl.cancel();
-  const isTargetFile = (f) => /\.(?:bed|gff3?|gtf)(?:\.gz)?$/i.test(f.name || "");
-  const droppedTarget = files.find(isTargetFile) ?? null;
-  const bamFiles = files.filter((f) => !isTargetFile(f));
-  if (droppedTarget && bamFiles.length > 0) {
-    setInputs(bamFiles, droppedTarget, { announcePrimary: true, announceSecondary: true, fromExample: false });
-    status(`Loaded ${bamFiles.map((f) => f.name).join(", ")} + ${droppedTarget.name}`, false, "technical");
-    return;
-  }
-  if (droppedTarget && bamFiles.length === 0 && currentFiles.length > 0) {
-    setInputs(currentFiles, droppedTarget, { announcePrimary: false, announceSecondary: true, fromExample: false });
-    status(`Attached targets ${droppedTarget.name}`, false, "technical");
-    return;
-  }
-  const clearExTarget = targetFromExample;
-  const keepTarget = clearExTarget ? null : currentTargetFile;
-  setInputs(files, keepTarget, { announcePrimary: true, announceSecondary: clearExTarget, restoreSecondaryWithUndo: clearExTarget });
-  status(`Loaded ${files.map((f) => f.name).join(", ")}`, false, "technical");
-});
-
-$("datasetInput").addEventListener("nd-replace", () => {
-  exampleControl.cancel();
-  const clearExTarget = targetFromExample;
-  const keepTarget = clearExTarget ? null : currentTargetFile;
-  setInputs([], keepTarget, { announcePrimary: false, announceSecondary: clearExTarget, restoreSecondaryWithUndo: clearExTarget });
-});
-
-$("maskInput").addEventListener("change", (event) => {
-  const files = Array.from(event.target.files ?? []);
-  event.target.value = "";
-  if (!files.length) return;
-  exampleControl.cancel();
-  setInputs(currentFiles, files[0], { announcePrimary: false, announceSecondary: true, fromExample: false });
-  status(`Attached targets ${files[0].name}`, false, "technical");
-});
-
-$("maskInput").addEventListener("nd-replace", () => {
-  exampleControl.cancel();
-  setInputs(currentFiles, null, { announcePrimary: false, announceSecondary: false });
-});
-
-const exampleControl = createExampleSelector({
-  examples,
-  footerStatus: true,
-  onStatus: (message, error) => status(message, error, "technical"),
-  onLoad: runner.exampleLoader({
-    progress,
-    runButton: $("runButton"),
-    hasInput: () => currentFiles.length,
-    applyFiles(files) {
-      const bamAndBai = files.filter((f) => /\.(?:bam|bai)$/i.test(f.name));
-      const bed = files.find((f) => /\.(?:bed|gff3?|gtf)(?:\.gz)?$/i.test(f.name)) ?? null;
-      setInputs(bamAndBai, bed, { announcePrimary: true, announceSecondary: true, fromExample: true });
-    },
-  }),
-});
-$("exampleControl").append(exampleControl);
-
-$("runButton").addEventListener("click", () => {
-  void runAnalysis().catch(() => {});
-});
-
-const stopThemeWatch = watchThemeChange(() => renderActiveView(), document);
-const resizeObserver = typeof ResizeObserver === "function" ? new ResizeObserver(() => renderActiveView()) : null;
-resizeObserver?.observe($("viewer"));
-
-registerAppAutomation({
-  app: APP_ID,
-  operations: {
-    analyze: async ({ inputs, parameters, signal }) => {
-      const ds = inputs.dataset ?? [];
-      if (!ds.length) throw new Error("Missing BAM dataset input");
-      const mask = inputs.mask?.[0] ?? null;
-      const params = normalizeParams(parameters);
-      $("minMapq").value = String(params.minMapq);
-      $("targetDepth").value = String(params.targetDepth);
-      $("excludeDups").checked = params.excludeDups;
-      $("depthScale").value = params.depthScale;
-      setInputs(ds, mask, { announcePrimary: true, announceSecondary: true });
-      return runAnalysis(signal, params);
-    },
-  },
-  reset: () => {
-    exampleControl.cancel();
-    setInputs([], null, { announcePrimary: true, announceSecondary: true });
-  },
-});
-
-window.addEventListener("pagehide", (event) => {
-  preview.cancel();
-  exampleControl.cancel();
-  handoffActions.onPageHide(event);
-  if (event.persisted) {
-    runner.cancelActive();
-  } else {
-    runner.supersedeActive();
-    exampleControl.destroy();
-    stopThemeWatch();
-    resizeObserver?.disconnect();
-  }
-});
+export default Object.freeze({ workspace, toolbar, log, info, results: app.results });

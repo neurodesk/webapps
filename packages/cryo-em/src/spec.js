@@ -6,6 +6,8 @@
 import definition from './commands.json' with { type: 'json' };
 
 export const RELION_DEFINITION = definition;
+export const RELION_IMAGE = definition.image;
+export const RELION_VERSION = definition.version;
 
 export const RELION_COMMANDS = Object.freeze(Object.keys(definition.commands));
 

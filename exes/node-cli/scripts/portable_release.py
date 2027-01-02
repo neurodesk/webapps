@@ -9,8 +9,6 @@ arguments, README text, validation script and release targets).
 from __future__ import annotations
 
 import argparse
-import gzip
-import hashlib
 import json
 import os
 import pathlib
@@ -32,6 +30,8 @@ from dataclasses import dataclass
 ROOT = pathlib.Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "scripts/lib"))
 import linux_abi
+import macos_notarize
+import native_package
 import scanner_descriptor
 import windows_signing
 
@@ -112,24 +112,8 @@ class SigningStep:
     entitlements: pathlib.Path | None
 
 
-@dataclass(frozen=True)
-class MacSigning:
-    """Developer ID identities for a release, or ad hoc signing ("-") and no installer identity."""
-
-    application: str
-    installer: str | None
-
-    @property
-    def adhoc(self) -> bool:
-        return self.installer is None
-
-
-def mac_signing(environment) -> MacSigning:
-    application = environment.get("MACOS_SIGN_IDENTITY") or "-"
-    installer = environment.get("MACOS_INSTALLER_IDENTITY") or None
-    if (application == "-") != (installer is None):
-        raise ValueError("a signed installer needs both MACOS_SIGN_IDENTITY and MACOS_INSTALLER_IDENTITY")
-    return MacSigning(application, installer)
+MacSigning = macos_notarize.MacSigning
+mac_signing = macos_notarize.mac_signing_from_env
 
 
 def artifact_name(target: ReleaseTarget, signing: MacSigning | None) -> str:
@@ -205,26 +189,11 @@ def load_target(repo: pathlib.Path, package_dir: str, target_id: str) -> Release
 
 
 def _sha256(path: pathlib.Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as source:
-        for chunk in iter(lambda: source.read(1024 * 1024), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
+    return native_package.sha256_file(path)
 
 
 def create_manifest(root: pathlib.Path, version: str, target: str) -> dict:
-    files = []
-    for path in sorted(root.rglob("*")):
-        if path.is_symlink():
-            raise ValueError(f"portable archives cannot contain a symlink: {path}")
-        if path.is_file():
-            relative = path.relative_to(root).as_posix()
-            if relative == "manifest.json":
-                continue
-            if relative.startswith("../") or relative.startswith("/"):
-                raise ValueError(f"archive path escapes its root: {relative}")
-            files.append({"path": relative, "bytes": path.stat().st_size, "sha256": _sha256(path)})
-    return {"schema": 1, "version": version, "target": target, "files": files}
+    return native_package.create_manifest(root, version, target, recursive=True, reject_symlinks=True)
 
 
 def _run(command: list[str], *, cwd: pathlib.Path = ROOT, env: dict | None = None) -> subprocess.CompletedProcess:
@@ -649,9 +618,7 @@ def signing_plan(root: pathlib.Path, target: ReleaseTarget) -> list[SigningStep]
 
 def codesign_command(step: SigningStep, signing: MacSigning) -> list[str]:
     # Ad hoc builds use the hardened runtime too, so every pull request runs what notarization requires.
-    timestamp = "--timestamp=none" if signing.adhoc else "--timestamp"
-    entitlements = ["--entitlements", str(step.entitlements)] if step.entitlements else []
-    return ["codesign", "--force", "--options", "runtime", timestamp, *entitlements, "--sign", signing.application, str(step.path)]
+    return macos_notarize.codesign_command(step.path, signing, entitlements=step.entitlements, hardened_adhoc=True)
 
 
 def _sign_macos(stage: pathlib.Path, target: ReleaseTarget, signing: MacSigning) -> None:
@@ -703,27 +670,27 @@ def _normalized_mode(relative: pathlib.PurePath, target: ReleaseTarget) -> int:
 
 
 def _write_zip(stage: pathlib.Path, target: ReleaseTarget, archive: pathlib.Path) -> None:
-    with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as output:
-        for source in sorted(path for path in stage.rglob("*") if path.is_file()):
-            relative = pathlib.PurePosixPath(target.directory) / source.relative_to(stage).as_posix()
-            info = zipfile.ZipInfo(relative.as_posix(), (1980, 1, 1, 0, 0, 0))
-            info.compress_type = zipfile.ZIP_DEFLATED
-            info.external_attr = (_normalized_mode(relative.relative_to(target.directory), target) & 0xFFFF) << 16
-            output.writestr(info, source.read_bytes())
+    entries = [
+        (
+            (pathlib.PurePosixPath(target.directory) / source.relative_to(stage).as_posix()).as_posix(),
+            source,
+            _normalized_mode(source.relative_to(stage), target),
+        )
+        for source in sorted(path for path in stage.rglob("*") if path.is_file())
+    ]
+    native_package.write_deterministic_zip(archive, entries)
 
 
 def _write_tar(stage: pathlib.Path, target: ReleaseTarget, archive: pathlib.Path) -> None:
-    with archive.open("wb") as raw, gzip.GzipFile(filename="", mode="wb", fileobj=raw, mtime=0, compresslevel=9) as compressed:
-        with tarfile.open(fileobj=compressed, mode="w") as output:
-            for source in sorted(path for path in stage.rglob("*") if path.is_file()):
-                relative = pathlib.PurePosixPath(target.directory) / source.relative_to(stage).as_posix()
-                info = tarfile.TarInfo(relative.as_posix())
-                info.size = source.stat().st_size
-                info.mode = _normalized_mode(relative.relative_to(target.directory), target)
-                info.mtime = info.uid = info.gid = 0
-                info.uname = info.gname = ""
-                with source.open("rb") as contents:
-                    output.addfile(info, contents)
+    entries = [
+        (
+            (pathlib.PurePosixPath(target.directory) / source.relative_to(stage).as_posix()).as_posix(),
+            source,
+            _normalized_mode(source.relative_to(stage), target),
+        )
+        for source in sorted(path for path in stage.rglob("*") if path.is_file())
+    ]
+    native_package.write_deterministic_tar_gz(archive, entries, tar_format=tarfile.DEFAULT_FORMAT)
 
 
 def preinstall_script(target: ReleaseTarget) -> str:
@@ -804,7 +771,8 @@ def package_target(target: ReleaseTarget) -> pathlib.Path:
             _deploy_vc_runtime(stage)
         if target.id.startswith("windows-"):
             windows_signing.sign_tree(stage, target.executables)
-        descriptor = scanner_descriptor.build_scanner_descriptor_from_repo(
+        native_package.write_scanner_descriptor(
+            stage,
             ROOT,
             app_id=target.app,
             version=target.version,
@@ -813,70 +781,29 @@ def package_target(target: ReleaseTarget) -> pathlib.Path:
             archive_layout="single-top-dir",
             notices=["LICENSE", "NOTICE"],
         )
-        if descriptor is not None:
-            (stage / "scanner.json").write_bytes(
-                (json.dumps(descriptor, indent=2, sort_keys=True, ensure_ascii=False) + "\n").encode("utf-8")
-            )
         manifest = create_manifest(stage, target.version, target.id)
-        (stage / "manifest.json").write_bytes(
-            (json.dumps(manifest, indent=2, sort_keys=True, ensure_ascii=False) + "\n").encode("utf-8")
-        )
+        native_package.write_canonical_json(stage / "manifest.json", manifest)
         if target.installer:
             _write_pkg(stage, target, signing, archive)
         elif target.archive_kind == "zip":
             _write_zip(stage, target, archive)
         else:
             _write_tar(stage, target, archive)
-    checksum = _sha256(archive)
-    archive.with_name(archive.name + ".sha256").write_text(f"{checksum}  {archive.name}\n", encoding="ascii")
+    native_package.write_sha256_file(archive)
     archive.with_name(archive.name + ".validation.txt").unlink(missing_ok=True)
     return archive
 
 
 def _safe_archive_path(name: str) -> pathlib.PurePosixPath:
-    path = pathlib.PurePosixPath(name.replace("\\", "/"))
-    if path.is_absolute() or ".." in path.parts:
-        raise ValueError(f"unsafe archive path: {name}")
-    return path
+    return native_package.safe_archive_path(name)
 
 
 def _extract_archive(archive: pathlib.Path, destination: pathlib.Path) -> None:
-    if archive.name.endswith(".zip"):
-        with zipfile.ZipFile(archive) as source:
-            for member in source.infolist():
-                path = _safe_archive_path(member.filename)
-                if member.is_dir():
-                    continue
-                target = destination.joinpath(*path.parts)
-                target.parent.mkdir(parents=True, exist_ok=True)
-                target.write_bytes(source.read(member))
-                target.chmod((member.external_attr >> 16) & 0o777 or 0o644)
-    else:
-        with tarfile.open(archive, "r:gz") as source:
-            for member in source.getmembers():
-                path = _safe_archive_path(member.name)
-                if not member.isfile():
-                    raise ValueError(f"portable archive contains a non-file entry: {member.name}")
-                contents = source.extractfile(member)
-                if contents is None:
-                    raise ValueError(f"cannot read archive entry: {member.name}")
-                target = destination.joinpath(*path.parts)
-                target.parent.mkdir(parents=True, exist_ok=True)
-                target.write_bytes(contents.read())
-                target.chmod(member.mode)
+    native_package.safe_extract_archive(archive, destination, allow_dirs=archive.name.endswith(".zip"))
 
 
 def _verify_manifest(root: pathlib.Path, target: ReleaseTarget) -> None:
-    manifest = _read_json(root / "manifest.json")
-    if manifest["version"] != target.version or manifest["target"] != target.id:
-        raise ValueError("portable manifest identity mismatch")
-    recorded = {entry["path"]: entry for entry in manifest["files"]}
-    actual = create_manifest(root, target.version, target.id)["files"]
-    if [entry["path"] for entry in actual] != list(recorded):
-        raise ValueError("portable manifest file list mismatch")
-    for entry in actual:
-        if entry != recorded[entry["path"]]:
-            raise ValueError(f"portable manifest checksum mismatch: {entry['path']}")
+    native_package.verify_manifest(root, target.version, target.id, recursive=True)
 
 
 HOME_VARIABLES = ("HOME", "USERPROFILE", "XDG_CACHE_HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME")
@@ -944,20 +871,11 @@ def _check_command_link(link: pathlib.Path, root: pathlib.Path, target: ReleaseT
 
 
 def _expected_team(environment) -> str:
-    team = environment.get("EXPECTED_TEAM_ID", "")
-    if not re.fullmatch(r"[A-Z0-9]{10}", team):
-        raise ValueError("set EXPECTED_TEAM_ID to the 10-character release signing team")
-    return team
+    return macos_notarize.validate_team_id(environment.get("EXPECTED_TEAM_ID", ""))
 
 
 def _embedded_entitlements(path: pathlib.Path) -> dict:
-    result = subprocess.run(
-        ["codesign", "-d", "--entitlements", "-", "--xml", str(path)],
-        check=True,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-    )
-    return plistlib.loads(result.stdout) if result.stdout.strip() else {}
+    return macos_notarize.embedded_entitlements(path)
 
 
 def check_signature(step: SigningStep, signing: MacSigning, team: str | None) -> None:

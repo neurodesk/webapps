@@ -9,36 +9,19 @@ use super::{
     ValidatedJob,
 };
 
-/// Maximum number of stacks per job.
-pub const MAX_STACKS: usize = 20;
+/// Embedded shared spec (`apps/nesvor/src/spec.json`).
+pub const SPEC_JSON: &str = include_str!("../../../../apps/nesvor/src/spec.json");
 
-/// Default `--n-iter` of NeSVoR, used for progress when the spec omits it.
-pub const DEFAULT_ITERATIONS: u64 = 6000;
+/// What kind of value an option takes.
+#[derive(Clone, Copy)]
+enum OptionKind {
+    Number { min: f64, max: f64 },
+    Integer { min: i64, max: i64 },
+    Bool,
+    Choice(&'static [&'static str]),
+}
 
-/// Default `--batch-size` of NeSVoR.
-const DEFAULT_BATCH_SIZE: i64 = 4096;
-
-/// Most points of the volume that NeSVoR samples at once, each 512 times. Its
-/// own choice, 8 times the training batch, needs 12 GB of GPU memory by default
-/// and fails where that is not free; 8192 needs no more than 8.3 GB in all.
-const MAX_INFERENCE_BATCH_SIZE: i64 = 8192;
-
-/// Accepted values of `options.registration`.
-pub const REGISTRATIONS: &[&str] = &["svort", "svort-only", "svort-stack", "stack", "none"];
-
-/// Outputs of `nesvor reconstruct`.
-pub const OUTPUTS: &[OutputSpec] = &[
-    OutputSpec {
-        name: "volume.nii.gz",
-        content_type: "application/gzip",
-        required: true,
-    },
-    OutputSpec {
-        name: "log.txt",
-        content_type: "text/plain",
-        required: true,
-    },
-];
+include!(concat!(env!("OUT_DIR"), "/nesvor_spec.rs"));
 
 /// What replaces the word `nesvor` on the CPU: the same command with its logger
 /// set up first. Without a GPU, importing NeSVoR 0.5.0's models logs a warning
@@ -56,109 +39,9 @@ const CPU_LAUNCH: &[&str] = &[
 pub const CPU_IMPORTS: &str =
     "from nesvor.utils import setup_logger; from nesvor.cli.main import main";
 
-/// Progress table: (needle, stage, fraction).
-const STAGES: &[(&str, &str, f64)] = &[
-    ("Data loading starts", "Loading stacks", 0.02),
-    ("Segmentation starts", "Brain masking", 0.08),
-    (
-        "Bias Field Correction starts",
-        "Bias field correction",
-        0.15,
-    ),
-    ("Assessment starts", "Stack assessment", 0.20),
-    ("Registration starts", "Motion correction", 0.25),
-    ("Reconsturction starts", "Reconstruction", 0.40),
-    ("Reconstruction starts", "Reconstruction", 0.40),
-    ("NeSVoR training starts.", "Reconstruction", 0.40),
-    ("Results saving starts", "Sampling volume", 0.92),
-    ("finished, overall time", "Finished", 1.00),
-];
-
 /// The nesvor tool definition.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct Nesvor;
-
-/// What kind of value an option takes.
-#[derive(Clone, Copy)]
-enum OptionKind {
-    Number { min: f64, max: f64 },
-    Integer { min: i64, max: i64 },
-    Bool,
-    Choice(&'static [&'static str]),
-}
-
-/// Option name, kind and the command-line flag it maps to, in `argv` order.
-const OPTIONS: &[(&str, OptionKind, &str)] = &[
-    (
-        "outputResolution",
-        OptionKind::Number { min: 0.3, max: 3.0 },
-        "--output-resolution",
-    ),
-    (
-        "registration",
-        OptionKind::Choice(REGISTRATIONS),
-        "--registration",
-    ),
-    ("segmentation", OptionKind::Bool, "--segmentation"),
-    (
-        "biasFieldCorrection",
-        OptionKind::Bool,
-        "--bias-field-correction",
-    ),
-    ("otsuThresholding", OptionKind::Bool, "--otsu-thresholding"),
-    (
-        "stacksIntersection",
-        OptionKind::Bool,
-        "--stacks-intersection",
-    ),
-    ("deformable", OptionKind::Bool, "--deformable"),
-    (
-        "iterations",
-        OptionKind::Integer {
-            min: 100,
-            max: 20000,
-        },
-        "--n-iter",
-    ),
-    ("singlePrecision", OptionKind::Bool, "--single-precision"),
-    (
-        "weightTransformation",
-        OptionKind::Number {
-            min: 0.0,
-            max: 100.0,
-        },
-        "--weight-transformation",
-    ),
-    (
-        "weightDeform",
-        OptionKind::Number {
-            min: 0.0,
-            max: 100.0,
-        },
-        "--weight-deform",
-    ),
-    (
-        "weightImage",
-        OptionKind::Number {
-            min: 0.0,
-            max: 100.0,
-        },
-        "--weight-image",
-    ),
-    (
-        "batchSize",
-        OptionKind::Integer {
-            min: 256,
-            max: 32768,
-        },
-        "--batch-size",
-    ),
-    (
-        "log2HashmapSize",
-        OptionKind::Integer { min: 15, max: 24 },
-        "--log2-hashmap-size",
-    ),
-];
 
 impl Tool for Nesvor {
     fn id(&self) -> &'static str {
@@ -166,11 +49,11 @@ impl Tool for Nesvor {
     }
 
     fn label(&self) -> &'static str {
-        "NeSVoR"
+        LABEL
     }
 
     fn version(&self) -> &'static str {
-        "0.5.0"
+        VERSION
     }
 
     fn uses_gpu(&self) -> bool {
@@ -178,7 +61,7 @@ impl Tool for Nesvor {
     }
 
     fn commands(&self) -> &'static [&'static str] {
-        &["reconstruct"]
+        COMMANDS
     }
 
     fn validate(&self, spec: &Value, parts: &[ReceivedPart]) -> Result<ValidatedJob, SpecError> {
@@ -220,9 +103,10 @@ impl Tool for Nesvor {
                 .ok_or_else(|| {
                     SpecError::new(format!("stacks[{index}].thickness must be a number"))
                 })?;
-            if !thickness.is_finite() || thickness <= 0.0 || thickness > 20.0 {
+            if !thickness.is_finite() || thickness <= 0.0 || thickness > MAX_THICKNESS {
                 return Err(SpecError::new(format!(
-                    "stacks[{index}].thickness must be in (0, 20]"
+                    "stacks[{index}].thickness must be in (0, {}]",
+                    MAX_THICKNESS as u64
                 )));
             }
             let mask_part = match stack.get("mask") {

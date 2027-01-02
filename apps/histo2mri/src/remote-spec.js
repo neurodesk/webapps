@@ -1,99 +1,49 @@
 // The `histo2mri` job of the remote compute protocol (docs/architecture/remote-compute-protocol.md,
 // "Job specification: histo2mri"): spec validation, the `histo2mri register` and
-// `histo2mri preprocess-mri` argv the server runs, and the progress mapping of their console lines. Shared by the app and the Node reference server
-// (test-utils/compute-reference-server.mjs); exes/compute-server/src/tools/histo2mri/mod.rs mirrors
-// it. DOM-free.
+// `histo2mri preprocess-mri` argv the server runs, and the progress mapping of their console lines.
+// Shared constants and output tables live in remote-spec.json and are embedded by
+// exes/compute-server/src/tools/histo2mri/mod.rs. DOM-free.
 //
 // Pixel size and mounting are never defaulted: a wrong pixel size silently rescales every
 // cleanslide filter and a wrong flip registers plausibly onto the wrong side.
 
-/** The Neurodesk container the server runs. Update with registry/neurocontainers.json, the
- * protocol document and exes/compute-server/src/tools/histo2mri/mod.rs. */
-export const HISTO2MRI_IMAGE = 'vnmd/histo2mri_0.2.0@sha256:834dbe6617a60b7789bd520f57f02863a54e09f4c1cb67e2c7e22c1294aaecfd';
+import specData from './remote-spec.json' with { type: 'json' };
+
+export const HISTO2MRI_SPEC = Object.freeze(specData);
+/** The Neurodesk container the server runs. Single source of truth: remote-spec.json. */
+export const HISTO2MRI_IMAGE = specData.image;
 /** histo2mri release inside HISTO2MRI_IMAGE. */
-export const HISTO2MRI_VERSION = '0.2.0';
-export const HISTO2MRI_COMMANDS = Object.freeze(['register', 'preprocess-mri']);
-export const REMOTE_ORIENTATIONS = Object.freeze(['axial', 'coronal', 'sagittal']);
+export const HISTO2MRI_VERSION = specData.version;
+export const HISTO2MRI_COMMANDS = Object.freeze([...specData.commands]);
+export const REMOTE_ORIENTATIONS = Object.freeze([...specData.orientations]);
 /** `none` maps to histo2mri's empty --flip. */
-export const REMOTE_FLIPS = Object.freeze(['none', 'x', 'y', 'xy']);
-export const REMOTE_PROFILES = Object.freeze(['default', 'he-cblock']);
-export const MAX_PIXEL_SIZE_UM = 10000;
-export const RANSAC_SAMPLE_SIZE_RANGE = Object.freeze([3, 100]);
+export const REMOTE_FLIPS = Object.freeze([...specData.flips]);
+export const REMOTE_PROFILES = Object.freeze([...specData.profiles]);
+export const MAX_PIXEL_SIZE_UM = specData.maxPixelSizeUm;
+export const RANSAC_SAMPLE_SIZE_RANGE = Object.freeze([...specData.ransacSampleSizeRange]);
 /** Output prefix inside the job's out/: histo2mri writes `section_*`. */
-export const OUTPUT_PREFIX = 'section';
-export const PARTS = Object.freeze(['mri', 'mri_mask', 'histo', 'histo_mask']);
+export const OUTPUT_PREFIX = specData.outputPrefix;
+export const PARTS = Object.freeze([...specData.parts]);
 /** Parts of `preprocess-mri`: the raw T1w only. */
-export const PREPROCESS_PARTS = Object.freeze(['mri']);
+export const PREPROCESS_PARTS = Object.freeze([...specData.preprocessParts]);
 /** Progress of a register job once cleanslide cleaned the slide / the MRI is prepared. */
-export const CLEANED_PROGRESS = 0.1;
-export const PREPARED_PROGRESS = 0.25;
-export const CLEANED_PREPARED_PROGRESS = 0.3;
+export const CLEANED_PROGRESS = specData.progress.cleaned;
+export const PREPARED_PROGRESS = specData.progress.prepared;
+export const CLEANED_PREPARED_PROGRESS = specData.progress.cleanedPrepared;
 /** `preprocess-mri --verbose` stages (`    PREFIX: stage`) and their progress. */
-export const PREPROCESS_STAGES = Object.freeze([
-  ['N4 bias-field correction', 0.15],
-  ['SynthSeg 2.0', 0.45],
-  ['crop and resample', 0.85],
-]);
-/** The steps histo2mri 0.1.0 prints as `[k/N] name` with --verbose (pipeline._STEPS). */
-export const HISTO2MRI_STEPS = Object.freeze([
-  'Load the section and its MRI',
-  'Histology to MRI spacing',
-  'Prepare the histology',
-  'Prepare the MRI slab',
-  'Find ROI: histology scale',
-  'Find ROI: patch size, strides and z centre',
-  'Fine patch matching',
-  'Outlier filtering',
-  'ROI plane',
-  'Common canvas',
-  'Global in-plane transform G',
-  'Robust TPS',
-  'Residual TPS on top of G',
-  'Histology on the initial surface',
-  'Fold check of the initial sheet',
-  'Curved-sheet refinement',
-  'QC figures in MRI space',
-  'Back to HR histology space',
-  'Save the transform',
-]);
+export const PREPROCESS_STAGES = Object.freeze(specData.progress.preprocessStages);
+/** The steps histo2mri prints as `[k/N] name` with --verbose (pipeline._STEPS). */
+export const HISTO2MRI_STEPS = Object.freeze([...specData.steps]);
 
-const OPTION_KEYS = ['orientation', 'pixelSizeUm', 'rotation', 'flip', 'cleanslide', 'backgroundThreshold', 'preprocessMri', 'profile', 'ransacSampleSize'];
-const TRANSFORM = { name: 'transform_grid.npz', contentType: 'application/octet-stream', required: true, writtenAs: 'section_transform_grid.npz' };
-// Stage names are preferred when a job also contains the pinned image's legacy PNG.
-function png(name, legacy = null) {
-  return { name, contentType: 'image/png', required: false, writtenAs: `${OUTPUT_PREFIX}_${name}`, legacy };
-}
-
-const CLEANSLIDE_QC = [
-  png('qc_00_cleanslide_stages.png', 'section_cleanslide_qc.png'),
-  png('cleanslide_outputs.png'),
-];
-const QC = [
-  png('qc_01_preprocessed_inputs.png'),
-  png('qc_02_patch_matches.png', 'section_roi_pairs.png'),
-  png('qc_03_roi_plane_3d.png', 'section_roi_3d.png'),
-  png('qc_04_roi_support.png', 'section_roi_support.png'),
-  png('qc_05_initial_surface.png'),
-  png('qc_06_refined_sheet.png', 'section_histo_in_mri_space_all.png'),
-  png('qc_07_sheet_in_mri_volume.png', 'section_histo_in_mri_volume.png'),
-  png('qc_08_mri_on_histology.png', 'section_mri_on_histo_all.png'),
-  png('qc_09_mri_on_histology_rgb.png', 'section_mri_on_histo_rgb.png'),
-  png('histo_in_mri_space.png'),
-  png('mri_on_histo.png'),
-];
-const CLEANSLIDE = [
-  { name: 'clean_BF.tif', contentType: 'image/tiff', required: false, writtenAs: 'section_desc-clean_BF.tif' },
-  { name: 'tissue_mask.tif', contentType: 'image/tiff', required: false, writtenAs: 'section_desc-tissue_mask.tif' },
-  { name: 'clean_BF.json', contentType: 'application/json', required: false, writtenAs: 'section_desc-clean_BF.json' },
-];
-const LOG = { name: 'log.txt', contentType: 'text/plain', required: true, writtenAs: null };
-const MRI_QC = png('qc_00_mri_preproc.png');
+const OPTION_KEYS = specData.optionKeys;
+const TRANSFORM = specData.outputs.transform;
+const CLEANSLIDE_QC = specData.outputs.cleanslideQc;
+const QC = specData.outputs.qc;
+const CLEANSLIDE = specData.outputs.cleanslide;
+const LOG = specData.outputs.log;
+const MRI_QC = specData.outputs.mriQc;
 /** What `--preprocess-mri` / `preprocess-mri` write, required when the MRI is prepared. */
-export const PREPARED_MRI_OUTPUTS = Object.freeze([
-  { name: 'preproc_T1w.nii.gz', contentType: 'application/gzip', required: true, writtenAs: `${OUTPUT_PREFIX}_T1w.nii.gz` },
-  { name: 'brain_mask.nii.gz', contentType: 'application/gzip', required: true, writtenAs: `${OUTPUT_PREFIX}_desc-brain_mask.nii.gz` },
-  { name: 'preproc_T1w.json', contentType: 'application/json', required: true, writtenAs: `${OUTPUT_PREFIX}_T1w.json` },
-]);
+export const PREPARED_MRI_OUTPUTS = Object.freeze([...specData.outputs.preparedMri]);
 
 /** The outputs a validated job lists, in order, with the file histo2mri writes for each. */
 export function histo2mriOutputs(validated) {
@@ -142,7 +92,7 @@ export function validateHisto2mriSpec(spec, parts, files = null) {
   for (const key of Object.keys(spec)) {
     if (!['tool', 'command', 'options'].includes(key)) throw new Error(`unknown field '${key}'`);
   }
-  if (spec.tool !== 'histo2mri') throw new Error('tool must be histo2mri');
+  if (spec.tool !== specData.tool) throw new Error(`tool must be ${specData.tool}`);
   if (!HISTO2MRI_COMMANDS.includes(spec.command)) throw new Error('command must be register or preprocess-mri');
   const raw = spec.options;
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('options must be an object');
@@ -153,7 +103,7 @@ export function validateHisto2mriSpec(spec, parts, files = null) {
       if (!PREPROCESS_PARTS.includes(name)) throw new Error(`unexpected part '${name}'`);
     }
     if (!parts.includes('mri')) throw new Error("part 'mri' is required");
-    return { tool: 'histo2mri', command: spec.command, options: {} };
+    return { tool: specData.tool, command: spec.command, options: {} };
   }
   for (const key of Object.keys(raw)) {
     if (!OPTION_KEYS.includes(key)) throw new Error(`unknown option '${key}'`);
@@ -219,7 +169,7 @@ export function validateHisto2mriSpec(spec, parts, files = null) {
   if ('preprocessMri' in raw) options.preprocessMri = preprocessMri;
   if (profile !== undefined) options.profile = profile;
   if (ransac !== undefined) options.ransacSampleSize = ransac;
-  return { tool: 'histo2mri', command: spec.command, options };
+  return { tool: specData.tool, command: spec.command, options };
 }
 
 /** Shortest round-trip form, as the Rust server writes it (`4`, `0.5`, `-90`; never `-0`). */
