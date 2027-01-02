@@ -85,7 +85,6 @@ dependencies = [
  "neurodesk-gifti",
  "neurodesk-nifti",
  "serde",
- "serde_json",
 ]
 
 [[package]]

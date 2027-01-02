@@ -132,33 +132,28 @@ pub fn generate_isosurface(
     let mut points: Vec<[f64; 3]> = Vec::new();
     let mut faces: Vec<[usize; 3]> = Vec::new();
 
-    let mut get_edge_vertex = |p0: usize,
-                               p1: usize,
-                               c0: [f64; 3],
-                               c1: [f64; 3],
-                               v0: f64,
-                               v1: f64|
-     -> usize {
-        let key = if p0 < p1 { (p0, p1) } else { (p1, p0) };
-        if let Some(&idx) = edge_vert.get(&key) {
-            return idx;
-        }
-        let denom = v1 - v0;
-        let t = if denom.abs() > 1e-12 {
-            ((threshold - v0) / denom).clamp(0.0, 1.0)
-        } else {
-            0.5
+    let mut get_edge_vertex =
+        |p0: usize, p1: usize, c0: [f64; 3], c1: [f64; 3], v0: f64, v1: f64| -> usize {
+            let key = if p0 < p1 { (p0, p1) } else { (p1, p0) };
+            if let Some(&idx) = edge_vert.get(&key) {
+                return idx;
+            }
+            let denom = v1 - v0;
+            let t = if denom.abs() > 1e-12 {
+                ((threshold - v0) / denom).clamp(0.0, 1.0)
+            } else {
+                0.5
+            };
+            let pt = [
+                c0[0] + t * (c1[0] - c0[0]),
+                c0[1] + t * (c1[1] - c0[1]),
+                c0[2] + t * (c1[2] - c0[2]),
+            ];
+            let idx = points.len();
+            points.push(pt);
+            edge_vert.insert(key, idx);
+            idx
         };
-        let pt = [
-            c0[0] + t * (c1[0] - c0[0]),
-            c0[1] + t * (c1[1] - c0[1]),
-            c0[2] + t * (c1[2] - c0[2]),
-        ];
-        let idx = points.len();
-        points.push(pt);
-        edge_vert.insert(key, idx);
-        idx
-    };
 
     for z in 0..nz {
         for y in 0..ny {
@@ -211,26 +206,36 @@ pub fn generate_isosurface(
                         (1, 3) => {
                             let a = inside[0];
                             let (b, c, d) = (outside[0], outside[1], outside[2]);
-                            let v0 = get_edge_vertex(pid[a], pid[b], pos[a], pos[b], val[a], val[b]);
-                            let v1 = get_edge_vertex(pid[a], pid[c], pos[a], pos[c], val[a], val[c]);
-                            let v2 = get_edge_vertex(pid[a], pid[d], pos[a], pos[d], val[a], val[d]);
+                            let v0 =
+                                get_edge_vertex(pid[a], pid[b], pos[a], pos[b], val[a], val[b]);
+                            let v1 =
+                                get_edge_vertex(pid[a], pid[c], pos[a], pos[c], val[a], val[c]);
+                            let v2 =
+                                get_edge_vertex(pid[a], pid[d], pos[a], pos[d], val[a], val[d]);
                             faces.push([v0, v1, v2]);
                         }
                         (3, 1) => {
                             let a = outside[0];
                             let (b, c, d) = (inside[0], inside[1], inside[2]);
-                            let v0 = get_edge_vertex(pid[a], pid[b], pos[a], pos[b], val[a], val[b]);
-                            let v1 = get_edge_vertex(pid[a], pid[c], pos[a], pos[c], val[a], val[c]);
-                            let v2 = get_edge_vertex(pid[a], pid[d], pos[a], pos[d], val[a], val[d]);
+                            let v0 =
+                                get_edge_vertex(pid[a], pid[b], pos[a], pos[b], val[a], val[b]);
+                            let v1 =
+                                get_edge_vertex(pid[a], pid[c], pos[a], pos[c], val[a], val[c]);
+                            let v2 =
+                                get_edge_vertex(pid[a], pid[d], pos[a], pos[d], val[a], val[d]);
                             faces.push([v0, v2, v1]);
                         }
                         (2, 2) => {
                             let (a, b) = (inside[0], inside[1]);
                             let (c, d) = (outside[0], outside[1]);
-                            let v0 = get_edge_vertex(pid[a], pid[c], pos[a], pos[c], val[a], val[c]);
-                            let v1 = get_edge_vertex(pid[a], pid[d], pos[a], pos[d], val[a], val[d]);
-                            let v2 = get_edge_vertex(pid[b], pid[d], pos[b], pos[d], val[b], val[d]);
-                            let v3 = get_edge_vertex(pid[b], pid[c], pos[b], pos[c], val[b], val[c]);
+                            let v0 =
+                                get_edge_vertex(pid[a], pid[c], pos[a], pos[c], val[a], val[c]);
+                            let v1 =
+                                get_edge_vertex(pid[a], pid[d], pos[a], pos[d], val[a], val[d]);
+                            let v2 =
+                                get_edge_vertex(pid[b], pid[d], pos[b], pos[d], val[b], val[d]);
+                            let v3 =
+                                get_edge_vertex(pid[b], pid[c], pos[b], pos[c], val[b], val[c]);
                             faces.push([v0, v1, v2]);
                             faces.push([v0, v2, v3]);
                         }
@@ -373,10 +378,15 @@ fn orient_faces_consistent(faces: &mut [[usize; 3]]) {
         return;
     }
     // Map undirected edge -> list of (face_idx, directed_same_as_sorted)
-    let mut edge_faces: HashMap<(usize, usize), Vec<(usize, bool)>> = HashMap::with_capacity(nf * 2);
+    let mut edge_faces: HashMap<(usize, usize), Vec<(usize, bool)>> =
+        HashMap::with_capacity(nf * 2);
     for (fi, f) in faces.iter().enumerate() {
         for &(a, b) in &[(f[0], f[1]), (f[1], f[2]), (f[2], f[0])] {
-            let (key, dir) = if a < b { ((a, b), true) } else { ((b, a), false) };
+            let (key, dir) = if a < b {
+                ((a, b), true)
+            } else {
+                ((b, a), false)
+            };
             edge_faces.entry(key).or_default().push((fi, dir));
         }
     }
@@ -430,7 +440,10 @@ pub fn orient_faces_up_gradient(
     let to_vox = mat4_invert(&volume.affine)?;
     let mut normals = vec![[0.0f64; 3]; points.len()];
     for f in faces.iter() {
-        let n = cross(sub(points[f[1]], points[f[0]]), sub(points[f[2]], points[f[0]]));
+        let n = cross(
+            sub(points[f[1]], points[f[0]]),
+            sub(points[f[2]], points[f[0]]),
+        );
         for &v in f {
             normals[v] = add(normals[v], n);
         }
@@ -477,7 +490,10 @@ pub fn orient_faces_up_gradient(
 
 /// Remove bad/duplicate faces, extra faces on non-manifold edges, split bowtie vertices, keep largest
 /// component, orient consistently, and prune unreferenced vertices (`lib/surface_repair.py:repair_mesh`).
-pub fn repair_mesh(points_in: &[[f64; 3]], faces_in: &[[usize; 3]]) -> (Vec<[f64; 3]>, Vec<[usize; 3]>) {
+pub fn repair_mesh(
+    points_in: &[[f64; 3]],
+    faces_in: &[[usize; 3]],
+) -> (Vec<[f64; 3]>, Vec<[usize; 3]>) {
     let mut points = points_in.to_vec();
     let mut faces = faces_in.to_vec();
 
@@ -497,7 +513,8 @@ pub fn repair_mesh(points_in: &[[f64; 3]], faces_in: &[[usize; 3]]) -> (Vec<[f64
         });
 
         // 2. Remove extra faces on non-manifold edges (>2 faces)
-        let mut edge_faces: HashMap<(usize, usize), Vec<usize>> = HashMap::with_capacity(faces.len() * 2);
+        let mut edge_faces: HashMap<(usize, usize), Vec<usize>> =
+            HashMap::with_capacity(faces.len() * 2);
         for (fi, f) in faces.iter().enumerate() {
             for &(a, b) in &[(f[0], f[1]), (f[1], f[2]), (f[2], f[0])] {
                 let key = if a < b { (a, b) } else { (b, a) };
@@ -509,8 +526,16 @@ pub fn repair_mesh(points_in: &[[f64; 3]], faces_in: &[[usize; 3]]) -> (Vec<[f64
             if list.len() > 2 {
                 let mut sorted = list.clone();
                 sorted.sort_by(|&i, &j| {
-                    let ai = 0.5 * norm(cross(sub(points[faces[i][1]], points[faces[i][0]]), sub(points[faces[i][2]], points[faces[i][0]])));
-                    let aj = 0.5 * norm(cross(sub(points[faces[j][1]], points[faces[j][0]]), sub(points[faces[j][2]], points[faces[j][0]])));
+                    let ai = 0.5
+                        * norm(cross(
+                            sub(points[faces[i][1]], points[faces[i][0]]),
+                            sub(points[faces[i][2]], points[faces[i][0]]),
+                        ));
+                    let aj = 0.5
+                        * norm(cross(
+                            sub(points[faces[j][1]], points[faces[j][0]]),
+                            sub(points[faces[j][2]], points[faces[j][0]]),
+                        ));
                     aj.partial_cmp(&ai).unwrap_or(std::cmp::Ordering::Equal)
                 });
                 for &d in &sorted[2..] {
@@ -551,7 +576,10 @@ pub fn repair_mesh(points_in: &[[f64; 3]], faces_in: &[[usize; 3]]) -> (Vec<[f64
     (points, faces)
 }
 
-fn split_nonmanifold_vertices(points: &[[f64; 3]], faces: &[[usize; 3]]) -> (Vec<[f64; 3]>, Vec<[usize; 3]>) {
+fn split_nonmanifold_vertices(
+    points: &[[f64; 3]],
+    faces: &[[usize; 3]],
+) -> (Vec<[f64; 3]>, Vec<[usize; 3]>) {
     // Group incident faces around each vertex by shared edges.
     let mut v_faces: Vec<Vec<usize>> = vec![Vec::new(); points.len()];
     for (fi, f) in faces.iter().enumerate() {
@@ -613,8 +641,13 @@ fn split_nonmanifold_vertices(points: &[[f64; 3]], faces: &[[usize; 3]]) -> (Vec
 
 /// Fill interior boundary loops (all loops except longest outer perimeter) up to `max_radius` mm
 /// using a centroid fan (`lib/surface_repair.py:fill_holes`).
-pub fn fill_holes(points_in: &[[f64; 3]], faces_in: &[[usize; 3]], max_radius: f64) -> (Vec<[f64; 3]>, Vec<[usize; 3]>) {
-    let mut edge_dir: HashMap<(usize, usize), Vec<(usize, usize)>> = HashMap::with_capacity(faces_in.len() * 2);
+pub fn fill_holes(
+    points_in: &[[f64; 3]],
+    faces_in: &[[usize; 3]],
+    max_radius: f64,
+) -> (Vec<[f64; 3]>, Vec<[usize; 3]>) {
+    let mut edge_dir: HashMap<(usize, usize), Vec<(usize, usize)>> =
+        HashMap::with_capacity(faces_in.len() * 2);
     for f in faces_in {
         for &(a, b) in &[(f[0], f[1]), (f[1], f[2]), (f[2], f[0])] {
             let key = if a < b { (a, b) } else { (b, a) };
@@ -667,8 +700,14 @@ pub fn fill_holes(points_in: &[[f64; 3]], faces_in: &[[usize; 3]], max_radius: f
         .iter()
         .enumerate()
         .max_by(|(_, a), (_, b)| {
-            let pa: f64 = a.iter().map(|&(u, v)| norm(sub(points_in[u], points_in[v]))).sum();
-            let pb: f64 = b.iter().map(|&(u, v)| norm(sub(points_in[u], points_in[v]))).sum();
+            let pa: f64 = a
+                .iter()
+                .map(|&(u, v)| norm(sub(points_in[u], points_in[v])))
+                .sum();
+            let pb: f64 = b
+                .iter()
+                .map(|&(u, v)| norm(sub(points_in[u], points_in[v])))
+                .sum();
             pa.partial_cmp(&pb).unwrap_or(std::cmp::Ordering::Equal)
         })
         .map(|(i, _)| i)
@@ -715,7 +754,8 @@ pub fn decimate_mesh(
 ) -> (Vec<[f64; 3]>, Vec<[usize; 3]>) {
     let n_pts = points_in.len();
     let n_faces = faces_in.len();
-    let target_faces = ((n_faces as f64) * (1.0 - target_reduction.clamp(0.0, 0.95))).round() as usize;
+    let target_faces =
+        ((n_faces as f64) * (1.0 - target_reduction.clamp(0.0, 0.95))).round() as usize;
     if n_faces <= target_faces || target_faces < 4 {
         return (points_in.to_vec(), faces_in.to_vec());
     }
@@ -751,7 +791,10 @@ pub fn decimate_mesh(
 
     let mut edge_cnt: HashMap<(usize, usize), usize> = HashMap::with_capacity(n_faces * 2);
     for f in faces_in {
-        let n = unit(cross(sub(points_in[f[1]], points_in[f[0]]), sub(points_in[f[2]], points_in[f[0]])));
+        let n = unit(cross(
+            sub(points_in[f[1]], points_in[f[0]]),
+            sub(points_in[f[2]], points_in[f[0]]),
+        ));
         let d = -dot(n, points_in[f[0]]);
         let plane = [n[0], n[1], n[2], d];
         for &v in f {
@@ -940,10 +983,25 @@ pub fn decimate_mesh(
             if f.contains(&a) && f.contains(&b) {
                 continue;
             }
-            let old_n = cross(sub(points[f[1]], points[f[0]]), sub(points[f[2]], points[f[0]]));
-            let p0 = if f[0] == a || f[0] == b { cand.pos } else { points[f[0]] };
-            let p1 = if f[1] == a || f[1] == b { cand.pos } else { points[f[1]] };
-            let p2 = if f[2] == a || f[2] == b { cand.pos } else { points[f[2]] };
+            let old_n = cross(
+                sub(points[f[1]], points[f[0]]),
+                sub(points[f[2]], points[f[0]]),
+            );
+            let p0 = if f[0] == a || f[0] == b {
+                cand.pos
+            } else {
+                points[f[0]]
+            };
+            let p1 = if f[1] == a || f[1] == b {
+                cand.pos
+            } else {
+                points[f[1]]
+            };
+            let p2 = if f[2] == a || f[2] == b {
+                cand.pos
+            } else {
+                points[f[2]]
+            };
             let new_n = cross(sub(p1, p0), sub(p2, p0));
             if dot(old_n, new_n) <= 0.0 {
                 flips = true;
@@ -1253,7 +1311,10 @@ pub fn repair_decimate_and_improve(
         let cell_size = (median_edge * 2.0).max(0.2);
         let mut grid: HashMap<(i32, i32, i32), Vec<usize>> = HashMap::new();
         for (fi, f) in ref_faces.iter().enumerate() {
-            let c = scale(add(add(ref_pts[f[0]], ref_pts[f[1]]), ref_pts[f[2]]), 1.0 / 3.0);
+            let c = scale(
+                add(add(ref_pts[f[0]], ref_pts[f[1]]), ref_pts[f[2]]),
+                1.0 / 3.0,
+            );
             let key = (
                 (c[0] / cell_size).floor() as i32,
                 (c[1] / cell_size).floor() as i32,
@@ -1274,7 +1335,12 @@ pub fn repair_decimate_and_improve(
                         if let Some(bucket) = grid.get(&(cx + dx, cy + dy, cz + dz)) {
                             for &fi in bucket {
                                 let f = ref_faces[fi];
-                                let q = closest_point_on_triangle(p, ref_pts[f[0]], ref_pts[f[1]], ref_pts[f[2]]);
+                                let q = closest_point_on_triangle(
+                                    p,
+                                    ref_pts[f[0]],
+                                    ref_pts[f[1]],
+                                    ref_pts[f[2]],
+                                );
                                 let d = sub(q, p);
                                 let d2 = dot(d, d);
                                 if d2 < best_d2 {
@@ -1334,7 +1400,10 @@ pub fn repair_decimate_and_improve(
                         if !moved {
                             continue;
                         }
-                        let nn = cross(sub(new_pts[f[1]], new_pts[f[0]]), sub(new_pts[f[2]], new_pts[f[0]]));
+                        let nn = cross(
+                            sub(new_pts[f[1]], new_pts[f[0]]),
+                            sub(new_pts[f[2]], new_pts[f[0]]),
+                        );
                         let min_a = tri_min_angle_deg(new_pts[f[0]], new_pts[f[1]], new_pts[f[2]]);
                         if dot(nn, fn_old[fi]) <= 0.0 || min_a < f_min_ang[fi] {
                             for &v in f {

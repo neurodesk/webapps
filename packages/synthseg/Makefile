@@ -1,11 +1,11 @@
-# max-memory: 33 posterior channels of a 1 mm head are ~0.9 GB, and the flip pass holds two sets.
-CRATE = wasm/target/wasm32-unknown-unknown/release/synthseg_wasm.wasm
-
-.PHONY: wasm test
+# max-memory (4 GB) and pinned toolchain (rustc 1.100.1, binaryen version_117) are enforced in
+# exes/synth-common/scripts/build-wasm.mjs so the committed module is checkout-path independent.
+.PHONY: wasm check-wasm test
 wasm:
-	cd wasm && RUSTFLAGS="-C link-arg=--max-memory=4294967296" cargo build --locked --release --target wasm32-unknown-unknown
-	wasm-opt -O3 $(CRATE) -o src/synthseg.wasm
-	@ls -l src/synthseg.wasm
+	node ../../exes/synth-common/scripts/build-wasm.mjs synthseg
+
+check-wasm:
+	node ../../exes/synth-common/scripts/build-wasm.mjs synthseg --check
 
 test:
 	node --test test/*.test.js

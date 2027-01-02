@@ -33,7 +33,11 @@ pub fn binarize(vol: &Volume) -> Volume {
 pub fn threshold(vol: &Volume, lo: f32, hi: f32, inside: f32, outside: f32) -> Volume {
     let mut out = vol.clone();
     for v in &mut out.data {
-        *v = if *v >= lo && *v <= hi { inside } else { outside };
+        *v = if *v >= lo && *v <= hi {
+            inside
+        } else {
+            outside
+        };
     }
     out
 }
@@ -76,11 +80,19 @@ pub fn label_mask(dseg: &Volume, labels: &[i32]) -> Volume {
 
 /// Compute half-thickness binary mask for inner (`[0.5, 1.0]`) or outer (`[0.0, 0.5]`),
 /// multiplied by GM mask, matching `inner_outer_surf.smk:compute_halfthick_mask`.
-pub fn compute_halfthick_mask(coords: &Volume, gm_mask: &Volume, inner: bool) -> Result<Volume, String> {
+pub fn compute_halfthick_mask(
+    coords: &Volume,
+    gm_mask: &Volume,
+    inner: bool,
+) -> Result<Volume, String> {
     if coords.dims != gm_mask.dims {
         return Err("coords and gm_mask dimensions differ".to_string());
     }
-    let (lo, hi) = if inner { (0.5f32, 1.0f32) } else { (0.0f32, 0.5f32) };
+    let (lo, hi) = if inner {
+        (0.5f32, 1.0f32)
+    } else {
+        (0.0f32, 0.5f32)
+    };
     let mut out = Volume::zeros(coords.dims, coords.affine);
     for i in 0..coords.data.len() {
         let c = coords.data[i];
@@ -389,7 +401,11 @@ pub fn pad_to(vol: &Volume, target_dims: [usize; 3], fill: f32) -> Volume {
 }
 
 /// Reslice `moving` onto `reference`'s voxel grid using the identity physical transform (`c3d -reslice-identity`).
-pub fn reslice_identity(reference: &Volume, moving: &Volume, interp: Interp) -> Result<Volume, String> {
+pub fn reslice_identity(
+    reference: &Volume,
+    moving: &Volume,
+    interp: Interp,
+) -> Result<Volume, String> {
     let inv_mov = mat4_invert(&moving.affine)?;
     let ref_to_mov = mat4_mul(&inv_mov, &reference.affine);
     let mut out = Volume::zeros(reference.dims, reference.affine);
@@ -671,7 +687,11 @@ mod tests {
             s.get(12, 12, 12)
         );
         // Point at (22, 12, 12) is outside, distance to (18, 12, 12) is +4.0
-        assert!((s.get(22, 12, 12) - 4.0).abs() < 1e-4, "outer={}", s.get(22, 12, 12));
+        assert!(
+            (s.get(22, 12, 12) - 4.0).abs() < 1e-4,
+            "outer={}",
+            s.get(22, 12, 12)
+        );
     }
 
     #[test]
@@ -682,7 +702,9 @@ mod tests {
         assert_eq!(t.dims, [3, 3, 3]);
         // Voxel (1,1,1) in trimmed should map to physical (4,5,6)
         let p = mat4_apply(&t.affine, [1.0, 1.0, 1.0]);
-        assert!((p[0] - 4.0).abs() < 1e-9 && (p[1] - 5.0).abs() < 1e-9 && (p[2] - 6.0).abs() < 1e-9);
+        assert!(
+            (p[0] - 4.0).abs() < 1e-9 && (p[1] - 5.0).abs() < 1e-9 && (p[2] - 6.0).abs() < 1e-9
+        );
         let padded = pad_to(&t, [8, 8, 8], 0.0);
         assert_eq!(padded.dims, [8, 8, 8]);
         let mut found_phys = None;
@@ -690,12 +712,15 @@ mod tests {
             for y in 0..8 {
                 for x in 0..8 {
                     if padded.get(x, y, z) == 3.0 {
-                        found_phys = Some(mat4_apply(&padded.affine, [x as f64, y as f64, z as f64]));
+                        found_phys =
+                            Some(mat4_apply(&padded.affine, [x as f64, y as f64, z as f64]));
                     }
                 }
             }
         }
         let fp = found_phys.unwrap();
-        assert!((fp[0] - 4.0).abs() < 1e-9 && (fp[1] - 5.0).abs() < 1e-9 && (fp[2] - 6.0).abs() < 1e-9);
+        assert!(
+            (fp[0] - 4.0).abs() < 1e-9 && (fp[1] - 5.0).abs() < 1e-9 && (fp[2] - 6.0).abs() < 1e-9
+        );
     }
 }

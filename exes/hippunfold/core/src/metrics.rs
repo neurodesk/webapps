@@ -28,12 +28,21 @@ fn norm(a: [f64; 3]) -> f64 {
 pub fn face_areas(points: &[[f64; 3]], faces: &[[usize; 3]]) -> Vec<f64> {
     faces
         .iter()
-        .map(|f| 0.5 * norm(cross(sub(points[f[1]], points[f[0]]), sub(points[f[2]], points[f[0]]))))
+        .map(|f| {
+            0.5 * norm(cross(
+                sub(points[f[1]], points[f[0]]),
+                sub(points[f[2]], points[f[0]]),
+            ))
+        })
         .collect()
 }
 
 /// Lumped vertex areas: 1/3 of each incident triangle's area (`wb_command -surface-vertex-areas`).
-pub fn vertex_areas(points: &[[f64; 3]], faces: &[[usize; 3]], areas_opt: Option<&[f64]>) -> Vec<f64> {
+pub fn vertex_areas(
+    points: &[[f64; 3]],
+    faces: &[[usize; 3]],
+    areas_opt: Option<&[f64]>,
+) -> Vec<f64> {
     let owned;
     let areas = match areas_opt {
         Some(a) => a,
@@ -116,7 +125,10 @@ pub fn mean_curvature(mesh: &SurfaceMesh) -> Vec<f32> {
 
 /// Corresponding-vertex Euclidean 3D distance between outer and inner surfaces
 /// (`wb_command -surface-to-surface-3d-distance`).
-pub fn surface_to_surface_3d_distance(outer: &SurfaceMesh, inner: &SurfaceMesh) -> Result<Vec<f32>, String> {
+pub fn surface_to_surface_3d_distance(
+    outer: &SurfaceMesh,
+    inner: &SurfaceMesh,
+) -> Result<Vec<f32>, String> {
     if outer.points.len() != inner.points.len() {
         return Err(format!(
             "Surface vertex count mismatch: outer={} vs inner={}",
@@ -209,14 +221,26 @@ pub fn heat_smooth_columns(
 }
 
 /// Smoothing-based gyrification index (sGI), exact port of `lib/gyrification.py:smoothing_gyrification`.
-pub fn smoothing_gyrification(mesh: &SurfaceMesh, scale: f64, sigma: f64, steps: usize) -> Vec<f32> {
+pub fn smoothing_gyrification(
+    mesh: &SurfaceMesh,
+    scale: f64,
+    sigma: f64,
+    steps: usize,
+) -> Vec<f32> {
     let bverts = find_boundary_vertices(&mesh.faces);
     let cols = vec![
         mesh.points.iter().map(|p| p[0]).collect(),
         mesh.points.iter().map(|p| p[1]).collect(),
         mesh.points.iter().map(|p| p[2]).collect(),
     ];
-    let sm_cols = heat_smooth_columns(&mesh.points, &mesh.faces, &cols, scale, steps, Some(&bverts));
+    let sm_cols = heat_smooth_columns(
+        &mesh.points,
+        &mesh.faces,
+        &cols,
+        scale,
+        steps,
+        Some(&bverts),
+    );
     let smoothed_pts: Vec<[f64; 3]> = (0..mesh.points.len())
         .map(|i| [sm_cols[0][i], sm_cols[1][i], sm_cols[2][i]])
         .collect();
@@ -293,15 +317,40 @@ mod tests {
         let r = 4.0;
         let phi = (1.0 + 5.0f64.sqrt()) * 0.5;
         let mut pts = vec![
-            [-1.0, phi, 0.0], [1.0, phi, 0.0], [-1.0, -phi, 0.0], [1.0, -phi, 0.0],
-            [0.0, -1.0, phi], [0.0, 1.0, phi], [0.0, -1.0, -phi], [0.0, 1.0, -phi],
-            [phi, 0.0, -1.0], [phi, 0.0, 1.0], [-phi, 0.0, -1.0], [-phi, 0.0, 1.0],
+            [-1.0, phi, 0.0],
+            [1.0, phi, 0.0],
+            [-1.0, -phi, 0.0],
+            [1.0, -phi, 0.0],
+            [0.0, -1.0, phi],
+            [0.0, 1.0, phi],
+            [0.0, -1.0, -phi],
+            [0.0, 1.0, -phi],
+            [phi, 0.0, -1.0],
+            [phi, 0.0, 1.0],
+            [-phi, 0.0, -1.0],
+            [-phi, 0.0, 1.0],
         ];
         let mut faces = vec![
-            [0, 11, 5], [0, 5, 1], [0, 1, 7], [0, 7, 10], [0, 10, 11],
-            [1, 5, 9], [5, 11, 4], [11, 10, 2], [10, 7, 6], [7, 1, 8],
-            [3, 9, 4], [3, 4, 2], [3, 2, 6], [3, 6, 8], [3, 8, 9],
-            [4, 9, 5], [2, 4, 11], [6, 2, 10], [8, 6, 7], [9, 8, 1],
+            [0, 11, 5],
+            [0, 5, 1],
+            [0, 1, 7],
+            [0, 7, 10],
+            [0, 10, 11],
+            [1, 5, 9],
+            [5, 11, 4],
+            [11, 10, 2],
+            [10, 7, 6],
+            [7, 1, 8],
+            [3, 9, 4],
+            [3, 4, 2],
+            [3, 2, 6],
+            [3, 6, 8],
+            [3, 8, 9],
+            [4, 9, 5],
+            [2, 4, 11],
+            [6, 2, 10],
+            [8, 6, 7],
+            [9, 8, 1],
         ];
         for _ in 0..2 {
             let mut mid_cache = std::collections::HashMap::new();
@@ -343,6 +392,10 @@ mod tests {
         };
         let curv = mean_curvature(&mesh);
         let mean_h = curv.iter().map(|&v| v as f64).sum::<f64>() / curv.len() as f64;
-        assert!((mean_h - 1.0 / r).abs() < 0.02, "expected ~{}, got {mean_h}", 1.0 / r);
+        assert!(
+            (mean_h - 1.0 / r).abs() < 0.02,
+            "expected ~{}, got {mean_h}",
+            1.0 / r
+        );
     }
 }
