@@ -5416,42 +5416,42 @@
         {
           "kind": "cli",
           "platform": "linux-x64",
-          "version": "0.2.20261230",
-          "url": "https://github.com/neurodesk/webapps/releases/download/tumour-report-v0.2.20261230/tumour-report-0.2.20261230-linux-x64.tar.gz",
-          "sha256": "d3390b86586da11f898ab648fd9f34be3d49bebb996fa15c3bacfa370439576e",
-          "bytes": 163889073,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/tumour-report-v0.2.20261230/tumour-report-0.2.20261230-linux-x64.tar.gz.validation.txt",
+          "version": "0.2.20270101",
+          "url": "https://github.com/neurodesk/webapps/releases/download/tumour-report-v0.2.20270101/tumour-report-0.2.20270101-linux-x64.tar.gz",
+          "sha256": "d8bd4a840cb34725ed92029ba54e47a7a2386f36674be8ffb56e20a99ca3c2b3",
+          "bytes": 163921413,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/tumour-report-v0.2.20270101/tumour-report-0.2.20270101-linux-x64.tar.gz.validation.txt",
           "modelsIncluded": true,
-          "command": "tar -xzf tumour-report-0.2.20261230-linux-x64.tar.gz\n./tumour-report-0.2.20261230-linux-x64/tumour-report t1c.nii.gz results",
+          "command": "tar -xzf tumour-report-0.2.20270101-linux-x64.tar.gz\n./tumour-report-0.2.20270101-linux-x64/tumour-report t1c.nii.gz results",
           "scanner": {
             "displayName": "TumourReport",
-            "descriptorSha256": "b3a1dacaaafba007d586ac5b353435e079e05ce0f6dd496c649da72390398adc"
+            "descriptorSha256": "102ee14fc69bc625b4f81242c9eaf5406c3ed009f1cd4afeb976443d4319d5fb"
           }
         },
         {
           "kind": "cli",
           "platform": "macos-arm64",
-          "version": "0.2.20261230",
-          "url": "https://github.com/neurodesk/webapps/releases/download/tumour-report-v0.2.20261230/tumour-report-0.2.20261230-macos-arm64.pkg",
-          "sha256": "20e26e445cab3d20471c66dea876b9f9b911824dc469efe49cbadc0eb665ed7b",
-          "bytes": 165627836,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/tumour-report-v0.2.20261230/tumour-report-0.2.20261230-macos-arm64.pkg.validation.txt",
+          "version": "0.2.20270101",
+          "url": "https://github.com/neurodesk/webapps/releases/download/tumour-report-v0.2.20270101/tumour-report-0.2.20270101-macos-arm64.pkg",
+          "sha256": "618e859d4926646e5dede6030f88b2b39e24753a9fafd9dbe4399cd03c925e4e",
+          "bytes": 165651795,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/tumour-report-v0.2.20270101/tumour-report-0.2.20270101-macos-arm64.pkg.validation.txt",
           "modelsIncluded": true,
-          "command": "sudo installer -pkg tumour-report-0.2.20261230-macos-arm64.pkg -target /\ntumour-report self-check\ntumour-report t1c.nii.gz results"
+          "command": "sudo installer -pkg tumour-report-0.2.20270101-macos-arm64.pkg -target /\ntumour-report self-check\ntumour-report t1c.nii.gz results"
         },
         {
           "kind": "cli",
           "platform": "windows-x64",
-          "version": "0.2.20261230",
-          "url": "https://github.com/neurodesk/webapps/releases/download/tumour-report-v0.2.20261230/tumour-report-0.2.20261230-windows-x64.zip",
-          "sha256": "7cc04067f3c9ac8e69ed28c9f7d60aa4c59958a0eddce12cb39d8e48499ec11a",
-          "bytes": 166400841,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/tumour-report-v0.2.20261230/tumour-report-0.2.20261230-windows-x64.zip.validation.txt",
+          "version": "0.2.20270101",
+          "url": "https://github.com/neurodesk/webapps/releases/download/tumour-report-v0.2.20270101/tumour-report-0.2.20270101-windows-x64.zip",
+          "sha256": "22761f72e18b923db15c4f1f1c028609908f20e3c8bd47a8501e05522b6a8203",
+          "bytes": 166427757,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/tumour-report-v0.2.20270101/tumour-report-0.2.20270101-windows-x64.zip.validation.txt",
           "modelsIncluded": true,
-          "command": "Expand-Archive -Path .\\tumour-report-0.2.20261230-windows-x64.zip -DestinationPath .\n.\\tumour-report-0.2.20261230-windows-x64\\tumour-report.exe t1c.nii.gz results",
+          "command": "Expand-Archive -Path .\\tumour-report-0.2.20270101-windows-x64.zip -DestinationPath .\n.\\tumour-report-0.2.20270101-windows-x64\\tumour-report.exe t1c.nii.gz results",
           "scanner": {
             "displayName": "TumourReport",
-            "descriptorSha256": "8d9bbe97e16b70354c243c4210c6cc2f914fb9ffa083f7ee68c72dd19826f156"
+            "descriptorSha256": "f42d2cbe462bae8299fab3570c71282717527120745a64dd99562de8254fac27"
           }
         }
       ],
