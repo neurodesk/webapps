@@ -46,6 +46,7 @@ jobs:
     runs-on: ubuntu-22.04
     timeout-minutes: 90
     outputs:
+      run: ${{ steps.check-changes.outputs.run }}
       release_date: ${{ steps.date.outputs.release_date }}
       desktop_version: ${{ steps.desktop-version.outputs.version }}
       suites: ${{ steps.suites.outputs.suites }}
@@ -53,34 +54,91 @@ jobs:
       primary_catalog: ${{ steps.suites.outputs.primary }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Check whether substantive changes landed since the last standalone release
+        id: check-changes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" != "schedule" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          last_tag="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '[.[] | select(.draft == false and .prerelease == false and (.tag_name | test("^webapps-v[0-9]")))][0].tag_name // empty' 2>/dev/null || true)"
+          if [ -z "$last_tag" ]; then
+            echo "No prior webapps-v* release found; running full standalone build."
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if ! git fetch --quiet --no-tags origin "refs/tags/$last_tag:refs/tags/$last_tag" 2>/dev/null; then
+            echo "Could not fetch tag $last_tag; failing open to full build."
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          last_sha="$(git rev-parse "refs/tags/$last_tag^{commit}" 2>/dev/null || true)"
+          head_sha="$(git rev-parse HEAD)"
+          if [ -z "$last_sha" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ "$last_sha" = "$head_sha" ]; then
+            echo "HEAD matches $last_tag ($last_sha); skipping unchanged nightly standalone build."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # Fetch merge-base history if shallow checkout cannot diff cleanly.
+          if ! changed="$(git diff --name-only "$last_sha" "$head_sha" 2>/dev/null)"; then
+            git fetch --quiet --unshallow origin 2>/dev/null || true
+            changed="$(git diff --name-only "$last_sha" "$head_sha" 2>/dev/null || echo "__fail_open__")"
+          fi
+          if printf '%s\n' "$changed" | grep -qvE '^(docs/|\.changeset/|registry/standalone\.json$|registry/scanner-releases\.json$|\.github/workflows/(ci-usage|workflow-reports|beads-)|.*\.md$)'; then
+            echo "Substantive changes since $last_tag; running standalone build."
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Only docs/catalog/CI-reporting files changed since $last_tag; skipping nightly standalone build."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
       - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6
+        if: steps.check-changes.outputs.run == 'true'
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        if: steps.check-changes.outputs.run == 'true'
         with:
           node-version: 22
           cache: pnpm
       - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87
+        if: steps.check-changes.outputs.run == 'true'
         with:
           targets: wasm32-unknown-unknown
       - name: Install pinned nightly toolchain
+        if: steps.check-changes.outputs.run == 'true'
         run: rustup toolchain install nightly-2025-11-15 --component rust-src --target wasm32-unknown-unknown
       - name: Set up wasm-pack
+        if: steps.check-changes.outputs.run == 'true'
         uses: ./.github/actions/setup-wasm-pack
       - name: Set up wasm-opt
+        if: steps.check-changes.outputs.run == 'true'
         uses: ./.github/actions/setup-wasm-opt
       - run: pnpm install --frozen-lockfile
+        if: steps.check-changes.outputs.run == 'true'
       - name: Select the UTC release date
+        if: steps.check-changes.outputs.run == 'true'
         id: date
         run: echo "release_date=$(date -u +%Y%m%d)" >> "$GITHUB_OUTPUT"
       - name: Set the daily desktop version
+        if: steps.check-changes.outputs.run == 'true'
         run: node scripts/desktop/daily-version.mjs
         env:
           DESKTOP_RELEASE_DATE: ${{ steps.date.outputs.release_date }}
       - name: Record the daily desktop version
+        if: steps.check-changes.outputs.run == 'true'
         id: desktop-version
         run: echo "version=$(node -p "require('./packages/desktop/package.json').version")" >> "$GITHUB_OUTPUT"
       - name: Test package contracts
+        if: steps.check-changes.outputs.run == 'true'
         run: node --test test/standalone.test.mjs test/new-app.test.mjs test/offline-asset-pins.test.mjs test/desktop-assembly.test.mjs packages/desktop/test/*.test.js
       - name: Restore Turborepo build cache
+        if: steps.check-changes.outputs.run == 'true'
         id: turbo-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
@@ -92,47 +150,53 @@ jobs:
             turbo-ci-${{ runner.os }}-${{ github.sha }}
             standalone-turbo-${{ runner.os }}-
       - run: pnpm build
+        if: steps.check-changes.outputs.run == 'true'
       - name: Prune stale Turborepo cache entries
         id: prune-turbo
         # A same-commit CI fallback already holds this build. Avoid saving a
         # duplicate under the standalone key in the shared repository cache.
         if: >-
+          steps.check-changes.outputs.run == 'true' &&
           github.ref == 'refs/heads/main' && steps.turbo-cache.outputs.cache-hit != 'true'
           && !startsWith(steps.turbo-cache.outputs.cache-matched-key, 'turbo-ci-')
         env:
           PRUNE_BEST_EFFORT: '1'
         run: node scripts/prune-turbo-cache.mjs
       - name: Save Turborepo build cache
-        if: github.ref == 'refs/heads/main' && steps.prune-turbo.outcome == 'success'
+        if: steps.check-changes.outputs.run == 'true' && github.ref == 'refs/heads/main' && steps.prune-turbo.outcome == 'success'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: .turbo
           key: ${{ steps.turbo-cache.outputs.cache-primary-key }}
       # Not cached: all assets together exceed GitHub's 10 GB cache limit; each assemble job fetches its catalogue's own.
       - name: Verify all offline inputs against the committed lock
+        if: steps.check-changes.outputs.run == 'true'
         run: node scripts/desktop/assets.mjs
       - name: List one desktop suite per catalogue
+        if: steps.check-changes.outputs.run == 'true'
         id: suites
         env:
           CATALOGS: ${{ inputs.catalogs || 'all' }}
         run: node scripts/desktop/suite.mjs --catalogs "$CATALOGS" >> "$GITHUB_OUTPUT"
       # Every suite is projected from this one all-app build, as the catalogue sites are.
       - name: Archive the all-app build
+        if: steps.check-changes.outputs.run == 'true'
         run: tar -cf desktop-dist.tar dist
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        if: steps.check-changes.outputs.run == 'true'
         with:
           name: desktop-dist
           path: desktop-dist.tar
           compression-level: 0
           if-no-files-found: error
-          retention-days: 3
+          retention-days: 1
 
   # Each catalogue runs its full assemble -> desktop -> models-offline -> publish pipeline
   # in an independent reusable workflow call so a failure in one catalogue never blocks
   # healthy catalogues from publishing.
   suite:
     needs: bundle
-    if: "!inputs.source_approval_only"
+    if: "!inputs.source_approval_only && needs.bundle.outputs.run == 'true'"
     strategy:
       fail-fast: false
       matrix:

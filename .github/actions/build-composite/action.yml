@@ -87,5 +87,5 @@ runs:
         overwrite: true
         # Long enough to re-run a failed site check without rebuilding;
         # .github/actions/composite-site says to re-run all jobs after that.
-        retention-days: 3
+        retention-days: 1
         compression-level: 0
