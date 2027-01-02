@@ -1,4 +1,5 @@
 // DOM-independent app config and settings validation. Kept pure so Node tests import it.
+import { buildProvenance as buildCoreProvenance } from "@neurodesk/dermatology-core/outputs";
 import packageJson from "../package.json" with { type: "json" };
 
 export const APP = Object.freeze({
@@ -69,7 +70,7 @@ export function clampFlickerInterval(value) {
 
 export function buildProvenance({ baseline, followup, settings, preprocessing = null, registration, metrics, warnings = [], elapsedSeconds }) {
   const scaleFitted = Boolean(settings?.allowScale);
-  return {
+  return buildCoreProvenance({
     app: APP.id,
     version: APP.version,
     method: "Sequential digital dermoscopy multi-scale NCC alignment and CIEDE2000 change quantification",
@@ -119,5 +120,5 @@ export function buildProvenance({ baseline, followup, settings, preprocessing = 
         : null),
     descriptiveThresholds: DESCRIPTIVE_THRESHOLDS,
     elapsedSeconds: Number.isFinite(elapsedSeconds) ? Number(elapsedSeconds.toFixed(3)) : null,
-  };
+  });
 }

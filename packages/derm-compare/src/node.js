@@ -9,7 +9,7 @@ import { LIMITS, buildProvenance, readSettings } from "./config.js";
 import { runComparison } from "./core/pipeline.js";
 import { buildChangeMapRgba } from "./display.js";
 import { encodeRgbaPng, metricsCsv, outputStem, provenanceJson } from "./outputs.js";
-import { readRasterImageFile } from "./raster.js";
+import { readRasterImageFile } from "@neurodesk/dermatology-core/raster";
 
 function parseStrictNumber(raw, label) {
   if (typeof raw === "number") {

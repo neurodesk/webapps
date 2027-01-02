@@ -49,10 +49,10 @@ const lock = (version) => JSON.stringify({
 });
 
 test('shared filters are the root manifests, whole root trees and globs into the shared packages', () => {
-  for (const filter of ['pnpm-lock.yaml', 'package.json', 'pnpm-workspace.yaml', 'packages/**', 'exes/**', 'scripts/**', 'test/**', 'test-utils/**', 'registry/**', 'registry/offline-assets.sources.json', 'registry/offline-assets.lock.json', 'models/**', 'packages/components/**', 'packages/components/src/file-io/**', 'packages/components/package.json', 'packages/runtime-support/src/mindgrab/**', 'packages/runtime-support/package.json', 'packages/genomics-core/**', 'packages/genomics-core/package.json', 'packages/node-drivers/package.json', 'packages/node-drivers/src/niimath.js']) {
+  for (const filter of ['pnpm-lock.yaml', 'package.json', 'pnpm-workspace.yaml', 'packages/**', 'exes/**', 'scripts/**', 'test/**', 'test-utils/**', 'registry/**', 'registry/offline-assets.sources.json', 'registry/offline-assets.lock.json', 'models/**', 'packages/components/**', 'packages/components/src/file-io/**', 'packages/components/package.json', 'packages/runtime-support/src/mindgrab/**', 'packages/runtime-support/package.json', 'packages/genomics-core/**', 'packages/genomics-core/package.json', 'packages/dermatology-core/**', 'packages/dermatology-core/package.json', 'packages/node-drivers/package.json', 'packages/node-drivers/src/niimath.js']) {
     assert.equal(isSharedFilter(filter), true, filter);
   }
-  for (const filter of ['packages/elastix/**', 'packages/node-drivers/**', 'apps/elastix/**', 'exes/dwi/**', 'packages/components/src/file-io/NiftiUtils.js', 'packages/genomics-core/src/fastq.js', 'test-utils/native-nifti/**', 'test/neuroflow*', 'models/bison.manifest.json', '.github/workflows/elastix-native.yml']) {
+  for (const filter of ['packages/elastix/**', 'packages/node-drivers/**', 'apps/elastix/**', 'exes/dwi/**', 'packages/components/src/file-io/NiftiUtils.js', 'packages/genomics-core/src/fastq.js', 'packages/dermatology-core/src/raster.js', 'test-utils/native-nifti/**', 'test/neuroflow*', 'models/bison.manifest.json', '.github/workflows/elastix-native.yml']) {
     assert.equal(isSharedFilter(filter), false, filter);
   }
 });
@@ -244,7 +244,7 @@ test('a shared change runs the workflow when the app planner selects an app it b
 });
 
 test('the shared packages are never a workflow\'s own', () => {
-  assert.deepEqual(ownedPackages(['packages/components/**', 'packages/runtime-support/**', 'packages/genomics-core/**', 'packages/elastix/**', 'packages/missing/**'], repoRoot), ['packages/elastix']);
+  assert.deepEqual(ownedPackages(['packages/components/**', 'packages/runtime-support/**', 'packages/genomics-core/**', 'packages/dermatology-core/**', 'packages/elastix/**', 'packages/missing/**'], repoRoot), ['packages/elastix']);
 });
 
 // A whole app, package or exes directory under a push filter receives every
@@ -777,6 +777,31 @@ test('genomics CLI workflows route packages/genomics-core through native shared_
   for (const { name, flow, calledFlows } of loaded) {
     const decision = dispatchDecision({ flow, calledFlows, changedPaths: ['packages/genomics-core/src/cli-io.js'], registry, graph, root: repoRoot });
     assert.equal(decision.run, true, `${name} runs on cli-io.js`);
+  }
+});
+
+test('dermatology CLI workflows route packages/dermatology-core through native shared_paths', async () => {
+  const dermWorkflows = [
+    'derm-compare-native',
+    'dermoscope-native',
+    'dermvit-native',
+    'skin-chromophore-native',
+    'wound-planimetry-native',
+  ];
+  const loaded = await Promise.all(dermWorkflows.map(async (name) => {
+    const flow = await real(name);
+    const calledFlows = await Promise.all(calledWorkflows(flow).map(real));
+    return { name, flow, calledFlows };
+  }));
+  for (const { name, flow } of loaded) {
+    assert.ok(!(flow.on?.push?.paths ?? []).includes('packages/dermatology-core/**'), `${name}: push.paths leaves shared dermatology-core to nightly sweep`);
+    assert.ok(!(flow.on?.pull_request?.paths ?? []).includes('packages/dermatology-core/**'), `${name}: pull_request.paths routes dermatology-core via native dispatcher`);
+    assert.ok(sharedPaths(flow).includes('packages/dermatology-core/**'), `${name}: gate shared_paths includes packages/dermatology-core/**`);
+    assert.ok(Object.hasOwn(flow.on, 'workflow_call'), `${name}: callable from native dispatcher`);
+  }
+  for (const { name, flow, calledFlows } of loaded) {
+    const decision = dispatchDecision({ flow, calledFlows, changedPaths: ['packages/dermatology-core/src/raster.js'], registry, graph, root: repoRoot });
+    assert.equal(decision.run, true, `${name} runs on raster.js`);
   }
 });
 

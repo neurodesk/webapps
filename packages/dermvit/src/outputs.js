@@ -1,22 +1,23 @@
-// Pure DOM-free downloadable outputs (predictions CSV, provenance JSON, saliency PNG via fast-png)
+// Pure DOM-free downloadable outputs (predictions CSV, provenance JSON, saliency PNG via @neurodesk/dermatology-core)
 // and the inline SVG horizontal bar chart for the classification report view.
-import { encode as encodePng } from "fast-png";
+import {
+  encodeRgbaPng,
+  escapeXml,
+  formatCsv,
+  outputStem as sharedOutputStem,
+  provenanceJson,
+} from "@neurodesk/dermatology-core/outputs";
 import { SALIENCY_EXPORT_OPACITY } from "./config.js";
 import { compositeSaliencyRgba } from "./display.js";
+
+export { provenanceJson };
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 export const CSV_DISCLAIMER = "# Research & educational use only — uncalibrated softmax scores; not a clinical diagnosis";
 
 /** Input filename without .jpg, .jpeg or .png extension. */
 export function outputStem(name) {
-  return String(name).replace(/\.(jpe?g|png)$/i, "") || "lesion";
-}
-
-function csvCell(value) {
-  if (value === null || value === undefined) return "";
-  if (typeof value === "number") return Number.isFinite(value) ? String(Number(value.toPrecision(7))) : "";
-  const text = String(value);
-  return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+  return sharedOutputStem(name, { fallback: "lesion" });
 }
 
 /** Ranked 7-class HAM10000 uncalibrated softmax score table (CSV). */
@@ -31,33 +32,13 @@ export function predictionsCsv(summary) {
     Number((item.probability * 100).toFixed(2)),
     Number(item.logit.toFixed(6)),
   ]);
-  const table = [header, ...rows].map((row) => row.map(csvCell).join(",")).join("\n");
-  return `${CSV_DISCLAIMER}\n${table}\n`;
+  return formatCsv(header, rows, { precision: 7, preamble: CSV_DISCLAIMER });
 }
 
-/** Formatted provenance JSON string. */
-export function provenanceJson(record) {
-  return `${JSON.stringify(record, null, 2)}\n`;
-}
-
-/** Encodes a composited saliency overlay image as tightly-backed 8-bit RGBA PNG bytes using fast-png. */
+/** Encodes a composited saliency overlay image as tightly-backed 8-bit RGBA PNG bytes. */
 export function encodeSaliencyPng(baseRgba, saliencyMap, width, height, opacity = SALIENCY_EXPORT_OPACITY) {
   const data = compositeSaliencyRgba(baseRgba, saliencyMap, width, height, opacity);
-  const encoded = encodePng({
-    width,
-    height,
-    data,
-    channels: 4,
-    depth: 8,
-  });
-  if (encoded.byteOffset === 0 && encoded.byteLength === encoded.buffer.byteLength) {
-    return encoded;
-  }
-  return new Uint8Array(encoded);
-}
-
-function escapeXml(text) {
-  return String(text).replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[ch]);
+  return encodeRgbaPng(data, width, height);
 }
 
 /**

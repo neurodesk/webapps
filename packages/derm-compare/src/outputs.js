@@ -1,16 +1,19 @@
 // Pure downloadable artifact builders (PNG, CSV, JSON). DOM-free so Node tests and workers import it.
-import { encode as encodePng } from "fast-png";
+import {
+  encodeRgbaPng,
+  formatCsv as sharedFormatCsv,
+  outputStem as sharedOutputStem,
+  provenanceJson,
+} from "@neurodesk/dermatology-core/outputs";
+
+export { encodeRgbaPng, provenanceJson };
 
 /** Strip common image extensions to produce a clean output filename stem. */
 export function outputStem(name) {
-  return String(name ?? "dermoscopy").replace(/\.(jpe?g|png|webp|tiff?)$/i, "") || "dermoscopy";
-}
-
-function csvCell(value) {
-  if (value === null || value === undefined) return "";
-  if (typeof value === "number") return Number.isFinite(value) ? String(Number(value.toPrecision(8))) : "";
-  const text = String(value);
-  return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+  return sharedOutputStem(name, {
+    fallback: "dermoscopy",
+    extensions: /\.(jpe?g|png|webp|tiff?)$/i,
+  });
 }
 
 function metricCell(value) {
@@ -20,19 +23,7 @@ function metricCell(value) {
 }
 
 export function formatCsv(header, rows) {
-  return `${[header, ...rows].map((row) => row.map(csvCell).join(",")).join("\n")}\n`;
-}
-
-/** Encode an RGBA Uint8Array / Uint8ClampedArray into PNG bytes via fast-png. */
-export function encodeRgbaPng(rgba, width, height) {
-  const bytes = rgba instanceof Uint8Array ? rgba : new Uint8Array(rgba.buffer, rgba.byteOffset, rgba.byteLength);
-  return encodePng({
-    width,
-    height,
-    data: bytes,
-    channels: 4,
-    depth: 8,
-  });
+  return sharedFormatCsv(header, rows, { precision: 8 });
 }
 
 /** Build the downloadable comparison metrics CSV table. */
@@ -86,9 +77,4 @@ export function metricsCsv({ registration, metrics, preprocessing, settings = nu
     rows.push(["alignment_warnings", warnings.join(" | "), ""]);
   }
   return formatCsv(["metric", "value", "unit"], rows);
-}
-
-/** Serialize provenance and summary metrics as formatted JSON. */
-export function provenanceJson(record) {
-  return `${JSON.stringify(record, null, 2)}\n`;
 }

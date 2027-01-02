@@ -1,7 +1,17 @@
-// Output builders: fast-png encoding for RYB overlay and mask PNGs, CSV planimetry
+// Output builders: PNG encoding for RYB overlay and mask PNGs, CSV planimetry
 // table, JSON provenance record, and inline SVG stacked RYB bar chart.
-import { encode } from "fast-png";
-import { compositeRybRgba, maskToGrayscale } from "./display.js";
+import {
+  buildProvenance as buildCoreProvenance,
+  csvCell,
+  encodeMaskPng,
+  encodeRgbaPng,
+  formatFixed,
+  outputStem as sharedOutputStem,
+  sanitizeCsvText,
+} from "@neurodesk/dermatology-core/outputs";
+import { compositeRybRgba } from "./display.js";
+
+export { encodeMaskPng };
 
 export const RYB_CHART_SERIES = Object.freeze([
   Object.freeze({ key: "red", label: "Red (granulation)", fill: "#dc2626" }),
@@ -10,36 +20,16 @@ export const RYB_CHART_SERIES = Object.freeze([
   Object.freeze({ key: "unclassified", label: "Unclassified", fill: "#ec4899" }),
 ]);
 
-const FORMULA_PREFIX = /^[=+\-@\t\r]/;
-
 export function outputStem(filename) {
-  return filename.replace(/\.(jpe?g|png)$/i, "");
+  return sharedOutputStem(filename, { fallback: "" });
 }
 
-function sanitizeCsvText(value) {
-  const text = value === null || value === undefined ? "" : String(value);
-  return FORMULA_PREFIX.test(text) ? `'${text}` : text;
-}
+const fixed = (value, digits = 3) => formatFixed(value, digits);
 
-function csvCell(value) {
-  const text = value === null || value === undefined ? "" : String(value);
-  return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, "\"\"")}"` : text;
-}
-
-function fixed(value, digits = 3) {
-  return value === null || value === undefined || !Number.isFinite(value) ? "" : Number(value).toFixed(digits);
-}
-
-/** Encode composited RYB overlay PNG bytes via fast-png. */
+/** Encode composited RYB overlay PNG bytes. */
 export function encodeRybOverlayPng(baseRgba, rybLabels, boundary, width, height, opacity = 0.55) {
   const data = compositeRybRgba(baseRgba, rybLabels, boundary, width, height, opacity);
-  return encode({ width, height, data, channels: 4, depth: 8 });
-}
-
-/** Encode binary wound mask (0/255) grayscale PNG bytes via fast-png. */
-export function encodeMaskPng(mask, width, height) {
-  const data = maskToGrayscale(mask);
-  return encode({ width, height, data, channels: 1, depth: 8 });
+  return encodeRgbaPng(data, width, height);
 }
 
 /** Build the planimetry and color-based RYB tissue estimate CSV. */
@@ -89,7 +79,7 @@ export function planimetryCsv({ filename, width, height, planimetry, ryb, settin
     ["seed_xy", seed ? `${seed[0]};${seed[1]}` : "", "px"],
     ["seed_fallback", seedFallback ? "true" : "false", ""],
   ];
-  return `${rows.map((row) => row.map(csvCell).join(",")).join("\n")}\n`;
+  return `${rows.map((row) => row.map((v) => csvCell(v)).join(",")).join("\n")}\n`;
 }
 
 /** Build the structured provenance record. */
@@ -111,7 +101,7 @@ export function buildProvenance({
   if (!woundDetected) warnings.push("No wound bed detected.");
   if (seedFallback) warnings.push("Placed seed fell outside all segmented components; fell back to nearest component.");
 
-  return {
+  return buildCoreProvenance({
     app: { id: app.id, title: app.title, version: app.version },
     method: "Calibrated digital wound planimetry and heuristic CIE L*a*b* / HSV color-based RYB tissue estimates (not trained clinical tissue classification)",
     reference: "Mukherjee R et al. BioMed Res. Int. 2014;2014:851582 (DOI: 10.1155/2014/851582)",
@@ -146,7 +136,7 @@ export function buildProvenance({
     planimetry,
     ryb,
     elapsedMs: Number(elapsedMs.toFixed(1)),
-  };
+  });
 }
 
 /** Render an inline SVG stacked horizontal bar chart for color-based RYB tissue percentages. */

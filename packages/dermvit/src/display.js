@@ -1,4 +1,5 @@
 // Saliency heatmap colormap and RGBA compositing for canvas display and PNG export.
+import { sampleColorRamp } from "@neurodesk/dermatology-core/display";
 
 const STOPS = [
   [0.0, 24, 18, 84],
@@ -10,21 +11,7 @@ const STOPS = [
 
 /** Maps a normalized saliency value t in [0, 1] to an RGB triple [r, g, b] in 0..255. */
 export function heatColor(t) {
-  const clamped = Math.max(0, Math.min(1, Number.isFinite(t) ? t : 0));
-  for (let i = 0; i < STOPS.length - 1; i++) {
-    const [t0, r0, g0, b0] = STOPS[i];
-    const [t1, r1, g1, b1] = STOPS[i + 1];
-    if (clamped <= t1) {
-      const u = t1 > t0 ? (clamped - t0) / (t1 - t0) : 0;
-      return [
-        Math.round(r0 + (r1 - r0) * u),
-        Math.round(g0 + (g1 - g0) * u),
-        Math.round(b0 + (b1 - b0) * u),
-      ];
-    }
-  }
-  const last = STOPS[STOPS.length - 1];
-  return [last[1], last[2], last[3]];
+  return sampleColorRamp(STOPS, t, { max: 1 });
 }
 
 /**

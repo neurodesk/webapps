@@ -4,6 +4,7 @@
 // 3. DullRazor hair detection with anisotropy + thin-and-long verification and bilinear inpainting (Lee et al., Comput. Biol. Med. 1997)
 // 4. Shades of Gray illuminant color constancy (Finlayson & Trezzi 2004; Barata et al. 2015)
 
+import { dilate3x3, erode3x3 } from "@neurodesk/dermatology-core/colorimetry";
 import { applyShadesOfGray, rgbaToLuminance } from "./color.js";
 
 const HAIR_DIRECTIONS = [
@@ -107,56 +108,12 @@ export function resizeToWorkingResolution(rgba, width, height, maxDimension = 51
 }
 
 function dilateBinary3x3(mask, width, height, restrictMask = null) {
-  const out = new Uint8Array(width * height);
-  for (let y = 0; y < height; y++) {
-    const y0 = Math.max(0, y - 1);
-    const y1 = Math.min(height - 1, y + 1);
-    for (let x = 0; x < width; x++) {
-      const idx = y * width + x;
-      if (restrictMask && restrictMask[idx] === 0) continue;
-      const x0 = Math.max(0, x - 1);
-      const x1 = Math.min(width - 1, x + 1);
-      let hit = 0;
-      for (let ny = y0; ny <= y1 && !hit; ny++) {
-        const row = ny * width;
-        for (let nx = x0; nx <= x1; nx++) {
-          if (mask[row + nx]) {
-            hit = 1;
-            break;
-          }
-        }
-      }
-      out[idx] = hit;
-    }
-  }
-  return out;
+  return dilate3x3(mask, width, height, restrictMask);
 }
 
 /** 3x3 erosion treating out-of-bounds neighbors as foreground so image-corner rims survive while thin bridges sever. */
 function erodeBinary3x3PadOnes(mask, width, height) {
-  const out = new Uint8Array(width * height);
-  for (let y = 0; y < height; y++) {
-    const y0 = Math.max(0, y - 1);
-    const y1 = Math.min(height - 1, y + 1);
-    for (let x = 0; x < width; x++) {
-      const idx = y * width + x;
-      if (!mask[idx]) continue;
-      const x0 = Math.max(0, x - 1);
-      const x1 = Math.min(width - 1, x + 1);
-      let all = 1;
-      for (let ny = y0; ny <= y1 && all; ny++) {
-        const row = ny * width;
-        for (let nx = x0; nx <= x1; nx++) {
-          if (!mask[row + nx]) {
-            all = 0;
-            break;
-          }
-        }
-      }
-      out[idx] = all;
-    }
-  }
-  return out;
+  return erode3x3(mask, width, height, { borderMode: "pad-ones" });
 }
 
 /**

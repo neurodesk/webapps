@@ -8381,3 +8381,60 @@ apps:
         title: NiiVue
         reference: "NiiVue Contributors. NiiVue: a WebGL2 medical image viewer [Computer software]."
         url: https://github.com/niivue/niivue
+
+  glmsingle:
+    packages:
+      - { name: GLMsingle (cvnlab), url: https://github.com/cvnlab/GLMsingle, role: single-trial fMRI GLM reference (v1.2.0) }
+      - { name: FracRidge (nrdg), url: https://github.com/nrdg/fracridge, role: fractional ridge regression reference }
+      - { name: dcm2niix (WebAssembly), url: https://github.com/rordenlab/dcm2niix, role: DICOM to NIfTI conversion }
+      - { name: NiiVue, url: https://github.com/niivue/niivue, role: image viewer }
+    citations:
+      - group: Single-trial fMRI estimation
+        title: GLMsingle
+        reference: "Prince JS, Charest I, Kurzawski JW, Pyles JA, Tarr MJ, Kay KN. Improving the accuracy of single-trial fMRI response estimates using GLMsingle. eLife. 2022;11:e77599."
+        doi: 10.7554/eLife.77599
+        code: https://github.com/cvnlab/GLMsingle
+      - group: Data-driven denoising
+        title: GLMdenoise
+        reference: "Kay KN, Rokem A, Winawer J, Dougherty RF, Wandell BA. GLMdenoise: a fast, automated technique for denoising task-based fMRI data. Frontiers in Neuroscience. 2013;7:247."
+        doi: 10.3389/fnins.2013.00247
+      - group: Fractional ridge regression
+        title: FracRidge
+        reference: "Rokem A, Kay K. Fractional ridge regression: a fast, interpretable reparameterization of ridge regression. GigaScience. 2020;9(12):giaa133."
+        doi: 10.1093/gigascience/giaa133
+        code: https://github.com/nrdg/fracridge
+      - group: Least-Squares-Separate
+        title: LSS single-trial deconvolution
+        reference: "Mumford JA, Turner BO, Ashby FG, Poldrack RA. Deconvolving BOLD activation in event-related designs for multivoxel pattern classification analyses. NeuroImage. 2012;59(3):2636–2643."
+        doi: 10.1016/j.neuroimage.2011.08.076
+      - group: Example dataset
+        title: OpenNeuro ds000102 (Flanker task)
+        reference: "Kelly AMC, Uddin LQ, Biswal BB, Castellanos FX, Milham MP. Competition between functional brain networks mediates behavioral variability. NeuroImage. 2008;39(1):527–537."
+        doi: 10.1016/j.neuroimage.2007.08.008
+      - group: DICOM conversion
+        title: dcm2niix
+        reference: "Li X, Morgan PS, Ashburner J, Smith J, Rorden C. The first step for neuroimaging data analysis: DICOM to NIfTI conversion. Journal of Neuroscience Methods. 2016;264:47–56."
+        doi: 10.1016/j.jneumeth.2016.03.001
+        code: https://github.com/rordenlab/dcm2niix
+      - group: Visualization
+        title: NiiVue
+        reference: "NiiVue Contributors. NiiVue: a WebGL2 medical image viewer [Computer software]."
+        url: https://github.com/niivue/niivue
+
+  dicom-validator:
+    packages:
+      - { name: dicom-validator, url: https://github.com/pydicom/dicom-validator, role: DICOM PS3.3/PS3.4/PS3.6 IOD validation reference (v0.9.1) ported to TypeScript }
+      - { name: DICOM Standard 2026e, url: https://dicom.nema.org/medical/dicom/2026e/, role: "NEMA PS3.3 IOD/module tables, PS3.4 SOP classes, and PS3.6 data dictionary" }
+      - { name: pydicom, url: https://github.com/pydicom/pydicom, role: Value Representation (VR) validation regexes and length rules reference (v3.0.2) }
+      - { name: Canvas 2D, url: https://html.spec.whatwg.org/multipage/canvas.html, role: in-browser DICOM image and multi-frame preview }
+    citations:
+      - group: DICOM standard
+        title: Introduction to the DICOM Standard
+        reference: "Mildenberger P, Eichelberg M, Martin E. Introduction to the DICOM standard. European Radiology. 2002;12(4):920–927."
+        doi: 10.1007/s003300101100
+        code: https://dicom.nema.org/medical/dicom/2026e/
+      - group: DICOM validation
+        title: pydicom
+        reference: "Mason D. SU-E-T-33: pydicom: An Open Source DICOM Library. Medical Physics. 2011;38(6Part10):3493."
+        doi: 10.1118/1.3611983
+        code: https://github.com/pydicom/dicom-validator

@@ -2,17 +2,16 @@
 // - Shades of Gray (Minkowski p = 6) color constancy (Finlayson & Trezzi 2004; Barata et al. 2015)
 // - Directional morphological closing hair suppression with elongation/anisotropy filtering (Lee et al. 1997)
 // - Vignette & alpha-transparency FOV detection, luminance conversion, and fractional box downsampling.
+import {
+  ALPHA_VALID_THRESHOLD,
+  rgbaToLuminance as sharedRgbaToLuminance,
+} from "@neurodesk/dermatology-core/colorimetry";
 
-export const ALPHA_VALID_THRESHOLD = 128;
+export { ALPHA_VALID_THRESHOLD };
 
 /** Convert RGBA bytes to float32 Rec.601 luminance in [0, 255]. */
 export function rgbaToLuminance(rgba, width, height) {
-  const n = width * height;
-  const out = new Float32Array(n);
-  for (let i = 0, p = 0; i < n; i++, p += 4) {
-    out[i] = 0.299 * rgba[p] + 0.587 * rgba[p + 1] + 0.114 * rgba[p + 2];
-  }
-  return out;
+  return sharedRgbaToLuminance(rgba, width, height, { weights: "rec601" });
 }
 
 /**
