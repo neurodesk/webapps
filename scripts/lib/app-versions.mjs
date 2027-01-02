@@ -484,12 +484,42 @@ export async function unsyncedVersionLiterals(root = repoRoot) {
 // The HTML with everything outside `<script>` elements blanked, keeping offsets and lines.
 function scriptsOnly(html) {
   const blank = (text) => text.replace(/[^\n]/g, ' ');
+  const lower = html.toLowerCase();
   let out = '';
   let last = 0;
-  for (const match of html.matchAll(/(<script\b[^>]*>)([\s\S]*?)<\/script>/gi)) {
-    const body = match.index + match[1].length;
-    out += blank(html.slice(last, body)) + match[2];
-    last = body + match[2].length;
+  let cursor = 0;
+  while (cursor < html.length) {
+    const open = lower.indexOf('<script', cursor);
+    if (open === -1) break;
+    const afterName = lower[open + 7];
+    if (afterName && !/[\s/>]/.test(afterName)) {
+      cursor = open + 7;
+      continue;
+    }
+    const openEnd = html.indexOf('>', open + 7);
+    if (openEnd === -1) break;
+    const bodyStart = openEnd + 1;
+    let search = bodyStart;
+    let closeStart = -1;
+    let closeEnd = -1;
+    while (search < html.length) {
+      const candidate = lower.indexOf('</script', search);
+      if (candidate === -1) break;
+      const afterClose = lower[candidate + 8];
+      if (!afterClose || /[\s>]/.test(afterClose)) {
+        const gt = html.indexOf('>', candidate + 8);
+        if (gt !== -1) {
+          closeStart = candidate;
+          closeEnd = gt + 1;
+        }
+        break;
+      }
+      search = candidate + 8;
+    }
+    if (closeStart === -1) break;
+    out += blank(html.slice(last, bodyStart)) + html.slice(bodyStart, closeStart);
+    last = closeStart;
+    cursor = closeEnd;
   }
   return out + blank(html.slice(last));
 }
