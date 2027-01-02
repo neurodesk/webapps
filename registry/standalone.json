@@ -6992,42 +6992,42 @@
         {
           "kind": "cli",
           "platform": "linux-x64",
-          "version": "0.3.20261230",
-          "url": "https://github.com/neurodesk/webapps/releases/download/lst-ai-v0.3.20261230/lst-ai-0.3.20261230-linux-x64.tar.gz",
-          "sha256": "4b2513c285fd76b45245f66f0adccd7bdb21427e37bdf5b282958e375dc06fdf",
-          "bytes": 202324553,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/lst-ai-v0.3.20261230/lst-ai-0.3.20261230-linux-x64.tar.gz.validation.txt",
+          "version": "0.3.20270101",
+          "url": "https://github.com/neurodesk/webapps/releases/download/lst-ai-v0.3.20270101/lst-ai-0.3.20270101-linux-x64.tar.gz",
+          "sha256": "124f0546a69b3aaed6f1664e9e52948990da13e3909702590d8924f1c1bbe76b",
+          "bytes": 202384064,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/lst-ai-v0.3.20270101/lst-ai-0.3.20270101-linux-x64.tar.gz.validation.txt",
           "modelsIncluded": true,
-          "command": "tar -xzf lst-ai-0.3.20261230-linux-x64.tar.gz\n./lst-ai-0.3.20261230-linux-x64/lst-ai --t1 T1w.nii.gz --flair FLAIR.nii.gz --output results",
+          "command": "tar -xzf lst-ai-0.3.20270101-linux-x64.tar.gz\n./lst-ai-0.3.20270101-linux-x64/lst-ai --t1 T1w.nii.gz --flair FLAIR.nii.gz --output results",
           "scanner": {
             "displayName": "LST-AI",
-            "descriptorSha256": "7d54958ec5a7334d782b0e4b49c461f6c5c87c88dbb1d098649814364b25671d"
+            "descriptorSha256": "9bf242fbc1aeb65a56d5d0b10f95533790f06acf4ea2188ea931887eefb31c52"
           }
         },
         {
           "kind": "cli",
           "platform": "macos-arm64",
-          "version": "0.3.20261230",
-          "url": "https://github.com/neurodesk/webapps/releases/download/lst-ai-v0.3.20261230/lst-ai-0.3.20261230-macos-arm64.pkg",
-          "sha256": "6d99951b79b966c7b2d9b06a69ebaeb7d44c1dc4b967263c37da53a4a034d313",
-          "bytes": 204484849,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/lst-ai-v0.3.20261230/lst-ai-0.3.20261230-macos-arm64.pkg.validation.txt",
+          "version": "0.3.20270101",
+          "url": "https://github.com/neurodesk/webapps/releases/download/lst-ai-v0.3.20270101/lst-ai-0.3.20270101-macos-arm64.pkg",
+          "sha256": "fb641a08855c354bd5bc7db7a1ed38f5f789e7bfebd30eb67f774eec77d2ba6b",
+          "bytes": 204538335,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/lst-ai-v0.3.20270101/lst-ai-0.3.20270101-macos-arm64.pkg.validation.txt",
           "modelsIncluded": true,
-          "command": "sudo installer -pkg lst-ai-0.3.20261230-macos-arm64.pkg -target /\nlst-ai self-check\nlst-ai --t1 T1w.nii.gz --flair FLAIR.nii.gz --output results"
+          "command": "sudo installer -pkg lst-ai-0.3.20270101-macos-arm64.pkg -target /\nlst-ai self-check\nlst-ai --t1 T1w.nii.gz --flair FLAIR.nii.gz --output results"
         },
         {
           "kind": "cli",
           "platform": "windows-x64",
-          "version": "0.3.20261230",
-          "url": "https://github.com/neurodesk/webapps/releases/download/lst-ai-v0.3.20261230/lst-ai-0.3.20261230-windows-x64.zip",
-          "sha256": "a1c41a23a70f066ac33545285c3343712718d4706b54234f6975a16ebdabafd3",
-          "bytes": 208995069,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/lst-ai-v0.3.20261230/lst-ai-0.3.20261230-windows-x64.zip.validation.txt",
+          "version": "0.3.20270101",
+          "url": "https://github.com/neurodesk/webapps/releases/download/lst-ai-v0.3.20270101/lst-ai-0.3.20270101-windows-x64.zip",
+          "sha256": "e9c736c990b5411b3480febb049c55d63b1b83e810ce3a65bd5e24f4a870e3f3",
+          "bytes": 209053813,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/lst-ai-v0.3.20270101/lst-ai-0.3.20270101-windows-x64.zip.validation.txt",
           "modelsIncluded": true,
-          "command": "Expand-Archive -Path .\\lst-ai-0.3.20261230-windows-x64.zip -DestinationPath .\n.\\lst-ai-0.3.20261230-windows-x64\\lst-ai.exe --t1 T1w.nii.gz --flair FLAIR.nii.gz --output results",
+          "command": "Expand-Archive -Path .\\lst-ai-0.3.20270101-windows-x64.zip -DestinationPath .\n.\\lst-ai-0.3.20270101-windows-x64\\lst-ai.exe --t1 T1w.nii.gz --flair FLAIR.nii.gz --output results",
           "scanner": {
             "displayName": "LST-AI",
-            "descriptorSha256": "63ecd0cfde2a6ac7ad8f803f68de8d2c34c725aea140aa19a8979310b604d3f3"
+            "descriptorSha256": "b41bb0fc501f109b27566ca23777eb6a78fcbed05ee12aa7aee927946c9ca3cb"
           }
         }
       ],
