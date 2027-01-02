@@ -3,37 +3,18 @@
 // - Exact CIEDE2000 (ΔE2000) per Sharma, Wu & Dalal (2005)
 // - Otsu lesion segmentation on skin-contrast score inside the valid FOV+alpha overlap mask
 // - Hair-excluded normalized & raw ΔE2000 statistics, FOV-clipping detection, and honest null morphometry.
+import {
+  ciede2000Scalar,
+  fillHoles,
+  otsuThresholdRange,
+  rgbaToLabPlanes as sharedRgbaToLabPlanes,
+  srgbToLab,
+} from "@neurodesk/dermatology-core/colorimetry";
 import { ALPHA_VALID_THRESHOLD, detectValidFov } from "./preprocess.js";
-
-const DEG_TO_RAD = Math.PI / 180;
-const RAD_TO_DEG = 180 / Math.PI;
-const POW25_7 = 25 ** 7;
-const LAB_EPSILON = 216 / 24389;
-const LAB_KAPPA = 24389 / 27;
-
-// Precomputed sRGB [0..255] -> linear light [0..1] lookup table.
-const SRGB_LUT = new Float64Array(256);
-for (let i = 0; i < 256; i++) {
-  const c = i / 255;
-  SRGB_LUT[i] = c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-}
-
-function labF(t) {
-  return t > LAB_EPSILON ? Math.cbrt(t) : (LAB_KAPPA * t + 16) / 116;
-}
 
 /** Convert an 8-bit sRGB triple to CIE L*a*b* (D65 illuminant). */
 export function rgbToLab(r, g, b) {
-  const rl = SRGB_LUT[r & 255];
-  const gl = SRGB_LUT[g & 255];
-  const bl = SRGB_LUT[b & 255];
-  const x = (0.4124564 * rl + 0.3575761 * gl + 0.1804375 * bl) / 0.95047;
-  const y = (0.2126729 * rl + 0.7151522 * gl + 0.0721750 * bl) / 1.00000;
-  const z = (0.0193339 * rl + 0.1191920 * gl + 0.9503041 * bl) / 1.08883;
-  const fx = labF(x);
-  const fy = labF(y);
-  const fz = labF(z);
-  return [116 * fy - 16, 500 * (fx - fy), 200 * (fy - fz)];
+  return srgbToLab(r, g, b);
 }
 
 /**
@@ -41,87 +22,12 @@ export function rgbToLab(r, g, b) {
  * with parametric weighting factors kL = kC = kH = 1.
  */
 export function ciede2000(L1, a1, b1, L2, a2, b2) {
-  const C1 = Math.hypot(a1, b1);
-  const C2 = Math.hypot(a2, b2);
-  const Cbar = 0.5 * (C1 + C2);
-  const Cbar7 = Cbar ** 7;
-  const G = 0.5 * (1 - Math.sqrt(Cbar7 / (Cbar7 + POW25_7)));
-
-  const a1p = (1 + G) * a1;
-  const a2p = (1 + G) * a2;
-  const C1p = Math.hypot(a1p, b1);
-  const C2p = Math.hypot(a2p, b2);
-
-  let h1p = C1p === 0 ? 0 : Math.atan2(b1, a1p) * RAD_TO_DEG;
-  if (h1p < 0) h1p += 360;
-  let h2p = C2p === 0 ? 0 : Math.atan2(b2, a2p) * RAD_TO_DEG;
-  if (h2p < 0) h2p += 360;
-
-  const dLp = L2 - L1;
-  const dCp = C2p - C1p;
-  let dhp = 0;
-  if (C1p * C2p !== 0) {
-    const diff = h2p - h1p;
-    if (Math.abs(diff) <= 180) dhp = diff;
-    else if (diff > 180) dhp = diff - 360;
-    else dhp = diff + 360;
-  }
-  const dHp = 2 * Math.sqrt(C1p * C2p) * Math.sin(0.5 * dhp * DEG_TO_RAD);
-
-  const Lbarp = 0.5 * (L1 + L2);
-  const Cbarp = 0.5 * (C1p + C2p);
-  let hbarp;
-  if (C1p * C2p === 0) {
-    hbarp = h1p + h2p;
-  } else if (Math.abs(h1p - h2p) <= 180) {
-    hbarp = 0.5 * (h1p + h2p);
-  } else if (h1p + h2p < 360) {
-    hbarp = 0.5 * (h1p + h2p + 360);
-  } else {
-    hbarp = 0.5 * (h1p + h2p - 360);
-  }
-
-  const T = 1
-    - 0.17 * Math.cos((hbarp - 30) * DEG_TO_RAD)
-    + 0.24 * Math.cos(2 * hbarp * DEG_TO_RAD)
-    + 0.32 * Math.cos((3 * hbarp + 6) * DEG_TO_RAD)
-    - 0.20 * Math.cos((4 * hbarp - 63) * DEG_TO_RAD);
-
-  const dTheta = 30 * Math.exp(-(((hbarp - 275) / 25) ** 2));
-  const Cbarp7 = Cbarp ** 7;
-  const RC = 2 * Math.sqrt(Cbarp7 / (Cbarp7 + POW25_7));
-  const Lm50Sq = (Lbarp - 50) ** 2;
-  const SL = 1 + (0.015 * Lm50Sq) / Math.sqrt(20 + Lm50Sq);
-  const SC = 1 + 0.045 * Cbarp;
-  const SH = 1 + 0.015 * Cbarp * T;
-  const RT = -Math.sin(2 * dTheta * DEG_TO_RAD) * RC;
-
-  const tL = dLp / SL;
-  const tC = dCp / SC;
-  const tH = dHp / SH;
-  const val = tL * tL + tC * tC + tH * tH + RT * tC * tH;
-  return val > 0 ? Math.sqrt(val) : 0;
+  return ciede2000Scalar(L1, a1, b1, L2, a2, b2);
 }
 
 /** Convert an RGBA image buffer to planar Float32 CIE L*a*b* arrays over valid pixels. */
 function rgbaToLabPlanes(rgba, validMask, width, height) {
-  const n = width * height;
-  const L = new Float32Array(n);
-  const a = new Float32Array(n);
-  const b = new Float32Array(n);
-  for (let i = 0, p = 0; i < n; i++, p += 4) {
-    if (!validMask[i]) continue;
-    const rl = SRGB_LUT[rgba[p]];
-    const gl = SRGB_LUT[rgba[p + 1]];
-    const bl = SRGB_LUT[rgba[p + 2]];
-    const fx = labF((0.4124564 * rl + 0.3575761 * gl + 0.1804375 * bl) / 0.95047);
-    const fy = labF(0.2126729 * rl + 0.7151522 * gl + 0.0721750 * bl);
-    const fz = labF((0.0193339 * rl + 0.1191920 * gl + 0.9503041 * bl) / 1.08883);
-    L[i] = 116 * fy - 16;
-    a[i] = 500 * (fx - fy);
-    b[i] = 200 * (fy - fz);
-  }
-  return { L, a, b };
+  return sharedRgbaToLabPlanes(rgba, width, height, { validMask });
 }
 
 /** Separable box blur over valid pixels. */
@@ -177,49 +83,16 @@ function smoothField(src, valid, width, height, radius = 2) {
  * to the histogram search.
  */
 function otsuThreshold(values, valid) {
-  let min = Infinity;
-  let max = -Infinity;
-  let count = 0;
-  for (let i = 0; i < values.length; i++) {
-    if (!valid[i]) continue;
-    const v = values[i];
-    if (v < min) min = v;
-    if (v > max) max = v;
-    count++;
-  }
-  if (count < 16 || max - min < 4) return null;
-
-  const bins = 256;
-  const hist = new Uint32Array(bins);
-  const invSpan = (bins - 1) / (max - min);
-  for (let i = 0; i < values.length; i++) {
-    if (!valid[i]) continue;
-    const b = Math.min(bins - 1, Math.max(0, Math.floor((values[i] - min) * invSpan)));
-    hist[b]++;
-  }
-
-  let totalMean = 0;
-  for (let i = 0; i < bins; i++) totalMean += i * hist[i];
-  let sumB = 0;
-  let wB = 0;
-  let bestVar = -1;
-  let bestBin = 128;
-  for (let i = 0; i < bins - 1; i++) {
-    wB += hist[i];
-    if (wB === 0) continue;
-    const wF = count - wB;
-    if (wF === 0) break;
-    sumB += i * hist[i];
-    const mB = sumB / wB;
-    const mF = (totalMean - sumB) / wF;
-    const diff = mB - mF;
-    const between = wB * wF * diff * diff;
-    if (between > bestVar) {
-      bestVar = between;
-      bestBin = i;
-    }
-  }
-  return min + (bestBin + 1) / invSpan;
+  const res = otsuThresholdRange(values, {
+    validMask: valid,
+    bins: 256,
+    minCount: 16,
+    minSpan: 4,
+    upperBinScale: "binsMinusOne",
+    defaultBin: 128,
+    returnNullOnDegenerate: true,
+  });
+  return res ? res.threshold : null;
 }
 
 /** Keep the largest 4-connected component and fill interior holes only inside `validMask`. */
@@ -255,36 +128,7 @@ function keepLargestComponentAndFill(binary, validMask, width, height) {
 
   // Fill interior holes by flood-filling background from image borders,
   // while strictly respecting `validMask` so excluded/transparent pixels are never filled.
-  const exterior = new Uint8Array(n);
-  let head = 0;
-  let tail = 0;
-  const seed = (idx) => {
-    if (!out[idx] && !exterior[idx]) {
-      exterior[idx] = 1;
-      queue[tail++] = idx;
-    }
-  };
-  for (let x = 0; x < width; x++) {
-    seed(x);
-    seed((height - 1) * width + x);
-  }
-  for (let y = 1; y < height - 1; y++) {
-    seed(y * width);
-    seed(y * width + (width - 1));
-  }
-  while (head < tail) {
-    const idx = queue[head++];
-    const x = idx % width;
-    const y = (idx - x) / width;
-    if (x > 0) seed(idx - 1);
-    if (x + 1 < width) seed(idx + 1);
-    if (y > 0) seed(idx - width);
-    if (y + 1 < height) seed(idx + width);
-  }
-  for (let i = 0; i < n; i++) {
-    if (!exterior[i] && validMask[i]) out[i] = 1;
-  }
-  return out;
+  return fillHoles(out, width, height, { validMask, seedInvalid: false });
 }
 
 /**

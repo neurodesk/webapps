@@ -1,0 +1,40 @@
+{
+  "name": "@neurodesk/dermatology-core",
+  "version": "0.1.0",
+  "description": "Shared dermatology raster decoding, CIE L*a*b* colorimetry, Otsu thresholding, 2D morphology, output/report helpers, and 2D photo canvas workspace",
+  "type": "module",
+  "sideEffects": false,
+  "license": "MIT",
+  "engines": {
+    "node": ">=22"
+  },
+  "exports": {
+    "./raster": "./src/raster.js",
+    "./colorimetry": "./src/colorimetry.js",
+    "./outputs": "./src/outputs.js",
+    "./display": "./src/display.js",
+    "./workspace": "./src/workspace.js"
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "lint": "node ../../scripts/lint.mjs --workspace"
+  },
+  "dependencies": {
+    "@neurodesk/webapp-components": "workspace:*",
+    "fast-png": "8.0.0",
+    "jpeg-js": "0.4.4",
+    "pngjs": "7.0.0"
+  },
+  "devDependencies": {
+    "jsdom": "24.1.3"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/neurodesk/webapps.git",
+    "directory": "packages/dermatology-core"
+  }
+}

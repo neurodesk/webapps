@@ -1,23 +1,23 @@
-// Output serializers for Dermoscope ABCD: PNG (via fast-png), CSV metrics table, and JSON provenance.
-import { encode } from "fast-png";
+// Output serializers for Dermoscope ABCD: PNG (via @neurodesk/dermatology-core), CSV metrics table, and JSON provenance.
+import {
+  buildProvenance,
+  csvCell,
+  encodeMaskPng,
+  encodeRgbaPng,
+  formatFixed,
+  outputStem as sharedOutputStem,
+  provenanceJson,
+} from "@neurodesk/dermatology-core/outputs";
 import { APP, DISCLAIMER } from "./config.js";
+
+export { encodeMaskPng, encodeRgbaPng };
 
 /** Strip image extension to form a clean output filename stem. */
 export function outputStem(filename = "lesion") {
-  return String(filename).replace(/\.(jpe?g|png)$/i, "") || "lesion";
+  return sharedOutputStem(filename, { fallback: "lesion" });
 }
 
-function csvEscape(value) {
-  if (value === null || value === undefined) return "";
-  const text = String(value);
-  if (/[",\n\r]/.test(text)) return `"${text.replace(/"/g, '""')}"`;
-  return text;
-}
-
-function fmt(value, digits = 4) {
-  if (value === null || value === undefined || !Number.isFinite(value)) return "";
-  return Number(value).toFixed(digits);
-}
+const fmt = (value, digits = 4) => formatFixed(value, digits);
 
 /** Build the CSV metrics table summarizing experimental ABCD scores, optional TDS, geometry, colors, and preprocessing. */
 export function metricsCsv(run, inputName) {
@@ -146,17 +146,17 @@ export function metricsCsv(run, inputName) {
   }
 
   rows.push(["disclaimer", DISCLAIMER, "", "experimental automated morphometry only"]);
-  return `${rows.map((row) => row.map(csvEscape).join(",")).join("\n")}\n`;
+  return `${rows.map((row) => row.map((v) => csvCell(v)).join(",")).join("\n")}\n`;
 }
 
 /** Build the structured JSON provenance record (omitting large pixel arrays). */
 export function provenanceRecord(run, inputMeta) {
   const { abcd } = run;
-  return {
+  return buildProvenance({
     app: APP.id,
     title: APP.title,
     version: APP.version,
-    timestamp: new Date().toISOString(),
+    timestamp: true,
     disclaimer: DISCLAIMER,
     assumptions: {
       colorSpace: "8-bit sRGB assumed as stored (no ICC color-profile conversion or EXIF rotation)",
@@ -237,32 +237,6 @@ export function provenanceRecord(run, inputMeta) {
       },
       diameter: abcd.diameter,
     },
-  };
-}
-
-/** Encode an RGBA buffer to PNG bytes. */
-export function encodeRgbaPng(rgba, width, height) {
-  return encode({
-    width,
-    height,
-    data: new Uint8Array(rgba.buffer, rgba.byteOffset, rgba.byteLength),
-    channels: 4,
-    depth: 8,
-  });
-}
-
-/** Encode a binary (0/1) mask as an 8-bit grayscale PNG (0 / 255). */
-export function encodeMaskPng(mask, width, height) {
-  const gray = new Uint8Array(mask.length);
-  for (let i = 0; i < mask.length; i++) {
-    gray[i] = mask[i] ? 255 : 0;
-  }
-  return encode({
-    width,
-    height,
-    data: gray,
-    channels: 1,
-    depth: 8,
   });
 }
 
@@ -273,7 +247,7 @@ export function buildOutputFiles(run, inputMeta) {
   const maskBytes = encodeMaskPng(run.mask, run.width, run.height);
   const csvText = metricsCsv(run, inputMeta.name);
   const record = provenanceRecord(run, inputMeta);
-  const jsonText = `${JSON.stringify(record, null, 2)}\n`;
+  const jsonText = provenanceJson(record);
   const s = run.abcd.scores;
   const metricsDesc = !run.segmented
     ? "ABCD metrics · no lesion detected"

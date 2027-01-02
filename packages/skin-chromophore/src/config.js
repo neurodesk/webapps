@@ -1,5 +1,6 @@
 // DOM-independent app config. Kept pure so it can be unit-tested under Node
 // without a browser (see test/config.test.js).
+import { buildProvenance as buildCoreProvenance } from "@neurodesk/dermatology-core/outputs";
 import packageJson from "../package.json" with { type: "json" };
 import { CHROMOPHORE_MODEL_SPEC } from "./core/chromophores.js";
 
@@ -85,10 +86,10 @@ export function buildProvenance({
   analysis,
   manualRoi,
 }) {
-  return {
+  return buildCoreProvenance({
     app: APP.id,
     version: APP.version,
-    timestamp: new Date().toISOString(),
+    timestamp: true,
     input: {
       name: file.name,
       bytes: file.size,
@@ -155,5 +156,5 @@ export function buildProvenance({
       reference: analysis.roi.reference,
       comparison: analysis.roi.comparison,
     },
-  };
+  });
 }

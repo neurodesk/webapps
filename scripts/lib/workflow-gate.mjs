@@ -46,6 +46,7 @@ export const SHARED_PACKAGES = [
   'packages/components',
   'packages/runtime-support',
   'packages/genomics-core',
+  'packages/dermatology-core',
   'packages/nifti-io',
   'packages/image-ops',
   'packages/math-fit',
