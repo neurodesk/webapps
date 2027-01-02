@@ -7,31 +7,21 @@ import * as ort from "onnxruntime-web/webgpu";
 import wasmURL from "onnxruntime-web/ort-wasm-simd-threaded.asyncify.wasm?url";
 import wasmModuleURL from "onnxruntime-web/ort-wasm-simd-threaded.asyncify.mjs?url";
 import { readVolume } from "@neurodesk/synthsr";
-import { fetchModel } from "@neurodesk/webapp-components/worker";
+import { createOrtWorkerRuntime, fetchModel } from "@neurodesk/webapp-components/worker";
 import { MAX_INPUT_VOXELS, segmentVolume, validatePlanMemory } from "@neurodesk/totalsegmentator";
 import { resolveTaskPlan } from "@neurodesk/totalsegmentator/models";
-
-ort.env.wasm.wasmPaths = { wasm: wasmURL, mjs: wasmModuleURL };
-ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(8, navigator.hardwareConcurrency || 1) : 1;
 
 const progress = (value, message) => self.postMessage({ type: "progress", value, message });
 const log = (message) => self.postMessage({ type: "log", message });
 
-async function gpuBackend() {
-  const adapter = await navigator.gpu?.requestAdapter().catch(() => null);
-  if (!adapter) {
-    log("No WebGPU adapter; running on the CPU");
-    return "wasm";
-  }
-  if (adapter.info?.isFallbackAdapter) {
-    log(`WebGPU offers only a software adapter (${adapter.info.description || adapter.info.vendor || "fallback"}); running on the CPU`);
-    return "wasm";
-  }
-  return "webgpu";
-}
+const ortRuntime = createOrtWorkerRuntime(ort, {
+  wasmPaths: { wasm: wasmURL, mjs: wasmModuleURL },
+  maxThreads: 8,
+  onLog: log,
+});
 
 async function runWithBackend({ volume, plan, backend, modelBytes }) {
-  const label = backend === "webgpu" ? "WebGPU" : `WebAssembly (${ort.env.wasm.numThreads} threads)`;
+  const label = backend === "webgpu" ? "WebGPU" : `WebAssembly (${ortRuntime.threads} threads)`;
   log(`TotalSegmentator ${plan.task.id} (${plan.resolution}${plan.subset !== "all" ? `, ${plan.subset}` : ""}) on ${label}`);
   const allModels = plan.cropModel ? [plan.cropModel, ...plan.models] : plan.models;
   const totalModels = allModels.length;
@@ -101,16 +91,11 @@ self.onmessage = async ({ data: job }) => {
 
     const started = performance.now();
     const modelBytes = new Map();
-    let backend = job.backend === "auto" ? await gpuBackend() : "wasm";
-    let result;
-    try {
-      result = await runWithBackend({ volume, plan, backend, modelBytes });
-    } catch (error) {
-      if (backend !== "webgpu") throw error;
-      log(`WebGPU failed (${error.message}); falling back to CPU`);
-      backend = "wasm";
-      result = await runWithBackend({ volume, plan, backend, modelBytes });
-    }
+    const { result, backend } = await ortRuntime.runWithFallback(
+      job.backend === "auto" ? "auto" : "wasm",
+      (ep) => runWithBackend({ volume, plan, backend: ep, modelBytes }),
+      { onFallback: (error) => log(`WebGPU failed (${error.message}); falling back to CPU`) },
+    );
 
     const usedModels = plan.cropModel ? [plan.cropModel, ...plan.models] : plan.models;
     // Transfer the original voxel buffer directly instead of duplicating a full volume in RAM.

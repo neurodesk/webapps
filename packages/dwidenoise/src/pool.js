@@ -5,6 +5,7 @@
 // command line's worker threads run the same messages through the same handler (worker.js), and
 // the partial sums are added in chunk order, so the result does not depend on the host, on how
 // many workers run or on which worker answers first.
+import { createWorkerPool } from "@neurodesk/webapp-components/worker/pool";
 import { gatherChunk, scatterChunk, voxelRanges } from "./pipeline.js";
 import { CHUNK_VOXELS } from "./wasm.js";
 
@@ -39,19 +40,35 @@ export async function denoiseSeries({ data, nvox, frames, groups, output, signal
   const out = output ?? new Float32Array(data.length);
   if (out.length !== data.length) throw new Error(`The output holds ${out.length} values, not ${data.length}.`);
   const ranges = voxelRanges(nvox, CHUNK_VOXELS);
-  const workers = Array.from({ length: Math.max(1, Math.min(count, ranges.length)) }, () => spawn());
+  const pool = createWorkerPool({
+    createWorker: spawn,
+    size: Math.max(1, Math.min(count, ranges.length)),
+    lazy: false,
+    signal,
+    abortMessage: "Denoising cancelled",
+    errorMessage: "A denoising worker failed.",
+    taskErrorMode: "fail-pool",
+  });
   const costs = passCosts(groups, nvox);
   let done = 0;
   const advance = (cost, text) => onProgress?.((done += cost) / costs.total, text);
-  const chunk = (first, count) => gatherChunk(data, nvox, frames, first, count);
+  const chunk = (first, chunkCount) => gatherChunk(data, nvox, frames, first, chunkCount);
+  const runPass = (items, request, receive) => pool.forEach(
+    items,
+    (item, id) => {
+      const message = { id, ...request(...item) };
+      return { message, transfer: message.data ? [message.data.buffer] : [] };
+    },
+    (message, item) => receive(message, item),
+  );
   try {
     // Sum the partial Gram matrices in chunk order as they become contiguous, so a run does
     // not depend on which worker answers first and no more parts are held than necessary.
     const grams = [];
     const parts = new Map();
     let next = 0;
-    const gramRequest = (first, count) => ({ type: "gram", data: chunk(first, count), count, groups });
-    const addGrams = (message, [, count]) => {
+    const gramRequest = (first, chunkCount) => ({ type: "gram", data: chunk(first, chunkCount), count: chunkCount, groups });
+    const addGrams = (message, [, chunkCount]) => {
       parts.set(message.id, message.grams);
       for (let part = parts.get(next); part; part = parts.get(next)) {
         parts.delete(next++);
@@ -64,82 +81,36 @@ export async function denoiseSeries({ data, nvox, frames, groups, output, signal
           }
         });
       }
-      advance((costs.gram * count) / nvox, "Adding Gram sums…");
+      advance((costs.gram * chunkCount) / nvox, "Adding Gram sums…");
     };
-    await runPass(workers, ranges, signal, gramRequest, addGrams);
+    await runPass(ranges, gramRequest, addGrams);
 
     // One message per volume; every worker gets the Gram matrices first.
     const volumes = groups.flatMap((group, g) => group.map((_t, j) => [g, j]));
     const coefficients = groups.map((group) => new Float64Array(group.length * (group.length + 1)));
     const failures = new Map();
     let solved = 0;
-    for (const worker of workers) {
-      worker.postMessage({ type: "grams", grams, groups });
-    }
+    pool.broadcast({ type: "grams", grams, groups });
     const solveRequest = (g, j) => ({ type: "solve", g, j });
     const keepRow = (message, [g, j]) => {
       if (message.failed) failures.set(message.id, message.failed);
       else coefficients[g].set(message.row, j * (groups[g].length + 1));
       advance(costs.solve[g], `Solving volume ${++solved} of ${volumes.length}…`);
     };
-    await runPass(workers, volumes, signal, solveRequest, keepRow);
+    await runPass(volumes, solveRequest, keepRow);
     // Report the first volume that fails in group order, as one serial solve does.
     if (failures.size) throw new Error(failures.get(Math.min(...failures.keys())));
 
     let max = -Infinity;
-    const applyRequest = (first, count) => ({ type: "apply", data: chunk(first, count), count, groups, coefficients });
-    const storeChunk = (message, [first, count]) => {
-      scatterChunk(out, message.data, nvox, frames, first, count);
+    const applyRequest = (first, chunkCount) => ({ type: "apply", data: chunk(first, chunkCount), count: chunkCount, groups, coefficients });
+    const storeChunk = (message, [first, chunkCount]) => {
+      scatterChunk(out, message.data, nvox, frames, first, chunkCount);
       max = Math.max(max, message.max);
-      advance((costs.apply * count) / nvox, "Predicting volumes…");
+      advance((costs.apply * chunkCount) / nvox, "Predicting volumes…");
     };
-    await runPass(workers, ranges, signal, applyRequest, storeChunk);
+    await runPass(ranges, applyRequest, storeChunk);
     return { data: out, max };
   } finally {
-    for (const worker of workers) worker.terminate();
+    await pool.close();
   }
-}
-
-/**
- * Sends one message per item, one item at a time per worker, until every item has a reply.
- * A cancel rejects at once; the caller then terminates the workers.
- */
-function runPass(workers, items, signal, request, receive) {
-  return new Promise((resolve, reject) => {
-    let next = 0;
-    let replies = 0;
-    let settled = false;
-    const finish = (error) => {
-      if (settled) return;
-      settled = true;
-      signal?.removeEventListener("abort", abort);
-      for (const worker of workers) worker.onmessage = worker.onerror = null;
-      if (error) reject(error);
-      else resolve();
-    };
-    const abort = () => finish(signal.reason ?? new DOMException("Denoising cancelled", "AbortError"));
-    if (signal?.aborted) return abort();
-    signal?.addEventListener("abort", abort, { once: true });
-    const send = (worker) => {
-      if (next >= items.length) return;
-      const id = next++;
-      const message = { id, ...request(...items[id]) };
-      worker.postMessage(message, message.data ? [message.data.buffer] : []);
-    };
-    for (const worker of workers) {
-      worker.onerror = (event) => finish(new Error(event.message || "A denoising worker failed."));
-      worker.onmessage = ({ data: message }) => {
-        if (settled) return;
-        if (message.error) return finish(new Error(message.error));
-        try {
-          receive(message, items[message.id]);
-        } catch (error) {
-          return finish(error);
-        }
-        if (++replies === items.length) finish();
-        else send(worker);
-      };
-      send(worker);
-    }
-  });
 }

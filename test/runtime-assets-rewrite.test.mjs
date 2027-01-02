@@ -118,12 +118,12 @@ test('composite rewrite gives ONNX Runtime an absolute WASM base URL', async (t)
       vm.runInNewContext(assignment, context);
       assert.equal(context.ort.env.wasm.wasmPaths, expectedRuntimeUrl, app.id);
       assert.doesNotMatch(context.ort.env.wasm.wasmPaths, /_runtime\/_runtime/, app.id);
-      if (app.id === 'calmar') {
+      if (['calmar', 'musclemap', 'seedseg', 'spinalcordtoolbox', 'vesselboost'].includes(app.id)) {
         const probeDeclaration = worker.match(/const probeUrl\s*=\s*[^;]+;/)?.[0];
-        assert.ok(probeDeclaration, 'calmar worker must derive an app-scoped probeUrl');
+        assert.ok(probeDeclaration, `${app.id} worker must derive an app-scoped probeUrl`);
         vm.runInNewContext(`${probeDeclaration.replace(/import\.meta\.url/g, 'self.location.href')}\nthis.probeHref = probeUrl.href;`, context);
-        assert.equal(context.probeHref, `${expectedRuntimeUrl}nested-worker-probe.js`);
-        assert.doesNotMatch(context.probeHref, /\/_runtime\//);
+        assert.equal(context.probeHref, `${expectedRuntimeUrl}nested-worker-probe.js`, app.id);
+        assert.doesNotMatch(context.probeHref, /\/_runtime\//, app.id);
       }
     }
   }
@@ -146,16 +146,20 @@ test('composite rewrite gives ONNX Runtime an absolute WASM base URL', async (t)
     ["resolveWasmThreads({ probeUrl: new/*c*/URL('/_runtime/nested-worker-probe.js', self.location.href) })", /nested-worker probe escapes its service-worker scope/],
     ["resolveWasmThreads({ probeUrl: new URL('/_runtime/nested-worker-probe.js', self.location.href) })", /nested-worker probe escapes its service-worker scope/],
     ["resolveWasmThreads({ probeUrl: new URL('probe.js', 'https://composite.invalid/_runtime/') })", /nested-worker probe escapes its service-worker scope/],
+    ['configureOrtWasm(ort)', /configureOrtWasm\(\) must pass an app-scoped probeUrl/],
+    ['configureOrtWasm(ort, { maxThreads: 4 })', /configureOrtWasm\(\) must pass an app-scoped probeUrl/],
+    ["configureOrtWasm(ort, { probeUrl: new URL('/_runtime/nested-worker-probe.js', self.location.href) })", /nested-worker probe escapes its service-worker scope/],
+    ['createOrtWorkerRuntime(ort, { maxThreads: 4 })', /createOrtWorkerRuntime\(\) must pass an app-scoped probeUrl/],
   ]) {
-    await writeFile(calmarWorkerPath, validCalmarWorker.replace(/resolveWasmThreads\([^)]*\)/, badCall));
+    await writeFile(calmarWorkerPath, validCalmarWorker.replace(/configureOrtWasm\([\s\S]*?\)/, badCall));
     await assert.rejects(assembleRuntimeAssetStore({
       repoRoot,
       siteDist,
       registry: { apps },
     }), expectedError);
   }
-  // Mentioning resolveWasmThreads() in a comment must not trigger the guard.
-  await writeFile(calmarWorkerPath, `// note: never call resolveWasmThreads() without probeUrl\n${validCalmarWorker}`);
+  // Mentioning resolveWasmThreads() or configureOrtWasm() in a comment must not trigger the guard.
+  await writeFile(calmarWorkerPath, `// note: never call resolveWasmThreads() or configureOrtWasm(ort) without probeUrl\n${validCalmarWorker}`);
   await assembleRuntimeAssetStore({ repoRoot, siteDist, registry: { apps } });
   await writeFile(calmarWorkerPath, validCalmarWorker);
 });

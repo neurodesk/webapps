@@ -16,7 +16,11 @@ const stubs = {
     await runtimes.synthsr(new Uint8Array(8));
     return { list: () => [], bytes: async () => new Uint8Array(0) };
   }`,
-  "@neurodesk/webapp-components/worker": "export const fetchModel = async () => new ArrayBuffer(1);",
+  "@neurodesk/webapp-components/worker": `export const fetchModel = async () => new ArrayBuffer(1);
+    export const createOrtWorkerRuntime = (ort) => ({
+      configure: async () => { ort.env.wasm.numThreads = 1; return { threads: 1, nestedWorkers: null }; },
+      get threads() { return ort.env.wasm.numThreads || 1; },
+    });`,
   "@neurodesk/greedy": "export const loadGreedy = async () => ({});",
   "@brainchop/core": "export const segment = () => {}; export const segmentTissues = () => {};",
   "@neurodesk/synthsr": `export async function runSynthsr({ options = {}, createSession }) {

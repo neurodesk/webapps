@@ -9,13 +9,10 @@
 import * as ort from "onnxruntime-web/webgpu";
 import wasmURL from "onnxruntime-web/ort-wasm-simd-threaded.asyncify.wasm?url";
 import wasmModuleURL from "onnxruntime-web/ort-wasm-simd-threaded.asyncify.mjs?url";
-import { fetchModel } from "@neurodesk/webapp-components/worker";
+import { createOrtWorkerRuntime, fetchModel } from "@neurodesk/webapp-components/worker";
 import { DEFAULT_MODEL_ID, modelById } from "./config.js";
 import { chooseToken, decoderInputs, maskFromLogits } from "./segmentation.js";
 import { embeddingSummary } from "./summary.js";
-
-ort.env.wasm.wasmPaths = { wasm: wasmURL, mjs: wasmModuleURL };
-ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(8, navigator.hardwareConcurrency || 1) : 1;
 
 const EMBEDDING_DIMS = [1, 256, 64, 64];
 const MAX_CACHED_SLICES = 48;
@@ -23,7 +20,6 @@ let loadedModelId = null;
 let encoderBytes = null;
 let encoderSession = null;
 let encoderBackend = null;
-let webgpuFailed = false;
 let decoder = null;
 const embeddings = new Map();
 
@@ -49,6 +45,12 @@ function storeEmbedding(slice, embedding, pinSlice = null) {
 const progress = (value, message) => self.postMessage({ type: "progress", value, message });
 const log = (message) => self.postMessage({ type: "log", message });
 
+const ortRuntime = createOrtWorkerRuntime(ort, {
+  wasmPaths: { wasm: wasmURL, mjs: wasmModuleURL },
+  maxThreads: 8,
+  onLog: log,
+});
+
 function download(asset, label, from, to) {
   return fetchModel({ url: asset.url, integrity: { bytes: asset.bytes, sha256: asset.sha256 } }, {
     onProgress: ({ fraction }) => progress(from + (to - from) * (fraction || 0), `Downloading the ${label} · ${Math.floor(100 * (fraction || 0))} %`),
@@ -73,30 +75,29 @@ async function ensureModel(modelId) {
   encoderBytes = await download(model.encoder, `micro-sam ${model.id} encoder`, 0, 0.45);
   progress(0.45, `Downloading the micro-sam ${model.id} decoder…`);
   const decoderBytes = await download(model.decoder, `micro-sam ${model.id} decoder`, 0.45, 0.7);
-  decoder = await ort.InferenceSession.create(decoderBytes, { executionProviders: ["wasm"], graphOptimizationLevel: "all" });
+  ({ session: decoder } = await ortRuntime.createSession(decoderBytes, {
+    executionProviders: ["wasm"],
+    fallbackToWasm: false,
+  }));
   loadedModelId = modelId;
 }
 
 async function ensureEncoderSession(backend) {
-  const desired = backend === "webgpu" && !webgpuFailed ? "webgpu" : "wasm";
+  const desired = await ortRuntime.selectBackend(backend, { respectStickyFallback: true });
   if (encoderSession && encoderBackend === desired) return desired;
   if (encoderSession) {
     await encoderSession.release();
     encoderSession = null;
     encoderBackend = null;
   }
-  try {
-    encoderSession = await ort.InferenceSession.create(encoderBytes, { executionProviders: [desired], graphOptimizationLevel: "all" });
-    encoderBackend = desired;
-    return desired;
-  } catch (error) {
-    if (desired !== "webgpu") throw error;
-    webgpuFailed = true;
-    log(`WebGPU failed (${error.message}); computing embeddings on the CPU`);
-    encoderSession = await ort.InferenceSession.create(encoderBytes, { executionProviders: ["wasm"], graphOptimizationLevel: "all" });
-    encoderBackend = "wasm";
-    return "wasm";
-  }
+  const created = await ortRuntime.createSession(encoderBytes, {
+    executionProviders: [desired],
+    fallbackToWasm: desired === "webgpu",
+    onFallback: (error) => log(`WebGPU failed (${error.message}); computing embeddings on the CPU`),
+  });
+  encoderSession = created.session;
+  encoderBackend = created.backend;
+  return encoderBackend;
 }
 
 async function encode(backend, tensor) {
@@ -117,7 +118,7 @@ async function encode(backend, tensor) {
     return { used, embedding: await runOnce() };
   } catch (error) {
     if (used !== "webgpu") throw error;
-    webgpuFailed = true;
+    ortRuntime.markWebGpuFailed();
     log(`WebGPU failed (${error.message}); computing embeddings on the CPU`);
     used = await ensureEncoderSession("wasm");
     return { used, embedding: await runOnce() };
@@ -131,7 +132,7 @@ async function embed({ id, modelId = DEFAULT_MODEL_ID, slice = 0, pinSlice = nul
   const { used, embedding } = await encode(backend, tensor);
   const evicted = storeEmbedding(slice, embedding, pinSlice);
   const seconds = (performance.now() - started) / 1000;
-  log(`Encoder (${modelId}, slice ${slice + 1}) on ${used === "webgpu" ? "WebGPU" : `WebAssembly, ${ort.env.wasm.numThreads} threads`} in ${seconds.toFixed(1)} s (ONNX Runtime Web ${ort.env.versions?.web ?? ""})`);
+  log(`Encoder (${modelId}, slice ${slice + 1}) on ${used === "webgpu" ? "WebGPU" : `WebAssembly, ${ortRuntime.threads} threads`} in ${seconds.toFixed(1)} s (ONNX Runtime Web ${ortRuntime.version})`);
   self.postMessage({ type: "embedded", id, slice, modelId, backend: used, seconds, summary: embeddingSummary(embedding), evicted });
 }
 

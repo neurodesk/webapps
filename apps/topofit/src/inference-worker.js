@@ -1,5 +1,5 @@
 import { runTopofit, shareAssets } from '@neurodesk/topofit';
-import { Tensor, browserRuntime } from './onnx-runtime.js';
+import { Tensor, browserRuntime, configureBrowserRuntime } from './onnx-runtime.js';
 import manifest from '@neurodesk/topofit/manifest';
 import cortexAtlas from '@neurodesk/topofit/cortex-atlas-manifest';
 import cortexRegions from '@neurodesk/topofit/cortex-regions-manifest';
@@ -90,6 +90,7 @@ function reconstructHemispheres({ mode, loadAsset }) {
 
 self.onmessage = async ({ data: job }) => {
   try {
+    await configureBrowserRuntime();
     const loadAsset = createAssetLoader({ baseUrl: job.assetBase, onProgress: progress });
     const result = await runTopofit({
       buffer: await job.file.arrayBuffer(),

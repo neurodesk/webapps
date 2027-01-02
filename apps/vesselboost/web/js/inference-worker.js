@@ -1,7 +1,7 @@
 import * as ort from '../wasm/ort.webgpu.bundle.min.mjs';
 import {
+  configureOrtWasm,
   createWorkerEmitter,
-  getOptimalWasmThreads,
   installWorkerRouter,
 } from '../vendor/webapp-components/src/worker/index.js';
 import { parseNiftiVolume } from '../vendor/webapp-components/src/file-io/NiftiUtils.js';
@@ -25,10 +25,11 @@ function loadDependencies() {
     import('../nifti-js/index.js'),
     preprocessing.default(),
     probeHardwareWebGpu(),
-  ]).then(([, , probe]) => {
+  ]).then(async ([, , probe]) => {
     webgpuProbe = probe;
-    ort.env.wasm.numThreads = getOptimalWasmThreads();
     ort.env.wasm.wasmPaths = '../wasm/';
+    const probeUrl = new URL('nested-worker-probe.js', new URL(ort.env.wasm.wasmPaths, self.location?.href || import.meta.url));
+    await configureOrtWasm(ort, { maxThreads: null, probeUrl, onLog: (msg) => events.log(msg) });
     const executionProviders = selectExecutionProviders(
       ONNX_CONFIG.executionProviders,
       webgpuProbe.available

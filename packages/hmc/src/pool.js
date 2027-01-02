@@ -10,6 +10,7 @@
 //
 // Cancellation: the pool checks the AbortSignal before it sends each task, and an abort
 // terminates every worker at once, the running tasks included, which frees their memory.
+import { createWorkerPool } from "@neurodesk/webapp-components/worker/pool";
 
 /** The error a cancelled run rejects with when the signal gives no reason. */
 export function cancelled() {
@@ -27,83 +28,25 @@ export function cancelled() {
  */
 export function createRegistrationPool({ spawn, workers, signal, kernel }) {
   if (!Number.isInteger(workers) || workers < 1) throw new Error("workers must be a positive whole number.");
-  const live = [];
-  const idle = [];
-  const waiting = [];
-  const busy = new Map();
-  const exits = [];
-  let stopped = null;
-  let ids = 0;
-
-  function stop(reason) {
-    if (stopped) return;
-    stopped = reason;
-    signal?.removeEventListener("abort", onAbort);
-    for (const worker of live) exits.push(Promise.resolve(worker.terminate()).catch(() => {}));
-    for (const job of busy.values()) job.reject(reason);
-    for (const job of waiting) job.reject(reason);
-    busy.clear();
-    waiting.length = 0;
-    idle.length = 0;
-  }
-
-  function onAbort() {
-    stop(signal.reason ?? cancelled());
-  }
-
-  function start() {
-    const worker = spawn();
-    live.push(worker);
-    worker.onmessage = ({ data }) => {
-      const job = busy.get(worker);
-      if (!job || data?.id !== job.id) return;
-      busy.delete(worker);
+  const pool = createWorkerPool({
+    createWorker: spawn,
+    size: workers,
+    signal,
+    abortMessage: "Head-motion correction cancelled.",
+    errorMessage: "A registration worker failed.",
+    closedMessage: "The registration pool is closed.",
+    lazy: true,
+    taskErrorMode: "reject-task",
+    parseReply: (data, job) => {
+      if (data?.id !== job.matchId) return { ignore: true };
       if (data.error !== undefined) {
         const error = new Error(data.error);
         error.log = data.log ?? [];
-        job.reject(error);
-      } else {
-        job.resolve({ outputs: data.outputs, log: data.log ?? [] });
+        return { error };
       }
-      idle.push(worker);
-      pump();
-    };
-    worker.onerror = (event) => stop(new Error(event?.message || "A registration worker failed."));
-    return worker;
-  }
-
-  function pump() {
-    while (!stopped && waiting.length) {
-      if (signal?.aborted) return onAbort();
-      const worker = idle.pop() ?? (live.length < workers ? start() : null);
-      if (!worker) return;
-      const job = waiting.shift();
-      let inputs;
-      try {
-        inputs = typeof job.task.inputs === "function" ? job.task.inputs() : job.task.inputs;
-      } catch (error) {
-        if (!stopped) idle.push(worker);
-        job.reject(stopped ?? error);
-        continue;
-      }
-      // Input factories may cancel through an observer such as onPrediction.
-      // This job is between queues, so stop() could not reject it itself.
-      if (signal?.aborted && !stopped) onAbort();
-      if (stopped) {
-        job.reject(stopped);
-        return;
-      }
-      job.id = ++ids;
-      busy.set(worker, job);
-      const transfer = job.task.transfer ? [...new Set(Object.values(inputs).map((bytes) => bytes.buffer))] : [];
-      const message = { id: job.id, argv: job.task.argv, inputs };
-      if (kernel) message.kernel = kernel;
-      worker.postMessage(message, transfer);
-    }
-  }
-
-  signal?.addEventListener("abort", onAbort, { once: true });
-  if (signal?.aborted) onAbort();
+      return { value: { outputs: data.outputs, log: data.log ?? [] } };
+    },
+  });
 
   return {
     /**
@@ -114,20 +57,23 @@ export function createRegistrationPool({ spawn, workers, signal, kernel }) {
      * @returns {Promise<{ outputs: Record<string, Uint8Array>, log: string[] }>}
      */
     run(task) {
-      if (stopped) return Promise.reject(stopped);
-      return new Promise((resolve, reject) => {
-        waiting.push({ task, resolve, reject });
-        pump();
+      return pool.run({
+        prepare: (id) => {
+          const inputs = typeof task.inputs === "function" ? task.inputs() : task.inputs;
+          const transfer = task.transfer ? [...new Set(Object.values(inputs).map((bytes) => bytes.buffer))] : [];
+          const message = { id, argv: task.argv, inputs };
+          if (kernel) message.kernel = kernel;
+          return { message, transfer, matchId: id };
+        },
       });
     },
     /** Terminates every worker. Resolves when they have all ended. */
     close() {
-      stop(new Error("The registration pool is closed."));
-      return Promise.all(exits).then(() => undefined);
+      return pool.close();
     },
     /** How many workers were started. */
     get started() {
-      return live.length;
+      return pool.started;
     },
   };
 }

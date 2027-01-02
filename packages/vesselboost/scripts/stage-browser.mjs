@@ -37,4 +37,9 @@ await cp(
   new URL('apps/vesselboost/web/preprocessing-wasm/', root),
   { recursive: true }
 );
+await mkdir(new URL('apps/vesselboost/web/wasm/', root), { recursive: true });
+await cp(
+  new URL('packages/components/src/worker/nested-worker-probe.js', root),
+  new URL('apps/vesselboost/web/wasm/nested-worker-probe.js', root)
+);
 console.log(`Staged shared VesselBoost pipeline: ${fileURLToPath(destination)}`);

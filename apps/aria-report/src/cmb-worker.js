@@ -4,22 +4,17 @@
 import * as ort from 'onnxruntime-web/webgpu';
 import wasmURL from 'onnxruntime-web/ort-wasm-simd-threaded.asyncify.wasm?url';
 import wasmModuleURL from 'onnxruntime-web/ort-wasm-simd-threaded.asyncify.mjs?url';
-import { fetchModel } from '@neurodesk/webapp-components/worker';
-
-ort.env.wasm.wasmPaths = { wasm: wasmURL, mjs: wasmModuleURL };
-ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 1) : 1;
+import { createOrtWorkerRuntime, fetchModel } from '@neurodesk/webapp-components/worker';
 
 // Peak FP32 activation tensor in SHIVA-CMB v5 ResUnet3D-8.7.2 is 183.9 MiB.
 const MIN_WEBGPU_STORAGE_BYTES = 268435456;
 
-async function pickBackend(requested) {
-  if (requested === 'wasm') return 'wasm';
-  const adapter = await navigator.gpu?.requestAdapter().catch(() => null);
-  if (!adapter || adapter.info?.isFallbackAdapter) return 'wasm';
-  const maxStorage = adapter.limits?.maxStorageBufferBindingSize ?? 0;
-  if (maxStorage < MIN_WEBGPU_STORAGE_BYTES) return 'wasm';
-  return 'webgpu';
-}
+const ortRuntime = createOrtWorkerRuntime(ort, {
+  wasmPaths: { wasm: wasmURL, mjs: wasmModuleURL },
+  maxThreads: 4,
+  minStorageBufferBindingSize: MIN_WEBGPU_STORAGE_BYTES,
+  onLog: (message) => self.postMessage({ type: 'log', message }),
+});
 
 async function runOnBackend(modelBytes, tensorData, shape, backend) {
   const session = await ort.InferenceSession.create(modelBytes, {
@@ -55,17 +50,14 @@ self.onmessage = async ({ data: job }) => {
       },
     );
     const modelBytes = new Uint8Array(buf);
-    let backend = await pickBackend(requestedBackend);
-    self.postMessage({ type: 'progress', fraction: 0.4, message: `Running SHIVA-CMB (${backend === 'webgpu' ? 'WebGPU' : 'CPU'})…` });
-    let prob;
-    try {
-      prob = await runOnBackend(modelBytes, tensor, shape, backend);
-    } catch (err) {
-      if (backend !== 'webgpu') throw err;
-      self.postMessage({ type: 'log', message: `SHIVA-CMB WebGPU fallback to CPU (${err.message || err})` });
-      backend = 'wasm';
-      prob = await runOnBackend(modelBytes, tensor, shape, 'wasm');
-    }
+    const { result: prob, backend } = await ortRuntime.runWithFallback(
+      requestedBackend || 'auto',
+      (ep) => {
+        self.postMessage({ type: 'progress', fraction: 0.4, message: `Running SHIVA-CMB (${ep === 'webgpu' ? 'WebGPU' : 'CPU'})…` });
+        return runOnBackend(modelBytes, tensor, shape, ep);
+      },
+      { onFallback: (err) => self.postMessage({ type: 'log', message: `SHIVA-CMB WebGPU fallback to CPU (${err.message || err})` }) },
+    );
     self.postMessage({ type: 'result', prob, backend }, [prob.buffer]);
   } catch (error) {
     self.postMessage({ type: 'error', message: error?.message || String(error) });

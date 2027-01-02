@@ -4,7 +4,7 @@
 import { loadSdc } from "@neurodesk/sdc";
 import sdcWasm from "@neurodesk/sdc/wasm?url";
 import { runFastprep } from "@neurodesk/fastprep";
-import { fetchModel } from "@neurodesk/webapp-components/worker";
+import { createOrtWorkerRuntime, fetchModel } from "@neurodesk/webapp-components/worker";
 import { loadGreedy } from "@neurodesk/greedy";
 import { loadMeica } from "@niivue/meica";
 import { runSynthsr } from "@neurodesk/synthsr";
@@ -18,11 +18,15 @@ import synthsrManifest from "../../../models/synthsr.manifest.json";
 import fastprepManifest from "../../../models/fastprep.manifest.json";
 
 const threads = Math.min(8, navigator.hardwareConcurrency || 1);
-ort.env.wasm.wasmPaths = { wasm: ortWasm, mjs: ortMjs };
-ort.env.wasm.numThreads = Math.min(4, threads);
 // the MNI template images the core reads, pinned by checksum
 const TEMPLATES = fastprepManifest.assets.filter((a) => /^templates\/.*\.nii\.gz$/.test(a.filename));
 const post = (message, transfer) => self.postMessage(message, transfer);
+
+const ortRuntime = createOrtWorkerRuntime(ort, {
+  wasmPaths: { wasm: ortWasm, mjs: ortMjs },
+  maxThreads: 4,
+  onLog: (line) => post({ log: line }),
+});
 
 // pinned by size and checksum; the Cache API keeps the model and templates for later sessions
 const fetchAsset = (manifest, a) =>
@@ -30,6 +34,7 @@ const fetchAsset = (manifest, a) =>
 
 let model;
 async function synthsr(bytes) {
+  await ortRuntime.configure();
   const asset = synthsrManifest.assets.find((a) => a.filename === "synthsr-v2.onnx");
   model ??= fetchAsset(synthsrManifest, asset).then((b) => ({ bytes: b, hash: asset.sha256 }));
   const { buffer } = await runSynthsr({

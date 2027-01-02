@@ -3,21 +3,17 @@
 import * as ort from 'onnxruntime-web/webgpu';
 import wasmURL from 'onnxruntime-web/ort-wasm-simd-threaded.asyncify.wasm?url';
 import wasmModuleURL from 'onnxruntime-web/ort-wasm-simd-threaded.asyncify.mjs?url';
-import { fetchModel } from '@neurodesk/webapp-components/worker';
+import { createOrtWorkerRuntime, fetchModel } from '@neurodesk/webapp-components/worker';
 import { runFolds, toNetworkResolution } from '@neurodesk/white-matter-lesions';
 import { FLAMES_FOLDS } from '@neurodesk/white-matter-lesions/assets';
 import { resampleFromTo } from '@neurodesk/tumour-report/preprocess';
 
-ort.env.wasm.wasmPaths = { wasm: wasmURL, mjs: wasmModuleURL };
-ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(8, navigator.hardwareConcurrency || 1) : 1;
-
-async function pickBackend(requested) {
-  if (requested === 'wasm') return 'wasm';
-  const adapter = await navigator.gpu?.requestAdapter().catch(() => null);
-  if (!adapter || adapter.info?.isFallbackAdapter) return 'wasm';
-  if ((adapter.limits?.maxStorageBufferBindingSize ?? 0) < 268435456) return 'wasm';
-  return 'webgpu';
-}
+const ortRuntime = createOrtWorkerRuntime(ort, {
+  wasmPaths: { wasm: wasmURL, mjs: wasmModuleURL },
+  maxThreads: 8,
+  minStorageBufferBindingSize: 268435456,
+  onLog: (message) => self.postMessage({ type: 'log', message }),
+});
 
 self.onmessage = async ({ data: job }) => {
   try {
@@ -31,7 +27,6 @@ self.onmessage = async ({ data: job }) => {
     }
 
     const foldAsset = FLAMES_FOLDS[0];
-    let backend = await pickBackend(requestedBackend);
 
     const runWith = (ep) => runFolds({
       volume: netVol,
@@ -55,15 +50,11 @@ self.onmessage = async ({ data: job }) => {
       },
     });
 
-    let result;
-    try {
-      result = await runWith(backend);
-    } catch (err) {
-      if (backend !== 'webgpu') throw err;
-      self.postMessage({ type: 'log', message: `FLAMeS WebGPU fallback to CPU (${err.message || err})` });
-      backend = 'wasm';
-      result = await runWith('wasm');
-    }
+    const { result, backend } = await ortRuntime.runWithFallback(
+      requestedBackend || 'auto',
+      runWith,
+      { onFallback: (err) => self.postMessage({ type: 'log', message: `FLAMeS WebGPU fallback to CPU (${err.message || err})` }) },
+    );
 
     let probNative = result.probability;
     if (resampledFrom) {

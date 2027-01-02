@@ -14,7 +14,7 @@
  */
 
 import * as ort from '../wasm/ort.webgpu.bundle.min.mjs';
-import { cacheStorageCache, createWorkerEmitter, fetchModel as fetchModelAsset, installWorkerRouter, prepareRasWorkerInput, resolveWasmThreads } from '../vendor/webapp-components/src/worker/index.js';
+import { cacheStorageCache, configureOrtWasm, createWorkerEmitter, fetchModel as fetchModelAsset, installWorkerRouter, prepareRasWorkerInput } from '../vendor/webapp-components/src/worker/index.js';
 import { createNiftiFromData, extractAffine, extractNiftiHeader, parseNiftiVolume } from '../vendor/webapp-components/src/file-io/NiftiUtils.js';
 import {
   inverseOrient,
@@ -1013,11 +1013,11 @@ installWorkerRouter({
         // Threaded WASM waits forever for threads that cannot start, so check first
         // using a probe beside ORT's app-scoped worker files (inside coi-serviceworker scope).
         const probeUrl = new URL('nested-worker-probe.js', new URL(ort.env.wasm.wasmPaths, self.location?.href || import.meta.url));
-        const { threads, nestedWorkers } = await resolveWasmThreads({ probeUrl });
-        ort.env.wasm.numThreads = threads;
-        if (nestedWorkers === false) {
-          postLog('Nested worker probe did not start, so ONNX Runtime runs on one thread (slower).');
-        }
+        const { threads } = await configureOrtWasm(ort, {
+          maxThreads: null,
+          probeUrl,
+          onLog: postLog,
+        });
         postLog(`ORT WASM backend ready (${threads} ${threads === 1 ? 'thread' : 'threads'})`);
         workerMessages.initialized();
       } catch (error) {

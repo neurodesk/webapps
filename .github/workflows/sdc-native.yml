@@ -97,6 +97,7 @@ jobs:
         packages/components/package.json
         packages/components/src/file-io/**
         packages/components/src/volume/**
+        packages/components/src/worker/**
         packages/runtime-support/package.json
         packages/runtime-support/src/mindgrab/**
         packages/node-drivers/package.json

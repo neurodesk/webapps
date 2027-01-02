@@ -3,30 +3,23 @@
 import * as ort from 'onnxruntime-web/webgpu';
 import wasmURL from 'onnxruntime-web/ort-wasm-simd-threaded.asyncify.wasm?url';
 import wasmModuleURL from 'onnxruntime-web/ort-wasm-simd-threaded.asyncify.mjs?url';
-import { fetchModel } from '@neurodesk/webapp-components/worker';
+import { createOrtWorkerRuntime, fetchModel } from '@neurodesk/webapp-components/worker';
 import { MODEL } from './config.js';
 import { decodeCepha29Heatmaps, preprocessCephalogramToTensor } from './core/cephAi.js';
-
-ort.env.wasm.wasmPaths = { wasm: wasmURL, mjs: wasmModuleURL };
-ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(8, navigator.hardwareConcurrency || 1) : 1;
 
 let cachedModelBytes = null;
 let cachedSession = null;
 let cachedBackend = null;
-let webGpuRuntimeFailed = false;
 const AUTO_ORIENT_LOW_THRESH = 0.25;
 
 const progress = (pct, message) => self.postMessage({ type: 'progress', pct, message });
 const log = (message) => self.postMessage({ type: 'log', message });
 
-async function hasWebGpu() {
-  if (!navigator.gpu) return false;
-  try {
-    return Boolean(await navigator.gpu.requestAdapter());
-  } catch {
-    return false;
-  }
-}
+const ortRuntime = createOrtWorkerRuntime(ort, {
+  wasmPaths: { wasm: wasmURL, mjs: wasmModuleURL },
+  maxThreads: 8,
+  onLog: log,
+});
 
 async function ensureModelBytes() {
   if (cachedModelBytes) return cachedModelBytes;
@@ -49,10 +42,7 @@ async function ensureModelBytes() {
 }
 
 async function ensureSession(requestedBackend) {
-  let backend = requestedBackend;
-  if (backend === 'auto') {
-    backend = !webGpuRuntimeFailed && (await hasWebGpu()) ? 'webgpu' : 'wasm';
-  }
+  const backend = await ortRuntime.selectBackend(requestedBackend);
   if (cachedSession && cachedBackend === backend) {
     return { session: cachedSession, backend };
   }
@@ -68,28 +58,15 @@ async function ensureSession(requestedBackend) {
 
   const bytes = await ensureModelBytes();
   progress(58, `Initializing ${backend === 'webgpu' ? 'WebGPU' : 'WebAssembly'} session...`);
-  try {
-    const session = await ort.InferenceSession.create(bytes, {
-      executionProviders: [backend],
-      graphOptimizationLevel: 'all',
-    });
-    cachedSession = session;
-    cachedBackend = backend;
-    log(`Initialized ONNX Runtime Web session on ${backend}.`);
-    return { session, backend };
-  } catch (err) {
-    if (requestedBackend === 'auto' && backend === 'webgpu') {
-      log(`WebGPU session failed (${err?.message || err}); falling back to WebAssembly.`);
-      const session = await ort.InferenceSession.create(bytes, {
-        executionProviders: ['wasm'],
-        graphOptimizationLevel: 'all',
-      });
-      cachedSession = session;
-      cachedBackend = 'wasm';
-      return { session, backend: 'wasm' };
-    }
-    throw err;
-  }
+  const created = await ortRuntime.createSession(bytes, {
+    executionProviders: [backend],
+    fallbackToWasm: requestedBackend === 'auto' && backend === 'webgpu',
+    onFallback: (err) => log(`WebGPU session failed (${err?.message || err}); falling back to WebAssembly.`),
+  });
+  cachedSession = created.session;
+  cachedBackend = created.backend;
+  log(`Initialized ONNX Runtime Web session on ${created.backend}.`);
+  return { session: cachedSession, backend: cachedBackend };
 }
 
 self.onmessage = async (event) => {
@@ -126,7 +103,7 @@ self.onmessage = async (event) => {
         heatmaps = await execute(session);
       } catch (err) {
         if (requestedBackend === 'auto' && backend === 'webgpu') {
-          webGpuRuntimeFailed = true;
+          ortRuntime.markWebGpuFailed();
           log(`WebGPU execution failed (${err?.message || err}); falling back to WebAssembly.`);
           const fb = await ensureSession('wasm');
           session = fb.session;

@@ -3,8 +3,11 @@
 // from a shared queue; the first worker merges them. Cancelling terminates every
 // worker, which is the only way to stop WebAssembly mid-fit.
 
+import { defaultWorkerCount } from "@neurodesk/webapp-components/worker/pool";
+import { runWorkerTask } from "@neurodesk/webapp-components/worker/task";
+
 export function workerCount(hardware = globalThis.navigator?.hardwareConcurrency ?? 2) {
-  return Math.max(1, Math.min(8, hardware - 1));
+  return defaultWorkerCount({ maxWorkers: 8, hardwareConcurrency: hardware });
 }
 
 /** Split [0, units) into contiguous shards, several per worker so fast workers take more. */
@@ -114,34 +117,17 @@ export function runAnalysis(inputs, { signal, onProgress, onLog, workers = worke
  * module worker without running the pRF search space. Cancelling terminates the worker.
  */
 export function prepareInspection(inputs, { signal, createWorker = defaultWorker } = {}) {
-  return new Promise((resolve, reject) => {
-    let settled = false;
-    const worker = createWorker();
-    const finish = (error, value) => {
-      if (settled) return;
-      settled = true;
-      signal?.removeEventListener("abort", abort);
-      worker.terminate();
-      if (error) reject(error);
-      else resolve(value);
-    };
-    const abort = () => finish(signal.reason ?? new DOMException("Inspection preparation cancelled", "AbortError"));
-    if (signal?.aborted) return abort();
-    signal?.addEventListener("abort", abort, { once: true });
-    worker.onmessage = ({ data }) => {
-      if (data.type === "error") finish(new Error(data.message));
-      else if (data.type === "done") finish(null, data.value);
-    };
-    worker.onerror = (event) => {
-      event.preventDefault?.();
-      finish(new Error(event.message || "A SamSrf worker failed."));
-    };
-    worker.onmessageerror = () => finish(new Error("A SamSrf worker returned an unreadable message."));
-    try {
-      worker.postMessage({ type: "prepareInspect", inputs });
-    } catch (error) {
-      finish(error);
-    }
+  return runWorkerTask({
+    createWorker,
+    message: { type: "prepareInspect", inputs },
+    signal,
+    abortMessage: "Inspection preparation cancelled",
+    errorMessage: "A SamSrf worker failed.",
+    onMessage: (data) => data?.type !== "error" && data?.type !== "done",
+    selectResult: (data) => {
+      if (data.type === "error") throw new Error(data.message);
+      return data.value;
+    },
   });
 }
 

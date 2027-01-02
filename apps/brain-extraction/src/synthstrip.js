@@ -3,14 +3,18 @@ import wasmURL from 'onnxruntime-web/ort-wasm-simd-threaded.asyncify.wasm?url';
 import wasmModuleURL from 'onnxruntime-web/ort-wasm-simd-threaded.asyncify.mjs?url';
 import { runSynthstrip } from '@neurodesk/synthstrip';
 import { createBrowserSession } from '@neurodesk/synthstrip/browser';
-import { fetchModel } from '@neurodesk/webapp-components/worker';
+import { createOrtWorkerRuntime, fetchModel } from '@neurodesk/webapp-components/worker';
 import { SYNTHSTRIP_MODEL, SYNTHSTRIP_NOCSF_MODEL } from '@neurodesk/synthstrip/model';
+
+const ortRuntime = createOrtWorkerRuntime(ort, {
+  wasmPaths: { wasm: wasmURL, mjs: wasmModuleURL },
+  maxThreads: 4,
+});
 
 // noCsf selects mri_synthstrip --no-csf's weights: the same graph, trained to leave CSF out.
 export async function extractSynthstrip({ volume, noCsf = false, onProgress }) {
   const asset = noCsf ? SYNTHSTRIP_NOCSF_MODEL : SYNTHSTRIP_MODEL;
-  ort.env.wasm.wasmPaths = { wasm: wasmURL, mjs: wasmModuleURL };
-  ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 1) : 1;
+  await ortRuntime.configure();
   return runSynthstrip({
     volume,
     async loadModel() {

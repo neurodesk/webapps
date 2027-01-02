@@ -5,7 +5,7 @@
 import * as ort from 'onnxruntime-web/wasm';
 import wasmURL from 'onnxruntime-web/ort-wasm-simd-threaded.wasm?url';
 import wasmModuleURL from 'onnxruntime-web/ort-wasm-simd-threaded.mjs?url';
-import { fetchModel } from '@neurodesk/webapp-components/worker';
+import { createOrtWorkerRuntime, fetchModel } from '@neurodesk/webapp-components/worker';
 import { reportModels } from './report-models.js';
 import { createRegistration, inflateNifti } from '@neurodesk/registration';
 import { runSynthstrip } from '@neurodesk/synthstrip';
@@ -47,11 +47,14 @@ import {
   evaluateAtlasShap,
 } from '@neurodesk/openads';
 
-ort.env.wasm.wasmPaths = { wasm: wasmURL, mjs: wasmModuleURL };
-ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 1) : 1;
-
 const progress = (value, message) => self.postMessage({ type: 'progress', value, message });
 const log = (message) => self.postMessage({ type: 'log', message: String(message) });
+
+const ortRuntime = createOrtWorkerRuntime(ort, {
+  wasmPaths: { wasm: wasmURL, mjs: wasmModuleURL },
+  maxThreads: 4,
+  onLog: log,
+});
 
 const bytesCache = new Map();
 const jsonCache = new Map();
@@ -103,6 +106,7 @@ function flatToMat4(flat) {
 }
 
 async function stripBrain(vol, baseProgress, span) {
+  await ortRuntime.configure();
   log(`Running SynthStrip on ${vol.dims.join('×')} volume`);
   const cleanData = new Float32Array(vol.voxels.length);
   for (let i = 0; i < vol.voxels.length; i++) {
@@ -175,6 +179,7 @@ function openAdsSynArgs(fixed, moving, prefix, out) {
 }
 
 async function runRfClassifier({ modelPath, features }, bytes) {
+  await ortRuntime.configure();
   let session = rfSessionCache.get(modelPath);
   if (!session) {
     session = await ort.InferenceSession.create(bytes, { executionProviders: ['wasm'] });
@@ -373,11 +378,12 @@ async function runReportingPipeline({
 }
 
 async function runDagmnetOnnx(modelPath, fn, params, baseProgress, span, label) {
+  await ortRuntime.configure();
   progress(baseProgress, `Downloading ${label} model…`);
   const bytes = await fetchVerifiedBytes(modelPath, ({ fraction }) =>
     progress(baseProgress + span * 0.2 * (fraction || 0), `Downloading ${label} model…`),
   );
-  log(`Creating ONNX Runtime session for ${modelPath} (WASM, ${ort.env.wasm.numThreads} threads)`);
+  log(`Creating ONNX Runtime session for ${modelPath} (WASM, ${ortRuntime.threads} threads)`);
   const session = await ort.InferenceSession.create(bytes, {
     executionProviders: ['wasm'],
     graphOptimizationLevel: 'all',

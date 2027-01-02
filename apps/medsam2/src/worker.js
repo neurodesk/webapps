@@ -5,7 +5,7 @@
 import * as ort from "onnxruntime-web/webgpu";
 import wasmURL from "onnxruntime-web/ort-wasm-simd-threaded.asyncify.wasm?url";
 import wasmModuleURL from "onnxruntime-web/ort-wasm-simd-threaded.asyncify.mjs?url";
-import { fetchModel } from "@neurodesk/webapp-components/worker";
+import { createOrtWorkerRuntime, fetchModel } from "@neurodesk/webapp-components/worker";
 import { MODEL } from "./config.js";
 import {
   IMAGE_SIZE,
@@ -23,10 +23,13 @@ import {
 
 const MAX_WASM_THREADS = 8;
 const VERIFIED_ASSET_CACHE = "neurodesk-verified-assets-v1";
-ort.env.wasm.wasmPaths = { wasm: wasmURL, mjs: wasmModuleURL };
-ort.env.wasm.numThreads = self.crossOriginIsolated
-  ? Math.max(1, Math.min(MAX_WASM_THREADS, (navigator.hardwareConcurrency || 2) - 1))
-  : 1;
+const ortRuntime = createOrtWorkerRuntime(ort, {
+  wasmPaths: { wasm: wasmURL, mjs: wasmModuleURL },
+  maxThreads: MAX_WASM_THREADS,
+  reserve: 1,
+  stickyFallback: false,
+  onLog: (message) => log(message, false),
+});
 
 const MAX_CACHED_SLICES = 48;
 const EMPTY_MASK_INPUT = new Float32Array(LOW_RES_SIZE * LOW_RES_SIZE);
@@ -160,18 +163,24 @@ async function downloadAssets(specs, from, to, { silent = false, signal = null }
   }
 }
 
-async function createSession(bytes, backend) {
-  return ort.InferenceSession.create(bytes, { executionProviders: [backend], graphOptimizationLevel: "all" });
+async function createSession(bytes, backend, { signal = null } = {}) {
+  const { session } = await ortRuntime.createSession(bytes, {
+    executionProviders: [backend],
+    fallbackToWasm: false,
+    signal,
+  });
+  return session;
 }
 
 function backendLabel(backend) {
   if (backend === "webgpu") return "WebGPU";
   const isolationNote = self.crossOriginIsolated ? "" : ", cross-origin isolation inactive";
-  return `WebAssembly, ${ort.env.wasm.numThreads} ${ort.env.wasm.numThreads === 1 ? "thread" : "threads"}${isolationNote}`;
+  return `WebAssembly, ${ortRuntime.threads} ${ortRuntime.threads === 1 ? "thread" : "threads"}${isolationNote}`;
 }
 
 async function ensure2DSessions(requestedBackend, { silent = false, signal = null } = {}) {
   signal?.throwIfAborted();
+  await ortRuntime.configure({ signal, onLog: (message) => log(message, silent) });
   const desired = requestedBackend === "webgpu" && !webgpuEncoderFailed ? "webgpu" : "wasm";
   const needEncoder = !encoderSession || encoderBackend !== desired;
   const needDecoder = !maskDecoderSession;
@@ -237,6 +246,7 @@ async function ensure2DSessions(requestedBackend, { silent = false, signal = nul
 
 async function ensure3DSessions(encoderUsedBackend, { silent = false, signal = null } = {}) {
   signal?.throwIfAborted();
+  await ortRuntime.configure({ signal, onLog: (message) => log(message, silent) });
   const desiredMemAttn = encoderUsedBackend === "webgpu" && !webgpuMemoryAttentionFailed ? "webgpu" : "wasm";
   const needMemEnc = !memoryEncoderSession;
   const needMemAttn = !memoryAttentionSession || memoryAttentionBackend !== desiredMemAttn;

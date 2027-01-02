@@ -4,7 +4,7 @@
 import * as ort from "onnxruntime-web/webgpu";
 import wasmURL from "onnxruntime-web/ort-wasm-simd-threaded.asyncify.wasm?url";
 import wasmModuleURL from "onnxruntime-web/ort-wasm-simd-threaded.asyncify.mjs?url";
-import { fetchModel } from "@neurodesk/webapp-components/worker";
+import { createOrtWorkerRuntime, fetchModel } from "@neurodesk/webapp-components/worker";
 import { withBackendChoice } from "@neurodesk/runtime-support/mindgrab/backend";
 import {
   backprojectProbabilitiesBrowser,
@@ -19,14 +19,17 @@ import {
 } from "@neurodesk/aurora";
 import { DEFAULT_MODEL_ID, modelById } from "@neurodesk/aurora/models";
 
-ort.env.wasm.wasmPaths = { wasm: wasmURL, mjs: wasmModuleURL };
-ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(8, navigator.hardwareConcurrency || 1) : 1;
-
 const progress = (value, message) => self.postMessage({ type: "progress", value, message });
 const log = (message) => self.postMessage({ type: "log", message });
 
+const ortRuntime = createOrtWorkerRuntime(ort, {
+  wasmPaths: { wasm: wasmURL, mjs: wasmModuleURL },
+  maxThreads: 8,
+  onLog: log,
+});
+
 async function runInference({ volume, model, bytes, backend, threshold, returnProbabilities, baseProgress, span }) {
-  log(`AURORA ${model.id} on ${backend === "webgpu" ? "WebGPU" : `WebAssembly, ${ort.env.wasm.numThreads} threads`} (threshold ${threshold.toFixed(2)}, tta=false)`);
+  log(`AURORA ${model.id} on ${backend === "webgpu" ? "WebGPU" : `WebAssembly, ${ortRuntime.threads} threads`} (threshold ${threshold.toFixed(2)}, tta=false)`);
   const session = await ort.InferenceSession.create(bytes, { executionProviders: [backend], graphOptimizationLevel: "all" });
   try {
     return await segmentMetastasis({
@@ -50,20 +53,6 @@ async function runInference({ volume, model, bytes, backend, threshold, returnPr
   } finally {
     await session.release();
   }
-}
-
-// Software adapters (SwiftShader) run 3D U-Nets much slower than threaded WASM, so only use hardware WebGPU.
-async function gpuBackend() {
-  const adapter = await navigator.gpu?.requestAdapter().catch(() => null);
-  if (!adapter) {
-    log("No WebGPU adapter; running on the CPU");
-    return "wasm";
-  }
-  if (adapter.info?.isFallbackAdapter) {
-    log("WebGPU offers only a software adapter; running on the CPU");
-    return "wasm";
-  }
-  return "webgpu";
 }
 
 function preserveModelDownloadError(error, fallback) {
@@ -95,6 +84,7 @@ self.onmessage = async ({ data: job }) => {
 
     let prep;
     try {
+      await ortRuntime.configure();
       prep = await preprocessForBratsBrowser({
         volumes: { t1c: nativeVolume },
         roles: ["t1c"],
@@ -137,8 +127,6 @@ self.onmessage = async ({ data: job }) => {
       throw preserveModelDownloadError(error, "Model download");
     }
 
-    let backend = job.backend === "auto" ? await gpuBackend() : "wasm";
-    let result;
     const runInf = async (chosenBackend) => {
       try {
         return await runInference({
@@ -159,19 +147,19 @@ self.onmessage = async ({ data: job }) => {
         throw error;
       }
     };
+    let result;
+    let backend;
     try {
-      result = await runInf(backend);
+      ({ result, backend } = await ortRuntime.runWithFallback(
+        job.backend === "auto" ? "auto" : "wasm",
+        runInf,
+        {
+          shouldNotFallback: (error) => Boolean(error?.userFacing),
+          onFallback: () => log("WebGPU unavailable; continuing on the CPU"),
+        },
+      ));
     } catch (error) {
-      if (error?.userFacing || backend !== "webgpu") {
-        throw error?.userFacing ? error : new UserFacingError(formatBorderError("Segmentation", "inference failed", error));
-      }
-      log("WebGPU unavailable; continuing on the CPU");
-      backend = "wasm";
-      try {
-        result = await runInf(backend);
-      } catch (cpuError) {
-        throw cpuError?.userFacing ? cpuError : new UserFacingError(formatBorderError("Segmentation", "inference failed", cpuError));
-      }
+      throw error?.userFacing ? error : new UserFacingError(formatBorderError("Segmentation", "inference failed", error));
     }
 
     if (prep.preprocessed) {

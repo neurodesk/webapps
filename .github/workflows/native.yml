@@ -27,6 +27,7 @@ on:
       - 'packages/components/src/file-io/**'
       - 'packages/components/src/net/**'
       - 'packages/components/src/volume/**'
+      - 'packages/components/src/worker/**'
       - 'packages/dermatology-core/**'
       - 'packages/genomics-core/**'
       - 'packages/node-drivers/package.json'

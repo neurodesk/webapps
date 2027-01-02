@@ -4,34 +4,24 @@
 import * as ort from "onnxruntime-web/webgpu";
 import wasmURL from "onnxruntime-web/ort-wasm-simd-threaded.asyncify.wasm?url";
 import wasmModuleURL from "onnxruntime-web/ort-wasm-simd-threaded.asyncify.mjs?url";
-import { fetchModel } from "@neurodesk/webapp-components/worker";
+import { createOrtWorkerRuntime, fetchModel } from "@neurodesk/webapp-components/worker";
 import { segmentBrightfieldNuclei } from "@neurodesk/instanseg";
 import { DEFAULT_MODEL_ID, modelById } from "@neurodesk/instanseg/models";
 import { measureNuclei } from "@neurodesk/instanseg/results";
 
-ort.env.wasm.wasmPaths = { wasm: wasmURL, mjs: wasmModuleURL };
-ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(8, navigator.hardwareConcurrency || 1) : 1;
-
 const progress = (value, message) => self.postMessage({ type: "progress", value, message });
 const log = (message) => self.postMessage({ type: "log", message });
 
+const ortRuntime = createOrtWorkerRuntime(ort, {
+  wasmPaths: { wasm: wasmURL, mjs: wasmModuleURL },
+  maxThreads: 8,
+  onLog: log,
+});
+
 const DOWNLOAD = 0.2;
 
-async function gpuBackend() {
-  const adapter = await navigator.gpu?.requestAdapter().catch(() => null);
-  if (!adapter) {
-    log("No WebGPU adapter; running on the CPU");
-    return "wasm";
-  }
-  if (adapter.info?.isFallbackAdapter) {
-    log(`WebGPU offers only a software adapter (${adapter.info.description || adapter.info.vendor || "fallback"}); running on the CPU`);
-    return "wasm";
-  }
-  return "webgpu";
-}
-
 async function runInference({ rgbChw, width, height, model, bytes, backend, settings }) {
-  log(`InstanSeg ${model.id} on ${backend === "webgpu" ? "WebGPU" : `WebAssembly, ${ort.env.wasm.numThreads} threads`} (${width} × ${height}, pixelSize=${settings.pixelSize ? `${settings.pixelSize.toFixed(3)} µm` : "native 0.5 µm"}, tileSize=${settings.tileSize})`);
+  log(`InstanSeg ${model.id} on ${backend === "webgpu" ? "WebGPU" : `WebAssembly, ${ortRuntime.threads} threads`} (${width} × ${height}, pixelSize=${settings.pixelSize ? `${settings.pixelSize.toFixed(3)} µm` : "native 0.5 µm"}, tileSize=${settings.tileSize})`);
   const session = await ort.InferenceSession.create(bytes, { executionProviders: [backend], graphOptimizationLevel: "all" });
   try {
     return await segmentBrightfieldNuclei({
@@ -71,32 +61,19 @@ self.onmessage = async ({ data: job }) => {
       { onProgress: ({ fraction }) => progress(DOWNLOAD * (fraction || 0), "Downloading the InstanSeg model…") },
     );
     const started = performance.now();
-    let backend = job.settings.backend === "auto" ? await gpuBackend() : "wasm";
-    let result;
-    try {
-      result = await runInference({
+    const { result, backend } = await ortRuntime.runWithFallback(
+      job.settings.backend === "auto" ? "auto" : "wasm",
+      (ep) => runInference({
         rgbChw: job.rgbChw,
         width: job.width,
         height: job.height,
         model,
         bytes,
-        backend,
+        backend: ep,
         settings: job.settings,
-      });
-    } catch (error) {
-      if (backend !== "webgpu") throw error;
-      log(`WebGPU failed (${error.message}); continuing on the CPU`);
-      backend = "wasm";
-      result = await runInference({
-        rgbChw: job.rgbChw,
-        width: job.width,
-        height: job.height,
-        model,
-        bytes,
-        backend,
-        settings: job.settings,
-      });
-    }
+      }),
+      { onFallback: (error) => log(`WebGPU failed (${error.message}); continuing on the CPU`) },
+    );
     const nuclei = measureNuclei(result.labels, result.width, result.height, job.settings.pixelSize);
     self.postMessage(
       {

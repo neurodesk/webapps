@@ -1,12 +1,14 @@
-import { fetchModel } from '@neurodesk/webapp-components/worker';
+import { createOrtWorkerRuntime, fetchModel } from '@neurodesk/webapp-components/worker';
 import { runSynthsr } from '@neurodesk/synthsr';
 import { createBrowserSession, browserRuntime } from '@neurodesk/synthsr/browser';
 import * as ort from 'onnxruntime-web/webgpu';
 import wasmURL from 'onnxruntime-web/ort-wasm-simd-threaded.asyncify.wasm?url';
 import wasmModuleURL from 'onnxruntime-web/ort-wasm-simd-threaded.asyncify.mjs?url';
 
-ort.env.wasm.wasmPaths = { wasm: wasmURL, mjs: wasmModuleURL };
-ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 1) : 1;
+const ortRuntime = createOrtWorkerRuntime(ort, {
+  wasmPaths: { wasm: wasmURL, mjs: wasmModuleURL },
+  maxThreads: 4,
+});
 const progress = (value, message) => self.postMessage({ type: 'progress', value, message });
 const sha256 = async (bytes) =>
   Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), (value) =>
@@ -41,6 +43,7 @@ async function modelBytes(model) {
 
 self.onmessage = async ({ data: job }) => {
   try {
+    await ortRuntime.configure();
     const runtime = { app: 'SynthSR web 0.7.20270101', ...browserRuntime(job.options.backend) };
     const { buffer, provenance } = await runSynthsr({
       buffer: await job.file.arrayBuffer(),
