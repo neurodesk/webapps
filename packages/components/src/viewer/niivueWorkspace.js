@@ -233,6 +233,7 @@ export function createNiivueWorkspace({
   document: doc = globalThis.document,
   lazy = true,
   initialLayout = 'multiplanar',
+  initialBaseKey = null,
   gridMultiplanar = true,
   enums = null,
   overlayOpacity: initialOverlayOpacity = null,
@@ -257,7 +258,7 @@ export function createNiivueWorkspace({
   let overlayOpacity = initialOverlayOpacity ?? 0.6;
   let viewQueue = Promise.resolve();
   let viewRevision = 0;
-  let shownBaseKey = null;
+  let shownBaseKey = initialBaseKey;
 
   const resolveEmpty = () => resolveElement(emptyState, doc);
   const resolveLocation = () => resolveElement(locationEl, doc);
@@ -432,13 +433,15 @@ export function createNiivueWorkspace({
       const shouldKeepCrosshair = preserveCrosshair && shownBaseKey !== null && shownBaseKey === key;
       const crosshair = shouldKeepCrosshair ? nv.getCrosshairPos?.() : null;
       await nv.loadVolumes(layers);
+      // Reloading recentres the slices; restore the crosshair and record the loaded base even
+      // when a newer view superseded this load, since that view starts from this viewer state.
+      if (crosshair) nv.setCrosshairPos?.(crosshair);
+      shownBaseKey = key;
       if (!ctx.isCurrent()) return;
       if (afterLoad) {
         await afterLoad(nv, layers);
         if (!ctx.isCurrent()) return;
       }
-      if (crosshair) nv.setCrosshairPos?.(crosshair);
-      shownBaseKey = key;
       if (empty) empty.hidden = true;
     }, { onBefore, onRenderError, showUnavailableNotice });
   }
