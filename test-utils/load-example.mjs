@@ -125,6 +125,7 @@ export function exampleRetryTest(example, {
   runButtonSelector = '#runButton',
   cancelSelector = '#cancelButton',
   checkHiddenInlineCancel = false,
+  checkRunDisabled = true,
   timeoutMs = 150_000,
 } = {}) {
   test(title, async ({ page }) => {
@@ -134,6 +135,7 @@ export function exampleRetryTest(example, {
       cancelSelector,
       runButtonSelector,
       checkHiddenInlineCancel,
+      checkRunDisabled,
     });
     await selectExample(page, example.id);
     if (runButtonSelector) {

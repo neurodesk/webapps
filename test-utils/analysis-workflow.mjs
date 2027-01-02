@@ -53,9 +53,9 @@ export function analysisWorkflowTests(example, verify, { plot, optional }) {
     await expect(page.locator(stage('table'))).toHaveCount(0);
   });
 
-  exampleRetryTest(example);
+  exampleRetryTest(example, { checkRunDisabled: !optional });
 }
 
-export function exampleRetryTest(example) {
-  sharedExampleRetryTest(example, { checkHiddenInlineCancel: true });
+export function exampleRetryTest(example, { checkRunDisabled = true } = {}) {
+  sharedExampleRetryTest(example, { checkHiddenInlineCancel: true, checkRunDisabled });
 }
