@@ -3795,42 +3795,42 @@
         {
           "kind": "cli",
           "platform": "linux-x64",
-          "version": "0.7.20261230",
-          "url": "https://github.com/neurodesk/webapps/releases/download/white-matter-lesions-v0.7.20261230/flames-0.7.20261230-linux-x64.tar.gz",
-          "sha256": "6225b12dd96dc936a3c46279ebe86fa59e8c7f6c75af37768d002005af13c8b2",
-          "bytes": 245094076,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/white-matter-lesions-v0.7.20261230/flames-0.7.20261230-linux-x64.tar.gz.validation.txt",
+          "version": "0.7.20270101",
+          "url": "https://github.com/neurodesk/webapps/releases/download/white-matter-lesions-v0.7.20270101/flames-0.7.20270101-linux-x64.tar.gz",
+          "sha256": "f448b2fab80c67e9313674697b2d8a8827ea464446d0b20b0fd04936d2c257c1",
+          "bytes": 245129752,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/white-matter-lesions-v0.7.20270101/flames-0.7.20270101-linux-x64.tar.gz.validation.txt",
           "modelsIncluded": true,
-          "command": "tar -xzf flames-0.7.20261230-linux-x64.tar.gz\n./flames-0.7.20261230-linux-x64/flames flair.nii.gz results",
+          "command": "tar -xzf flames-0.7.20270101-linux-x64.tar.gz\n./flames-0.7.20270101-linux-x64/flames flair.nii.gz results",
           "scanner": {
             "displayName": "FLAMeS",
-            "descriptorSha256": "bc80c83f9d7be9909effefdf522832c90abe003a18aeb3576bf917599305efc5"
+            "descriptorSha256": "b9a6d37adc1c8315f0f92865908e6b75fec146b772197cdbeee581c3c4898c52"
           }
         },
         {
           "kind": "cli",
           "platform": "macos-arm64",
-          "version": "0.7.20261230",
-          "url": "https://github.com/neurodesk/webapps/releases/download/white-matter-lesions-v0.7.20261230/flames-0.7.20261230-macos-arm64.pkg",
-          "sha256": "858f3e9d4aec2b673a0d3dfac116d3be37bb93e682e32802a9c3ecfc00dc2b6d",
-          "bytes": 249576659,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/white-matter-lesions-v0.7.20261230/flames-0.7.20261230-macos-arm64.pkg.validation.txt",
+          "version": "0.7.20270101",
+          "url": "https://github.com/neurodesk/webapps/releases/download/white-matter-lesions-v0.7.20270101/flames-0.7.20270101-macos-arm64.pkg",
+          "sha256": "f694cb8a917afa66fba6cdea512b6221009092ebe892285cc6c943b3eb4abfe2",
+          "bytes": 249604485,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/white-matter-lesions-v0.7.20270101/flames-0.7.20270101-macos-arm64.pkg.validation.txt",
           "modelsIncluded": true,
-          "command": "sudo installer -pkg flames-0.7.20261230-macos-arm64.pkg -target /\nflames self-check\nflames flair.nii.gz results"
+          "command": "sudo installer -pkg flames-0.7.20270101-macos-arm64.pkg -target /\nflames self-check\nflames flair.nii.gz results"
         },
         {
           "kind": "cli",
           "platform": "windows-x64",
-          "version": "0.7.20261230",
-          "url": "https://github.com/neurodesk/webapps/releases/download/white-matter-lesions-v0.7.20261230/flames-0.7.20261230-windows-x64.zip",
-          "sha256": "464cfadbd4183b412104917fb16382c7ae9778a1e66a29038b6f8494701f1d42",
-          "bytes": 250305871,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/white-matter-lesions-v0.7.20261230/flames-0.7.20261230-windows-x64.zip.validation.txt",
+          "version": "0.7.20270101",
+          "url": "https://github.com/neurodesk/webapps/releases/download/white-matter-lesions-v0.7.20270101/flames-0.7.20270101-windows-x64.zip",
+          "sha256": "d1d79c3d6a1627954e9f75d1f78be4c0ff99866f734a5c9e751f381ee9eec43f",
+          "bytes": 250332722,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/white-matter-lesions-v0.7.20270101/flames-0.7.20270101-windows-x64.zip.validation.txt",
           "modelsIncluded": true,
-          "command": "Expand-Archive -Path .\\flames-0.7.20261230-windows-x64.zip -DestinationPath .\n.\\flames-0.7.20261230-windows-x64\\flames.exe flair.nii.gz results",
+          "command": "Expand-Archive -Path .\\flames-0.7.20270101-windows-x64.zip -DestinationPath .\n.\\flames-0.7.20270101-windows-x64\\flames.exe flair.nii.gz results",
           "scanner": {
             "displayName": "FLAMeS",
-            "descriptorSha256": "0b243d6faddf29a4a92259875689b879e6090ef1717bb1fa2f7043674d2b5dac"
+            "descriptorSha256": "c794a4fa43acc81c8903201aa229ac7fb35731a616063ea96dbf3c26563d3626"
           }
         }
       ],
