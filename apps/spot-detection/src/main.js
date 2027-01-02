@@ -2,23 +2,24 @@
 // Gaussian sub-pixel fit, on one smFISH TIFF stack, with optional per-cell counts.
 // The numerics (src/bigfish.js, src/subpixel.js) run in a worker, one per run.
 import "@neurodesk/webapp-components/styles/imaging-workspace.css";
-import NiiVue, { SLICE_TYPE } from "@niivue/niivue";
 import { mountImagingWorkspace } from "@neurodesk/webapp-components/core/mount-imaging-workspace";
+import NiiVue, { SLICE_TYPE } from "@niivue/niivue";
 import {
-  createResultList,
-  createNiivueVolumePreview,
-  createFileField,
-  bindFileDrop,
-  createInfoDialog,
   createConsole,
+  createFileField,
+  createInfoDialog,
+  createNiivueVolumePreview,
   createViewerToolbar,
-  createExampleSelector,
-  bindInfoTooltips,
-  ProgressManager,
 } from "@neurodesk/webapp-components/ui";
-import { downloadFile } from "@neurodesk/webapp-components/file-io/download";
 import { gzipFile } from "@neurodesk/webapp-components/file-io/bids-derivatives";
 import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
+import { csvFile } from "@neurodesk/microscopy-core/segmentation";
+import {
+  createNiivueController,
+  mountMicroscopyWorkspace,
+  runWorker,
+  syncInputFiles,
+} from "@neurodesk/microscopy-core/workspace";
 import { readImageStack } from "./image-stack.js";
 import { APP, DEFAULTS, checkRun, describeImage, detectionSettings, formatThreshold, outputNames, provenance, voxelFromFile } from "./config.js";
 import { niftiFile, overlayVolume } from "./volumes.js";
@@ -26,32 +27,8 @@ import examples from "../examples.json";
 
 const $ = (id) => document.getElementById(id);
 
-const workspace = mountImagingWorkspace({
-  controls: "#controls",
-  viewer: "#viewer",
-  status: "#status",
-  title: APP.title,
-  subtitle: "smFISH spot detection (Big-FISH)",
-  controlsContract: { privacy: "#privacyBtn" },
-});
-
 const SLICE_TYPES = { axial: SLICE_TYPE.AXIAL, coronal: SLICE_TYPE.CORONAL, sagittal: SLICE_TYPE.SAGITTAL, multiplanar: SLICE_TYPE.MULTIPLANAR };
 const viewer = new NiiVue({ isDragDropEnabled: false });
-let layout = SLICE_TYPE.AXIAL;
-let attached = null;
-function viewerReady() {
-  attached ??= viewer.attachTo("gl1").then(() => {
-    viewer.sliceType = layout;
-    viewer.isLegendVisible = false;
-    // Anatomical letters (A, L) and 3D orientation cube mean nothing on a microscope stack.
-    viewer.isOrientationTextVisible = false;
-    viewer.isOrientCubeVisible = false;
-    viewer.createExtensionContext().on("locationChange", (event) => {
-      $("location").textContent = event.detail.string;
-    });
-  });
-  return attached;
-}
 const toolbar = createViewerToolbar({
   views: [
     { id: "axial", label: "XY", active: true },
@@ -65,49 +42,84 @@ const toolbar = createViewerToolbar({
   download: false,
   screenshot: false,
 });
-toolbar.addEventListener("nd-view-change", ({ detail }) => {
-  layout = SLICE_TYPES[detail.value] ?? SLICE_TYPE.AXIAL;
-  if (attached) void attached.then(() => { viewer.sliceType = layout; });
+const log = createConsole({
+  id: "technicalLog",
+  resizable: true,
+  channels: [{ id: "analysis", label: "Analysis" }, { id: "technical", label: "Technical" }],
 });
-$("viewer").prepend(toolbar);
-const log = createConsole({ id: "technicalLog", resizable: true, channels: [{ id: "analysis", label: "Analysis" }, { id: "technical", label: "Technical" }] });
-$("viewer").append(log);
-const progress = new ProgressManager();
-bindInfoTooltips(document);
-
 const info = createInfoDialog();
-$("privacyBtn").onclick = () => info.open("Privacy", $("privacyContent"));
+
+const nv = createNiivueController({
+  viewer,
+  toolbar,
+  sliceTypes: SLICE_TYPES,
+  initialLayout: SLICE_TYPE.AXIAL,
+});
 
 const labelField = createFileField({ id: "labelInput", label: "Cell labels", kind: "mask", text: "Drop a label TIFF on the image grid" });
 $("labelField").append(labelField);
 
-// The loaded image ({ name, image, file, display }), its optional cell labels ({ name, image }),
-// the abort controllers of a load or run in progress, and the last run's result rows.
 let input = null;
 let labels = null;
-let loading = null;
-let running = null;
 let outputs = {};
 
-function status(message, { error = false, channel = "technical" } = {}) {
-  $("statusText").textContent = message;
-  $("statusText").classList.toggle("error", error);
-  log.log(message, error ? "error" : "info", channel);
-}
+const workspace = mountImagingWorkspace({
+  controls: "#controls",
+  viewer: "#viewer",
+  status: "#status",
+  title: APP.title,
+  subtitle: "smFISH spot detection (Big-FISH)",
+  controlsContract: { privacy: "#privacyBtn" },
+});
+
+const shell = mountMicroscopyWorkspace({
+  workspace,
+  app: APP,
+  subtitle: "smFISH spot detection (Big-FISH)",
+  toolbar,
+  log,
+  info,
+  aboutBtnId: null,
+  defaultStatusChannel: "technical",
+  examples,
+  exampleOptions: {
+    onStatus: (message, error) => status(message, error),
+    onLoad: async (example, { fetchFiles, assertCurrent, signal }) => {
+      const files = await fetchFiles();
+      assertCurrent();
+      const role = (name) => example.files.findIndex((file) => file.role === name);
+      showSettings(detectionSettings(example.parameters ?? DEFAULTS));
+      await loadFiles(Promise.resolve([files[role("image")]]), signal);
+      assertCurrent();
+      if (role("labels") >= 0) {
+        await loadLabels(Promise.resolve([files[role("labels")]]), signal);
+        $("labelSection").open = true;
+      }
+      assertCurrent();
+    },
+  },
+  resultsOptions: {
+    onView: (stage) => {
+      void showResult(stage).catch((error) => status(error.message, { error: true }));
+    },
+  },
+  setBusy: (busy) => {
+    for (const id of ["imageInput", "voxelZ", "voxelYx", "radiusZ", "radiusYx", "detectIn", "threshold", "subpixel", "clearLabels"]) $(id).disabled = busy;
+    if (!busy) $("detectIn").disabled = !input || input.image.shape.length !== 3;
+    labelField.disabled = busy;
+    $("runButton").disabled = busy || !input;
+  },
+  primaryInputId: "imageInput",
+  dropZoneId: "dropZone",
+  onPrimaryFiles: (files) => loadFiles(files),
+});
+const { progress, results, status, report, begin, finish } = shell;
 
 const preview = createNiivueVolumePreview({ viewer, ready: Promise.resolve(), emptyState: $("emptyState") });
 async function showVolume(volume, options) {
-  await viewerReady();
+  await nv.ready();
   return preview(volume, options);
 }
-
-const results = createResultList({
-  element: $("resultList"),
-  onView: (stage) => {
-    void showResult(stage).catch((error) => status(error.message, { error: true }));
-  },
-  onDownload: (_stage, result) => downloadFile(result.file),
-});
 
 async function showResult(stage) {
   if (!input) return;
@@ -124,22 +136,7 @@ function showOverlay(overlay, signal) {
 }
 
 function clearOutputs() {
-  outputs = {};
-  results.render();
-  $("outputSection").open = false;
-}
-
-function setBusy(busy) {
-  results.inert = busy;
-  for (const id of ["imageInput", "voxelZ", "voxelYx", "radiusZ", "radiusYx", "detectIn", "threshold", "subpixel", "clearLabels"]) $(id).disabled = busy;
-  if (!busy) $("detectIn").disabled = !input || input.image.shape.length !== 3;
-  labelField.disabled = busy;
-  exampleControl?.setDisabled(busy);
-  $("runButton").disabled = busy || !input;
-}
-
-function syncInputFiles(id, files) {
-  $(id).dispatchEvent(new CustomEvent("nd-files", { bubbles: true, detail: { files } }));
+  shell.clearOutputs(() => { outputs = {}; });
 }
 
 function clearLabels() {
@@ -148,25 +145,6 @@ function clearLabels() {
   labelField.setHasFiles(false);
   $("clearLabels").hidden = true;
   syncInputFiles("labelInput", []);
-}
-
-function begin(message, signal) {
-  if (loading || running) throw new Error("Wait for the current operation to finish, or cancel it.");
-  signal?.throwIfAborted();
-  const controller = new AbortController();
-  const abort = () => controller.abort(signal.reason);
-  signal?.addEventListener("abort", abort, { once: true });
-  setBusy(true);
-  progress.begin(message);
-  status(message);
-  return { controller, release: () => signal?.removeEventListener("abort", abort) };
-}
-
-function finish(operation) {
-  operation.release();
-  setBusy(false);
-  progress.stopTimer();
-  progress.setCancellable(false);
 }
 
 async function readTiffFiles(files, signal, what) {
@@ -179,8 +157,6 @@ async function readTiffFiles(files, signal, what) {
   return { file, image };
 }
 
-// The voxel size the preview is drawn at: the file's, else the form's when it is valid, else
-// the default. The form's other settings are checked when a run starts, not here.
 function previewVoxel(fromFile) {
   const form = (id) => {
     const value = Number($(id).value);
@@ -197,9 +173,8 @@ function showVoxelSize(fromFile) {
 }
 
 async function loadFiles(filesPromise, signal) {
-  const operation = begin("Reading image…", signal);
-  loading = operation.controller;
-  const current = operation.controller.signal;
+  const operation = begin("Reading image…", signal, { kind: "loading" });
+  const current = operation.signal;
   try {
     const files = await filesPromise;
     const { file, image } = await readTiffFiles(files, current, "image");
@@ -224,16 +199,14 @@ async function loadFiles(filesPromise, signal) {
     progress.reset();
     throw error;
   } finally {
-    loading = null;
     finish(operation);
   }
 }
 
 async function loadLabels(filesPromise, signal) {
   if (!input) throw new Error("Load the image before its cell labels.");
-  const operation = begin("Reading cell labels…", signal);
-  loading = operation.controller;
-  const current = operation.controller.signal;
+  const operation = begin("Reading cell labels…", signal, { kind: "loading" });
+  const current = operation.signal;
   try {
     const { file, image } = await readTiffFiles(await filesPromise, current, "label");
     if (image.dtype !== "uint8" && image.dtype !== "uint16") throw new Error(`${file.name} is ${image.dtype}; cell labels must be uint8 or uint16 integers.`);
@@ -254,39 +227,8 @@ async function loadLabels(filesPromise, signal) {
     progress.reset();
     throw error;
   } finally {
-    loading = null;
     finish(operation);
   }
-}
-
-function analyseInWorker(message, signal) {
-  signal.throwIfAborted();
-  return new Promise((resolve, reject) => {
-    const worker = new Worker(new URL("./worker.js", import.meta.url), { type: "module" });
-    const stop = () => {
-      signal.removeEventListener("abort", abort);
-      worker.terminate();
-    };
-    const abort = () => {
-      stop();
-      reject(signal.reason);
-    };
-    signal.addEventListener("abort", abort, { once: true });
-    worker.onerror = (event) => {
-      stop();
-      reject(new Error(event.message || "The detection worker failed to start."));
-    };
-    worker.onmessage = ({ data }) => {
-      if (data.progress) {
-        progress.setProgress(data.progress.fraction, `${data.progress.stage}…`);
-        return;
-      }
-      stop();
-      if (data.error !== undefined) reject(new Error(data.error));
-      else resolve(data.result);
-    };
-    worker.postMessage(message);
-  });
 }
 
 function formParameters() {
@@ -313,23 +255,27 @@ function showSettings(settings) {
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
-function textFile(text, name) {
-  return new File([text], name, { type: "text/csv" });
-}
-
 async function detect(signal, settings = detectionSettings(formParameters())) {
   if (!input) throw new Error("Load an image before detecting spots.");
   checkRun(input.image, settings, labels?.image);
-  const operation = begin(`Detecting spots in ${input.name}…`, signal);
-  running = operation.controller;
-  const current = operation.controller.signal;
+  const operation = begin(`Detecting spots in ${input.name}…`, signal, { cancellable: true });
+  const current = operation.signal;
   clearOutputs();
   try {
     const ndim = settings.projection && input.image.shape.length === 3 ? 2 : input.image.shape.length;
     log.log(`${input.name}: voxel size ${settings.voxelSize.slice(-ndim).join(" × ")} nm, spot radius ${settings.spotRadius.slice(-ndim).join(" × ")} nm, ${ndim === 3 ? "3D stack" : settings.projection ? "2D maximum projection" : "2D image"}`, "info", "analysis");
     const started = performance.now();
     const image = { data: input.image.data, shape: input.image.shape, dtype: input.image.dtype };
-    const result = await analyseInWorker({ image, settings, labels: labels && labels.image }, current);
+    const result = await runWorker(
+      () => new Worker(new URL("./worker.js", import.meta.url), { type: "module" }),
+      { image, settings, labels: labels && labels.image },
+      {
+        signal: current,
+        protocol: "result",
+        onProgress: (p) => progress.setProgress(p.fraction, `${p.stage}…`),
+        errorMessage: "The detection worker failed to start.",
+      },
+    );
     const seconds = (performance.now() - started) / 1000;
     const names = outputNames(input.name, ndim === 2 && input.image.shape.length === 3);
     const voxel = [settings.voxelSize[0], settings.voxelSize[1], settings.voxelSize[2]];
@@ -337,7 +283,7 @@ async function detect(signal, settings = detectionSettings(formParameters())) {
     const marks = overlayVolume(result.image.shape, result.spots);
     const overlay = await gzipFile(await niftiFile(marks, voxel, names.overlay).arrayBuffer(), names.overlay, current);
     current.throwIfAborted();
-    const spotsFile = textFile(result.spotsCsv, names.spots);
+    const spotsFile = csvFile(result.spotsCsv, names.spots);
     const sigma = result.sigma.map((s) => s.toFixed(3)).join(" × ");
     log.log(`LoG sigma ${sigma} px${result.curve ? `; ${result.curve.thresholds.length} candidate thresholds` : ""}`, "info", "technical");
     log.log(`Threshold ${formatThreshold(result.threshold)}${settings.threshold === null ? " (automatic, elbow of the spot count curve)" : " (set by hand)"}; ${result.spots.length} spots`, "info", "analysis");
@@ -346,7 +292,7 @@ async function detect(signal, settings = detectionSettings(formParameters())) {
       overlay: { description: "Spot overlay (NIfTI)", file: overlay, base },
     };
     if (result.cells) {
-      const cellsFile = textFile(result.cellsCsv, names.cells);
+      const cellsFile = csvFile(result.cellsCsv, names.cells);
       finished.cells = { description: `Cell counts · ${plural(result.cells.cells.length, "cell")}`, file: cellsFile, viewable: false };
     }
     log.log(`Showing ${base.name} with the detected spots`, "info", "technical");
@@ -369,32 +315,10 @@ async function detect(signal, settings = detectionSettings(formParameters())) {
     progress.reset();
     throw error;
   } finally {
-    running = null;
     finish(operation);
   }
 }
 
-function report(error) {
-  const cancelled = error?.name === "AbortError";
-  status(cancelled ? "Cancelled" : error.message, { error: !cancelled });
-}
-
-function importFiles(files) {
-  exampleControl.cancel();
-  return loadFiles(files).catch(report);
-}
-
-$("cancelButton").onclick = () => {
-  exampleControl.cancel();
-  loading?.abort();
-  running?.abort();
-};
-$("imageInput").addEventListener("change", (event) => {
-  const files = Array.from(event.target.files);
-  event.target.value = "";
-  if (files.length) void importFiles(Promise.resolve(files));
-});
-bindFileDrop($("dropZone"), importFiles);
 labelField.onFiles((files) => {
   void loadLabels(files).catch((error) => {
     syncInputFiles("labelInput", labels ? [labels.file] : []);
@@ -406,24 +330,6 @@ $("clearLabels").onclick = () => {
   clearOutputs();
   status("Spots will not be counted per cell");
 };
-const exampleControl = createExampleSelector({
-  examples,
-  onStatus: status,
-  onLoad: async (example, { fetchFiles, assertCurrent, signal }) => {
-    const files = await fetchFiles();
-    assertCurrent();
-    const role = (name) => example.files.findIndex((file) => file.role === name);
-    showSettings(detectionSettings(example.parameters ?? DEFAULTS));
-    await loadFiles(Promise.resolve([files[role("image")]]), signal);
-    assertCurrent();
-    if (role("labels") >= 0) {
-      await loadLabels(Promise.resolve([files[role("labels")]]), signal);
-      $("labelSection").open = true;
-    }
-    assertCurrent();
-  },
-});
-$("exampleControl").append(exampleControl);
 
 $("runButton").addEventListener("click", () => {
   let settings;
@@ -444,18 +350,12 @@ registerAppAutomation({
       detectionSettings(parameters);
       await loadFiles(Promise.resolve(inputs.image), signal);
       if (inputs.labels?.length) await loadLabels(Promise.resolve(inputs.labels), signal);
-      // A voxel size the parameters leave out comes from the TIFF's metadata, as in the form.
       const given = Object.fromEntries(Object.entries(parameters).filter(([, value]) => value != null));
       const settings = detectionSettings({ ...DEFAULTS, ...voxelFromFile(input.image.voxelSize), ...given });
       showSettings(settings);
       return detect(signal, settings);
     },
   },
-});
-window.addEventListener("pagehide", () => {
-  exampleControl.destroy();
-  loading?.abort();
-  running?.abort();
 });
 
 export default Object.freeze({ workspace, toolbar, log, info, results, outputs: () => outputs });

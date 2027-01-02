@@ -14,6 +14,7 @@
   },
   "dependencies": {
     "@neurodesk/flim-phasor": "workspace:*",
+    "@neurodesk/microscopy-core": "workspace:*",
     "@neurodesk/webapp-components": "workspace:*"
   },
   "devDependencies": {

@@ -2,20 +2,19 @@
 // with Segment Anything for Microscopy. src/preprocess.js and src/segmentation.js hold the
 // numerics; src/worker.js caches slice embeddings and runs the prompt decoder per change.
 import "@neurodesk/webapp-components/styles/imaging-workspace.css";
-import "./microsam.css";
 import { mountImagingWorkspace } from "@neurodesk/webapp-components/core/mount-imaging-workspace";
+import "./microsam.css";
 import {
-  createResultList,
   bindFileDrop,
-  createInfoDialog,
   createConsole,
-  createExampleSelector,
-  bindInfoTooltips,
-  ProgressManager,
+  createInfoDialog,
 } from "@neurodesk/webapp-components/ui";
 import { createViewerToolbar } from "@neurodesk/webapp-components/elements/viewer-toolbar-base";
-import { downloadFile } from "@neurodesk/webapp-components/file-io/download";
 import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
+import {
+  mountMicroscopyWorkspace,
+  syncInputFiles,
+} from "@neurodesk/microscopy-core/workspace";
 import workerUrl from "./worker.js?worker&url";
 import { APP, DEFAULT_MODEL_ID, modelById } from "./config.js";
 import { channelChoices, readImage, writeLabelsTiff } from "./image-io.js";
@@ -42,15 +41,6 @@ import examples from "../examples.json";
 const $ = (id) => document.getElementById(id);
 const DRAG_PIXELS = 4;
 
-const workspace = mountImagingWorkspace({
-  controls: "#controls",
-  viewer: "#viewer",
-  status: "#status",
-  title: APP.title,
-  subtitle: "Interactive microscopy segmentation",
-  controlsContract: { about: "#aboutBtn", privacy: "#privacyBtn" },
-});
-
 const toolbar = createViewerToolbar({
   views: [
     { id: "filled", label: "Filled", active: true },
@@ -63,25 +53,15 @@ const toolbar = createViewerToolbar({
   download: false,
   screenshot: false,
 });
-$("viewer").prepend(toolbar);
 const log = createConsole({
   id: "technicalLog",
   resizable: true,
   channels: [{ id: "analysis", label: "Analysis" }, { id: "technical", label: "Technical" }],
 });
-$("viewer").append(log);
-const progress = new ProgressManager();
-bindInfoTooltips(document);
-
 const info = createInfoDialog();
-$("aboutBtn").onclick = () => info.open(`About ${APP.title}`, $("aboutContent"));
-$("privacyBtn").onclick = () => info.open("Privacy", $("privacyContent"));
 
-// The loaded image ({ file, width, height, depth, format, planes, slices, choices }), the active
-// slice, the worker session holding cached slice embeddings, accepted objects and pending prompt.
 let input = null;
 let currentSlice = 0;
-let loading = null;
 let embedding = null;
 let embedRun = null;
 let propagateRun = null;
@@ -99,15 +79,59 @@ let display = "filled";
 let opacity = 0.5;
 let outputs = {};
 
-function status(message, error = false, channel = "analysis") {
-  $("statusText").textContent = message;
-  $("statusText").classList.toggle("error", error);
-  log.log(message, error ? "error" : "info", channel);
-}
+const workspace = mountImagingWorkspace({
+  controls: "#controls",
+  viewer: "#viewer",
+  status: "#status",
+  title: APP.title,
+  subtitle: "Interactive microscopy segmentation",
+  controlsContract: { about: "#aboutBtn", privacy: "#privacyBtn" },
+});
 
-function report(error) {
-  status(error.name === "AbortError" ? "Cancelled" : error.message, error.name !== "AbortError");
-}
+const shell = mountMicroscopyWorkspace({
+  workspace,
+  app: APP,
+  subtitle: "Interactive microscopy segmentation",
+  toolbar,
+  log,
+  info,
+  defaultStatusChannel: "analysis",
+  examples,
+  exampleOptions: {
+    onStatus: (message, error) => status(message, error, "technical"),
+    onLoad: async (_example, { fetchFiles, assertCurrent, signal }) => {
+      const files = await fetchFiles();
+      assertCurrent();
+      await loadFiles(Promise.resolve(files), signal);
+      assertCurrent();
+    },
+  },
+  resultsOptions: {
+    onView: () => {
+      display = display === "image" ? "filled" : display;
+      refreshOverlay();
+      draw();
+    },
+  },
+  setBusy: () => updateControls(),
+  primaryInputId: "imageInput",
+  onPrimaryFiles: (files) => loadFiles(files),
+  onCancel: ({ loading }) => {
+    loading?.abort();
+    embedRun?.abort();
+    propagateRun?.abort();
+    return true;
+  },
+  onPageHide: () => {
+    embedRun?.abort();
+    propagateRun?.abort();
+    stopWorker(embedding?.worker);
+  },
+});
+const { progress, results, status, report, begin, finish, exampleControl } = shell;
+
+// A held decode disables the picker button, but dropping a new image still replaces the session.
+bindFileDrop($("dropZone"), shell.importFiles, document, () => Boolean(shell.loading || embedRun || propagateRun));
 
 function choice() {
   return input?.choices.find((item) => item.id === $("channel").value) ?? input?.choices[0];
@@ -233,16 +257,6 @@ toolbar.addEventListener("nd-overlay-change", ({ detail }) => {
 // ---------------------------------------------------------------------------------------------
 // Controls and outputs.
 
-const results = createResultList({
-  element: $("resultList"),
-  onView: () => {
-    display = display === "image" ? "filled" : display;
-    refreshOverlay();
-    draw();
-  },
-  onDownload: (_stage, result) => downloadFile(result.file),
-});
-
 function sliceEmbedded(z = currentSlice) {
   return Boolean(
     embedding
@@ -259,7 +273,7 @@ function ready() {
 }
 
 function updateControls() {
-  const busy = Boolean(loading || embedRun || propagateRun || decoding);
+  const busy = Boolean(shell.loading || embedRun || propagateRun || decoding);
   const prompting = ready();
   const stack = is3D();
   $("imageInput").disabled = busy;
@@ -298,9 +312,7 @@ function baseName() {
 
 function refreshOutputs() {
   if (!objects.length) {
-    outputs = {};
-    results.render();
-    $("outputSection").open = false;
+    shell.clearOutputs(() => { outputs = {}; });
     return;
   }
   const selected = choice();
@@ -353,29 +365,9 @@ function resetSession() {
 // ---------------------------------------------------------------------------------------------
 // Loading.
 
-function begin(message, signal) {
-  if (loading || embedRun || propagateRun) throw new Error("Wait for the current operation to finish, or cancel it.");
-  signal?.throwIfAborted();
-  const controller = new AbortController();
-  const abort = () => controller.abort(signal.reason);
-  signal?.addEventListener("abort", abort, { once: true });
-  progress.begin(message);
-  status(message, false, "technical");
-  return { controller, release: () => signal?.removeEventListener("abort", abort) };
-}
-
-function finish(operation) {
-  operation.release();
-  progress.stopTimer();
-  progress.setCancellable(false);
-  updateControls();
-}
-
 async function loadFiles(filesPromise, signal) {
-  const operation = begin("Reading image…", signal);
-  loading = operation.controller;
-  updateControls();
-  const current = operation.controller.signal;
+  const operation = begin("Reading image…", signal, { kind: "loading", channel: "technical" });
+  const current = operation.signal;
   try {
     const files = await filesPromise;
     current.throwIfAborted();
@@ -396,7 +388,7 @@ async function loadFiles(filesPromise, signal) {
     refreshOverlay();
     $("emptyState").hidden = true;
     draw();
-    $("imageInput").dispatchEvent(new CustomEvent("nd-files", { bubbles: true, detail: { files } }));
+    syncInputFiles("imageInput", files);
     $("fileInfo").hidden = false;
     const dims = image.depth > 1 ? `${image.width} × ${image.height} × ${image.depth}` : `${image.width} × ${image.height}`;
     $("fileInfo").textContent = `${file.name} · ${dims} · ${image.format}${image.planes.length > 1 ? ` · ${image.planes.length} channels` : ""}`;
@@ -405,7 +397,6 @@ async function loadFiles(filesPromise, signal) {
     status(`${file.name} loaded · compute embeddings to start prompting`);
     log.log(`${file.name}: ${dims}, ${image.format}, ${image.planes.map((plane) => plane.label).join(", ")}`, "info", "analysis");
   } finally {
-    loading = null;
     finish(operation);
   }
 }
@@ -416,7 +407,6 @@ async function loadFiles(filesPromise, signal) {
 let messageId = 0;
 const replies = new Map();
 
-/** Terminates a session's worker, rejecting what it still owes so no prompt waits on it. */
 function stopWorker(worker) {
   if (!worker) return;
   worker.terminate();
@@ -495,12 +485,12 @@ async function embedOneSlice(session, selectedChoice, model, sliceIndex, backend
   const result = await call(session.worker, { type: "embed", modelId: model.id, slice: sliceIndex, pinSlice, tensor, backend }, [tensor.buffer], signal);
   signal?.throwIfAborted();
   for (const evicted of result.evicted ?? []) session.slices.delete(evicted);
-  const info = { backend: result.backend, seconds: result.seconds, summary: result.summary };
-  session.slices.set(sliceIndex, info);
+  const sliceInfo = { backend: result.backend, seconds: result.seconds, summary: result.summary };
+  session.slices.set(sliceIndex, sliceInfo);
   session.backend = result.backend;
   session.seconds = result.seconds;
   session.summary = result.summary;
-  return info;
+  return sliceInfo;
 }
 
 async function computeEmbedding(signal, requested = $("backend").value, sliceIndex = currentSlice) {
@@ -508,9 +498,9 @@ async function computeEmbedding(signal, requested = $("backend").value, sliceInd
   const selected = choice();
   const model = selectedModel();
   const label = is3D() ? `slice ${sliceIndex + 1} of ${input.file.name}` : input.file.name;
-  const operation = begin(`Computing the embedding of ${label}…`, signal);
+  const operation = begin(`Computing the embedding of ${label}…`, signal, { cancellable: true, channel: "technical" });
   embedRun = operation.controller;
-  const current = operation.controller.signal;
+  const current = operation.signal;
   const session = ensureSessionWorker(selected, model);
   resetPrompt();
   refreshOverlay();
@@ -602,12 +592,6 @@ function numericInput(id, fallback) {
   return Number.isFinite(parsed) ? parsed : fallback;
 }
 
-/**
- * Bidirectional 3D slice propagation matching micro-sam's `segment_mask_in_volume` (projection="box"):
- * starting from `seed` on `seed.slice`, projects each slice's bounding box (+ `boxExtension`) to
- * adjacent slices in both directions until the mask is empty or 2D IoU with the previous slice
- * falls below `iouThreshold`.
- */
 async function propagate3D(signal, {
   iouThreshold = numericInput("iouThreshold", 0.5),
   boxExtension = numericInput("boxExtension", 0.1),
@@ -619,9 +603,9 @@ async function propagate3D(signal, {
   const selected = choice();
   const model = selectedModel();
   const session = embedding;
-  const operation = begin(`Propagating in 3D from slice ${seed.slice + 1}…`, signal);
+  const operation = begin(`Propagating in 3D from slice ${seed.slice + 1}…`, signal, { cancellable: true, channel: "technical" });
   propagateRun = operation.controller;
-  const current = operation.controller.signal;
+  const current = operation.signal;
   const abort = () => {
     stopWorker(session?.worker);
     if (embedding === session) embedding = null;
@@ -783,7 +767,7 @@ function setSlice(nextSlice) {
 
 canvas.addEventListener("contextmenu", (event) => event.preventDefault());
 canvas.addEventListener("wheel", (event) => {
-  if (!is3D() || loading || embedRun || propagateRun) return;
+  if (!is3D() || shell.loading || embedRun || propagateRun) return;
   event.preventDefault();
   setSlice(currentSlice + (event.deltaY > 0 ? 1 : -1));
 }, { passive: false });
@@ -839,7 +823,7 @@ $("propagateButton").onclick = () => void propagate3D().catch(report);
 $("clearButton").onclick = clearPrompt;
 $("undoButton").onclick = undo;
 document.addEventListener("keydown", (event) => {
-  if (event.defaultPrevented || !input || loading || embedRun || propagateRun) return;
+  if (event.defaultPrevented || !input || shell.loading || embedRun || propagateRun) return;
   if (document.querySelector(".nd-modal.open, .nd-modal[aria-hidden='false'], dialog[open], [role='dialog']:not([aria-hidden='true'])")) return;
   if (event.target.closest?.("input, select, textarea, [contenteditable], dialog, .nd-modal")) return;
   if (event.key === "Enter" && !decoding && (pending3D || (pending && ready())) && !event.target.closest?.("button, a, summary")) {
@@ -878,36 +862,6 @@ $("channel").addEventListener("change", () => {
   updateControls();
   status(`${choice().label} selected · compute embeddings to prompt it`);
 });
-
-function importFiles(files) {
-  exampleControl.cancel();
-  return loadFiles(files).catch(report);
-}
-
-$("cancelButton").onclick = () => {
-  exampleControl.cancel();
-  loading?.abort();
-  embedRun?.abort();
-  propagateRun?.abort();
-};
-$("imageInput").addEventListener("change", (event) => {
-  const files = Array.from(event.target.files);
-  event.target.value = "";
-  if (files.length) void importFiles(Promise.resolve(files));
-});
-// A held decode disables the picker button, but dropping a new image still replaces the session.
-bindFileDrop($("dropZone"), importFiles, document, () => Boolean(loading || embedRun || propagateRun));
-const exampleControl = createExampleSelector({
-  examples,
-  onStatus: (message, error) => status(message, error, "technical"),
-  onLoad: async (_example, { fetchFiles, assertCurrent, signal }) => {
-    const files = await fetchFiles();
-    assertCurrent();
-    await loadFiles(Promise.resolve(files), signal);
-    assertCurrent();
-  },
-});
-$("exampleControl").append(exampleControl);
 
 // ---------------------------------------------------------------------------------------------
 // Automation: the same steps with prompts given as JSON.
@@ -957,9 +911,9 @@ registerAppAutomation({
           embeddingSeconds: Number(embedding.seconds.toFixed(2)),
           embedding: embedding.summary,
           depth: input.depth,
-          objects: objects.map(({ id, token, score, area, sha256, runs, prompt: used, claimed, slices, slice }) => ({
+          objects: objects.map(({ id, token: objToken, score, area, sha256, runs, prompt: used, claimed, slices, slice }) => ({
             id,
-            token,
+            token: objToken,
             score,
             area,
             claimed: claimed.length,
@@ -972,13 +926,6 @@ registerAppAutomation({
       };
     },
   },
-});
-window.addEventListener("pagehide", () => {
-  exampleControl.destroy();
-  loading?.abort();
-  embedRun?.abort();
-  propagateRun?.abort();
-  stopWorker(embedding?.worker);
 });
 
 updateControls();

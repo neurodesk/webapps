@@ -13,7 +13,7 @@ import {
   parseStrictDecimal,
   readTiffStackNode,
   writeTiffStackNode,
-} from '../src/tiff-node.js';
+} from '@neurodesk/microscopy-core/tiff-node';
 
 const PACKAGE_JSON = JSON.parse(
   readFileSync(new URL('../package.json', import.meta.url), 'utf8'),

@@ -8,6 +8,7 @@ import {
   sumReferenceDecay,
   parseReferenceDecayCsv,
 } from "@neurodesk/flim-phasor";
+import { decodeTextAutoEncoding } from "@neurodesk/microscopy-core/image-io";
 
 function validateTcspcStackMeta(stack, fileName) {
   if (stack.samplesPerPixel && stack.samplesPerPixel > 1) {
@@ -32,28 +33,6 @@ function validateTcspcStackMeta(stack, fileName) {
       `${fileName} has ${stack.pages} TIFF pages; a TCSPC decay stack requires at least 4 temporal bins.`,
     );
   }
-}
-
-function decodeTextAutoEncoding(arrayBuffer, fileName) {
-  const bytes = new Uint8Array(arrayBuffer);
-  if (bytes.byteLength >= 2 && bytes[0] === 0xff && bytes[1] === 0xfe) {
-    return new TextDecoder("utf-16le").decode(bytes.subarray(2));
-  }
-  if (bytes.byteLength >= 2 && bytes[0] === 0xfe && bytes[1] === 0xff) {
-    return new TextDecoder("utf-16be").decode(bytes.subarray(2));
-  }
-  // Reject BOM-less UTF-16 (embedded NUL bytes) with a clear encoding message
-  const sampleLen = Math.min(bytes.byteLength, 512);
-  let nulCount = 0;
-  for (let i = 0; i < sampleLen; i++) {
-    if (bytes[i] === 0) nulCount++;
-  }
-  if (nulCount > 4) {
-    throw new Error(
-      `${fileName} appears to be UTF-16 without a byte-order mark (or binary). Save the reference decay table as UTF-8 or UTF-16 with BOM.`,
-    );
-  }
-  return new TextDecoder("utf-8").decode(bytes);
 }
 
 export async function decodePrimaryFlimFile(fileName, arrayBuffer) {

@@ -2,6 +2,7 @@
 // TileConfiguration.registered.txt, the link table and provenance. The OME-Zarr archive is
 // written in ome-zarr.js (ngff-zarr runs only in the browser).
 import { writeTiffStack } from "@neurodesk/webapp-components/file-io/tiff";
+import { csvCell } from "@neurodesk/microscopy-core/segmentation";
 import { formatTileConfiguration } from "./core/tile-layout.js";
 
 /** The common stem of the tile names (img_r001_c001.tif, … → img), or "mosaic". */
@@ -58,11 +59,6 @@ export function omeZarrCalibration(pixelSize, dimension) {
 
 function decimal(value, digits = 4) {
   return Number(value.toFixed(digits)).toString();
-}
-
-function csvCell(value) {
-  const text = String(value);
-  return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
 }
 
 /** One row per registered pair: layout and measured offsets, correlation, status, residual. */

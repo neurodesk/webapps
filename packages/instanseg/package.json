@@ -19,10 +19,10 @@
     "lint": "node --check src/*.js test/*.test.js"
   },
   "dependencies": {
-    "@neurodesk/webapp-components": "workspace:*",
-    "fast-png": "^6.4.0"
+    "@neurodesk/microscopy-core": "workspace:*"
   },
   "devDependencies": {
+    "fast-png": "^6.4.0",
     "onnxruntime-node": "1.29.0"
   },
   "repository": {

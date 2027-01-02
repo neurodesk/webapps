@@ -5,17 +5,23 @@
 import "@neurodesk/webapp-components/styles/imaging-workspace.css";
 import { mountImagingWorkspace } from "@neurodesk/webapp-components/core/mount-imaging-workspace";
 import {
-  bindInfoTooltips,
   createConsole,
-  createExampleSelector,
   createFileField,
   createInfoDialog,
-  createResultList,
-  ProgressManager,
 } from "@neurodesk/webapp-components/ui";
 import { createViewerToolbar } from "@neurodesk/webapp-components/elements/viewer-toolbar-base";
-import { downloadFile } from "@neurodesk/webapp-components/file-io/download";
 import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
+import { csvFile, jsonFile } from "@neurodesk/microscopy-core/segmentation";
+import {
+  bindExampleStatusToProgress,
+  createAtomicUndo,
+  createParamForm,
+  mountMicroscopyWorkspace,
+  runWorker,
+  syncFileSlot,
+  syncInputFiles,
+  watchResizeAndTheme,
+} from "@neurodesk/microscopy-core/workspace";
 import { APP } from "./config.js";
 import { mapCanvasClickToMoviePixel, renderMetricsReport, renderMovieView, renderRecoveryView, renderTablePreview } from "./render.js";
 import { parsePreviewCircleRoi, resolveToolbarViewState } from "./view-state.js";
@@ -23,15 +29,7 @@ import contract from "../automation.json";
 import examples from "../examples.json";
 
 const $ = (id) => document.getElementById(id);
-const PARAM_IDS = Object.keys(contract.operations.analyze.parameters);
-
-mountImagingWorkspace({
-  controls: "#controls",
-  viewer: "#viewer",
-  status: "#status",
-  title: APP.title,
-  controlsContract: { about: "#aboutBtn", privacy: "#privacyBtn" },
-});
+const paramForm = createParamForm(contract.operations.analyze.parameters);
 
 // Contextual viewer toolbar: frame scrubber for movie view
 const frameSlider = document.createElement("input");
@@ -58,15 +56,8 @@ const toolbar = createViewerToolbar({
   screenshot: false,
   actions: [frameControl],
 });
-$("viewer").prepend(toolbar);
-
 const log = createConsole({ id: "technicalLog", resizable: true });
-$("viewer").append(log);
-const progress = new ProgressManager();
 const info = createInfoDialog();
-$("aboutBtn").onclick = () => info.open(`About ${APP.title}`, $("aboutContent"));
-$("privacyBtn").onclick = () => info.open("Privacy", $("privacyTemplate"));
-bindInfoTooltips(document);
 
 const primaryField = createFileField({
   id: "primaryInput",
@@ -102,116 +93,87 @@ let activeAutomationRun = false;
 let loadGeneration = 0;
 let activeExampleId = null;
 let hasPresetParams = false;
-let undoSnapshot = null;
 let restoringUndo = false;
 let jobCounter = 0;
 
-function defaultParams() {
-  const out = {};
-  for (const key of PARAM_IDS) {
-    out[key] = contract.operations.analyze.parameters[key].default;
-  }
-  return out;
-}
+const workspace = mountImagingWorkspace({
+  controls: "#controls",
+  viewer: "#viewer",
+  status: "#status",
+  title: APP.title,
+  controlsContract: { about: "#aboutBtn", privacy: "#privacyBtn" },
+});
 
-function readParamsFromUi() {
-  const out = {};
-  for (const key of PARAM_IDS) {
-    const el = $(key);
-    if (!el) continue;
-    const spec = contract.operations.analyze.parameters[key];
-    if (spec.type === "number" || spec.type === "integer") {
-      const val = Number(el.value);
-      out[key] = Number.isFinite(val) ? val : spec.default;
-    } else {
-      out[key] = el.value;
-    }
-  }
-  return out;
-}
-
-function applyParamsToUi(params) {
-  const defs = defaultParams();
-  for (const key of PARAM_IDS) {
-    const el = $(key);
-    if (!el) continue;
-    const v = params && key in params && params[key] !== undefined ? params[key] : defs[key];
-    el.value = v == null ? "" : String(v);
-  }
-}
-
-function reportFieldFiles(inputId, files) {
-  const input = $(inputId);
-  if (!input) return;
-  input.dispatchEvent(new CustomEvent("nd-files", { detail: { files }, bubbles: true }));
-}
+const shell = mountMicroscopyWorkspace({
+  workspace,
+  app: APP,
+  toolbar,
+  log,
+  info,
+  privacyContentId: "privacyTemplate",
+  examples,
+  exampleOptions: {
+    scope: $("controls"),
+    fileActions: false,
+    footerStatus: true,
+    onLoad: async (example, { fetchFiles, assertCurrent, signal }) => {
+      if (activeMode === "analyze") {
+        activeController?.abort(new DOMException("Switched example", "AbortError"));
+        activeController = null;
+        activeMode = null;
+        activeAutomationRun = false;
+        progress.setCancellable(false);
+      }
+      const files = await fetchFiles();
+      assertCurrent();
+      if (!files.length) throw new Error("Example bundle contained no FRAP file.");
+      await loadPrimaryFile(files[0], {
+        signal,
+        fromExample: true,
+        exampleId: example.id,
+        presetParams: example.parameters,
+        forceReplace: true,
+      });
+      assertCurrent();
+      syncInputFiles("primaryInput", [files[0]]);
+      syncUi();
+    },
+  },
+  resultsOptions: {
+    onView: (stage) => {
+      if (stage === "curves") setView("recovery");
+      else if (stage === "roi_mask") setView("movie");
+      else setView("metrics");
+      if (window.matchMedia("(max-width: 760px)").matches) $("viewer").scrollIntoView({ block: "start" });
+    },
+  },
+  onCancel: () => {
+    if (activeAutomationRun) automation.dispatch("cancel").catch(() => {});
+    activeController?.abort(new DOMException("Cancelled", "AbortError"));
+    return true;
+  },
+  onPageHide: () => {
+    if (activeAutomationRun) automation.dispatch("cancel").catch(() => {});
+    activeController?.abort(new DOMException("Cancelled", "AbortError"));
+  },
+});
+const { progress, results, exampleControl } = shell;
+bindExampleStatusToProgress(exampleControl, progress);
 
 function syncUi() {
-  if (currentPrimaryFile) {
-    $("primaryFiles").textContent = currentPrimaryFile.name;
-    $("primaryFiles").hidden = false;
-    $("primaryClear").hidden = false;
-  } else {
-    $("primaryFiles").textContent = "";
-    $("primaryFiles").hidden = true;
-    $("primaryClear").hidden = true;
-  }
-  if (currentMaskFile) {
-    $("maskFiles").textContent = currentMaskFile.name;
-    $("maskFiles").hidden = false;
-    $("maskClear").hidden = false;
-  } else {
-    $("maskFiles").textContent = "";
-    $("maskFiles").hidden = true;
-    $("maskClear").hidden = true;
-  }
+  syncFileSlot({ file: currentPrimaryFile, filesElId: "primaryFiles", clearBtnId: "primaryClear" });
+  syncFileSlot({ file: currentMaskFile, filesElId: "maskFiles", clearBtnId: "maskClear" });
   $("runButton").disabled = restoringUndo || !currentPrimaryFile || activeMode === "analyze";
 }
 
 function callWorker(type, payload, { signal, onProgress } = {}) {
-  signal?.throwIfAborted();
   const id = ++jobCounter;
-  return new Promise((resolve, reject) => {
-    const worker = new Worker(new URL("./worker.js", import.meta.url), { type: "module" });
-    const cleanup = () => {
-      signal?.removeEventListener("abort", onAbort);
-      worker.terminate();
-    };
-    const onAbort = () => {
-      cleanup();
-      reject(signal.reason ?? new DOMException("Cancelled", "AbortError"));
-    };
-    signal?.addEventListener("abort", onAbort, { once: true });
-    worker.onerror = (e) => {
-      cleanup();
-      reject(new Error(e.message || "Worker could not start."));
-    };
-    worker.onmessage = ({ data }) => {
-      if (data.id !== id) return;
-      if (data.progress !== undefined) {
-        onProgress?.(data.progress, data.message);
-        return;
-      }
-      cleanup();
-      if (!data.ok) reject(new Error(data.error || "Worker error"));
-      else resolve(data.result);
-    };
-    worker.postMessage({ id, type, payload });
-  });
+  return runWorker(
+    () => new Worker(new URL("./worker.js", import.meta.url), { type: "module" }),
+    { id, type, payload },
+    { signal, onProgress, protocol: "rpc", jobId: id, errorMessage: "Worker could not start." },
+  );
 }
-
-const results = createResultList({
-  element: $("resultList"),
-  onView: (stage) => {
-    if (stage === "curves") setView("recovery");
-    else if (stage === "roi_mask") setView("movie");
-    else setView("metrics");
-    if (window.matchMedia("(max-width: 760px)").matches) $("viewer").scrollIntoView({ block: "start" });
-  },
-  onDownload: (_stage, item) => {
-    if (item?.file) downloadFile(item.file, item.file.name);
-  },
-});
 
 function clearResults() {
   currentAnalysis = null;
@@ -266,19 +228,19 @@ function setView(viewId) {
 
 function renderActiveView() {
   const canvas = $("gl1");
-  const report = $("report");
+  const reportEl = $("report");
   const empty = $("emptyState");
   syncToolbarControls();
 
   if (activeView === "metrics" && currentAnalysis) {
     canvas.hidden = true;
     empty.hidden = true;
-    report.hidden = false;
-    renderMetricsReport(report, currentAnalysis);
+    reportEl.hidden = false;
+    renderMetricsReport(reportEl, currentAnalysis);
     return;
   }
 
-  report.hidden = true;
+  reportEl.hidden = true;
   if (activeView === "movie" && currentMovieState?.framesData) {
     canvas.hidden = false;
     empty.hidden = true;
@@ -338,7 +300,6 @@ frameSlider.oninput = () => {
   renderActiveView();
 };
 
-// Click movie canvas in Movie & ROIs view to inspect pixel intensity or reposition circle bleach ROI
 $("gl1").addEventListener("click", (e) => {
   if (activeView !== "movie" || !lastMovieRect || !currentMovieState) return;
   const rect = $("gl1").getBoundingClientRect();
@@ -364,78 +325,39 @@ $("gl1").addEventListener("click", (e) => {
   $("location").textContent = locationText;
 });
 
-// Atomic Undo banner (for picker replacement; page-drop Undo also supported via snapshot)
-function showUndoBanner(message) {
-  let banner = document.getElementById("frapUndoBar");
-  if (!banner) {
-    banner = document.createElement("div");
-    banner.id = "frapUndoBar";
-    banner.className = "nd-file-info";
-    const span = document.createElement("span");
-    span.id = "frapUndoMsg";
-    const btn = document.createElement("button");
-    btn.id = "frapUndoBtn";
-    btn.type = "button";
-    btn.className = "nd-btn nd-btn-secondary nd-btn-sm";
-    btn.textContent = "Undo";
-    btn.onclick = () => restoreUndoSnapshot();
-    banner.append(span, " ", btn);
-    $("inputSection").querySelector(".nd-section-content").append(banner);
-  }
-  $("frapUndoMsg").textContent = message;
-  banner.hidden = false;
-}
-
-function hideUndoBanner() {
-  const banner = document.getElementById("frapUndoBar");
-  if (banner) banner.hidden = true;
-}
-
-function captureUndoSnapshot() {
-  if (!currentPrimaryFile) return;
-  undoSnapshot = {
-    primaryFile: currentPrimaryFile,
-    maskFile: currentMaskFile,
-    params: readParamsFromUi(),
-    exampleId: activeExampleId,
-    hasPresetParams,
-  };
-}
-
-async function restoreUndoSnapshot() {
-  if (!undoSnapshot || activeMode === "analyze") return;
-  const snap = undoSnapshot;
-  undoSnapshot = null;
-  hideUndoBanner();
-  restoringUndo = true;
-  $("runButton").disabled = true;
-  progress.reset("Restoring previous input…");
-  const myGen = loadGeneration + 1;
-  try {
-    applyParamsToUi(snap.params);
-    activeExampleId = snap.exampleId;
-    hasPresetParams = Boolean(snap.hasPresetParams);
-    currentPrimaryFile = snap.primaryFile;
-    currentMaskFile = snap.maskFile;
-    currentMovieState = null;
-    currentTablePreview = null;
-    reportFieldFiles("primaryInput", snap.primaryFile ? [snap.primaryFile] : []);
-    reportFieldFiles("maskInput", snap.maskFile ? [snap.maskFile] : []);
-    syncUi();
-    clearResults();
-    if (snap.primaryFile) {
-      await inspectFile(snap.primaryFile, { isUndo: true });
-    }
-    if (loadGeneration === myGen) {
-      progress.reset("Restored previous input and settings");
-    }
-  } finally {
-    if (loadGeneration === myGen) {
-      restoringUndo = false;
+const undo = createAtomicUndo({
+  bannerId: "frapUndoBar",
+  messageId: "frapUndoMsg",
+  buttonId: "frapUndoBtn",
+  progress,
+  isLocked: () => activeMode === "analyze",
+  onRestore: async (snap) => {
+    restoringUndo = true;
+    $("runButton").disabled = true;
+    progress.reset("Restoring previous input…");
+    const myGen = loadGeneration + 1;
+    try {
+      paramForm.apply(snap.params);
+      activeExampleId = snap.exampleId;
+      hasPresetParams = Boolean(snap.hasPresetParams);
+      currentPrimaryFile = snap.primaryFile;
+      currentMaskFile = snap.maskFile;
+      currentMovieState = null;
+      currentTablePreview = null;
+      syncInputFiles("primaryInput", snap.primaryFile ? [snap.primaryFile] : []);
+      syncInputFiles("maskInput", snap.maskFile ? [snap.maskFile] : []);
       syncUi();
+      clearResults();
+      if (snap.primaryFile) await inspectFile(snap.primaryFile, { isUndo: true });
+      if (loadGeneration === myGen) progress.reset("Restored previous input and settings");
+    } finally {
+      if (loadGeneration === myGen) {
+        restoringUndo = false;
+        syncUi();
+      }
     }
-  }
-}
+  },
+});
 
 async function inspectFile(file, { signal: externalSignal, isUndo = false } = {}) {
   const gen = ++loadGeneration;
@@ -457,7 +379,7 @@ async function inspectFile(file, { signal: externalSignal, isUndo = false } = {}
     if (gen !== loadGeneration) return;
     const infoRes = await callWorker(
       "inspect",
-      { primaryName: file.name, primaryBuffer: buf, params: readParamsFromUi() },
+      { primaryName: file.name, primaryBuffer: buf, params: paramForm.read() },
       { signal },
     );
     signal.throwIfAborted();
@@ -514,13 +436,12 @@ async function inspectFile(file, { signal: externalSignal, isUndo = false } = {}
   } catch (err) {
     if (err.name === "AbortError") {
       if (gen === loadGeneration && externalSignal?.aborted) {
-        // Cancelled mid-inspection (e.g. cancelled example load): clear retained uninspected file
         currentPrimaryFile = null;
         currentMovieState = null;
         currentTablePreview = null;
         activeExampleId = null;
         hasPresetParams = false;
-        reportFieldFiles("primaryInput", []);
+        syncInputFiles("primaryInput", []);
         $("fileInfo").hidden = true;
         $("fileInfo").textContent = "";
         renderActiveView();
@@ -553,27 +474,33 @@ async function loadPrimaryFile(
   }
 
   if (currentPrimaryFile && !fromExample && !isUndo && !forceReplace) {
-    captureUndoSnapshot();
-    showUndoBanner(`Replaced ${currentPrimaryFile.name}.`);
+    undo.capture(
+      {
+        primaryFile: currentPrimaryFile,
+        maskFile: currentMaskFile,
+        params: paramForm.read(),
+        exampleId: activeExampleId,
+        hasPresetParams,
+      },
+      `Replaced ${currentPrimaryFile.name}.`,
+    );
   } else if (!isUndo) {
-    undoSnapshot = null;
-    hideUndoBanner();
+    undo.clear();
   }
 
   // Always clear stale companion mask on ANY primary replacement so masks never leak across movies.
   if (!isUndo) {
     currentMaskFile = null;
-    reportFieldFiles("maskInput", []);
+    syncInputFiles("maskInput", []);
     if ($("roiMode").value === "mask") $("roiMode").value = "auto";
   }
 
   if (fromExample) {
     activeExampleId = exampleId;
     hasPresetParams = true;
-    applyParamsToUi({ ...defaultParams(), ...(presetParams ?? {}) });
+    paramForm.apply({ ...paramForm.defaults(), ...(presetParams ?? {}) });
   } else if (!isUndo && (activeExampleId || hasPresetParams)) {
-    // Switching from an example or preset automation run to a personal file resets example-specific overrides
-    applyParamsToUi(defaultParams());
+    paramForm.apply(paramForm.defaults());
     activeExampleId = null;
     hasPresetParams = false;
   }
@@ -581,12 +508,10 @@ async function loadPrimaryFile(
   currentPrimaryFile = file;
   currentMovieState = null;
   currentTablePreview = null;
-  reportFieldFiles("primaryInput", file ? [file] : []);
+  syncInputFiles("primaryInput", file ? [file] : []);
   clearResults();
   syncUi();
-  if (file) {
-    await inspectFile(file, { signal, isUndo });
-  }
+  if (file) await inspectFile(file, { signal, isUndo });
   return true;
 }
 
@@ -600,11 +525,10 @@ function clearWorkspace({ fromUndo = false } = {}) {
   currentTablePreview = null;
   activeExampleId = null;
   hasPresetParams = false;
-  undoSnapshot = null;
-  hideUndoBanner();
-  applyParamsToUi(defaultParams());
-  reportFieldFiles("primaryInput", []);
-  reportFieldFiles("maskInput", []);
+  undo.clear();
+  paramForm.apply(paramForm.defaults());
+  syncInputFiles("primaryInput", []);
+  syncInputFiles("maskInput", []);
   $("fileInfo").hidden = true;
   $("fileInfo").textContent = "";
   clearResults();
@@ -612,18 +536,10 @@ function clearWorkspace({ fromUndo = false } = {}) {
   progress.reset("Drag and drop files");
 }
 
-function buildResultFiles(analysis, out, provenanceObj) {
+function buildResultFiles(out, provenanceObj) {
   const files = {
-    metrics: {
-      description: "Kinetic metrics (CSV)",
-      file: new File([out.metricsCsv], `${APP.id}_metrics.csv`, { type: "text/csv" }),
-      viewable: true,
-    },
-    curves: {
-      description: "Recovery curves (CSV)",
-      file: new File([out.curvesCsv], `${APP.id}_curves.csv`, { type: "text/csv" }),
-      viewable: true,
-    },
+    metrics: { description: "Kinetic metrics (CSV)", file: csvFile(out.metricsCsv, `${APP.id}_metrics.csv`), viewable: true },
+    curves: { description: "Recovery curves (CSV)", file: csvFile(out.curvesCsv, `${APP.id}_curves.csv`), viewable: true },
   };
   if (out.maskTiffBytes) {
     files.roi_mask = {
@@ -632,13 +548,7 @@ function buildResultFiles(analysis, out, provenanceObj) {
       viewable: true,
     };
   }
-  files.provenance = {
-    description: "Provenance & summary (JSON)",
-    file: new File([JSON.stringify(provenanceObj, null, 2) + "\n"], `${APP.id}_provenance.json`, {
-      type: "application/json",
-    }),
-    viewable: false,
-  };
+  files.provenance = { description: "Provenance & summary (JSON)", file: jsonFile(provenanceObj, `${APP.id}_provenance.json`), viewable: false };
   return files;
 }
 
@@ -646,8 +556,6 @@ async function runAnalysis(request = {}) {
   const isAutomation = Boolean(request.inputs || request.parameters);
   if (restoringUndo && !isAutomation) return null;
 
-  // Claim activeMode/activeAutomationRun synchronously BEFORE any await so concurrent picker
-  // uploads or UI runs cannot swap the file underneath an automation run.
   if (isAutomation) {
     restoringUndo = false;
     activeController?.abort(new DOMException("Superseded by automation", "AbortError"));
@@ -676,22 +584,19 @@ async function runAnalysis(request = {}) {
       currentPrimaryFile = runPrimaryFile;
       currentMovieState = null;
       currentTablePreview = null;
-      reportFieldFiles("primaryInput", [runPrimaryFile]);
+      syncInputFiles("primaryInput", [runPrimaryFile]);
     }
     currentMaskFile = runMaskFile;
-    reportFieldFiles("maskInput", runMaskFile ? [runMaskFile] : []);
+    syncInputFiles("maskInput", runMaskFile ? [runMaskFile] : []);
     if (request.parameters) {
-      applyParamsToUi({ ...defaultParams(), ...request.parameters });
+      paramForm.apply({ ...paramForm.defaults(), ...request.parameters });
       hasPresetParams = true;
     }
-    if (runMaskFile && !request.parameters?.roiMode) {
-      $("roiMode").value = "mask";
-    }
+    if (runMaskFile && !request.parameters?.roiMode) $("roiMode").value = "mask";
   }
 
-  const params = readParamsFromUi();
-  hideUndoBanner();
-  undoSnapshot = null;
+  const params = paramForm.read();
+  undo.clear();
 
   const gen = ++loadGeneration;
   const ctrl = new AbortController();
@@ -781,7 +686,7 @@ async function runAnalysis(request = {}) {
       warnings: analysis.warnings,
     };
 
-    const filesMap = buildResultFiles(analysis, out, provenanceObj);
+    const filesMap = buildResultFiles(out, provenanceObj);
     results.render(filesMap);
     $("outputSection").open = true;
     setView("recovery");
@@ -790,8 +695,8 @@ async function runAnalysis(request = {}) {
     progress.end(assumedTime ? "Analysis complete · time unit assumed (s)" : "Analysis complete");
     const sel = analysis.selectedModel !== "none" ? analysis.models[analysis.selectedModel] : null;
     log.log(
-      `Analysis complete (${analysis.normalization.effectiveMode}): selected=${analysis.selectedModel}` +
-        (sel?.halfTimeSec != null
+      `Analysis complete (${analysis.normalization.effectiveMode}): selected=${analysis.selectedModel}`
+        + (sel?.halfTimeSec != null
           ? `, t½=${sel.halfTimeSec.toFixed(2)} s, Mf=${(sel.mobileFraction * 100).toFixed(1)}%, R²=${sel.r2.toFixed(4)}`
           : ""),
     );
@@ -820,81 +725,12 @@ async function runAnalysis(request = {}) {
   }
 }
 
-// Shared example selector
-const exampleControl = createExampleSelector({
-  examples,
-  scope: $("controls"),
-  fileActions: false,
-  footerStatus: true,
-  onLoad: async (example, { fetchFiles, assertCurrent, signal }) => {
-    // Abort any running analysis before loading the newly selected example so status and active data stay synchronized.
-    if (activeMode === "analyze") {
-      activeController?.abort(new DOMException("Switched example", "AbortError"));
-      activeController = null;
-      activeMode = null;
-      activeAutomationRun = false;
-      progress.setCancellable(false);
-    }
-    const files = await fetchFiles();
-    assertCurrent();
-    if (!files.length) throw new Error("Example bundle contained no FRAP file.");
-    await loadPrimaryFile(files[0], {
-      signal,
-      fromExample: true,
-      exampleId: example.id,
-      presetParams: example.parameters,
-      forceReplace: true,
-    });
-    assertCurrent();
-    reportFieldFiles("primaryInput", [files[0]]);
-    syncUi();
-  },
-});
-exampleControl.addEventListener("nd-example-status", ({ detail }) => {
-  if (detail.state === "loading") {
-    if (progress.isRunActive?.()) progress.setProgress(0, detail.message || "Loading example…");
-    else progress.begin(detail.message || "Loading example…");
-    progress.setCancellable(true);
-  } else if (detail.state === "cancelled") {
-    progress.end(detail.message || "Cancelled", { success: false });
-    progress.setCancellable(false);
-  } else if (detail.state === "error") {
-    progress.end(detail.message || "Example failed to load.", { success: false });
-    progress.setError(detail.message || "Example failed to load.");
-    progress.setCancellable(false);
-  } else if (detail.state === "ready") {
-    progress.reset(detail.message || "Example loaded.");
-    progress.setCancellable(false);
-  }
-});
-$("exampleControl").append(exampleControl);
-
-// Page-drop Undo interoperability (single-shot atomic rollback; never consumes Undo during analysis)
-$("status").addEventListener(
-  "click",
-  (event) => {
-    const btn = event.target?.closest?.("button");
-    if (btn && btn.textContent?.trim() === "Undo") {
-      event.preventDefault();
-      event.stopImmediatePropagation();
-      if (activeMode === "analyze") return;
-      if (undoSnapshot) {
-        restoreUndoSnapshot();
-      } else {
-        progress.reset("Nothing to undo");
-      }
-    }
-  },
-  true,
-);
-
 primaryField.onFiles(async (pending) => {
   if (activeMode === "analyze" || activeAutomationRun) {
     log.log("Ignored input replacement while analysis is running.", "warn");
     return;
   }
   if (restoringUndo) {
-    // Allow a new picker upload to supersede an in-flight Undo inspection cleanly
     restoringUndo = false;
     activeController?.abort(new DOMException("Superseded by picker", "AbortError"));
   }
@@ -914,7 +750,7 @@ maskField.onFiles(async (pending) => {
     const files = await pending;
     if (!files?.length) return;
     currentMaskFile = files[0];
-    reportFieldFiles("maskInput", [files[0]]);
+    syncInputFiles("maskInput", [files[0]]);
     if (currentPrimaryFile && !/\.(?:tif|tiff)$/i.test(currentPrimaryFile.name)) {
       log.log("ROI mask TIFF applies only to 2D+T TIFF movies and will be ignored for tabular CSV/TSV inputs.", "warn");
     } else {
@@ -931,7 +767,7 @@ $("primaryClear").onclick = () => clearWorkspace({ fromUndo: false });
 $("maskClear").onclick = () => {
   if (activeMode === "analyze") return;
   currentMaskFile = null;
-  reportFieldFiles("maskInput", []);
+  syncInputFiles("maskInput", []);
   if ($("roiMode").value === "mask") $("roiMode").value = "auto";
   clearResults();
   syncUi();
@@ -963,27 +799,9 @@ const automation = registerAppAutomation({
 });
 
 $("runButton").onclick = () => runAnalysis().catch(() => {});
-$("cancelButton").onclick = () => {
-  exampleControl.cancel();
-  if (activeAutomationRun) {
-    automation.dispatch("cancel").catch(() => {});
-  }
-  activeController?.abort(new DOMException("Cancelled", "AbortError"));
-};
-window.addEventListener("resize", () => renderActiveView());
-new MutationObserver(() => renderActiveView()).observe(document.documentElement, {
-  attributes: true,
-  attributeFilter: ["data-neurodesk-theme"],
-});
-window.addEventListener("pagehide", () => {
-  exampleControl.destroy();
-  if (activeAutomationRun) {
-    automation.dispatch("cancel").catch(() => {});
-  }
-  activeController?.abort(new DOMException("Cancelled", "AbortError"));
-});
+watchResizeAndTheme(renderActiveView);
 
-applyParamsToUi(defaultParams());
+paramForm.apply(paramForm.defaults());
 clearResults();
 syncUi();
 renderActiveView();

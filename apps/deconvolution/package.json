@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@neurodesk/deconvolution": "workspace:*",
+    "@neurodesk/microscopy-core": "workspace:*",
     "@neurodesk/webapp-components": "workspace:*",
     "@niivue/niivue": "1.0.0-rc.300"
   },

@@ -2,22 +2,22 @@
 // Numerics live in src/core and run in a module worker; this file is the workflow, the report
 // and the viewer.
 import "@neurodesk/webapp-components/styles/imaging-workspace.css";
-import NiiVue, { SLICE_TYPE } from "@niivue/niivue";
 import { mountImagingWorkspace } from "@neurodesk/webapp-components/core/mount-imaging-workspace";
+import NiiVue, { SLICE_TYPE } from "@niivue/niivue";
 import {
-  applyLabelColormap,
-  createResultList,
-  bindFileDrop,
-  createInfoDialog,
   createConsole,
+  createInfoDialog,
   createViewerToolbar,
-  createExampleSelector,
-  bindInfoTooltips,
-  ProgressManager,
 } from "@neurodesk/webapp-components/ui";
-import { downloadFile } from "@neurodesk/webapp-components/file-io/download";
 import { writeTiffStack } from "@neurodesk/webapp-components/file-io/tiff";
 import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
+import { textFile } from "@neurodesk/microscopy-core/segmentation";
+import {
+  createNiivueController,
+  mountMicroscopyWorkspace,
+  runWorker,
+  syncInputFiles,
+} from "@neurodesk/microscopy-core/workspace";
 import { ANALYSES, APP, SettingsError, boxHalfWidth, checkFileSize, clearMetadataFilledForParameters, mergeHeaderMetadata, provenance, readSettings, saturationLevel, suggestedAnalysis } from "./config.js";
 import { maxProjection } from "./core/psf.js";
 import {
@@ -43,15 +43,6 @@ const SETTING_IDS = ["analysis", ...OPTIC_IDS, ...PSF_ADVANCED, ...FIELD_ADVANCE
 const CHECK_IDS = ["excludeSaturated", "blur", "referenceZone"];
 const ADVANCED = new Set([...PSF_ADVANCED, ...FIELD_ADVANCED]);
 
-const workspace = mountImagingWorkspace({
-  controls: "#controls",
-  viewer: "#viewer",
-  status: "#status",
-  title: APP.title,
-  subtitle: "PSF and field illumination quality control",
-  controlsContract: { about: "#aboutBtn", privacy: "#privacyBtn" },
-});
-
 const toolbar = createViewerToolbar({
   views: [
     { id: "image", label: "Image", active: true },
@@ -62,63 +53,85 @@ const toolbar = createViewerToolbar({
   download: false,
   screenshot: false,
 });
-$("viewer").prepend(toolbar);
-const log = createConsole({ id: "technicalLog", resizable: true, channels: [{ id: "analysis", label: "Analysis" }, { id: "technical", label: "Technical" }] });
-$("viewer").append(log);
-const progress = new ProgressManager();
-bindInfoTooltips(document);
-
+const log = createConsole({
+  id: "technicalLog",
+  resizable: true,
+  channels: [{ id: "analysis", label: "Analysis" }, { id: "technical", label: "Technical" }],
+});
 const info = createInfoDialog();
-$("aboutBtn").onclick = () => info.open(`About ${APP.title}`, $("aboutContent"));
-$("privacyBtn").onclick = () => info.open("Privacy", $("privacyContent"));
 
 const viewer = new NiiVue({ isDragDropEnabled: false });
 toolbar.contrast?.attach(viewer);
-let attached = null;
-let overlayOpacity = 0.8;
-function viewerReady() {
-  attached ??= viewer.attachTo("gl1").then(() => {
-    viewer.isLegendVisible = false;
-    // Microscopy bead and field images have no radiological patient axes.
-    viewer.isOrientationTextVisible = false;
-    viewer.isOrientCubeVisible = false;
-    viewer.createExtensionContext().on("locationChange", (event) => {
-      const vox = event.detail.vox;
-      const value = event.detail.values?.[0]?.value;
-      $("location").textContent = vox && input ? `x ${Math.round(vox[0])}, y ${Math.round(vox[1])} px${Number.isFinite(value) ? ` · ${Number(value.toPrecision(6))}` : ""}` : "";
-    });
-  });
-  return attached;
-}
 
-// State: the loaded image, the last result, the operation in progress, and fields filled from metadata.
 let input = null;
 let run = null;
-let loading = null;
-let running = null;
 let runCount = 0;
+let overlayOpacity = 0.8;
 let metadataFilled = new Set();
+
+const nv = createNiivueController({
+  viewer,
+  formatLocation: (event) => {
+    const vox = event.detail.vox;
+    const value = event.detail.values?.[0]?.value;
+    return vox && input ? `x ${Math.round(vox[0])}, y ${Math.round(vox[1])} px${Number.isFinite(value) ? ` · ${Number(value.toPrecision(6))}` : ""}` : "";
+  },
+});
+
+const workspace = mountImagingWorkspace({
+  controls: "#controls",
+  viewer: "#viewer",
+  status: "#status",
+  title: APP.title,
+  subtitle: "PSF and field illumination quality control",
+  controlsContract: { about: "#aboutBtn", privacy: "#privacyBtn" },
+});
+
+const shell = mountMicroscopyWorkspace({
+  workspace,
+  app: APP,
+  subtitle: "PSF and field illumination quality control",
+  toolbar,
+  log,
+  info,
+  defaultStatusChannel: "analysis",
+  examples,
+  exampleOptions: {
+    onStatus: (message, error) => status(message, error),
+    onLoad: async (_example, { fetchFiles, assertCurrent, signal }) => {
+      const files = await fetchFiles();
+      assertCurrent();
+      await loadFiles(Promise.resolve(files), signal);
+      assertCurrent();
+    },
+  },
+  resultsOptions: {
+    onView: (stage) => void show(stage).catch(report),
+  },
+  setBusy: (busy) => {
+    for (const id of ["imageInput", ...SETTING_IDS, ...CHECK_IDS]) $(id).disabled = busy;
+    $("runButton").disabled = busy || !input;
+  },
+  onError: (error) => {
+    if (error instanceof SettingsError) {
+      if (ADVANCED.has(error.field)) $("advancedSettings").open = true;
+      $(error.field)?.focus();
+    }
+  },
+  primaryInputId: "imageInput",
+  dropZoneId: "dropZone",
+  onPrimaryFiles: (files) => loadFiles(files),
+});
+const { progress, results, status, report, begin, finish } = shell;
 
 for (const id of OPTIC_IDS) {
   $(id).addEventListener("input", () => metadataFilled.delete(id));
   $(id).addEventListener("change", () => metadataFilled.delete(id));
 }
 
-function status(message, error = false) {
-  $("statusText").textContent = message;
-  $("statusText").classList.toggle("error", error);
-  log.log(message, error ? "error" : "info", "analysis");
-}
-
 function technical(message) {
   log.log(message, "info", "technical");
 }
-
-const results = createResultList({
-  element: $("resultList"),
-  onView: (stage) => void show(stage).catch(report),
-  onDownload: (_stage, result) => downloadFile(result.file),
-});
 
 function updateAnalysisFields() {
   const field = $("analysis").value === "field";
@@ -132,72 +145,20 @@ function updateAnalysisFields() {
 $("analysis").addEventListener("change", updateAnalysisFields);
 $("microscope").addEventListener("change", updateAnalysisFields);
 
-function setBusy(busy) {
-  results.inert = busy;
-  for (const id of ["imageInput", ...SETTING_IDS, ...CHECK_IDS]) $(id).disabled = busy;
-  exampleControl?.setDisabled(busy);
-  $("runButton").disabled = busy || !input;
-}
-
-function begin(message, signal) {
-  if (loading || running) throw new Error("Wait for the current operation to finish, or cancel it.");
-  signal?.throwIfAborted();
-  const controller = new AbortController();
-  const abort = () => controller.abort(signal.reason);
-  signal?.addEventListener("abort", abort, { once: true });
-  progress.begin(message);
-  status(message);
-  return { controller, release: () => signal?.removeEventListener("abort", abort) };
-}
-
-function finish(operation) {
-  operation.release();
-  progress.stopTimer();
-  progress.setCancellable(false);
-}
-
-/** One task in a fresh module worker; aborting terminates it. */
 function callWorker(message, { signal, onProgress, transfer = [] } = {}) {
-  signal?.throwIfAborted();
-  return new Promise((resolve, reject) => {
-    const worker = new Worker(new URL("./worker.js", import.meta.url), { type: "module" });
-    const stop = () => {
-      signal?.removeEventListener("abort", abort);
-      worker.terminate();
-    };
-    const abort = () => {
-      stop();
-      reject(signal.reason ?? new DOMException("Cancelled", "AbortError"));
-    };
-    signal?.addEventListener("abort", abort, { once: true });
-    worker.onerror = (event) => {
-      stop();
-      reject(new Error(event.message || "The worker failed to start."));
-    };
-    worker.onmessage = ({ data }) => {
-      if (data.progress !== undefined) {
-        onProgress?.(data.progress);
-        return;
-      }
-      stop();
-      if (data.error !== undefined) reject(Object.assign(new Error(data.error), { data: data.data }));
-      else resolve(data.result);
-    };
-    worker.postMessage(message, transfer);
-  });
+  return runWorker(
+    () => new Worker(new URL("./worker.js", import.meta.url), { type: "module" }),
+    message,
+    { signal, onProgress, transfer, protocol: "result" },
+  );
 }
 
-/** Decodes the file again when a cancelled task's worker was terminated holding the stack. */
 async function restoreStack(signal) {
   if (input.data.buffer.byteLength) return;
   const buffer = await input.file.arrayBuffer();
   input.data = (await callWorker({ type: "decode", buffer }, { signal, transfer: [buffer] })).data;
 }
 
-/**
- * Runs a task on the loaded stack, transferred to the worker rather than copied and taken back
- * with the result or the error.
- */
 async function callWithStack(message, options) {
   const target = input;
   try {
@@ -211,14 +172,11 @@ async function callWithStack(message, options) {
 }
 
 function clearRun() {
-  run = null;
-  results.render();
-  $("outputSection").open = false;
+  shell.clearOutputs(() => { run = null; });
   $("report").replaceChildren();
   setView("image");
 }
 
-/** Copies what the header records into the form, clearing values filled from a previous file's header. */
 function applyMetadata(decoded) {
   const current = Object.fromEntries(OPTIC_IDS.map((id) => [id, $(id).value]));
   const merged = mergeHeaderMetadata(current, decoded, metadataFilled);
@@ -230,11 +188,8 @@ function applyMetadata(decoded) {
 }
 
 async function loadFiles(filesPromise, signal) {
-  const operation = begin("Reading image…", signal);
-  loading = operation.controller;
-  setBusy(true);
-  progress.setCancellable(true);
-  const current = operation.controller.signal;
+  const operation = begin("Reading image…", signal, { kind: "loading", cancellable: true });
+  const current = operation.signal;
   try {
     const files = await filesPromise;
     if (files.length !== 1) throw new Error(`Choose one TIFF image; this selection has ${files.length} files.`);
@@ -254,7 +209,7 @@ async function loadFiles(filesPromise, signal) {
     input = { file, dims, data: decoded.data, display: null };
     clearRun();
     const recorded = applyMetadata(decoded);
-    $("imageInput").dispatchEvent(new CustomEvent("nd-files", { bubbles: true, detail: { files: [file] } }));
+    syncInputFiles("imageInput", [file]);
     $("fileInfo").hidden = false;
     $("fileInfo").textContent = `${file.name} · ${dims.width} × ${dims.height} · ${dims.planes} plane${dims.planes > 1 ? "s" : ""} · ${dims.dtype}`;
     $("dropZone").classList.add("has-files");
@@ -263,9 +218,7 @@ async function loadFiles(filesPromise, signal) {
     progress.setProgress(0);
     status(recorded.length ? `${file.name} loaded` : `${file.name} loaded · enter the optics and voxel size`);
   } finally {
-    loading = null;
     finish(operation);
-    setBusy(false);
   }
 }
 
@@ -277,28 +230,14 @@ function formValues() {
 
 function showSettings(settings, parameters = null) {
   for (const id of SETTING_IDS) {
-    if (settings[id] !== undefined && settings[id] !== null) {
-      $(id).value = String(settings[id]);
-    }
+    if (settings[id] !== undefined && settings[id] !== null) $(id).value = String(settings[id]);
   }
   metadataFilled = clearMetadataFilledForParameters(metadataFilled, parameters);
   for (const id of CHECK_IDS) if (settings[id] !== undefined) $(id).checked = settings[id];
   updateAnalysisFields();
 }
 
-function textFile(text, name, type) {
-  return new File([text], name, { type });
-}
-
 const formatNumber = (value, digits = 3) => (value === null || value === undefined || !Number.isFinite(value) ? "–" : Number(value).toFixed(digits));
-
-function renderPsfReport() {
-  $("report").replaceChildren(...buildPsfReportNodes(run));
-}
-
-function renderFieldReport() {
-  $("report").replaceChildren(...buildFieldReportNodes(run));
-}
 
 function setView(view) {
   toolbar.setActive(view);
@@ -312,7 +251,7 @@ function setView(view) {
 
 toolbar.addEventListener("nd-overlay-change", ({ detail }) => {
   overlayOpacity = detail.value;
-  if (attached && viewer.volumes.length >= 2) {
+  if (nv.attached && viewer.volumes.length >= 2) {
     void viewer.setVolume(1, { opacity: overlayOpacity }).catch(() => {});
   }
 });
@@ -326,7 +265,6 @@ toolbar.addEventListener("nd-view-change", ({ detail }) => {
   setView(detail.value);
 });
 
-/** The image the viewer shows: a single plane as it is, a z-stack as its maximum projection. */
 function inputDisplay() {
   if (!input.display) {
     const { width, height, planes } = input.dims;
@@ -337,19 +275,18 @@ function inputDisplay() {
   return input.display;
 }
 
-/** Shows the input, with the bead boxes or iso-intensity zones over it once a run exists. */
 async function show(stage) {
   if (stage !== "input" && stage !== "overlay") {
     setView("report");
     return;
   }
   setView("image");
-  await viewerReady();
+  await nv.ready();
   const base = inputDisplay();
   const volumes = [{ url: base.file, name: base.file.name, colormap: "gray" }];
   if (stage === "overlay" && run) volumes.push({ url: run.overlay, name: run.overlay.name, opacity: overlayOpacity });
   await viewer.loadVolumes(volumes);
-  if (stage === "overlay" && run) await applyLabelColormap(viewer, 1, run.analysis === "psf" ? BEAD_COLORMAP : zoneColormap(run.settings.step));
+  if (stage === "overlay" && run) await nv.applyLabelColormap(1, run.analysis === "psf" ? BEAD_COLORMAP : zoneColormap(run.settings.step));
   viewer.sliceType = SLICE_TYPE.AXIAL;
   $("emptyState").hidden = true;
 }
@@ -359,11 +296,8 @@ async function runQc(signal, settings) {
   const { width, height, planes, dtype } = input.dims;
   if (settings.analysis === "psf" && planes < 3) throw new SettingsError("analysis", `PSF needs a bead z-stack; ${input.file.name} has ${planes} plane${planes > 1 ? "s" : ""}. Choose Field illumination for a single image.`);
   if (settings.analysis === "field" && planes !== 1) throw new SettingsError("analysis", `Field illumination needs one image; ${input.file.name} has ${planes} planes. Save one plane, or choose PSF from beads.`);
-  const operation = begin(`Running ${ANALYSES[settings.analysis].toLowerCase()}…`, signal);
-  running = operation.controller;
-  setBusy(true);
-  progress.setCancellable(true);
-  const current = operation.controller.signal;
+  const operation = begin(`Running ${ANALYSES[settings.analysis].toLowerCase()}…`, signal, { cancellable: true });
+  const current = operation.signal;
   clearRun();
   try {
     const started = performance.now();
@@ -372,7 +306,6 @@ async function runQc(signal, settings) {
     const saturation = saturationLevel(dtype);
     let next;
     if (settings.analysis === "psf") {
-      // The projection is drawn from the stack before the worker takes it.
       input.display = null;
       inputDisplay();
       const spacing = { x: settings.pixelX, y: settings.pixelY, z: settings.zStep };
@@ -417,8 +350,7 @@ async function runQc(signal, settings) {
     next.id = ++runCount;
     run = next;
     results.render(run.files);
-    if (run.analysis === "psf") renderPsfReport();
-    else renderFieldReport();
+    $("report").replaceChildren(...(run.analysis === "psf" ? buildPsfReportNodes(run) : buildFieldReportNodes(run)));
     $("outputSection").open = true;
     await show("overlay");
     current.throwIfAborted();
@@ -434,47 +366,10 @@ async function runQc(signal, settings) {
     progress.reset();
     throw error;
   } finally {
-    running = null;
     finish(operation);
-    setBusy(false);
   }
 }
 
-function report(error) {
-  if (error instanceof SettingsError) {
-    if (ADVANCED.has(error.field)) $("advancedSettings").open = true;
-    $(error.field)?.focus();
-  }
-  status(error.name === "AbortError" ? "Cancelled" : error.message, error.name !== "AbortError");
-}
-
-function importFiles(files) {
-  exampleControl.cancel();
-  return loadFiles(files).catch(report);
-}
-
-$("cancelButton").onclick = () => {
-  exampleControl.cancel();
-  loading?.abort();
-  running?.abort();
-};
-$("imageInput").addEventListener("change", (event) => {
-  const files = Array.from(event.target.files);
-  event.target.value = "";
-  if (files.length) void importFiles(Promise.resolve(files));
-});
-bindFileDrop($("dropZone"), importFiles);
-const exampleControl = createExampleSelector({
-  examples,
-  onStatus: status,
-  onLoad: async (_example, { fetchFiles, assertCurrent, signal }) => {
-    const files = await fetchFiles();
-    assertCurrent();
-    await loadFiles(Promise.resolve(files), signal);
-    assertCurrent();
-  },
-});
-$("exampleControl").append(exampleControl);
 updateAnalysisFields();
 
 function settingsOrReport() {
@@ -501,11 +396,6 @@ registerAppAutomation({
       return runQc(signal, settings);
     },
   },
-});
-window.addEventListener("pagehide", () => {
-  exampleControl.destroy();
-  loading?.abort();
-  running?.abort();
 });
 
 export default Object.freeze({ workspace, toolbar, log, info, results, run: () => run });

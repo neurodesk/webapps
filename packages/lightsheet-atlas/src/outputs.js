@@ -1,8 +1,14 @@
 // The files a run hands to the page: NIfTI volumes on the grid the run used and the CSV tables,
 // with the summary the page reports. The worker posts what resultFiles returns.
 import { createNiftiFromData } from '@neurodesk/webapp-components/file-io/nifti';
+import {
+  displayWindow as coreDisplayWindow,
+  indexedLabelColormap as labelColormap,
+} from '@neurodesk/microscopy-core/niivue';
 import { candidateCsv } from './pipeline.js';
 import { gridHeader, gridNifti } from './registration.js';
+
+export { labelColormap };
 
 // A label volume marking each candidate with a ball about 10 µm across (at least one voxel), so
 // candidates stay visible on fine and coarse grids. `spacingUm` is in grid order.
@@ -28,30 +34,16 @@ export function candidateMarks(points, shape, spacingUm) {
 // A display window from the 1st to the 99.5th percentile of the voxels (sampled), so a few
 // bright candidates do not leave the tissue black.
 export function displayWindow(data) {
+  let min = Infinity;
+  let max = -Infinity;
   const step = Math.max(1, Math.floor(data.length / 200000));
-  const values = [];
-  for (let i = 0; i < data.length; i += step) values.push(data[i]);
-  values.sort((a, b) => a - b);
-  const at = (q) => values[Math.min(values.length - 1, Math.floor(q * values.length))];
-  const calMin = at(0.01);
-  const calMax = at(0.995);
+  for (let i = 0; i < data.length; i += step) {
+    if (data[i] < min) min = data[i];
+    if (data[i] > max) max = data[i];
+  }
+  if (!(max > min)) return {};
+  const [calMin, calMax] = coreDisplayWindow(data, { maxSamples: 200000 });
   return calMax > calMin ? { calMin, calMax } : {};
-}
-
-// NiiVue's label colormap for the indices present: Allen colours and acronyms.
-export function labelColormap(table, labels) {
-  const present = new Set(labels);
-  present.delete(0);
-  const indices = [...present].sort((a, b) => a - b);
-  const rows = indices.map((index) => table.byIndex.get(index));
-  return {
-    R: [0, ...rows.map((s) => s.rgb[0])],
-    G: [0, ...rows.map((s) => s.rgb[1])],
-    B: [0, ...rows.map((s) => s.rgb[2])],
-    A: [0, ...rows.map(() => 255)],
-    I: [0, ...indices],
-    labels: ['', ...rows.map((s) => `${s.acronym} · ${s.name}`)],
-  };
 }
 
 /**

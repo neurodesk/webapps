@@ -1,22 +1,22 @@
 // NeuroMorph: SWC checks, a tube view coloured by neurite type, and NeuroM-defined
 // morphometrics with Sholl analysis. The science lives in ./morph; this file is the UI.
 import "@neurodesk/webapp-components/styles/imaging-workspace.css";
-import NiiVue, { SLICE_TYPE } from "@niivue/niivue";
 import { mountImagingWorkspace } from "@neurodesk/webapp-components/core/mount-imaging-workspace";
+import NiiVue, { SLICE_TYPE } from "@niivue/niivue";
 import {
-  createResultList,
-  createInfoDialog,
   createConsole,
+  createInfoDialog,
   createViewerToolbar,
-  createExampleSelector,
-  bindFileDrop,
-  bindInfoTooltips,
   LabelLegend,
-  ProgressManager,
 } from "@neurodesk/webapp-components/ui";
-import { downloadFile } from "@neurodesk/webapp-components/file-io/download";
 import { writeMz3 } from "@neurodesk/webapp-components/file-io/mesh";
 import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
+import { csvFile, textFile } from "@neurodesk/microscopy-core/segmentation";
+import {
+  createNiivueController,
+  mountMicroscopyWorkspace,
+  runWorker,
+} from "@neurodesk/microscopy-core/workspace";
 import { APP } from "./config.js";
 import { writeSwc } from "./morph/swc.js";
 import { extent } from "./morph/morphometrics.js";
@@ -29,17 +29,7 @@ import examples from "../examples.json";
 const $ = (id) => document.getElementById(id);
 const isSwc = (file) => /\.swc$/i.test(file.name);
 const basename = (path) => path.slice(path.lastIndexOf("/") + 1);
-/** A file's path within a dropped or chosen folder, else its name. */
 const relativePath = (file) => file.webkitRelativePath || file._webkitRelativePath || file.name;
-
-const workspace = mountImagingWorkspace({
-  controls: "#controls",
-  viewer: "#viewer",
-  status: "#status",
-  title: APP.title,
-  subtitle: "Neuron morphology from SWC reconstructions",
-  controlsContract: { about: "#aboutBtn", privacy: "#privacyBtn" },
-});
 
 const toolbar = createViewerToolbar({
   contrast: true,
@@ -53,130 +43,112 @@ const toolbar = createViewerToolbar({
     { id: "sholl", label: "Sholl", hidden: true, onClick: () => showView("sholl") },
   ],
 });
-$("viewer").prepend(toolbar);
 const log = createConsole({ id: "technicalLog", resizable: true });
-$("viewer").append(log);
-const progress = new ProgressManager();
-bindInfoTooltips(document);
-const legend = new LabelLegend({ element: $("legend") });
-
 const info = createInfoDialog({ id: "infoDialog" });
-$("aboutBtn").onclick = () => info.open(`About ${APP.title}`, $("aboutContent"));
-$("privacyBtn").onclick = () => info.open("Privacy", $("privacyContent"));
+const legend = new LabelLegend({ element: $("legend") });
 
 const viewer = new NiiVue({ isDragDropEnabled: false });
 toolbar.contrast?.attach(viewer);
-let attached = null;
-function viewerReady() {
-  attached ??= viewer.attachTo("gl1").then(() => {
-    viewer.sliceType = SLICE_TYPE.RENDER;
-    viewer.isOrientCubeVisible = false;
-    viewer.is3DCrosshairVisible = false;
-    viewer.isColorbarVisible = false;
-    // Looking down the z axis with y up: NeuroMorpho.Org's standardized files put the
-    // principal axis (the apical dendrite of a pyramidal cell) along y.
-    viewer.azimuth = 180;
-    viewer.elevation = 90;
-    // NiiVue frames a mesh by its bounding sphere; zoom out so a long neuron is not clipped.
-    viewer.scaleMultiplier = 0.75;
-  });
-  return attached;
-}
+const nv = createNiivueController({
+  viewer,
+  initialLayout: SLICE_TYPE.RENDER,
+  locationId: null,
+  hideRadiologicalAxes: false,
+  onAttach: (v) => {
+    v.isOrientCubeVisible = false;
+    v.is3DCrosshairVisible = false;
+    v.isColorbarVisible = false;
+    v.azimuth = 180;
+    v.elevation = 90;
+    v.scaleMultiplier = 0.75;
+  },
+});
 
-/**
- * The loaded reconstructions. `id` is the file's relative path, unique within the batch; it
- * names the neuron in the selector, the tables, the downloads and automation. Each keeps its
- * text so the repair option can be changed without reading the files again.
- * @type {{ id: string, text: string, samples: import("./morph/swc.js").Sample[], issues: import("./morph/swc.js").Issue[], header: string[], morphology: import("./morph/morphometrics.js").Morphology, analysis?: ReturnType<typeof import("./morph/morphometrics.js").analyse> }[]}
- */
 let neurons = [];
 let selected = 0;
 let measured = false;
-/** The files the last load could not read ({ id, error }), reported with the measurements. */
 let lastSkipped = [];
-/** The AbortController of the run in progress (reading or measuring), else null. */
-let running = null;
 
-/**
- * Run one job in its own module worker (src/worker.js), terminated when it ends or when
- * `signal` aborts, so cancelling stops even a single long reconstruction.
- */
-function runWorker(job, signal, onProgress) {
-  return new Promise((resolve, reject) => {
-    signal.throwIfAborted();
-    const worker = new Worker(new URL("./worker.js", import.meta.url), { type: "module" });
-    const stop = () => {
-      worker.terminate();
-      signal.removeEventListener("abort", abort);
-    };
-    const abort = () => {
-      stop();
-      reject(signal.reason);
-    };
-    signal.addEventListener("abort", abort, { once: true });
-    worker.onmessage = ({ data }) => {
-      if (data.progress !== undefined) return onProgress(data.progress);
-      stop();
-      if (data.error) reject(new Error(data.error));
-      else resolve(data.results);
-    };
-    worker.onerror = (event) => {
-      event.preventDefault();
-      stop();
-      reject(new Error(event.message || "The NeuroMorph worker failed."));
-    };
-    worker.postMessage(job);
+const workspace = mountImagingWorkspace({
+  controls: "#controls",
+  viewer: "#viewer",
+  status: "#status",
+  title: APP.title,
+  subtitle: "Neuron morphology from SWC reconstructions",
+  controlsContract: { about: "#aboutBtn", privacy: "#privacyBtn" },
+});
+
+const shell = mountMicroscopyWorkspace({
+  workspace,
+  app: APP,
+  subtitle: "Neuron morphology from SWC reconstructions",
+  toolbar,
+  log,
+  info,
+  examples,
+  exampleOptions: {
+    onStatus: (message, error) => status(message, error),
+    onLoad: async (_example, { fetchFiles, assertCurrent, signal }) => {
+      const files = await fetchFiles();
+      assertCurrent();
+      await loadFiles(Promise.resolve(files), signal);
+      assertCurrent();
+    },
+  },
+  resultsOptions: {
+    onView: (stage) => showView(stage === "sholl" ? "sholl" : "morphometrics"),
+  },
+  setBusy: (busy) => {
+    $("swcInput").disabled = busy;
+    $("runButton").disabled = busy || !neurons.length;
+    $("shollStep").disabled = busy;
+    $("repair").disabled = busy;
+    $("neuronSelect").disabled = busy;
+  },
+  onError: (error, { cancelled }) => {
+    if (!cancelled) progress.end(error.message, { success: false });
+  },
+  primaryInputId: "swcInput",
+  dropZoneId: "dropZone",
+  onPrimaryFiles: (files) => loadFiles(files),
+});
+const { progress, results, status, report } = shell;
+
+function callMorphWorker(job, signal, onProgress) {
+  return runWorker(
+    () => new Worker(new URL("./worker.js", import.meta.url), { type: "module" }),
+    job,
+    {
+      signal,
+      onProgress,
+      protocol: "result",
+      resultKey: "results",
+      errorMessage: "The NeuroMorph worker failed.",
+    },
+  );
+}
+
+function exclusive(message, signal, work) {
+  return shell.runOperation(message, signal, work, {
+    cancellable: true,
+    busyMessage: "NeuroMorph is busy. Wait or cancel, then retry.",
   });
 }
 
-/** Hold the app busy for `work(signal)`, cancellable from the footer × and from `signal`. */
-async function exclusive(message, signal, work) {
-  if (running) throw new Error("NeuroMorph is busy. Wait or cancel, then retry.");
-  const controller = new AbortController();
-  const abort = () => controller.abort();
-  signal?.throwIfAborted();
-  signal?.addEventListener("abort", abort, { once: true });
-  running = controller;
-  setBusy(true);
-  progress.begin(message);
-  try {
-    return await work(controller.signal);
-  } finally {
-    signal?.removeEventListener("abort", abort);
-    running = null;
-    setBusy(false);
-    progress.stopTimer();
-    progress.setCancellable(false);
-  }
-}
-
-/** Read `entries` ({ id, text }) in a worker; returns the neurons and the per-file errors. */
 async function readEntries(entries, signal) {
-  const results = await runWorker(
+  const res = await callMorphWorker(
     { op: "read", items: entries, repair: $("repair").checked },
     signal,
     (fraction) => progress.setProgress(fraction, "Reading reconstructions…"),
   );
   const loaded = [];
   const failed = [];
-  results.forEach((result, k) => {
+  res.forEach((result, k) => {
     if (result.error) failed.push({ id: entries[k].id, error: result.error });
     else loaded.push({ ...entries[k], ...result });
   });
   return { loaded, failed };
 }
-
-function status(message, error = false) {
-  $("statusText").textContent = message;
-  $("statusText").classList.toggle("error", error);
-  log.log(message, error ? "error" : "info");
-}
-
-const results = createResultList({
-  element: $("resultList"),
-  onView: (stage) => showView(stage === "sholl" ? "sholl" : "morphometrics"),
-  onDownload: (_stage, result) => downloadFile(result.file),
-});
 
 function viewTabs(visible) {
   for (const id of ["morphometrics", "sholl"]) {
@@ -187,20 +159,20 @@ function viewTabs(visible) {
 
 function showView(id) {
   const neuron = neurons[selected];
-  const report = id !== "render" && measured && neuron?.analysis;
-  $("morphometricsReport").hidden = !(report && id === "morphometrics");
-  $("shollReport").hidden = !(report && id === "sholl");
-  toolbar.contrast?.setAvailable(!report);
-  if (report && id === "morphometrics") renderMorphometricsReport($("morphometricsReport"), neuron);
-  if (report && id === "sholl") renderShollReport($("shollReport"), neuron);
-  toolbar.setActive(report ? id : "render");
+  const showReport = id !== "render" && measured && neuron?.analysis;
+  $("morphometricsReport").hidden = !(showReport && id === "morphometrics");
+  $("shollReport").hidden = !(showReport && id === "sholl");
+  toolbar.contrast?.setAvailable(!showReport);
+  if (showReport && id === "morphometrics") renderMorphometricsReport($("morphometricsReport"), neuron);
+  if (showReport && id === "sholl") renderShollReport($("shollReport"), neuron);
+  toolbar.setActive(showReport ? id : "render");
 }
 
 function clearResults() {
-  measured = false;
-  for (const neuron of neurons) delete neuron.analysis;
-  results.render();
-  $("outputSection").open = false;
+  shell.clearOutputs(() => {
+    measured = false;
+    for (const neuron of neurons) delete neuron.analysis;
+  });
   viewTabs(false);
   showView("render");
 }
@@ -224,18 +196,15 @@ function boundsCentre(vertices) {
   return low.map((value, axis) => (value + high[axis]) / 2);
 }
 
-let showing = Promise.resolve();
-/** Draw one neuron as tubes coloured by type. */
 function showNeuron(index) {
   selected = index;
   renderChecks();
-  showing = showing.catch(() => {}).then(async () => {
+  return nv.enqueue(async () => {
     const neuron = neurons[index];
     if (!neuron) return;
-    await viewerReady();
+    await nv.ready();
     const mesh = morphologyMesh(neuron.morphology, 2 * extent(neuron.morphology));
     await viewer.loadMeshes([{ url: new File([writeMz3(mesh.vertices, mesh.faces, mesh.colors)], `${stem(basename(neuron.id))}.mz3`), name: neuron.id }]);
-    // Orbit about the middle of the neuron rather than the origin, which is usually the soma.
     viewer.renderPivotMM = boundsCentre(mesh.vertices);
     $("emptyState").hidden = true;
     legend.render(mesh.types.map((type, k) => ({ index: k, name: TYPE_LABELS[type], color: TYPE_COLORS[type] })));
@@ -245,19 +214,8 @@ function showNeuron(index) {
     log.log(`Displayed ${neuron.id}: ${mesh.vertices.length / 3} vertices`);
     showView(toolbar.querySelector(".nd-view-tab.active")?.dataset.view ?? "render");
   });
-  return showing;
 }
 
-function setBusy(busy) {
-  $("swcInput").disabled = busy;
-  $("runButton").disabled = busy || !neurons.length;
-  $("shollStep").disabled = busy;
-  $("repair").disabled = busy;
-  $("neuronSelect").disabled = busy;
-  exampleControl.setDisabled(busy);
-}
-
-/** Neurons for the loaded files and the skipped files, shown in the input and the log. */
 async function adopt(loaded, failed, others) {
   neurons = loaded;
   clearResults();
@@ -282,7 +240,6 @@ async function adopt(loaded, failed, others) {
   status(failed.length ? `${message}; skipped ${failed.map(({ error }) => error).join(" ")}` : message, failed.length > 0);
 }
 
-/** Read the files; ids are their relative paths, made unique if two files share one. */
 async function loadFiles(filesPromise, signal) {
   return exclusive("Reading reconstructions…", signal, async (aborted) => {
     const files = await filesPromise;
@@ -310,35 +267,6 @@ async function loadFiles(filesPromise, signal) {
     await adopt(loaded, failed, files.length - swc.length);
   });
 }
-
-function report(error) {
-  if (error?.name === "AbortError") return status("Cancelled");
-  status(error.message, true);
-  progress.end(error.message, { success: false });
-}
-
-function importFiles(files) {
-  exampleControl.cancel();
-  return loadFiles(files).catch(report);
-}
-
-$("swcInput").addEventListener("change", (event) => {
-  const files = Array.from(event.target.files);
-  event.target.value = "";
-  if (files.length) void importFiles(Promise.resolve(files));
-});
-bindFileDrop($("dropZone"), importFiles);
-const exampleControl = createExampleSelector({
-  examples,
-  onStatus: status,
-  onLoad: async (_example, { fetchFiles, assertCurrent, signal }) => {
-    const files = await fetchFiles();
-    assertCurrent();
-    await loadFiles(Promise.resolve(files), signal);
-    assertCurrent();
-  },
-});
-$("exampleControl").append(exampleControl);
 
 $("neuronSelect").addEventListener("change", () => void showNeuron(Number($("neuronSelect").value)).catch(report));
 $("shollStep").addEventListener("input", () => {
@@ -375,11 +303,10 @@ function outputName(kind) {
   return `${neurons.length === 1 ? stem(basename(neurons[0].id)) : "neuromorph"}_${kind}.csv`;
 }
 
-/** Measure every loaded neuron in a worker, terminated on cancel. */
 async function measureAll(signal, step = shollStep()) {
-  if (!neurons.length || running) throw new Error("Load SWC reconstructions before measuring them.");
+  if (!neurons.length || shell.busy) throw new Error("Load SWC reconstructions before measuring them.");
   return exclusive("Measuring…", signal, async (aborted) => {
-    const analyses = await runWorker(
+    const analyses = await callMorphWorker(
       { op: "measure", items: neurons.map(({ id, morphology, repair }) => ({ id, morphology, repair })), step },
       aborted,
       (fraction) => progress.setProgress(fraction, "Measuring…"),
@@ -390,9 +317,9 @@ async function measureAll(signal, step = shollStep()) {
     });
     const measuredNeurons = neurons.map(({ id, analysis }) => ({ name: id, analysis }));
     const files = {
-      morphometrics: new File([morphometricsCsv(measuredNeurons)], outputName("morphometrics"), { type: "text/csv" }),
-      sholl: new File([shollCsv(measuredNeurons)], outputName("sholl"), { type: "text/csv" }),
-      bifurcations: new File([bifurcationsCsv(measuredNeurons)], outputName("bifurcations"), { type: "text/csv" }),
+      morphometrics: csvFile(morphometricsCsv(measuredNeurons), outputName("morphometrics")),
+      sholl: csvFile(shollCsv(measuredNeurons), outputName("sholl")),
+      bifurcations: csvFile(bifurcationsCsv(measuredNeurons), outputName("bifurcations")),
     };
     const rows = {
       morphometrics: { description: "Morphometrics table", file: files.morphometrics },
@@ -403,9 +330,8 @@ async function measureAll(signal, step = shollStep()) {
     const taken = new Set();
     for (const neuron of neurons) {
       if (!neuron.issues.some((issue) => issue.repaired)) continue;
-      // The original comments first: NeuroMorpho.Org's carry the CC BY attribution.
       const header = [...neuron.header, `Repaired by NeuroMorph ${APP.version} from ${neuron.id}`];
-      const file = new File([writeSwc(neuron.samples, header)], repairedName(neuron.id, taken), { type: "text/plain" });
+      const file = textFile(writeSwc(neuron.samples, header), repairedName(neuron.id, taken));
       rows[`repaired-${repaired.length}`] = { description: `Repaired SWC · ${neuron.id}`, file, viewable: false };
       repaired.push(file);
     }
@@ -448,10 +374,6 @@ $("runButton").addEventListener("click", () => {
     report(error);
   });
 });
-$("cancelButton").onclick = () => {
-  exampleControl.cancel();
-  running?.abort();
-};
 
 registerAppAutomation({
   app: APP.id,
@@ -463,10 +385,6 @@ registerAppAutomation({
       return measureAll(signal);
     },
   },
-});
-window.addEventListener("pagehide", () => {
-  exampleControl.destroy();
-  running?.abort();
 });
 
 export default Object.freeze({ workspace, toolbar, log, info, results });

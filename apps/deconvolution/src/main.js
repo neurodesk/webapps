@@ -2,39 +2,31 @@
 // widefield or confocal stack, with a Gibson-Lanni or measured PSF. The numerics are the
 // @neurodesk/deconvolution WebAssembly module, run in a module worker per step.
 import "@neurodesk/webapp-components/styles/imaging-workspace.css";
-import NiiVue, { SLICE_TYPE } from "@niivue/niivue";
 import { mountImagingWorkspace } from "@neurodesk/webapp-components/core/mount-imaging-workspace";
+import NiiVue, { SLICE_TYPE } from "@niivue/niivue";
 import {
-  createResultList,
-  createNiivueVolumePreview,
-  createFileField,
-  bindFileDrop,
-  createInfoDialog,
   createConsole,
+  createFileField,
+  createInfoDialog,
+  createNiivueVolumePreview,
   createViewerToolbar,
-  createExampleSelector,
-  bindInfoTooltips,
-  ProgressManager,
 } from "@neurodesk/webapp-components/ui";
-import { downloadFile } from "@neurodesk/webapp-components/file-io/download";
 import { gzipFile } from "@neurodesk/webapp-components/file-io/bids-derivatives";
 import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
 import { autoPsfSize, checkSampling, memoryPlan, normaliseSum, opticsSettings, prepareImage, prepareMeasuredPsf, runSettings, MAX_PSF_SIDE, METHODS } from "@neurodesk/deconvolution";
 import workerUrl from "@neurodesk/deconvolution/worker?worker&url";
-import { APP, DEFAULT_OPTICS, EXAMPLE_OPTICS, checkPsfSpacing, deconvolvedNifti, outputNames, provenance, spacingComplete, stackNifti, stackTiff } from "./config.js";
+import { stackNiftiFile } from "@neurodesk/microscopy-core/niivue";
+import {
+  createNiivueController,
+  mountMicroscopyWorkspace,
+  runWorker,
+  syncInputFiles,
+} from "@neurodesk/microscopy-core/workspace";
+import { APP, DEFAULT_OPTICS, EXAMPLE_OPTICS, checkPsfSpacing, deconvolvedNifti, outputNames, provenance, spacingComplete, stackTiff } from "./config.js";
 import { readVolume } from "./input.js";
 import examples from "../examples.json";
 
 const $ = (id) => document.getElementById(id);
-
-const workspace = mountImagingWorkspace({
-  controls: "#controls",
-  viewer: "#viewer",
-  status: "#status",
-  title: APP.title,
-  subtitle: "Richardson-Lucy deconvolution of microscopy stacks",
-  controlsContract: { about: "#aboutBtn", privacy: "#privacyBtn" },
-});
 
 const SLICE_TYPES = {
   multiplanar: SLICE_TYPE.MULTIPLANAR,
@@ -44,23 +36,6 @@ const SLICE_TYPES = {
   render: SLICE_TYPE.RENDER,
 };
 const viewer = new NiiVue({ isDragDropEnabled: false });
-let layout = SLICE_TYPE.MULTIPLANAR;
-let attached = null;
-// The viewer attaches to its canvas with the first image, so an empty canvas shows only #emptyState.
-function viewerReady() {
-  attached ??= viewer.attachTo("gl1").then(() => {
-    viewer.sliceType = layout;
-    viewer.isLegendVisible = false;
-    // Microscopy stacks have no radiological patient axes.
-    viewer.isOrientationTextVisible = false;
-    viewer.isOrientCubeVisible = false;
-    viewer.createExtensionContext().on("locationChange", (event) => {
-      $("location").textContent = event.detail.string;
-    });
-  });
-  return attached;
-}
-const THREE_D_VIEWS = new Set(["multiplanar", "coronal", "sagittal", "render"]);
 const toolbar = createViewerToolbar({
   views: [
     { id: "multiplanar", label: "3-Plane", active: true },
@@ -75,85 +50,80 @@ const toolbar = createViewerToolbar({
   download: false,
   screenshot: false,
 });
-function syncDimensionViews(is3d) {
-  for (const tab of toolbar.viewTabs.querySelectorAll(".nd-view-tab")) {
-    const only3d = THREE_D_VIEWS.has(tab.dataset.view);
-    tab.hidden = only3d && !is3d;
-    tab.disabled = only3d && !is3d;
-  }
-  const viewId = is3d ? "multiplanar" : "axial";
-  layout = SLICE_TYPES[viewId];
-  toolbar.setActive(viewId);
-  if (attached) {
-    void attached.then(() => {
-      viewer.sliceType = layout;
-      viewer.crosshairWidth = is3d ? 1 : 0;
-    });
-  }
-  toolbar.updateContrastLayout?.();
-}
-toolbar.addEventListener("nd-view-change", ({ detail }) => {
-  layout = SLICE_TYPES[detail.value] ?? SLICE_TYPE.MULTIPLANAR;
-  if (attached) void attached.then(() => { viewer.sliceType = layout; });
-});
-$("viewer").prepend(toolbar);
 const log = createConsole({ id: "technicalLog", resizable: true });
-$("viewer").append(log);
-const progress = new ProgressManager();
-bindInfoTooltips(document);
-
 const info = createInfoDialog();
-$("aboutBtn").onclick = () => info.open(`About ${APP.title}`, $("aboutContent"));
-$("privacyBtn").onclick = () => info.open("Privacy", $("privacyContent"));
+
+const nv = createNiivueController({
+  viewer,
+  toolbar,
+  sliceTypes: SLICE_TYPES,
+  initialLayout: SLICE_TYPE.MULTIPLANAR,
+});
 
 const PSF_FIELD_TEXT = "Drop a measured PSF stack";
 const psfField = createFileField({ id: "psfInput", label: "Measured PSF", kind: "model", text: PSF_FIELD_TEXT, multiple: false });
 $("psfField").append(psfField);
 
-// The loaded stack ({ name, file, format, dims, data, spacingUm, niftiHeader, view }), an
-// optional measured PSF ({ file, data, dims, spacingUm }), the abort controllers of a load or
-// run in progress, and the last run's result rows.
 let input = null;
 let measured = null;
-let loading = null;
-let running = null;
 let outputs = {};
 
-function status(message, error = false) {
-  $("statusText").textContent = message;
-  $("statusText").classList.toggle("error", error);
-  log.log(message, error ? "error" : "info");
-}
+const FORM_IDS = ["imageInput", "spacingXY", "spacingZ", "modality", "na", "immersionIndex", "emission", "excitation", "method", "iterations", "tvWeight", "sampleIndex", "depth", "psfXY", "psfZ", "clearPsf"];
+
+const workspace = mountImagingWorkspace({
+  controls: "#controls",
+  viewer: "#viewer",
+  status: "#status",
+  title: APP.title,
+  subtitle: "Richardson-Lucy deconvolution of microscopy stacks",
+  controlsContract: { about: "#aboutBtn", privacy: "#privacyBtn" },
+});
+
+const shell = mountMicroscopyWorkspace({
+  workspace,
+  app: APP,
+  subtitle: "Richardson-Lucy deconvolution of microscopy stacks",
+  toolbar,
+  log,
+  info,
+  examples,
+  exampleOptions: {
+    onStatus: (message, error) => status(message, error),
+    onLoad: async (example, { fetchFiles, assertCurrent, signal }) => {
+      const files = await fetchFiles();
+      assertCurrent();
+      await loadFiles(Promise.resolve(files), signal);
+      assertCurrent();
+      clearMeasuredPsf();
+      showOptics(EXAMPLE_OPTICS[example.id] ?? DEFAULT_OPTICS);
+    },
+  },
+  resultsOptions: {
+    onView: (_stage, result) => {
+      log.log(`Showing ${result.view.name}`, "info");
+      void show(result.view).catch((error) => status(error.message, true));
+    },
+  },
+  setBusy: (busy) => {
+    for (const id of FORM_IDS) $(id).disabled = busy;
+    psfField.disabled = busy;
+    if (!busy) syncDependentFields();
+    $("runButton").disabled = busy || !input;
+  },
+  primaryInputId: "imageInput",
+  dropZoneId: "dropZone",
+  onPrimaryFiles: (files) => loadFiles(files),
+});
+const { progress, results, status, report, begin, finish } = shell;
 
 const preview = createNiivueVolumePreview({ viewer, ready: Promise.resolve(), emptyState: $("emptyState") });
 async function show(file, options) {
-  await viewerReady();
+  await nv.ready();
   return preview({ file }, options);
 }
 
-const results = createResultList({
-  element: $("resultList"),
-  onView: (_stage, result) => {
-    log.log(`Showing ${result.view.name}`, "info");
-    void show(result.view).catch((error) => status(error.message, true));
-  },
-  onDownload: (_stage, result) => downloadFile(result.file),
-});
-
 function clearOutputs() {
-  outputs = {};
-  results.render();
-  $("outputSection").open = false;
-}
-
-const FORM_IDS = ["imageInput", "spacingXY", "spacingZ", "modality", "na", "immersionIndex", "emission", "excitation", "method", "iterations", "tvWeight", "sampleIndex", "depth", "psfXY", "psfZ", "clearPsf"];
-function setBusy(busy) {
-  results.inert = busy;
-  for (const id of FORM_IDS) $(id).disabled = busy;
-  psfField.disabled = busy;
-  exampleControl?.setDisabled(busy);
-  if (!busy) syncDependentFields();
-  $("runButton").disabled = busy || !input;
+  shell.clearOutputs(() => { outputs = {}; });
 }
 
 function syncDependentFields() {
@@ -165,10 +135,6 @@ function syncDependentFields() {
 }
 $("modality").addEventListener("change", syncDependentFields);
 $("method").addEventListener("change", syncDependentFields);
-
-function syncInputFiles(id, files) {
-  $(id).dispatchEvent(new CustomEvent("nd-files", { bubbles: true, detail: { files } }));
-}
 
 function showOptics(optics) {
   $("modality").value = optics.modality;
@@ -190,29 +156,8 @@ function clearMeasuredPsf() {
   syncDependentFields();
 }
 
-// One load or run at a time: `begin` claims the slot, links the caller's signal and shows the
-// status; `finish` releases it whatever happened.
-function begin(message, signal) {
-  if (loading || running) throw new Error("Wait for the current operation to finish, or cancel it.");
-  signal?.throwIfAborted();
-  const controller = new AbortController();
-  const abort = () => controller.abort(signal.reason);
-  signal?.addEventListener("abort", abort, { once: true });
-  setBusy(true);
-  progress.begin(message);
-  status(message);
-  return { controller, release: () => signal?.removeEventListener("abort", abort) };
-}
-
-function finish(operation) {
-  operation.release();
-  setBusy(false);
-  progress.stopTimer();
-  progress.setCancellable(false);
-}
-
 function niftiFor(volume, name) {
-  return new File([stackNifti(volume.data, volume.dims, volume.spacingUm)], name, { type: "application/octet-stream" });
+  return stackNiftiFile(name, volume.data, volume.dims, volume.spacingUm);
 }
 
 function oneFile(files, what) {
@@ -225,19 +170,20 @@ function describeSpacing(spacingUm) {
 }
 
 async function loadFiles(filesPromise, signal) {
-  const operation = begin("Reading stack…", signal);
-  loading = operation.controller;
-  const current = operation.controller.signal;
+  const operation = begin("Reading stack…", signal, { kind: "loading" });
+  const current = operation.signal;
   try {
     const files = await filesPromise;
     const file = oneFile(files, "TIFF or NIfTI");
     const volume = await readVolume(file, { signal: current });
     current.throwIfAborted();
     const [nz, ny, nx] = volume.dims;
-    const view = volume.format === "nifti" ? file : niftiFor({ ...volume, spacingUm: { x: volume.spacingUm.x ?? 1, y: volume.spacingUm.y ?? 1, z: volume.spacingUm.z ?? 1 } }, `${outputNames(file.name).previewNifti.replace(/\.gz$/, "")}`);
+    const view = volume.format === "nifti"
+      ? file
+      : niftiFor({ ...volume, spacingUm: { x: volume.spacingUm.x ?? 1, y: volume.spacingUm.y ?? 1, z: volume.spacingUm.z ?? 1 } }, `${outputNames(file.name).previewNifti.replace(/\.gz$/, "")}`);
     await show(view, { signal: current });
     current.throwIfAborted();
-    syncDimensionViews(nz > 1);
+    nv.syncDimensionViews(nz > 1);
     input = { ...volume, file, view };
     clearOutputs();
     syncInputFiles("imageInput", files);
@@ -251,15 +197,13 @@ async function loadFiles(filesPromise, signal) {
     if (spacingComplete(formSpacing())) status(`${file.name} loaded`);
     else status(`${file.name} loaded · enter its voxel size`);
   } finally {
-    loading = null;
     finish(operation);
   }
 }
 
 async function loadMeasuredPsf(filesPromise, signal) {
-  const operation = begin("Reading measured PSF…", signal);
-  loading = operation.controller;
-  const current = operation.controller.signal;
+  const operation = begin("Reading measured PSF…", signal, { kind: "loading" });
+  const current = operation.signal;
   try {
     const file = oneFile(await filesPromise, "PSF");
     const volume = await readVolume(file, { signal: current });
@@ -273,39 +217,16 @@ async function loadMeasuredPsf(filesPromise, signal) {
     progress.setProgress(0);
     status(`The measured PSF ${file.name} replaces the theoretical one`);
   } finally {
-    loading = null;
     finish(operation);
   }
 }
 
-/** A module worker for one request; aborting terminates it, freeing its memory. */
 function inWorker(request, transfer, signal, onProgress) {
-  signal.throwIfAborted();
-  return new Promise((resolve, reject) => {
-    const worker = new Worker(workerUrl, { type: "module" });
-    const stop = () => {
-      signal.removeEventListener("abort", abort);
-      worker.terminate();
-    };
-    const abort = () => {
-      stop();
-      reject(signal.reason);
-    };
-    signal.addEventListener("abort", abort, { once: true });
-    worker.onerror = (event) => {
-      stop();
-      reject(new Error(event.message || "The deconvolution worker failed to start."));
-    };
-    worker.onmessage = ({ data }) => {
-      if (data.type === "progress") {
-        onProgress?.(data);
-        return;
-      }
-      stop();
-      if (data.type === "error") reject(new Error(data.message));
-      else resolve(data);
-    };
-    worker.postMessage(request, transfer);
+  return runWorker(workerUrl, request, {
+    signal,
+    transfer,
+    onProgress,
+    errorMessage: "The deconvolution worker failed to start.",
   });
 }
 
@@ -351,7 +272,6 @@ function psfOverride(id) {
   return n;
 }
 
-/** The PSF for this run: `{ data (peak 1), dims, source }`. */
 async function makePsf(spacingUm, optics, signal) {
   if (measured) {
     const warning = checkPsfSpacing(measured.spacingUm, spacingUm, measured.file.name);
@@ -374,10 +294,8 @@ async function deconvolve(signal, settings = formSettings()) {
   const spacingUm = formSpacing();
   if (!spacingComplete(spacingUm)) throw new Error("Enter the voxel size: the PSF depends on it.");
   const optics = measured ? null : formOptics();
-  const operation = begin(`Deconvolving ${input.name}…`, signal);
-  running = operation.controller;
-  const current = operation.controller.signal;
-  progress.setCancellable(true);
+  const operation = begin(`Deconvolving ${input.name}…`, signal, { cancellable: true });
+  const current = operation.signal;
   clearOutputs();
   try {
     const started = performance.now();
@@ -405,12 +323,11 @@ async function deconvolve(signal, settings = formSettings()) {
     const seconds = (performance.now() - started) / 1000;
     const names = outputNames(input.name);
     const tiff = new File([stackTiff(estimate, input.dims, spacingUm)], names.tiff, { type: "image/tiff" });
-    // A NIfTI-1 or NIfTI-2 input keeps its orientation and origin verbatim unless spacing was edited.
     const spacingOverridden = !(
-      input.spacingUm &&
-      spacingUm.x === input.spacingUm.x &&
-      spacingUm.y === input.spacingUm.y &&
-      spacingUm.z === input.spacingUm.z
+      input.spacingUm
+      && spacingUm.x === input.spacingUm.x
+      && spacingUm.y === input.spacingUm.y
+      && spacingUm.z === input.spacingUm.z
     );
     const niftiBytes = deconvolvedNifti(estimate, input, spacingUm, { spacingOverridden });
     const nifti = await gzipFile(niftiBytes, names.nifti, current);
@@ -426,7 +343,6 @@ async function deconvolve(signal, settings = formSettings()) {
       nifti: { description: "Deconvolved (NIfTI)", file: nifti, view: nifti },
       psf: { description: `${psfLabel} (TIFF)`, file: psfTiff, view: psfView },
     };
-    // The input leads the list, so the viewer can go back to the stack before deconvolution.
     results.render({ input: { description: "Input stack", isInput: true, file: input.file, view: input.view }, ...outputs });
     $("outputSection").open = true;
     log.log(`Deconvolved in ${seconds.toFixed(1)} s: ${JSON.stringify(record)}`, "info");
@@ -440,31 +356,10 @@ async function deconvolve(signal, settings = formSettings()) {
     progress.reset();
     throw error;
   } finally {
-    running = null;
     finish(operation);
   }
 }
 
-function report(error) {
-  status(error.name === "AbortError" ? "Cancelled" : error.message, error.name !== "AbortError");
-}
-
-function importFiles(files) {
-  exampleControl.cancel();
-  return loadFiles(files).catch(report);
-}
-
-$("cancelButton").onclick = () => {
-  exampleControl.cancel();
-  loading?.abort();
-  running?.abort();
-};
-$("imageInput").addEventListener("change", (event) => {
-  const files = Array.from(event.target.files);
-  event.target.value = "";
-  if (files.length) void importFiles(Promise.resolve(files));
-});
-bindFileDrop($("dropZone"), importFiles);
 psfField.onFiles((files) => {
   void loadMeasuredPsf(files).catch((error) => {
     syncInputFiles("psfInput", measured ? [measured.file] : []);
@@ -476,19 +371,6 @@ $("clearPsf").onclick = () => {
   clearOutputs();
   status("The theoretical PSF will be used");
 };
-const exampleControl = createExampleSelector({
-  examples,
-  onStatus: status,
-  onLoad: async (example, { fetchFiles, assertCurrent, signal }) => {
-    const files = await fetchFiles();
-    assertCurrent();
-    await loadFiles(Promise.resolve(files), signal);
-    assertCurrent();
-    clearMeasuredPsf();
-    showOptics(EXAMPLE_OPTICS[example.id] ?? DEFAULT_OPTICS);
-  },
-});
-$("exampleControl").append(exampleControl);
 
 $("runButton").addEventListener("click", () => {
   let settings;
@@ -500,7 +382,6 @@ $("runButton").addEventListener("click", () => {
     return;
   }
   void deconvolve(undefined, settings).catch((error) => {
-    // Reveal the field that needs attention when it sits in the collapsed settings.
     if (/PSF sizes|sample refractive|depth/.test(error.message)) $("advancedSettings").open = true;
     report(error);
   });
@@ -534,11 +415,6 @@ registerAppAutomation({
       return deconvolve(signal, settings);
     },
   },
-});
-window.addEventListener("pagehide", () => {
-  exampleControl.destroy();
-  loading?.abort();
-  running?.abort();
 });
 
 export default Object.freeze({ workspace, toolbar, log, info, results, outputs: () => outputs });

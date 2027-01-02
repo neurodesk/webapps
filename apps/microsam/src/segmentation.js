@@ -6,6 +6,7 @@
 // coordinates: x right and y down, points at pixel centres (integers, as napari gives them),
 // boxes on pixel edges. label is 1 for a positive and 0 for a negative click.
 import { toModelCoordinates } from "./preprocess.js";
+export { objectsCsv, objectsCsv3D } from "@neurodesk/microscopy-core/segmentation";
 
 const PAD_LABEL = -1;
 const BOX_LABELS = [2, 3];
@@ -255,56 +256,6 @@ export function measureObjects3D(labels, width, height, depth, planesAt, objects
       prompt: object.prompt,
     };
   });
-}
-
-function promptSummary(prompt) {
-  const positive = prompt.points.filter((point) => point[2] === 1).length;
-  const negative = prompt.points.length - positive;
-  return [prompt.box ? "box" : "", positive ? `${positive}+` : "", negative ? `${negative}-` : ""].filter(Boolean).join(" ");
-}
-
-function meanHeaders(planes) {
-  return planes.length === 1 ? ["mean_intensity"] : planes.map((plane, c) => `mean_${plane.kind?.match(/^(red|green|blue)$/) ? plane.kind : `channel${c + 1}`}`);
-}
-
-/** The per-object table for 2D images: one row per accepted object, ids as in the label image. */
-export function objectsCsv(rows, planes) {
-  const header = ["id", "area_px", "centroid_x", "centroid_y", "bbox_x0", "bbox_y0", "bbox_x1", "bbox_y1", ...meanHeaders(planes), "predicted_iou", "prompt"];
-  const lines = [header.join(",")];
-  for (const row of rows) {
-    lines.push([
-      row.id,
-      row.area,
-      row.x.toFixed(3),
-      row.y.toFixed(3),
-      ...row.box,
-      ...row.means.map((mean) => mean.toPrecision(7)),
-      row.score.toFixed(4),
-      promptSummary(row.prompt),
-    ].join(","));
-  }
-  return `${lines.join("\n")}\n`;
-}
-
-/** The per-object table for 3D Z-stacks: one row per accepted 3D object. */
-export function objectsCsv3D(rows, planes) {
-  const header = ["id", "volume_vx", "slices", "centroid_x", "centroid_y", "centroid_z", "bbox_x0", "bbox_y0", "bbox_z0", "bbox_x1", "bbox_y1", "bbox_z1", ...meanHeaders(planes), "predicted_iou", "prompt"];
-  const lines = [header.join(",")];
-  for (const row of rows) {
-    lines.push([
-      row.id,
-      row.volume,
-      row.slices,
-      row.x.toFixed(3),
-      row.y.toFixed(3),
-      row.z.toFixed(3),
-      ...row.box,
-      ...row.means.map((mean) => mean.toPrecision(7)),
-      row.score.toFixed(4),
-      promptSummary(row.prompt),
-    ].join(","));
-  }
-  return `${lines.join("\n")}\n`;
 }
 
 /** Run lengths over a row-major mask, starting with a background run (validation/reference.py). */

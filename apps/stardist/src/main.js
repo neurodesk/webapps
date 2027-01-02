@@ -2,21 +2,23 @@
 // (2D_versatile_fluo, 2D_versatile_he, 2D_paper_dsb2018, 3D_demo). The numerics live in
 // src/stardist.js and src/stardist3d.js; src/worker.js runs them with ONNX Runtime Web.
 import "@neurodesk/webapp-components/styles/imaging-workspace.css";
-import NiiVue, { SLICE_TYPE } from "@niivue/niivue";
 import { mountImagingWorkspace } from "@neurodesk/webapp-components/core/mount-imaging-workspace";
+import NiiVue, { SLICE_TYPE } from "@niivue/niivue";
 import {
-  applyLabelColormap,
-  createResultList,
-  createTrackingFrames,
-  createInfoDialog,
   createConsole,
+  createInfoDialog,
+  createTrackingFrames,
   createViewerToolbar,
-  createExampleSelector,
-  bindInfoTooltips,
-  ProgressManager,
 } from "@neurodesk/webapp-components/ui";
-import { createNiftiFromVolume, downloadFile } from "@neurodesk/webapp-components/file-io";
 import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
+import { niftiFile, resolveVoxelSpacingMm, rgbaNiftiFile } from "@neurodesk/microscopy-core/niivue";
+import { exportSpacingFor } from "@neurodesk/microscopy-core/segmentation";
+import {
+  createNiivueController,
+  mountMicroscopyWorkspace,
+  runWorker,
+  syncInputFiles,
+} from "@neurodesk/microscopy-core/workspace";
 import workerUrl from "./worker.js?worker&url";
 import { APP, MODEL_IDS, MODELS, resolveModel } from "./config.js";
 import { interleaveRgb, nucleiCsv, nucleiCsv3D, readImage, writeLabelsTiff } from "./image-io.js";
@@ -27,32 +29,13 @@ import examples from "../examples.json";
 
 const $ = (id) => document.getElementById(id);
 
-const workspace = mountImagingWorkspace({
-  controls: "#controls",
-  viewer: "#viewer",
-  status: "#status",
-  title: APP.title,
-  subtitle: "2D and 3D nucleus segmentation",
-  controlsContract: { about: "#aboutBtn", privacy: "#privacyBtn" },
-});
-
 const viewer = new NiiVue({ isDragDropEnabled: false });
-let attached = null;
 let display = "filled";
-function viewerReady() {
-  attached ??= viewer.attachTo("gl1").then(() => {
-    viewer.sliceType = SLICE_TYPE.AXIAL;
-    viewer.isLegendVisible = false;
-    // A microscopy image has no patient axes: no orientation letters or 3D cube.
-    viewer.crosshairWidth = 0;
-    viewer.isOrientationTextVisible = false;
-    viewer.isOrientCubeVisible = false;
-    viewer.createExtensionContext().on("locationChange", (event) => {
-      $("location").textContent = event.detail.string;
-    });
-  });
-  return attached;
-}
+let opacity = 0.5;
+let input = null;
+let outputs = {};
+let activeAutomation = false;
+
 const toolbar = createViewerToolbar({
   views: [
     { id: "filled", label: "Filled", active: true },
@@ -65,39 +48,76 @@ const toolbar = createViewerToolbar({
   download: false,
   screenshot: false,
 });
-$("viewer").prepend(toolbar);
 const log = createConsole({
   id: "technicalLog",
   resizable: true,
   channels: [{ id: "analysis", label: "Analysis" }, { id: "technical", label: "Technical" }],
 });
-$("viewer").append(log);
-const progress = new ProgressManager();
-bindInfoTooltips(document);
-
 const info = createInfoDialog();
-$("aboutBtn").onclick = () => info.open(`About ${APP.title}`, $("aboutContent"));
-$("privacyBtn").onclick = () => info.open("Privacy", $("privacyContent"));
+
+const nv = createNiivueController({
+  viewer,
+  initialLayout: SLICE_TYPE.AXIAL,
+  crosshairWidth: 0,
+});
+
+const workspace = mountImagingWorkspace({
+  controls: "#controls",
+  viewer: "#viewer",
+  status: "#status",
+  title: APP.title,
+  subtitle: "2D and 3D nucleus segmentation",
+  controlsContract: { about: "#aboutBtn", privacy: "#privacyBtn" },
+});
+
+const shell = mountMicroscopyWorkspace({
+  workspace,
+  app: APP,
+  subtitle: "2D and 3D nucleus segmentation",
+  toolbar,
+  log,
+  info,
+  defaultStatusChannel: "analysis",
+  examples,
+  exampleOptions: {
+    onStatus: (message, error) => status(message, error, "technical"),
+    onLoad: async (example, { fetchFiles, assertCurrent, signal }) => {
+      const files = await fetchFiles();
+      assertCurrent();
+      await loadFiles(Promise.resolve(files), signal, { preferredModel: example.parameters?.model });
+      assertCurrent();
+    },
+  },
+  resultsOptions: {
+    onView: (stage) => {
+      if (stage === "labels" && outputs.labels) {
+        void show(outputs.labels.view, outputs.labels.snapshot).catch((error) => status(error.message, true));
+      }
+    },
+  },
+  setBusy: (busy) => {
+    tracking.setBusy(busy);
+    for (const id of ["imageInput", "channel", "model", "probThresh", "nmsThresh", "tiles", "resetSettings"]) {
+      $(id).disabled = busy;
+    }
+    $("runButton").disabled = busy || !input;
+  },
+  primaryInputId: "imageInput",
+  onPrimaryFiles: (files) => loadFiles(files),
+  onCancel: ({ running }) => {
+    if (!activeAutomation) return false;
+    void automation.dispatch("cancel").catch(() => {}).finally(() => running?.abort());
+    return true;
+  },
+});
+const { progress, results, status, report, begin, finish } = shell;
+const tracking = createTrackingFrames($("resultList"), { app: "stardist", title: "StarDist" }, status);
 
 // Populate the model selector from the manifest so labels stay in sync.
 $("model").replaceChildren(...MODEL_IDS.map((id) => new Option(MODELS[id].label, id)));
 
-// The loaded image ({ file, width, height, depth, format, planes, isRgb, stack, is3dHint, spacing }),
-// abort controllers of a load or run in progress, and the last run's outputs.
-let input = null;
-let loading = null;
-let running = null;
-let outputs = {};
-let opacity = 0.5;
-
 function currentModel() {
   return resolveModel($("model").value);
-}
-
-function status(message, error = false, channel = "analysis") {
-  $("statusText").textContent = message;
-  $("statusText").classList.toggle("error", error);
-  log.log(message, error ? "error" : "info", channel);
 }
 
 function selectedChannelIndex() {
@@ -150,108 +170,14 @@ function applyModelDefaults(model) {
   $("nmsThresh").value = String(model.thresholds.nms);
 }
 
-function voxelSpacing(image, model, is3d) {
-  const sp = image.spacing;
-  // NIfTI-1 stores millimetres; convert calibrated micrometre spacings (`1 µm = 0.001 mm`).
-  // When only one in-plane axis is calibrated, assume square pixels to avoid distorting aspect ratio.
-  const hasX = sp?.x > 0;
-  const hasY = sp?.y > 0;
-  const hasXY = hasX || hasY;
-  const unitScale = sp?.unit === "micron" ? 1e-3 : 1;
-  const sx = hasXY ? (hasX ? sp.x : sp.y) * unitScale : 1;
-  const sy = hasXY ? (hasY ? sp.y : sp.x) * unitScale : 1;
-  let sz = 1;
-  if (is3d) {
-    if (sp?.z > 0 && (hasXY || sp?.unit !== "micron")) sz = sp.z * unitScale;
-    else if (model.anisotropy?.[0] > 0) sz = model.anisotropy[0] * sx;
-  }
-  return [sx, sy, sz];
-}
-
-function exportSpacingFor(image, model, is3d) {
-  const sp = image.spacing;
-  const hasX = sp?.x > 0;
-  const hasY = sp?.y > 0;
-  if (hasX || hasY) {
-    const x = hasX ? sp.x : sp.y;
-    const y = hasY ? sp.y : sp.x;
-    const z = is3d ? (sp.z > 0 ? sp.z : (model.anisotropy?.[0] > 0 ? model.anisotropy[0] * x : null)) : null;
-    return { x, y, z, unit: sp.unit ?? "micron" };
-  }
-  if (is3d) {
-    if (sp?.z > 0 && sp?.unit !== "micron") return { x: null, y: null, z: sp.z, unit: sp.unit ?? null };
-    if (model.anisotropy?.[0] > 0) return { x: null, y: null, z: model.anisotropy[0], unit: null };
-  }
-  return null;
-}
-
-// A 2D or 3D scalar image as NIfTI whose rows run down the screen, preserving physical spacing.
-function niftiFile(image, data, name, depth = 1, spacing = [1, 1, 1]) {
-  const { width, height } = image;
-  const [sx, sy, sz] = spacing;
-  const affine = [[sx, 0, 0, 0], [0, -sy, 0, (height - 1) * sy], [0, 0, sz, 0], [0, 0, 0, 1]];
-  const buffer = createNiftiFromVolume({
-    dims: [width, height, depth],
-    img: data,
-    hdr: { dims: [3, width, height, depth, 1, 1, 1, 1], pixDims: [1, sx, sy, sz, 1, 1, 1, 1], affine },
-  });
-  return new File([buffer], name, { type: "application/octet-stream" });
-}
-
-// A 2D RGB image as RGBA32 NIfTI (datatype 2304, bitpix 32) so H&E histology displays in colour.
-function rgbaNiftiFile(image, planes, name, spacing = [1, 1, 1]) {
-  const { width, height } = image;
-  const [sx, sy] = spacing;
-  const count = width * height;
-  const [r, g, b] = planes.map((item) => item.data);
-  let peak = 255;
-  for (let i = 0; i < count; i++) {
-    if (r[i] > peak) peak = r[i];
-    if (g[i] > peak) peak = g[i];
-    if (b[i] > peak) peak = b[i];
-  }
-  const scale = peak > 255 ? 255 / peak : 1;
-  const rgba = new Uint8Array(count * 4);
-  for (let i = 0; i < count; i++) {
-    rgba[4 * i] = Math.round(Math.max(0, r[i]) * scale);
-    rgba[4 * i + 1] = Math.round(Math.max(0, g[i]) * scale);
-    rgba[4 * i + 2] = Math.round(Math.max(0, b[i]) * scale);
-    rgba[4 * i + 3] = 255;
-  }
-  const affine = [[sx, 0, 0, 0], [0, -sy, 0, (height - 1) * sy], [0, 0, 1, 0], [0, 0, 0, 1]];
-  const template = createNiftiFromVolume({
-    dims: [width, height, 1],
-    img: new Uint8Array(count),
-    hdr: { dims: [3, width, height, 1, 1, 1, 1, 1], pixDims: [1, sx, sy, 1, 1, 1, 1, 1], affine },
-  });
-  const out = new Uint8Array(352 + rgba.length);
-  out.set(new Uint8Array(template, 0, 352));
-  const view = new DataView(out.buffer);
-  view.setInt16(70, 2304, true);
-  view.setInt16(72, 32, true);
-  view.setFloat32(108, 352, true);
-  view.setFloat32(112, 1, true);
-  view.setFloat32(116, 0, true);
-  view.setFloat32(124, 0, true);
-  view.setFloat32(128, 0, true);
-  out.set(rgba, 352);
-  return new File([out], name, { type: "application/octet-stream" });
-}
-
-function applyDisplay() {
-  if (viewer.volumes.length < 2) return Promise.resolve();
-  return viewer.setVolume(1, { opacity: display === "image" ? 0 : opacity, atlasOutline: display === "outlines" ? 1 : 0 });
-}
-
-let shown = Promise.resolve();
 function show(labels, snapshot = null) {
   const target = snapshot ?? (input ? { image: input, model: currentModel(), channelIndex: selectedChannelIndex() } : null);
-  shown = shown.catch(() => {}).then(async () => {
+  return nv.enqueue(async () => {
     if (!target?.image) return;
     const { image, model, channelIndex } = target;
-    await viewerReady();
+    await nv.ready();
     const is3d = model.ndim === 3 && Boolean(image.stack);
-    const spacing = voxelSpacing(image, model, is3d);
+    const spacing = resolveVoxelSpacingMm(image.spacing, { is3d, anisotropy: model.anisotropy?.[0] ?? null });
     viewer.sliceType = is3d ? SLICE_TYPE.MULTIPLANAR : SLICE_TYPE.AXIAL;
     viewer.crosshairWidth = is3d ? 1 : 0;
     let baseVolume;
@@ -269,75 +195,30 @@ function show(labels, snapshot = null) {
     if (labels) {
       volumes.push({ url: niftiFile(image, labels.data, "labels.nii", labels.depth ?? 1, spacing), name: "labels.nii", opacity });
     }
-    await viewer.loadVolumes(volumes);
-    if (labels) {
-      await applyLabelColormap(viewer, 1, labelColormap(labels.count));
-      await applyDisplay();
-    }
-    $("emptyState").hidden = true;
+    await nv.loadWithLabels(volumes, {
+      colormap: labels ? labelColormap(labels.count) : null,
+      display,
+      opacity,
+    });
   });
-  return shown;
 }
 
 function clearViewer() {
-  shown = shown.catch(() => {}).then(async () => {
-    await viewerReady();
-    await viewer.loadVolumes([]);
-    $("emptyState").hidden = false;
-  });
-  return shown;
+  return nv.enqueue(() => nv.clear());
 }
 
 toolbar.addEventListener("nd-view-change", ({ detail }) => {
   display = detail.value;
-  void applyDisplay().catch(report);
+  void nv.applyLabelDisplay(1, { display, opacity }).catch(report);
 });
 toolbar.addEventListener("nd-overlay-change", ({ detail }) => {
   opacity = detail.value;
-  void applyDisplay().catch(report);
+  void nv.applyLabelDisplay(1, { display, opacity }).catch(report);
 });
 
-const results = createResultList({
-  element: $("resultList"),
-  onView: (stage) => {
-    if (stage === "labels" && outputs.labels) void show(outputs.labels.view, outputs.labels.snapshot).catch((error) => status(error.message, true));
-  },
-  onDownload: (_stage, result) => downloadFile(result.file),
-});
-
-const tracking = createTrackingFrames($("resultList"), { app: "stardist", title: "StarDist" }, status);
 function clearOutputs() {
   tracking.show();
-  outputs = {};
-  results.render();
-  $("outputSection").open = false;
-}
-
-function setBusy(busy) {
-  tracking.setBusy(busy);
-  results.inert = busy;
-  for (const id of ["imageInput", "channel", "model", "probThresh", "nmsThresh", "tiles", "resetSettings"]) $(id).disabled = busy;
-  exampleControl?.setDisabled(busy);
-  $("runButton").disabled = busy || !input;
-}
-
-function begin(message, signal) {
-  if (loading || running) throw new Error("Wait for the current operation to finish, or cancel it.");
-  signal?.throwIfAborted();
-  const controller = new AbortController();
-  const abort = () => controller.abort(signal.reason);
-  signal?.addEventListener("abort", abort, { once: true });
-  setBusy(true);
-  progress.begin(message);
-  status(message, false, "technical");
-  return { controller, release: () => signal?.removeEventListener("abort", abort) };
-}
-
-function finish(operation) {
-  operation.release();
-  setBusy(false);
-  progress.stopTimer();
-  progress.setCancellable(false);
+  shell.clearOutputs(() => { outputs = {}; });
 }
 
 function targetModelForImage(image, preferredModel) {
@@ -388,16 +269,15 @@ function commitInput(files, nextInput, nextModel) {
   }
   syncChannelControl(nextInput, nextModel);
   if ($("channel").options.length > 0) $("channel").value = "0";
-  $("imageInput").dispatchEvent(new CustomEvent("nd-files", { bubbles: true, detail: { files } }));
+  syncInputFiles("imageInput", files);
   $("fileInfo").hidden = false;
   $("fileInfo").textContent = formatFileInfo(nextInput.file, nextInput);
   $("dropZone").classList.add("has-files");
 }
 
 async function loadFiles(filesPromise, signal, { preferredModel } = {}) {
-  const operation = begin("Reading image…", signal);
-  loading = operation.controller;
-  const current = operation.controller.signal;
+  const operation = begin("Reading image…", signal, { kind: "loading", channel: "technical" });
+  const current = operation.signal;
   const prevInput = input;
   const prevModel = currentModel();
   const prevChannel = selectedChannelIndex();
@@ -418,43 +298,8 @@ async function loadFiles(filesPromise, signal, { preferredModel } = {}) {
     }
     throw error;
   } finally {
-    loading = null;
     finish(operation);
   }
-}
-
-function segmentInWorker(job, signal) {
-  signal.throwIfAborted();
-  return new Promise((resolve, reject) => {
-    const worker = new Worker(workerUrl, { type: "module" });
-    const stop = () => {
-      signal.removeEventListener("abort", abort);
-      worker.terminate();
-    };
-    const abort = () => {
-      stop();
-      reject(signal.reason ?? new DOMException("Cancelled", "AbortError"));
-    };
-    signal.addEventListener("abort", abort, { once: true });
-    worker.onerror = (event) => {
-      stop();
-      reject(new Error(event.message || "The StarDist worker failed to start."));
-    };
-    worker.onmessageerror = () => {
-      stop();
-      reject(new Error("The StarDist worker returned an unreadable message."));
-    };
-    worker.onmessage = ({ data }) => {
-      if (data.type === "progress") progress.setProgress(data.value, data.message);
-      else if (data.type === "log") log.log(data.message, "info", "technical");
-      else {
-        stop();
-        if (data.type === "error") reject(new Error(data.message));
-        else resolve(data);
-      }
-    };
-    worker.postMessage(job);
-  });
 }
 
 function formSettings() {
@@ -494,13 +339,7 @@ function prepareInputForModel(image, model, settings) {
     }
     assertFinitePixels(source.data, image.file.name);
     const nTiles = settings.tiles ? [settings.tiles, settings.tiles, settings.tiles] : automaticTiles3D(image.stack.depth, image.height, image.width, model);
-    return {
-      image: source.data,
-      depth: image.stack.depth,
-      channelLabel: source.label,
-      channelIndex: settings.channel - 1,
-      nTiles,
-    };
+    return { image: source.data, depth: image.stack.depth, channelLabel: source.label, channelIndex: settings.channel - 1, nTiles };
   }
   if (model.channels === 3) {
     if (!image.isRgb) {
@@ -509,13 +348,7 @@ function prepareInputForModel(image, model, settings) {
     const rgb = interleaveRgb(image.planes.slice(0, 3));
     assertFinitePixels(rgb, image.file.name);
     const nTiles = settings.tiles ? [settings.tiles, settings.tiles] : automaticTiles(image.height, image.width);
-    return {
-      image: rgb,
-      depth: 1,
-      channelLabel: "RGB",
-      channelIndex: 0,
-      nTiles,
-    };
+    return { image: rgb, depth: 1, channelLabel: "RGB", channelIndex: 0, nTiles };
   }
   const source = image.planes[settings.channel - 1];
   if (!source) {
@@ -523,13 +356,7 @@ function prepareInputForModel(image, model, settings) {
   }
   assertFinitePixels(source.data, image.file.name);
   const nTiles = settings.tiles ? [settings.tiles, settings.tiles] : automaticTiles(image.height, image.width);
-  return {
-    image: source.data,
-    depth: 1,
-    channelLabel: source.label,
-    channelIndex: settings.channel - 1,
-    nTiles,
-  };
+  return { image: source.data, depth: 1, channelLabel: source.label, channelIndex: settings.channel - 1, nTiles };
 }
 
 async function executeSegmentation(targetInput, model, settings, current) {
@@ -540,20 +367,30 @@ async function executeSegmentation(targetInput, model, settings, current) {
     "info",
     "analysis",
   );
-  const result = await segmentInWorker({
-    model: model.name,
-    image: prepared.image,
-    depth: prepared.depth,
-    width: targetInput.width,
-    height: targetInput.height,
-    probThresh: settings.probThresh,
-    nmsThresh: settings.nmsThresh,
-    nTiles: prepared.nTiles,
-  }, current);
+  const result = await runWorker(
+    workerUrl,
+    {
+      model: model.name,
+      image: prepared.image,
+      depth: prepared.depth,
+      width: targetInput.width,
+      height: targetInput.height,
+      probThresh: settings.probThresh,
+      nmsThresh: settings.nmsThresh,
+      nTiles: prepared.nTiles,
+    },
+    {
+      signal: current,
+      onProgress: (data) => progress.setProgress(data.value, data.message),
+      onLog: (message) => log.log(message, "info", "technical"),
+      errorMessage: "The StarDist worker failed to start.",
+      unreadableMessage: "The StarDist worker returned an unreadable message.",
+    },
+  );
   current.throwIfAborted();
   log.log(`Normalized to the ${model.normalization.pmin}st and ${model.normalization.pmax}th percentiles: ${result.normalization.low} to ${result.normalization.high}`, "info", "analysis");
   const base = targetInput.file.name.replace(/\.(ome\.)?(tiff?|png)$/i, "");
-  const exportSpacing = exportSpacingFor(targetInput, model, model.ndim === 3);
+  const exportSpacing = exportSpacingFor(targetInput.spacing, { is3d: model.ndim === 3, anisotropy: model.anisotropy?.[0] ?? null });
   const labelsFile = new File([writeLabelsTiff(result.labels, targetInput.width, targetInput.height, prepared.depth, exportSpacing)], outputName(base, "labels.tif"), { type: "image/tiff" });
   const csvText = model.ndim === 3 ? nucleiCsv3D(result.nuclei) : nucleiCsv(result.nuclei);
   const tableFile = new File([csvText], outputName(base, "nuclei.csv"), { type: "text/csv" });
@@ -598,12 +435,9 @@ async function runSegmentation(signal, settings = formSettings()) {
   if (!input) throw new Error("Load an image before segmenting it.");
   const targetInput = input;
   const model = resolveModel(settings.model);
-  // Validate compatibility before entering busy state.
   prepareInputForModel(targetInput, model, settings);
-  const operation = begin(`Segmenting ${targetInput.file.name}…`, signal);
-  running = operation.controller;
-  const current = operation.controller.signal;
-  progress.setCancellable(true);
+  const operation = begin(`Segmenting ${targetInput.file.name}…`, signal, { cancellable: true, channel: "technical" });
+  const current = operation.signal;
   clearOutputs();
   try {
     return await executeSegmentation(targetInput, model, settings, current);
@@ -612,35 +446,10 @@ async function runSegmentation(signal, settings = formSettings()) {
     void show(null, { image: targetInput, model, channelIndex: settings.channel - 1 }).catch(() => {});
     throw error;
   } finally {
-    running = null;
     finish(operation);
   }
 }
 
-function report(error) {
-  status(error.name === "AbortError" ? "Cancelled" : error.message, error.name !== "AbortError");
-}
-
-function importFiles(files) {
-  exampleControl.cancel();
-  return loadFiles(files).catch(report);
-}
-
-let activeAutomation = false;
-$("cancelButton").onclick = () => {
-  exampleControl.cancel();
-  if (activeAutomation) {
-    void automation.dispatch("cancel").catch(() => {}).finally(() => running?.abort());
-    return;
-  }
-  loading?.abort();
-  running?.abort();
-};
-$("imageInput").addEventListener("change", (event) => {
-  const files = Array.from(event.target.files);
-  event.target.value = "";
-  if (files.length) void importFiles(Promise.resolve(files));
-});
 $("channel").addEventListener("change", () => {
   clearOutputs();
   void show(null).catch(report);
@@ -655,18 +464,6 @@ $("resetSettings").onclick = () => {
   const model = currentModel();
   showSettings({ ...segmentationSettings({}, model), channel: Number($("channel").value || 0) + 1 }, model);
 };
-const exampleControl = createExampleSelector({
-  examples,
-  onStatus: (message, error) => status(message, error, "technical"),
-  onLoad: async (example, { fetchFiles, assertCurrent, signal }) => {
-    const files = await fetchFiles();
-    assertCurrent();
-    await loadFiles(Promise.resolve(files), signal, { preferredModel: example.parameters?.model });
-    assertCurrent();
-  },
-});
-$("exampleControl").append(exampleControl);
-
 $("runButton").addEventListener("click", () => {
   let settings;
   try {
@@ -685,11 +482,9 @@ const automation = registerAppAutomation({
     segment: async ({ inputs, parameters, signal }) => {
       const model = resolveModel(parameters.model);
       const settings = segmentationSettings(parameters, model);
-      const operation = begin("Reading image…", signal);
-      running = operation.controller;
+      const operation = begin("Reading image…", signal, { cancellable: true, channel: "technical" });
       activeAutomation = true;
-      const current = operation.controller.signal;
-      progress.setCancellable(true);
+      const current = operation.signal;
       const prevInput = input;
       const prevModel = currentModel();
       const prevChannel = selectedChannelIndex();
@@ -714,7 +509,6 @@ const automation = registerAppAutomation({
         progress.reset();
         report(error);
         if (committed && runSnapshot) {
-          // Keep the newly committed input and its preview coherent if the run fails.
           await show(null, runSnapshot).catch(() => {});
         } else if (viewerTouched) {
           if (prevInput) await show(prevLabels, { image: prevInput, model: prevModel, channelIndex: prevChannel }).catch(() => {});
@@ -723,16 +517,10 @@ const automation = registerAppAutomation({
         throw error;
       } finally {
         activeAutomation = false;
-        running = null;
         finish(operation);
       }
     },
   },
-});
-window.addEventListener("pagehide", () => {
-  exampleControl.destroy();
-  loading?.abort();
-  running?.abort();
 });
 
 export default Object.freeze({ workspace, toolbar, log, info, results, outputs: () => outputs });

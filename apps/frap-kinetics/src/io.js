@@ -9,64 +9,9 @@ import {
   writeTiffStack,
 } from "@neurodesk/webapp-components/file-io/tiff";
 import { analyzeFrapMovie, analyzeFrapTable, parseFrapTable } from "@neurodesk/frap-kinetics";
+import { isTiffFileName, parseOmePlaneTimes } from "@neurodesk/microscopy-core/image-io";
 
-const TIME_SCALE_SEC = {
-  ns: 1e-9,
-  us: 1e-6,
-  "µs": 1e-6,
-  ms: 1e-3,
-  s: 1,
-  sec: 1,
-  second: 1,
-  seconds: 1,
-  min: 60,
-  h: 3600,
-};
-
-export function isTiffFileName(name) {
-  return /\.(?:tif|tiff|ome\.tif|ome\.tiff)$/i.test(String(name ?? ""));
-}
-
-/**
- * Parse per-plane OME `<Plane TheZ="0" TheC="0" TheT="k" DeltaT="..." DeltaTUnit="..."/>` timestamps.
- */
-export function parseOmePlaneTimes(description, expectedFrames) {
-  const xml = String(description ?? "");
-  if (!xml) return null;
-  const planes = [];
-  const re = /<(?:[\w.-]+:)?Plane\b([^>]*?)\/?>/g;
-  let m;
-  while ((m = re.exec(xml))) {
-    const attrs = m[1];
-    const tMatch = attrs.match(/\bTheT\s*=\s*["'](\d+)["']/);
-    const dtMatch = attrs.match(/\bDeltaT\s*=\s*["']([^"']+)["']/);
-    if (!tMatch || !dtMatch) continue;
-    const unitMatch = attrs.match(/\bDeltaTUnit\s*=\s*["']([^"']+)["']/);
-    const unitKey = (unitMatch?.[1] ?? "s").trim().replace(/μ/g, "µ").toLowerCase();
-    const scale = TIME_SCALE_SEC[unitKey];
-    const raw = Number(dtMatch[1]);
-    if (!Number.isFinite(raw) || !scale) return null;
-    planes.push({ idx: Number(tMatch[1]), sec: raw * scale });
-  }
-  if (planes.length === 0) return null;
-  if (planes.length !== expectedFrames) return null;
-  planes.sort((a, b) => a.idx - b.idx);
-  const out = new Float64Array(expectedFrames);
-  for (let i = 0; i < expectedFrames; i++) {
-    if (planes[i].idx !== i) {
-      throw new Error(`OME Plane DeltaT indices are incomplete or duplicated (expected TheT=${i}, got ${planes[i].idx}).`);
-    }
-    out[i] = planes[i].sec;
-  }
-  for (let i = 1; i < expectedFrames; i++) {
-    if (!(out[i] > out[i - 1])) {
-      throw new Error(
-        `OME Plane DeltaT timestamps are not strictly increasing at frame ${i} (${out[i]} s ≤ ${out[i - 1]} s).`,
-      );
-    }
-  }
-  return out;
-}
+export { isTiffFileName, parseOmePlaneTimes };
 
 /**
  * Decode a 2D+T TIFF / OME-TIFF FRAP stack into `{ data, width, height, frames, timeSec, pixelSizeUm, warnings }`.
