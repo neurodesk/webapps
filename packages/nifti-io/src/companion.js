@@ -111,7 +111,7 @@ export function validateIntegerLabels(data, label = 'ROI mask', maxLabel = 65535
   return out;
 }
 
-const STRICT_DECIMAL_RE = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/;
+const STRICT_DECIMAL_RE = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
 
 /** Parse a strictly formatted finite decimal string (rejects trailing garbage or non-numbers). */
 export function parseStrictDecimal(raw, name) {

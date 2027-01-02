@@ -10,10 +10,15 @@ mkdir -p web/vendor/easy-mp2rage/src
 cp -R "$package/wasm" web/vendor/easy-mp2rage/wasm
 cp "$package/src/nifti.js" "$package/src/outputs.js" web/vendor/easy-mp2rage/src/
 node --input-type=module -e "
+  import { mkdir } from 'node:fs/promises';
   import { resolve } from 'node:path';
-  import { rewriteStagedAppPackage } from '../../scripts/lib/vendor-scientific-libs.mjs';
+  import { rewriteStagedAppPackage, stageScientificLibs } from '../../scripts/lib/vendor-scientific-libs.mjs';
+  const repoRoot = resolve('../..');
+  const componentsSrc = resolve('web/vendor/webapp-components/src');
+  await mkdir(componentsSrc, { recursive: true });
+  await stageScientificLibs({ repoRoot, componentsSrc });
   await rewriteStagedAppPackage({
-    repoRoot: resolve('../..'),
+    repoRoot,
     appRoot: resolve('web'),
     destDir: resolve('web/vendor/easy-mp2rage/src'),
   });
