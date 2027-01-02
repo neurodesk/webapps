@@ -835,6 +835,11 @@ const REQUIRED_METHODS = {
     '10.5281/zenodo.17465228',
     '10.5281/zenodo.18023374',
   ],
+  functionnectome: [
+    '10.1038/s42003-021-02530-2',
+    '10.5281/zenodo.19656193',
+    '10.1093/cercor/bhx179',
+  ],
 };
 
 test('every registered app has app information with packages and cited methods', () => {
@@ -1293,6 +1298,19 @@ test('PET Kinetics cites SRTM, Gunn BFM, SRTM2, Logan, Patlak, dcm2niix, and Cim
     '10.1016/j.jneumeth.2016.03.001',
     '10.1016/j.neuroimage.2015.04.025',
     '10.18112/openneuro.ds001421.v1.4.1',
+  ]) {
+    assert.ok(dois.has(doi), `missing citation DOI ${doi}`);
+  }
+});
+
+test('Functionnectome cites Nozais 2021, ENIGMA Symmetric, and Schaefer 2018', () => {
+  const app = information.apps.functionnectome;
+  assert.ok(app, 'functionnectome entry exists');
+  const dois = new Set(app.citations.map((c) => c.doi));
+  for (const doi of [
+    '10.1038/s42003-021-02530-2',
+    '10.5281/zenodo.19656193',
+    '10.1093/cercor/bhx179',
   ]) {
     assert.ok(dois.has(doi), `missing citation DOI ${doi}`);
   }

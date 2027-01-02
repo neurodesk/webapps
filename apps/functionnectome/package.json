@@ -1,0 +1,24 @@
+{
+  "name": "functionnectome",
+  "version": "0.0.20270102",
+  "private": true,
+  "type": "module",
+  "license": "GPL-3.0-or-later",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build && node ../../scripts/theme-app-dist.mjs --app functionnectome",
+    "preview": "vite preview",
+    "test": "node --test test/*.test.js && node ../../scripts/check-app-js.mjs .",
+    "test:e2e": "playwright test",
+    "lint": "node ../../scripts/lint.mjs --workspace"
+  },
+  "dependencies": {
+    "@neurodesk/webapp-components": "workspace:*",
+    "@niivue/niivue": "1.0.0-rc.300",
+    "h5wasm": "0.11.1"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.64.0",
+    "vite": "6.4.6"
+  }
+}

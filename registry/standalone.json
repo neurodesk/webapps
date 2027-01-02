@@ -9214,6 +9214,22 @@
       "assets": [],
       "downloads": [],
       "containers": []
+    },
+    "functionnectome": {
+      "desktop": true,
+      "profile": "interactive",
+      "assets": [],
+      "downloads": [],
+      "containers": [
+        {
+          "id": "functionnectome",
+          "label": "Functionnectome 2.5.0 (20260604)",
+          "url": "https://hub.docker.com/r/vnmd/functionnectome_2.5.0",
+          "dockerImage": "vnmd/functionnectome_2.5.0:20260604",
+          "apptainerUrl": "https://neurocontainers.neurodesk.workers.dev/functionnectome_2.5.0_20260604.simg",
+          "apptainerName": "functionnectome_2.5.0_20260604"
+        }
+      ]
     }
   },
   "scanners": {

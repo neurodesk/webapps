@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Functionnectome — NeuroDesk</title>
+  </head>
+  <body>
+    <header id="controls">
+      <details class="nd-sidebar-section" id="inputSection" open>
+        <summary class="nd-section-title">Input fMRI (MNI152)</summary>
+        <div class="nd-section-content">
+          <div id="exampleControl"></div>
+          <label class="nd-file" id="dropZone">
+            <input id="imageInput" type="file" data-neurodesk-input="image" multiple aria-label="Choose MNI152 NIfTI file" />
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            <span>Drop MNI152 4D BOLD or 3D map (.nii / .nii.gz)</span>
+          </label>
+          <p id="fileInfo" class="nd-file-info" hidden></p>
+          <p id="inputNotice" class="nd-message info" hidden></p>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="taskSection" open>
+        <summary class="nd-section-title">Projection</summary>
+        <div class="nd-section-content">
+          <div class="nd-field">
+            <label for="priorMode">
+              Structural prior
+              <span class="nd-info-icon" tabindex="0" aria-label="About structural priors">i<span class="nd-info-tooltip">Regionwise mode projects each grey-matter parcel's median signal along its white-matter streamlines. Built-in prior uses Schaefer-100 cortical parcels and ENIGMA Symmetric (65 bundles, MNI152 2 mm). Voxelwise mode (multi-GB HDF5) is CLI-only.</span></span>
+            </label>
+            <select id="priorMode">
+              <option value="builtin">Schaefer-100 × ENIGMA Symmetric (2 mm)</option>
+              <option value="custom-h5">Custom Functionnectome HDF5 (.h5)</option>
+            </select>
+          </div>
+
+          <div class="nd-field" id="customH5Field" hidden>
+            <label for="customH5Input">Regionwise HDF5 prior</label>
+            <label class="nd-file" id="customH5DropZone">
+              <input id="customH5Input" type="file" data-neurodesk-input="model" accept=".h5,.hdf5" aria-label="Choose custom Functionnectome HDF5 prior" />
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+              <span>Choose regionwise .h5 prior file</span>
+            </label>
+            <p id="customH5Info" class="nd-file-info" hidden></p>
+          </div>
+
+          <label class="nd-check" id="resampleRow" hidden>
+            <input id="allowResample" type="checkbox" />
+            Resample input to prior MNI152 grid
+          </label>
+
+          <details class="nd-sidebar-section" id="advancedSettings">
+            <summary class="nd-section-title">Options</summary>
+            <div class="nd-section-content">
+              <label class="nd-check">
+                <input id="maskOutput" type="checkbox" checked />
+                Mask output to brain template
+              </label>
+              <div class="nd-field">
+                <label for="wmMaskInput">
+                  Optional WM output mask
+                  <span class="nd-info-icon" tabindex="0" aria-label="About optional WM output mask">i<span class="nd-info-tooltip">Restrict projected output to a binary NIfTI white-matter mask in MNI space. Replaces template masking when supplied.</span></span>
+                </label>
+                <label class="nd-file" id="wmMaskDropZone">
+                  <input id="wmMaskInput" type="file" data-neurodesk-input="mask" aria-label="Choose optional white-matter output mask" />
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                  <span>Optional binary WM mask (.nii / .nii.gz)</span>
+                </label>
+                <p id="wmMaskInfo" class="nd-file-info" hidden></p>
+                <button id="clearWmMaskBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" hidden>Clear mask</button>
+              </div>
+            </div>
+          </details>
+
+          <button id="runButton" class="nd-btn nd-btn-primary" type="button" disabled>Run Functionnectome</button>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="outputSection">
+        <summary class="nd-section-title">Output</summary>
+        <div class="nd-section-content">
+          <p id="priorSummary" class="nd-file-info" hidden></p>
+          <div id="resultList"></div>
+        </div>
+      </details>
+
+      <button id="aboutBtn" type="button" hidden>About</button>
+      <button id="privacyBtn" type="button" hidden>Privacy</button>
+    </header>
+
+    <main id="viewer">
+      <div class="nd-viewer-canvas-wrapper">
+        <canvas id="gl1" aria-label="Functionnectome brain viewer"></canvas>
+        <p id="emptyState" class="nd-viewer-empty">Drop an MNI152 NIfTI image anywhere, or choose an example.</p>
+        <section id="reportPanel" class="nd-viewer-report" hidden aria-label="Regional white-matter projection summary">
+          <div class="nd-report-controls">
+            <div class="nd-field">
+              <label for="reportFilter">Filter regions</label>
+              <input id="reportFilter" type="search" placeholder="e.g. LH_SomMot, Default…" />
+            </div>
+            <button id="downloadReportBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button">Download TSV</button>
+          </div>
+          <p id="reportMeta" class="nd-report-notes"></p>
+          <div class="nd-table-scroll">
+            <table class="nd-data-table nd-wrap-words">
+              <thead>
+                <tr>
+                  <th>Region</th>
+                  <th>GM voxels</th>
+                  <th>FOV %</th>
+                  <th>GM median</th>
+                  <th>Covered voxels</th>
+                  <th>Projected mean</th>
+                  <th>Projected peak</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody id="reportBody"></tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+      <div class="nd-viewer-info">
+        <span id="location" class="nd-viewer-info-primary"></span>
+        <span id="frameControl" hidden>
+          <label for="frameSlider">Frame <span id="frameLabel">1/1</span></label>
+          <input id="frameSlider" type="range" min="0" max="0" value="0" />
+        </span>
+      </div>
+    </main>
+
+    <footer id="status">
+      <span class="nd-status-label">Status</span>
+      <span id="statusText" class="nd-status-text" role="status" aria-live="polite">Drag and drop files</span>
+      <span id="elapsed" class="nd-status-elapsed"></span>
+      <progress id="progress" max="1" value="0" aria-label="Processing progress"></progress>
+      <button id="cancelButton" class="nd-btn-cancel" type="button" title="Cancel processing" aria-label="Cancel processing" hidden>×</button>
+    </footer>
+
+    <template id="aboutContent">
+      <p>
+        <strong>Functionnectome</strong> projects grey-matter functional MRI signals onto the white-matter
+        structural circuits supporting them using probabilistic regionwise tractography priors
+        (Nozais et al., 2021).
+      </p>
+      <p>
+        This browser implementation runs Functionnectome's regionwise algorithm locally in IEEE-754 float32
+        using a built-in 100-parcel lateralized cortical prior (Schaefer-2018 7-Network parcels × ENIGMA
+        Symmetric 65-bundle tractography in MNI152 2 mm space) or user-supplied Functionnectome regionwise
+        HDF5 (<code>.h5</code>) priors. Voxelwise mode (which requires multi-gigabyte upstream HDF5 priors)
+        is not included in the browser; use the Functionnectome CLI container for voxelwise runs.
+      </p>
+    </template>
+
+    <template id="privacyContent">
+      <p>
+        All functional scans, masks, and custom HDF5 priors are processed locally in this browser tab and
+        are never uploaded to any server. Only the pinned public structural atlas and example files are
+        fetched over HTTPS.
+      </p>
+    </template>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

@@ -1,0 +1,23 @@
+[
+  {
+    "id": "motor-bold-60vol",
+    "label": "3T human 4D BOLD fMRI (motor task · 60 vols, TR 2.0 s)",
+    "description": "Motion-corrected 3T Siemens echo-2 4D BOLD fMRI (42 × 56 × 38 × 60, 3.4 mm, TR 2.0 s, CC0-1.0, Chris Rorden). Demonstrates 4D white-matter Functionnectome projection with automatic resampling to the MNI152 2 mm prior grid (note: this compact scan is in native AC-PC orientation for workflow demonstration; normalize scans to MNI152 with FastPrep or ANTs for scientific analysis).",
+    "expectedResult": "Projects 60 BOLD timepoints onto MNI152 2 mm white-matter circuits using Schaefer-100 × ENIGMA Symmetric (65 bundles), producing a 4D Functionnectome NIfTI, prior coverage map, and regional summary TSV.",
+    "license": "CC0-1.0",
+    "automation": {
+      "parameters": {
+        "allowResample": true
+      }
+    },
+    "files": [
+      {
+        "role": "image",
+        "name": "sub-01_task-motor_echo-2_bold.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/me-ica/motor-3echo-compact/sub-01_task-motor_echo-2_bold.nii.gz",
+        "sha256": "e120cb611bd774129c80cd00551370cd65c6e3973ae8a9b00b4bcb823e375a7b",
+        "bytes": 9116321
+      }
+    ]
+  }
+]

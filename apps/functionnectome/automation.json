@@ -1,0 +1,89 @@
+{
+  "schemaVersion": 2,
+  "app": "functionnectome",
+  "title": "Functionnectome",
+  "description": "Project grey-matter fMRI BOLD signals onto white-matter structural circuits using probabilistic regionwise tractography priors.",
+  "defaultOperation": "project",
+  "operations": {
+    "project": {
+      "title": "Project Functionnectome",
+      "description": "Compute regionwise white-matter functional projection from an MNI152 3D or 4D NIfTI functional image.",
+      "mode": "batch",
+      "inputs": {
+        "image": {
+          "source": "files",
+          "type": "neuro:volume",
+          "formats": [
+            "nifti"
+          ],
+          "description": "MNI152-normalized 4D BOLD fMRI or 3D statistical map (.nii / .nii.gz).",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "wmMask": {
+          "source": "files",
+          "type": "neuro:volume",
+          "formats": [
+            "nifti"
+          ],
+          "description": "Optional binary white-matter output mask in MNI152 space.",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "customPrior": {
+          "source": "files",
+          "type": "file:hdf5",
+          "formats": [
+            "hdf5"
+          ],
+          "description": "Optional custom Functionnectome regionwise HDF5 (.h5) prior file (gzip or uncompressed).",
+          "minimum": 0,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "priorMode": {
+          "type": "string",
+          "enum": [
+            "builtin",
+            "custom-h5"
+          ],
+          "description": "Regionwise structural prior source (inferred as 'custom-h5' when customPrior is provided, otherwise 'builtin')."
+        },
+        "maskOutput": {
+          "type": "boolean",
+          "default": true,
+          "description": "Mask projected output to the brain template (or supplied WM mask)."
+        },
+        "allowResample": {
+          "type": "boolean",
+          "default": false,
+          "description": "Allow trilinear resampling onto the MNI152 2 mm prior grid when voxel sizes differ."
+        }
+      },
+      "artifacts": {
+        "functionnectome": {
+          "type": "neuro:volume",
+          "mediaType": "application/octet-stream",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "sum_pmap": {
+          "type": "neuro:volume",
+          "mediaType": "application/octet-stream",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "summary_tsv": {
+          "type": "file:table",
+          "mediaType": "text/tab-separated-values",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}
