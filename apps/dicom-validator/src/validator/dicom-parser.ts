@@ -249,6 +249,8 @@ function decodeIso2022Bytes(slice: Uint8Array, vr: string, terms: string[]): str
   return out;
 }
 
+const STANDALONE_CHARSETS = new Set(['ISO_IR 192', 'ISO IR 192', 'UTF-8', 'GB18030', 'GBK']);
+
 const decoderCache = new Map<string, TextDecoder>();
 
 function decodeTextBytes(slice: Uint8Array, encoding: string): string {
@@ -310,11 +312,14 @@ function decodeStringValue(
   if (useAscii) {
     raw = decodeTextBytes(slice, 'iso-8859-1');
   } else {
+    const firstTerm = activeCharsets.length > 0 ? normalizeCharsetTerm(activeCharsets[0]) : '';
+    const isStandalone = STANDALONE_CHARSETS.has(firstTerm);
     const hasEsc = slice.includes(0x1b);
     const hasIso2022 =
-      hasEsc ||
-      activeCharsets.length > 1 ||
-      activeCharsets.some((t) => normalizeCharsetTerm(t).startsWith('ISO 2022'));
+      !isStandalone &&
+      (hasEsc ||
+        activeCharsets.length > 1 ||
+        activeCharsets.some((t) => normalizeCharsetTerm(t).startsWith('ISO 2022')));
     raw = hasIso2022 ? decodeIso2022Bytes(slice, vr, activeCharsets) : decodeTextBytes(slice, encoding);
   }
   const cleaned = stripTrailingNuls(raw);
@@ -428,6 +433,22 @@ function isLikelyExplicitVrAt(
   return offset + 8 + len <= end;
 }
 
+function isLikelyImplicitVrAt(
+  view: DataView,
+  bytes: Uint8Array,
+  offset: number,
+  end: number,
+  littleEndian: boolean,
+): boolean {
+  if (offset + 8 > end) return false;
+  const tag = readTag(view, offset, littleEndian);
+  if (tag === TAG_ITEM_DELIM || tag === TAG_SEQ_DELIM || tag === TAG_ITEM) return false;
+  const firstVr = String.fromCharCode(bytes[offset + 4], bytes[offset + 5]);
+  if (KNOWN_VRS.has(firstVr)) return false;
+  const implicitLen = view.getUint32(offset + 4, littleEndian);
+  return implicitLen === 0xffffffff || offset + 8 + implicitLen <= end;
+}
+
 function parseEncapsulatedFragments(
   view: DataView,
   bytes: Uint8Array,
@@ -535,6 +556,8 @@ function parseSequence(
         if (len === 0xffffffff) {
           if (forceImplicitLe && isLikelyExplicitVrAt(view, ctx.bytes, off, end, true)) {
             ctx.isImplicitVr = false;
+          } else if (!ctx.isImplicitVr && isLikelyImplicitVrAt(view, ctx.bytes, off, end, isLittleEndian)) {
+            ctx.isImplicitVr = true;
           }
           const { dataset, next } = parseDatasetRange(ctx, off, end, { stopOnItemDelim: true, topLevel: false });
           items.push(dataset);
@@ -546,6 +569,8 @@ function parseSequence(
           const itemEnd = Math.min(off + len, end);
           if (forceImplicitLe && isLikelyExplicitVrAt(view, ctx.bytes, off, itemEnd, true)) {
             ctx.isImplicitVr = false;
+          } else if (!ctx.isImplicitVr && isLikelyImplicitVrAt(view, ctx.bytes, off, itemEnd, isLittleEndian)) {
+            ctx.isImplicitVr = true;
           }
           const { dataset } = parseDatasetRange(ctx, off, itemEnd, { topLevel: false });
           items.push(dataset);
@@ -1047,14 +1072,8 @@ export async function parseDicomBuffer(
   }
 
   // Fallback matching pydicom: if transfer syntax claims Explicit VR but first element is Implicit VR.
-  if (!isImplicitVr && bodyStart + 8 <= bodyEnd) {
-    const firstVr = String.fromCharCode(bodyBytes[bodyStart + 4], bodyBytes[bodyStart + 5]);
-    if (!KNOWN_VRS.has(firstVr)) {
-      const implicitLen = bodyView.getUint32(bodyStart + 4, isLittleEndian);
-      if (implicitLen === 0xffffffff || bodyStart + 8 + implicitLen <= bodyEnd) {
-        isImplicitVr = true;
-      }
-    }
+  if (!isImplicitVr && isLikelyImplicitVrAt(bodyView, bodyBytes, bodyStart, bodyEnd, isLittleEndian)) {
+    isImplicitVr = true;
   }
 
   const ctx: ParseContext = {

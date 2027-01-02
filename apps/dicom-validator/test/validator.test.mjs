@@ -272,6 +272,52 @@ test('nested sequence SpecificCharacterSet scopes decoding to that item without 
   assert.equal(parsed.dataset.get(0x00100010)?.value, 'M\u00fcller');
 });
 
+test('Explicit-VR sequences tolerate Implicit-VR items (definite and undefined length) and stand-alone GB18030/GBK charsets ignore ISO 2022 fallback', async () => {
+  const implicitItemPayload = Buffer.concat([
+    implicit(0x0008, 0x0100, 'C1'),
+    implicit(0x0008, 0x0102, 'DCM '),
+    implicit(0x0008, 0x0104, 'Test Code '),
+  ]);
+  // Definite-length Explicit-VR SQ with definite-length Implicit-VR item
+  const defSeqBuf = dicomFile(TS_EXPLICIT_LE, [
+    ...minimalSecondaryCaptureElements(),
+    explicit(0x0008, 0x1032, 'SQ', item(implicitItemPayload, false)),
+  ]);
+  const { result: defRes } = await validateDicomBuffer(defSeqBuf, 'exp_sq_imp_def.dcm', { checkAdvisories: false });
+  assert.equal(defRes.status, 'Passed');
+  assert.equal(defRes.errors, 0);
+
+  // Undefined-length Explicit-VR SQ with undefined-length Implicit-VR item
+  const undefSeqBuf = dicomFile(TS_EXPLICIT_LE, [
+    ...minimalSecondaryCaptureElements(),
+    explicit(0x0008, 0x1032, 'SQ', undefinedSequence([item(implicitItemPayload, true)])),
+  ]);
+  const { result: undefRes } = await validateDicomBuffer(undefSeqBuf, 'exp_sq_imp_undef.dcm', { checkAdvisories: false });
+  assert.equal(undefRes.status, 'Passed');
+  assert.equal(undefRes.errors, 0);
+
+  // GB18030 / GBK declared with a second character set must stay on the stand-alone decoder
+  // so 40 two-byte chars with low second byte (0x81 0x5C) decode as 40 chars (<= 64 LO limit).
+  const gbk40 = Buffer.alloc(80);
+  for (let i = 0; i < 40; i++) {
+    gbk40[i * 2] = 0x81;
+    gbk40[i * 2 + 1] = 0x5c;
+  }
+  const baseNoPatId = minimalSecondaryCaptureElements().filter(
+    (b) => !(b[0] === 0x10 && b[1] === 0x00 && b[2] === 0x20 && b[3] === 0x00),
+  );
+  for (const csVal of ['GB18030\\ISO 2022 IR 100', 'GBK\\ISO 2022 IR 87']) {
+    const gbBuf = dicomFile(TS_EXPLICIT_LE, [
+      explicit(0x0008, 0x0005, 'CS', csVal),
+      ...baseNoPatId,
+      explicit(0x0010, 0x0020, 'LO', gbk40),
+    ]);
+    const { result: gbRes } = await validateDicomBuffer(gbBuf, 'gb_multi.dcm', { checkAdvisories: false });
+    assert.equal(gbRes.status, 'Passed', csVal);
+    assert.equal(gbRes.errors, 0, csVal);
+  }
+});
+
 test('encapsulated frame resolver handles Basic Offset Table grouping, 1:1 empty-BOT mapping, and ambiguous multi-frame refusal', () => {
   const f1a = new Uint8Array([1, 2]);
   const f1b = new Uint8Array([3, 4]);
