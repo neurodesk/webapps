@@ -3604,42 +3604,42 @@
         {
           "kind": "cli",
           "platform": "linux-x64",
-          "version": "0.7.20261230",
-          "url": "https://github.com/neurodesk/webapps/releases/download/brain-extraction-v0.7.20261230/brain-extraction-0.7.20261230-linux-x64.tar.gz",
-          "sha256": "661eee1aaa3fdde9107ccfdd1e74389c7359149d0ae3eab98760810f9ace3cd4",
-          "bytes": 91304796,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/brain-extraction-v0.7.20261230/brain-extraction-0.7.20261230-linux-x64.tar.gz.validation.txt",
+          "version": "0.7.20270101",
+          "url": "https://github.com/neurodesk/webapps/releases/download/brain-extraction-v0.7.20270101/brain-extraction-0.7.20270101-linux-x64.tar.gz",
+          "sha256": "148bcd6cd4dc1e6862a1ad4effdb0b131474dc08b2bbdf38259390637bd0cdaa",
+          "bytes": 91310807,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/brain-extraction-v0.7.20270101/brain-extraction-0.7.20270101-linux-x64.tar.gz.validation.txt",
           "modelsIncluded": true,
-          "command": "tar -xzf brain-extraction-0.7.20261230-linux-x64.tar.gz\n./brain-extraction-0.7.20261230-linux-x64/brain-extraction head.nii.gz results",
+          "command": "tar -xzf brain-extraction-0.7.20270101-linux-x64.tar.gz\n./brain-extraction-0.7.20270101-linux-x64/brain-extraction head.nii.gz results",
           "scanner": {
             "displayName": "BrainExtraction",
-            "descriptorSha256": "d617c02ed76970653566845be1b1a181f8b6fbcbc4d5d272c90acaa2e16b6972"
+            "descriptorSha256": "decba0e186e36ed785a2f2e633b6d3ea5e50bd878be2ca96e584556d56c6720a"
           }
         },
         {
           "kind": "cli",
           "platform": "macos-arm64",
-          "version": "0.7.20261230",
-          "url": "https://github.com/neurodesk/webapps/releases/download/brain-extraction-v0.7.20261230/brain-extraction-0.7.20261230-macos-arm64.pkg",
-          "sha256": "2b5e47061d60ff7aff3699281795bf46890fdcd53654cb831ac73dd0fda6449f",
-          "bytes": 92730968,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/brain-extraction-v0.7.20261230/brain-extraction-0.7.20261230-macos-arm64.pkg.validation.txt",
+          "version": "0.7.20270101",
+          "url": "https://github.com/neurodesk/webapps/releases/download/brain-extraction-v0.7.20270101/brain-extraction-0.7.20270101-macos-arm64.pkg",
+          "sha256": "81ef56f625901a3ee30ed0cacb6351ec23f23a902a2eb78c4dfc76e2518312d9",
+          "bytes": 92738748,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/brain-extraction-v0.7.20270101/brain-extraction-0.7.20270101-macos-arm64.pkg.validation.txt",
           "modelsIncluded": true,
-          "command": "sudo installer -pkg brain-extraction-0.7.20261230-macos-arm64.pkg -target /\nbrain-extraction self-check\nbrain-extraction head.nii.gz results"
+          "command": "sudo installer -pkg brain-extraction-0.7.20270101-macos-arm64.pkg -target /\nbrain-extraction self-check\nbrain-extraction head.nii.gz results"
         },
         {
           "kind": "cli",
           "platform": "windows-x64",
-          "version": "0.7.20261230",
-          "url": "https://github.com/neurodesk/webapps/releases/download/brain-extraction-v0.7.20261230/brain-extraction-0.7.20261230-windows-x64.zip",
-          "sha256": "f7d2d7a1dda4437259df5979177f0cdd52d5903b6cb6f4cc55467b0a96e16fe0",
-          "bytes": 92622554,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/brain-extraction-v0.7.20261230/brain-extraction-0.7.20261230-windows-x64.zip.validation.txt",
+          "version": "0.7.20270101",
+          "url": "https://github.com/neurodesk/webapps/releases/download/brain-extraction-v0.7.20270101/brain-extraction-0.7.20270101-windows-x64.zip",
+          "sha256": "d6a37de72470e932aaf40613f362a55db5d6327b3d4c0f67b7e90b6dc89c7d1d",
+          "bytes": 92636582,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/brain-extraction-v0.7.20270101/brain-extraction-0.7.20270101-windows-x64.zip.validation.txt",
           "modelsIncluded": true,
-          "command": "Expand-Archive -Path .\\brain-extraction-0.7.20261230-windows-x64.zip -DestinationPath .\n.\\brain-extraction-0.7.20261230-windows-x64\\brain-extraction.exe head.nii.gz results",
+          "command": "Expand-Archive -Path .\\brain-extraction-0.7.20270101-windows-x64.zip -DestinationPath .\n.\\brain-extraction-0.7.20270101-windows-x64\\brain-extraction.exe head.nii.gz results",
           "scanner": {
             "displayName": "BrainExtraction",
-            "descriptorSha256": "c2905ec362f67fc20b44aaea7b47326f39120418da35a137aa4a93164cdb0f66"
+            "descriptorSha256": "eac1c3eaa26bc662c8d778f35fc7170b56fe5ccd1d8b46456492db28cb1ee484"
           }
         }
       ],
