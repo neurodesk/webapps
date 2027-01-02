@@ -35,7 +35,10 @@ test('canonical origins cover every Neurodesk and SciGet catalogue', () => {
     assert.ok(computeBuiltinOrigins.includes(origin), `computeBuiltinOrigins includes ${origin}`);
     assert.equal(originAllowed(origin, '127.0.0.1'), true, `originAllowed admits ${origin}`);
   }
-  assert.ok(computeBuiltinOrigins.includes('https://neurodesk.github.io'));
+  assert.deepEqual(
+    [...computeBuiltinOrigins],
+    [...EXPECTED_CATALOG_ORIGINS, 'https://neurodesk.github.io'],
+  );
   assert.equal(originAllowed('https://evil.example', '127.0.0.1'), false);
   assert.equal(originAllowed('http://microscopyapps.sciget.org', '127.0.0.1'), false, 'HTTP downgrade refused');
   assert.equal(originAllowed('https://microscopyapps.sciget.org.evil.example', '127.0.0.1'), false);

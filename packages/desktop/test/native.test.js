@@ -1,15 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdtemp, mkdir, readFile, writeFile, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, readdir, readFile, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import {
   canonicalDescriptorSha256,
   descriptorFromOperation,
   discoverNativeExecutables,
   expandNativeInvocation,
+  resolveNativeOptions,
   runNativeSynthseg,
   runNativeTool,
   validateNativeDescriptor,
@@ -277,6 +279,56 @@ writeFileSync(args[reportIdx + 1], JSON.stringify({
   ]);
   assert.equal(report.artifacts.synthetic.sha256, checksum(Buffer.from('synthetic-volume-bytes')));
   assert.equal(report.artifacts.report.type, 'neuro:report');
+  assert.deepEqual(report.parameters, { ct: true, flip: false, sharpen: true });
+  assert.equal(report.provenance.descriptor.catalogVerified, null);
+
+  // H2: explicitly supplying an unmapped browser parameter fails closed instead of silently ignoring it.
+  await assert.rejects(runNativeTool({
+    contract: synthsrContract,
+    operation,
+    descriptor: entry.descriptor,
+    binary: entry.binary,
+    outputDirectory: join(root, 'out-unsupported-param'),
+    explicitOptions: ['unmappedParam'],
+    request: {
+      inputs: { image: [input] },
+      parameters: { ct: true, flip: false, sharpen: true, unmappedParam: 42 },
+      engine: 'native',
+      timeoutMs: 5000,
+    },
+  }), /parameter "unmappedParam" is not supported/);
+
+  // M2: tampered scanner.json (mismatched descriptorSha256) and wrong-target bundles are rejected.
+  const warnings = [];
+  const tamperedCatalog = {
+    apps: {
+      synthsr: {
+        downloads: [{ kind: 'cli', platform: descriptor.target, scanner: { descriptorSha256: '0'.repeat(64) } }],
+      },
+    },
+  };
+  const rejected = await discoverNativeExecutables({
+    env: { NEURODESK_NATIVE_BIN_DIR: join(root, 'bundles') },
+    standaloneCatalog: tamperedCatalog,
+    onWarning: msg => warnings.push(msg),
+  });
+  assert.equal(rejected.has('synthsr'), false);
+  assert.ok(warnings.some(msg => msg.includes('descriptorSha256 mismatch')));
+
+  const wrongTargetWarnings = [];
+  const wrongTargetDir = join(root, 'wrong-target');
+  await mkdir(wrongTargetDir, { recursive: true });
+  await writeFile(join(wrongTargetDir, 'synthsr'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+  await writeFile(join(wrongTargetDir, 'scanner.json'), `${JSON.stringify({
+    ...descriptor,
+    target: descriptor.target === 'linux-x64' ? 'macos-arm64' : 'linux-x64',
+  }, null, 2)}\n`);
+  const wrongTarget = await discoverNativeExecutables({
+    env: { NEURODESK_NATIVE_BIN_DIR: wrongTargetDir },
+    onWarning: msg => wrongTargetWarnings.push(msg),
+  });
+  assert.equal(wrongTarget.has('synthsr'), false);
+  assert.ok(wrongTargetWarnings.some(msg => msg.includes('does not match host platform')));
 
   // Verify env var discovery takes precedence and refuses unsafe descriptors or escaped outputs.
   const envDiscovered = await discoverNativeExecutables({
@@ -307,4 +359,100 @@ writeFileSync(args[args.indexOf('--report') + 1], JSON.stringify({ outputs: { sy
     outputDirectory: join(root, 'out-escape'),
     request: { inputs: { image: [input] }, parameters: { ct: false, flip: true, sharpen: true }, engine: 'native', timeoutMs: 5000 },
   }), /nonempty regular file|escapes/);
+});
+
+test('native SynthSeg with a scanner.json descriptor still enforces explicit ct and produces label measurements', options, async t => {
+  const root = await mkdtemp(join(tmpdir(), 'native-synthseg-scanner-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const synthsegContract = await readContract(new URL('../../../apps/synthseg/automation.json', import.meta.url));
+  const operation = synthsegContract.operations[synthsegContract.defaultOperation];
+  const descriptor = descriptorFromOperation(synthsegContract, operation, { executable: 'synthseg-cli', version: '0.5.20261230' });
+  const input = join(root, 'scan.nii.gz');
+  await writeFile(input, 'input-volume');
+
+  const niftiHeader = createNiftiHeaderFromVolume({
+    dims: [2, 2, 2],
+    hdr: { affine: [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]] },
+  });
+  new DataView(niftiHeader).setUint8(123, 2);
+  const labelVoxels = Int32Array.from([0, 17, 17, 53, 53, 53, 1000, 1000]);
+  const niftiBytes = Buffer.from(createNiftiFromData(labelVoxels, niftiHeader));
+  const bin = join(root, 'synthseg-cli');
+  await writeFile(bin, `#!/usr/bin/env node
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+const args = process.argv.slice(2);
+const outDir = args[1];
+const reportPath = args[args.indexOf('--report') + 1];
+const labelsPath = join(outDir, 'labels.nii');
+writeFileSync(labelsPath, Buffer.from(${JSON.stringify(niftiBytes.toString('base64'))}, 'base64'));
+writeFileSync(reportPath, JSON.stringify({ outputs: { labels: labelsPath } }));
+`, { mode: 0o755 });
+
+  await assert.rejects(runNativeTool({
+    contract: synthsegContract,
+    operation,
+    descriptor,
+    binary: bin,
+    outputDirectory: join(root, 'out-no-ct'),
+    request: { inputs: { image: [input] }, parameters: { mode: 'standard' }, engine: 'native', timeoutMs: 5000 },
+  }), /explicit ct parameter/);
+
+  const report = await runNativeTool({
+    contract: synthsegContract,
+    operation,
+    descriptor,
+    binary: bin,
+    outputDirectory: join(root, 'out-ok'),
+    explicitOptions: ['ct', 'mode'],
+    request: { inputs: { image: [input] }, parameters: { ct: false, mode: 'fast' }, engine: 'native', timeoutMs: 5000 },
+  });
+  assert.equal(report.status, 'succeeded');
+  assert.ok(report.measurements, 'SynthSeg with scanner.json must still compute FreeSurfer measurements');
+  assert.equal(report.measurements.labels.find(label => label.id === 17)?.voxels, 2);
+  assert.equal(report.measurements.labels.find(label => label.id === 53)?.voxels, 3);
+});
+
+test('every catalog app declaring a scanner descriptor expands its default native invocation cleanly', async () => {
+  const appsDir = resolve(fileURLToPath(new URL('../../../apps', import.meta.url)));
+  const entries = (await readdir(appsDir, { withFileTypes: true })).filter(e => e.isDirectory()).sort((a, b) => a.name.localeCompare(b.name));
+  let checked = 0;
+  for (const entry of entries) {
+    const file = join(appsDir, entry.name, 'automation.json');
+    let parsed;
+    try {
+      parsed = JSON.parse(await readFile(file, 'utf8'));
+    } catch {
+      continue;
+    }
+    const ops = parsed.schemaVersion === 2 ? Object.entries(parsed.operations ?? {}) : [['run', parsed]];
+    for (const [opName, op] of ops) {
+      if (!op?.scanner) continue;
+      const descriptor = descriptorFromOperation(parsed, { ...op, app: parsed.app, operation: opName }, { executable: parsed.app });
+      const inputs = Object.fromEntries(descriptor.inputs.map(inp => [inp.role, `/tmp/${inp.role}.nii.gz`]));
+      const defaults = resolveNativeOptions(descriptor, {
+        options: Object.fromEntries(Object.entries(op.parameters ?? {}).map(([k, v]) => [k, v.default])),
+        explicitOptions: [],
+        contractParameters: op.parameters ?? null,
+      });
+      const argv = expandNativeInvocation(descriptor, {
+        inputs,
+        outputDir: '/tmp/out',
+        outputFile: '/tmp/out/result.nii.gz',
+        reportPath: '/tmp/out/report.json',
+        options: defaults,
+        explicitOptions: Object.keys(defaults),
+      });
+      assert.ok(Array.isArray(argv) && argv.length > 0, `${parsed.app}.${opName}`);
+      if (parsed.app === 'niimath') {
+        assert.deepEqual(argv.slice(-2), ['--preset', 'smooth-2mm']);
+      }
+      if (parsed.app === 'totalsegmentator') {
+        const idx = argv.indexOf('--task');
+        assert.ok(idx >= 0 && argv[idx + 1] === 'total_mr', `totalsegmentator native default task: ${argv.join(' ')}`);
+      }
+      checked += 1;
+    }
+  }
+  assert.ok(checked >= 50, `expected at least 50 scanner-enabled apps, checked ${checked}`);
 });

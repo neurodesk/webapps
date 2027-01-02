@@ -1209,8 +1209,7 @@ if (isMainModule()) {
     const [id, ...path] = process.argv[index + 1].split('=');
     dataRoots[id] = path.join('=');
   });
-  const backend = argument('--backend', process.env.COMPUTE_SERVER_BACKEND ?? 'node');
-  const cliOptions = {
+  const server = await startReferenceServer({
     port: Number(argument('--port', 8766)),
     host: argument('--host', '127.0.0.1'),
     token: argument('--token', 'test-token'),
@@ -1221,13 +1220,6 @@ if (isMainModule()) {
     dataRoots,
     dataDir: argument('--data-dir', null),
     maxDownloadBytes: Number(argument('--max-download-bytes', 2 * 1024 * 1024 * 1024)),
-  };
-  let server;
-  if (backend === 'rust') {
-    const { startSimulatedComputeServer } = await import('./compute-server-harness.mjs');
-    server = await startSimulatedComputeServer(cliOptions);
-  } else {
-    server = await startReferenceServer(cliOptions);
-  }
+  });
   console.log(`neurodesk-compute reference server (simulated tools) listening at ${server.origin} token=${server.token}`);
 }

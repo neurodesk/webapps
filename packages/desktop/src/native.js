@@ -218,7 +218,7 @@ export function descriptorFromOperation(contract, operation, { executable, versi
     schemaVersion: 1,
     app: op.app ?? contract.app,
     operation: op.operation ?? contract.defaultOperation ?? 'run',
-    version: version ?? op.appVersion ?? contract.appVersion ?? '0.0.0',
+    version: version ?? null,
     target: target ?? currentNativeTarget(),
     executable: executable ?? (op.app ?? contract.app),
     archiveLayout: 'single-top-dir',
@@ -240,24 +240,89 @@ export function descriptorFromOperation(contract, operation, { executable, versi
   });
 }
 
+function descriptorMappedOptions(descriptor) {
+  const mapped = new Set(Object.keys(descriptor.invocation.optionArgs ?? {}));
+  const scan = tokens => {
+    for (const token of tokens ?? []) {
+      for (const match of token.matchAll(PLACEHOLDER_RE)) {
+        if (match[1].startsWith('opt:')) mapped.add(match[1].slice('opt:'.length));
+      }
+    }
+  };
+  scan(descriptor.invocation.args);
+  for (const tokens of Object.values(descriptor.invocation.optionalArgs ?? {})) scan(tokens);
+  return mapped;
+}
+
+export function resolveNativeOptions(descriptor, {
+  options = {},
+  explicitOptions = null,
+  contractParameters = null,
+} = {}) {
+  validateNativeDescriptor(descriptor);
+  const optionByName = new Map((descriptor.options ?? []).map(opt => [opt.name, opt]));
+  const mapped = descriptorMappedOptions(descriptor);
+  const explicitSet = explicitOptions !== null ? new Set(explicitOptions) : null;
+
+  for (const [name, value] of Object.entries(options ?? {})) {
+    if (value === undefined) continue;
+    const isExplicit = explicitSet !== null
+      ? explicitSet.has(name)
+      : !(contractParameters && Object.hasOwn(contractParameters, name) && contractParameters[name]?.default === value);
+    if (isExplicit && (!optionByName.has(name) || !mapped.has(name))) {
+      throw new Error(`${descriptor.app}: parameter "${name}" is not supported by the native executable`);
+    }
+  }
+
+  const resolvedOptions = {};
+  for (const opt of descriptor.options ?? []) {
+    let val;
+    if (explicitSet !== null) {
+      val = explicitSet.has(opt.name) && options[opt.name] !== undefined ? options[opt.name] : opt.default;
+    } else if (Object.hasOwn(options, opt.name) && options[opt.name] !== undefined) {
+      val = options[opt.name];
+    } else {
+      val = opt.default;
+    }
+    if (val === undefined) continue;
+    if (val === '' && opt.type !== 'string' && opt.default === '') continue;
+    if (opt.type === 'boolean' && typeof val !== 'boolean') {
+      throw new Error(`${descriptor.app}: invalid boolean value ${JSON.stringify(val)} for option ${opt.name}`);
+    }
+    if (opt.type === 'integer' && (typeof val !== 'number' || !Number.isInteger(val))) {
+      throw new Error(`${descriptor.app}: invalid integer value ${JSON.stringify(val)} for option ${opt.name}`);
+    }
+    if (opt.type === 'number' && (typeof val !== 'number' || !Number.isFinite(val))) {
+      throw new Error(`${descriptor.app}: invalid numeric value ${JSON.stringify(val)} for option ${opt.name}`);
+    }
+    if (opt.type === 'string' && typeof val !== 'string') {
+      throw new Error(`${descriptor.app}: invalid string value ${JSON.stringify(val)} for option ${opt.name}`);
+    }
+    if (opt.minimum !== undefined && typeof val === 'number' && val < opt.minimum) {
+      throw new Error(`${descriptor.app}: option ${opt.name} (${val}) is below minimum ${opt.minimum}`);
+    }
+    if (opt.maximum !== undefined && typeof val === 'number' && val > opt.maximum) {
+      throw new Error(`${descriptor.app}: option ${opt.name} (${val}) exceeds maximum ${opt.maximum}`);
+    }
+    if (opt.enum && !opt.enum.includes(val)) {
+      throw new Error(`${descriptor.app}: invalid value ${JSON.stringify(val)} for option ${opt.name}`);
+    }
+    resolvedOptions[opt.name] = val;
+  }
+  return resolvedOptions;
+}
+
 export function expandNativeInvocation(descriptor, {
   inputs = {},
   outputDir,
   outputFile,
   reportPath,
   options = {},
+  explicitOptions = null,
+  contractParameters = null,
   threads = 1,
 }) {
-  validateNativeDescriptor(descriptor);
-  const resolvedOptions = {};
-  for (const opt of descriptor.options ?? []) {
-    const val = Object.hasOwn(options, opt.name) ? options[opt.name] : opt.default;
-    if (val === undefined) continue;
-    if (opt.enum && !opt.enum.includes(val)) {
-      throw new Error(`${descriptor.app}: invalid value ${JSON.stringify(val)} for option ${opt.name}`);
-    }
-    resolvedOptions[opt.name] = val;
-  }
+  const resolvedOptions = resolveNativeOptions(descriptor, { options, explicitOptions, contractParameters });
   for (const input of descriptor.inputs) {
     if (input.required && !inputs[input.role]) {
       throw new Error(`${descriptor.app}: missing required input role "${input.role}"`);
@@ -335,6 +400,9 @@ async function loadBundleFromDirectory(directory, { standaloneCatalog, platform 
     throw error;
   }
   const descriptor = validateNativeDescriptor(JSON.parse(raw));
+  if (descriptor.target && descriptor.target !== platform) {
+    throw new Error(`scanner.json: target ${descriptor.target} does not match host platform ${platform}`);
+  }
   const resolvedDir = resolve(directory);
   const binary = resolve(resolvedDir, descriptor.executable);
   const rel = relative(resolvedDir, binary);
@@ -343,12 +411,16 @@ async function loadBundleFromDirectory(directory, { standaloneCatalog, platform 
   }
   const binaryInfo = await lstat(binary).catch(() => null);
   if (!binaryInfo?.isFile()) return null;
+  const catalogInfo = catalogInfoFor(standaloneCatalog, descriptor.app, descriptor, platform);
+  if (catalogInfo.catalogVerified === false) {
+    throw new Error(`scanner.json: descriptorSha256 mismatch for ${descriptor.app} (${descriptor.target ?? platform})`);
+  }
   return {
     app: descriptor.app,
     binary,
     descriptor,
     source: 'scanner.json',
-    ...catalogInfoFor(standaloneCatalog, descriptor.app, descriptor, platform),
+    ...catalogInfo,
   };
 }
 
@@ -357,21 +429,34 @@ export async function discoverNativeExecutables({
   searchDirs = [],
   standaloneCatalog = null,
   platform = currentNativeTarget(),
+  onWarning = null,
 } = {}) {
   const discovered = new Map();
+  const warn = (where, error) => {
+    const message = `${where}: ${error?.message ?? error}`;
+    if (onWarning) onWarning(message);
+  };
   const dirs = [
     ...(env.NEURODESK_NATIVE_BIN_DIR ? env.NEURODESK_NATIVE_BIN_DIR.split(delimiter).filter(Boolean) : []),
     ...searchDirs,
   ];
   for (const dir of dirs) {
     if (!isAbsolute(dir)) continue;
-    const direct = await loadBundleFromDirectory(dir, { standaloneCatalog, platform }).catch(() => null);
-    if (direct) discovered.set(direct.app, direct);
-    const children = await readdir(dir, { withFileTypes: true }).catch(() => []);
+    const direct = await loadBundleFromDirectory(dir, { standaloneCatalog, platform }).catch(error => {
+      warn(dir, error);
+      return null;
+    });
+    if (direct && !discovered.has(direct.app)) discovered.set(direct.app, direct);
+    const children = (await readdir(dir, { withFileTypes: true }).catch(() => []))
+      .sort((a, b) => a.name.localeCompare(b.name));
     for (const entry of children) {
       if (!entry.isDirectory() || entry.isSymbolicLink()) continue;
-      const found = await loadBundleFromDirectory(join(dir, entry.name), { standaloneCatalog, platform }).catch(() => null);
-      if (found) discovered.set(found.app, found);
+      const bundleDir = join(dir, entry.name);
+      const found = await loadBundleFromDirectory(bundleDir, { standaloneCatalog, platform }).catch(error => {
+        warn(bundleDir, error);
+        return null;
+      });
+      if (found && !discovered.has(found.app)) discovered.set(found.app, found);
     }
   }
   for (const [key, value] of Object.entries(env)) {
@@ -379,18 +464,36 @@ export async function discoverNativeExecutables({
     const appId = appIdFromNativeEnvVar(key);
     if (!appId) continue;
     let descriptor = null;
+    let rejected = false;
     if (isAbsolute(value)) {
       const siblingPath = join(dirname(value), 'scanner.json');
       try {
         const info = await lstat(siblingPath);
         if (info.isFile()) {
           const parsed = validateNativeDescriptor(JSON.parse(await readFile(siblingPath, 'utf8')));
-          if (parsed.app === appId) descriptor = parsed;
+          if (parsed.app !== appId) {
+            warn(siblingPath, new Error(`app ${parsed.app} does not match ${key}`));
+          } else if (parsed.target && parsed.target !== platform) {
+            warn(siblingPath, new Error(`target ${parsed.target} does not match host platform ${platform}`));
+            rejected = true;
+          } else {
+            const check = catalogInfoFor(standaloneCatalog, appId, parsed, platform);
+            if (check.catalogVerified === false) {
+              warn(siblingPath, new Error(`descriptorSha256 mismatch for ${appId}`));
+              rejected = true;
+            } else {
+              descriptor = parsed;
+            }
+          }
         }
-      } catch {
-        // An env-configured standalone executable need not carry a sibling scanner.json.
+      } catch (error) {
+        if (error.code !== 'ENOENT') {
+          warn(siblingPath, error);
+          rejected = true;
+        }
       }
     }
+    if (rejected) continue;
     discovered.set(appId, {
       app: appId,
       binary: value,
@@ -567,7 +670,9 @@ export async function runNativeTool({
   contract,
   operation,
   descriptor = null,
+  catalogVerified = null,
   request,
+  explicitOptions = null,
   outputDirectory,
   signal,
   binary,
@@ -581,6 +686,9 @@ export async function runNativeTool({
     }
     throw new Error(`${nativeEnvVarForApp(appId)} must name an absolute path to an installed ${appId} executable.`);
   }
+  if (catalogVerified === false) {
+    throw new Error(`Native ${appId} descriptor failed catalog SHA-256 verification and cannot run.`);
+  }
   if (appId === 'synthseg' && !descriptor) {
     return runNativeSynthseg({ contract: op, request, outputDirectory, signal, binary });
   }
@@ -589,6 +697,9 @@ export async function runNativeTool({
     : descriptorFromOperation(contract, op, { executable: basename(binary) });
   if (activeDescriptor.app !== appId) {
     throw new Error(`Native descriptor app "${activeDescriptor.app}" does not match requested app "${appId}"`);
+  }
+  if (appId === 'synthseg' && typeof request.parameters?.ct !== 'boolean') {
+    throw new Error('Native SynthSeg requires an explicit ct parameter.');
   }
   const timeoutMs = request.timeoutMs ?? (activeDescriptor.invocation.timeoutSecs ?? 1800) * 1000;
   const deadline = AbortSignal.timeout(timeoutMs);
@@ -625,12 +736,18 @@ export async function runNativeTool({
   const outputFilePath = usesOutputFile ? join(output, defaultOutputFilename(primaryOutput)) : undefined;
   const nativeReportPath = usesReport ? join(output, '.native-report.json') : undefined;
 
+  const effectiveParameters = resolveNativeOptions(activeDescriptor, {
+    options: request.parameters ?? {},
+    explicitOptions,
+    contractParameters: op.parameters ?? null,
+  });
   const args = expandNativeInvocation(activeDescriptor, {
     inputs: inputPaths,
     outputDir: output,
     outputFile: outputFilePath,
     reportPath: nativeReportPath,
-    options: request.parameters ?? {},
+    options: effectiveParameters,
+    explicitOptions: Object.keys(effectiveParameters),
     threads,
   });
 
@@ -649,6 +766,7 @@ export async function runNativeTool({
 
   const reported = reportedOutputsMap(nativeReport);
   const artifacts = {};
+  const verifiedPaths = new Map();
   for (const out of activeDescriptor.outputs) {
     let candidate = reported.get(out.role);
     if (!candidate && usesOutputFile && out.role === primaryOutput.role) {
@@ -671,6 +789,7 @@ export async function runNativeTool({
       continue;
     }
     const verified = await verifyScopedOutput(output, candidate);
+    verifiedPaths.set(out.role, verified);
     const declaration = op.artifacts?.[out.role] ?? {};
     const { selector: _selector, minimum: _minimum, maximum: _maximum, ...rest } = declaration;
     artifacts[out.role] = {
@@ -684,6 +803,27 @@ export async function runNativeTool({
     };
   }
 
+  let measurements;
+  if (appId === 'synthseg') {
+    const labelsPath = verifiedPaths.get('labels');
+    if (!labelsPath) throw new Error('Native SynthSeg did not produce required output "labels"');
+    const rawLabels = await readFile(labelsPath);
+    const labelsBytes = rawLabels[0] === 0x1f && rawLabels[1] === 0x8b
+      ? gunzipSync(rawLabels, { maxOutputLength: 2 ** 31 - 1 })
+      : rawLabels;
+    if (!isValidNifti1(labelsBytes)) throw new Error('Native SynthSeg output is not a NIfTI-1 label map');
+    const header = parseNiftiHeader(labelsBytes);
+    const dimensions = [header.nx, header.ny, header.nz];
+    const count = dimensions.reduce((product, dimension) => product * dimension, 1);
+    if (header.datatype !== 8 || header.bitpix !== 32 || dimensions.some(dimension => dimension <= 0)
+        || !Number.isInteger(header.voxOffset) || header.voxOffset < 352
+        || header.voxOffset + count * 4 > labelsBytes.byteLength) {
+      throw new Error('Native SynthSeg output has invalid int32 label-map dimensions or payload');
+    }
+    const image = parseNiftiVolume(labelsBytes, { OutputCtor: Float64Array });
+    measurements = summarizeLabels({ ...image, data: image.imageData }, freesurferLut);
+  }
+
   const report = {
     schemaVersion: op.schemaVersion ?? 2,
     app: appId,
@@ -692,19 +832,21 @@ export async function runNativeTool({
     status: 'succeeded',
     ...(op.schemaVersion === 2 && { operation: op.operation ?? activeDescriptor.operation }),
     inputs: describedInputs,
-    parameters: request.parameters ?? {},
+    parameters: effectiveParameters,
     provenance: {
       descriptor: {
         app: activeDescriptor.app,
         operation: activeDescriptor.operation,
-        version: activeDescriptor.version,
+        version: activeDescriptor.version ?? null,
         target: activeDescriptor.target,
         executable: activeDescriptor.executable,
         displayName: activeDescriptor.displayName,
         sha256: canonicalDescriptorSha256(activeDescriptor),
+        catalogVerified,
       },
       ...(nativeReport ? { report: nativeReport } : {}),
     },
+    ...(measurements ? { measurements } : {}),
     artifacts,
   };
 

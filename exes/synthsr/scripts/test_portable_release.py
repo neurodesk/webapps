@@ -182,6 +182,19 @@ class PortableReleaseTests(unittest.TestCase):
                 raise ValueError("inference failed")
         self.assertFalse(directory.exists())
 
+    def test_extract_checked_rejects_nested_unexpected_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            archive = root / "synthsr-test-linux-x64.tar.gz"
+            spec = portable_release.PLATFORMS["linux-x64"]
+            payload = root / "payload.bin"
+            payload.write_bytes(b"ok")
+            with tarfile.open(archive, "w:gz") as bundle:
+                for name in [spec["executable"], spec["library"], *portable_release.DOCUMENTS, "extra/evil.so"]:
+                    bundle.add(payload, arcname=name)
+            with self.assertRaisesRegex(ValueError, "unexpected archive contents"):
+                portable_release._extract_checked("linux-x64", archive, root / "out")
+
 
 if __name__ == "__main__":
     unittest.main()

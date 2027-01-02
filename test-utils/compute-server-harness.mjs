@@ -8,7 +8,7 @@
 // the PACS and remote-compute conformance suites.
 
 import { execFileSync, spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer as createNetServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -16,15 +16,64 @@ import { fileURLToPath } from 'node:url';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const BIN_NAME = process.platform === 'win32' ? 'neurodesk-compute.exe' : 'neurodesk-compute';
+const COMPUTE_SOURCE_INPUTS = [
+  'exes/compute-server/Cargo.toml',
+  'exes/compute-server/Cargo.lock',
+  'exes/compute-server/build.rs',
+  'exes/compute-server/src',
+  'packages/local-http/src/catalog-origins.json',
+  'apps/nesvor/src/spec.json',
+  'apps/spinalcordtoolbox/web/js/app/analysis-spec.json',
+  'apps/histo2mri/src/remote-spec.json',
+  'packages/cryo-em/src/commands.json',
+];
 
-export function findComputeBinary({ binary = null, preferRelease = true } = {}) {
-  const candidates = [];
-  if (binary) candidates.push(resolve(binary));
-  if (process.env.COMPUTE_SERVER_BINARY) candidates.push(resolve(process.env.COMPUTE_SERVER_BINARY));
+function newestMtimeMs(path) {
+  let stat;
+  try {
+    stat = statSync(path);
+  } catch {
+    return 0;
+  }
+  if (!stat.isDirectory()) return stat.mtimeMs;
+  let newest = stat.mtimeMs;
+  for (const entry of readdirSync(path, { withFileTypes: true })) {
+    const mtime = newestMtimeMs(join(path, entry.name));
+    if (mtime > newest) newest = mtime;
+  }
+  return newest;
+}
+
+function isBinaryFresh(binaryPath) {
+  let binMtime;
+  try {
+    binMtime = statSync(binaryPath).mtimeMs;
+  } catch {
+    return false;
+  }
+  for (const rel of COMPUTE_SOURCE_INPUTS) {
+    if (newestMtimeMs(join(REPO_ROOT, rel)) > binMtime) return false;
+  }
+  return true;
+}
+
+export function findComputeBinary({ binary = null, preferRelease = true, allowStale = false } = {}) {
+  if (binary) {
+    const resolved = resolve(binary);
+    return existsSync(resolved) ? resolved : null;
+  }
+  if (process.env.COMPUTE_SERVER_BINARY) {
+    const resolved = resolve(process.env.COMPUTE_SERVER_BINARY);
+    return existsSync(resolved) ? resolved : null;
+  }
   const release = join(REPO_ROOT, 'exes/compute-server/target/release', BIN_NAME);
   const debug = join(REPO_ROOT, 'exes/compute-server/target/debug', BIN_NAME);
-  candidates.push(...(preferRelease ? [release, debug] : [debug, release]));
-  return candidates.find(candidate => existsSync(candidate)) ?? null;
+  const candidates = preferRelease ? [release, debug] : [debug, release];
+  for (const candidate of candidates) {
+    if (!existsSync(candidate)) continue;
+    if (allowStale || isBinaryFresh(candidate)) return candidate;
+  }
+  return null;
 }
 
 export function freePort(host = '127.0.0.1') {
@@ -366,4 +415,39 @@ export async function startComputeTestServer(options = {}) {
   const { startReferenceServer } = await import('./compute-reference-server.mjs');
   const server = await startReferenceServer(options);
   return { ...server, backend: 'node' };
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const argument = (name, fallback) => {
+    const index = process.argv.indexOf(name);
+    return index >= 0 && process.argv[index + 1] !== undefined ? process.argv[index + 1] : fallback;
+  };
+  const repeated = name => {
+    const values = [];
+    process.argv.forEach((value, index) => {
+      if (value === name && process.argv[index + 1] !== undefined) {
+        values.push(...process.argv[index + 1].split(',').filter(Boolean));
+      }
+    });
+    return values;
+  };
+  const dataRoots = {};
+  process.argv.forEach((value, index) => {
+    if (value !== '--data-root') return;
+    const [id, ...path] = process.argv[index + 1].split('=');
+    dataRoots[id] = path.join('=');
+  });
+  const server = await startComputeTestServer({
+    backend: argument('--backend', process.env.COMPUTE_SERVER_BACKEND ?? 'auto'),
+    port: Number(argument('--port', 8766)),
+    host: argument('--host', '127.0.0.1'),
+    token: argument('--token', 'test-token'),
+    allowOrigins: repeated('--allow-origin'),
+    allowHosts: repeated('--allow-host'),
+    singleOwner: process.argv.includes('--single-owner'),
+    cpu: process.argv.includes('--cpu'),
+    dataRoots,
+    dataDir: argument('--data-dir', null),
+  });
+  console.log(`neurodesk-compute (${server.backend}) listening at ${server.origin} token=${server.token}`);
 }

@@ -26,17 +26,30 @@ function readRequestBody(req, limit = MAX_MCP_BODY_BYTES) {
   return new Promise((resolve, reject) => {
     const chunks = [];
     let bytes = 0;
-    req.on('data', chunk => {
+    let settled = false;
+    const onData = chunk => {
+      if (settled) return;
       bytes += chunk.length;
       if (bytes > limit) {
-        req.destroy();
+        settled = true;
+        req.off('data', onData);
+        req.pause();
         reject(Object.assign(new Error('Request body too large.'), { status: 413 }));
         return;
       }
       chunks.push(chunk);
+    };
+    req.on('data', onData);
+    req.on('end', () => {
+      if (settled) return;
+      settled = true;
+      resolve(Buffer.concat(chunks));
     });
-    req.on('end', () => resolve(Buffer.concat(chunks)));
-    req.on('error', reject);
+    req.on('error', error => {
+      if (settled) return;
+      settled = true;
+      reject(error);
+    });
   });
 }
 
@@ -64,8 +77,35 @@ async function writeWebResponse(webResponse, res) {
   for (const [key, value] of webResponse.headers.entries()) {
     headers[key] = value;
   }
-  const body = Buffer.from(await webResponse.arrayBuffer());
-  res.writeHead(webResponse.status, headers).end(body);
+  res.writeHead(webResponse.status, headers);
+  if (!webResponse.body) {
+    res.end();
+    return;
+  }
+  res.flushHeaders?.();
+  const reader = webResponse.body.getReader();
+  const abortRead = () => {
+    void reader.cancel().catch(() => {});
+  };
+  res.once('close', abortRead);
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done || res.destroyed || res.writableEnded) break;
+      if (value?.byteLength) {
+        if (!res.write(Buffer.from(value.buffer, value.byteOffset, value.byteLength))) {
+          await new Promise(resolveDrain => {
+            res.once('drain', resolveDrain);
+            res.once('close', resolveDrain);
+          });
+        }
+      }
+    }
+  } finally {
+    res.off('close', abortRead);
+    void reader.cancel().catch(() => {});
+    if (!res.writableEnded && !res.destroyed) res.end();
+  }
 }
 
 /**
@@ -95,6 +135,10 @@ export function startAgentServer({
     if (req.headers.origin !== undefined && !originAllowed(req.headers.origin, host, allowedOrigins)) {
       log(`refused an mcp request from origin ${req.headers.origin}`);
       return send(res, 403, 'Forbidden origin.');
+    }
+    if (!['GET', 'POST', 'DELETE'].includes(req.method)) {
+      res.writeHead(405, { 'Content-Type': 'text/plain', Allow: 'GET, POST, DELETE' }).end('Method not allowed.');
+      return;
     }
     const agent = new McpServer({ name: 'neurodesk', version }, { instructions });
     registerCoreTools(agent, toolContext(bridge));
@@ -130,7 +174,14 @@ export function startAgentServer({
     if (pathname === '/mcp') {
       mcp(req, res).catch(error => {
         log(`mcp request failed: ${error.message}`);
-        if (!res.headersSent) send(res, error.status ?? 500, error.status === 413 ? 'Payload too large.' : 'Internal error.');
+        if (res.headersSent) return;
+        if (error.status === 413) {
+          res.writeHead(413, { 'Content-Type': 'text/plain', Connection: 'close' }).end('Payload too large.', () => {
+            req.destroy();
+          });
+          return;
+        }
+        send(res, error.status ?? 500, 'Internal error.');
       });
     } else if (pathname === '/') status(req, res);
     else if (pathname === '/app') send(res, 426, 'Expected a WebSocket.');

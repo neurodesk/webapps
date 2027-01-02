@@ -10,7 +10,7 @@ export const CATALOG_ORIGINS = Object.freeze({
 /** Primary hosted Neurodesk catalogue origin (`https://webapps.neurodesk.org`). */
 export const hostedOrigin = CATALOG_ORIGINS.primary;
 
-/** Every hosted Neurodesk and SciGet catalogue origin derived from `registry/apps.yml`. */
+/** Every hosted Neurodesk and SciGet catalogue origin from catalog-origins.json. */
 export const hostedOrigins = CATALOG_ORIGINS.origins;
 
 /** Built-in CORS origins accepted by `neurodesk-compute` (all catalogues + legacy Pages mirror). */

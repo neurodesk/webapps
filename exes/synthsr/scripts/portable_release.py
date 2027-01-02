@@ -112,7 +112,11 @@ def _extract_checked(platform, archive, destination):
     expected = {spec["executable"], spec["library"], *DOCUMENTS}
     optional = {"scanner.json", "manifest.json"}
     native_package.safe_extract_archive(archive, destination, allow_dirs=False)
-    names = {path.name for path in destination.iterdir() if path.is_file()}
+    names = {
+        path.relative_to(destination).as_posix()
+        for path in destination.rglob("*")
+        if path.is_file()
+    }
     if platform == "windows-x64" and windows_signing.EVIDENCE in names:
         expected.add(windows_signing.EVIDENCE)
     if not expected.issubset(names) or not names.issubset(expected | optional):

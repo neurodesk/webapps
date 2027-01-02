@@ -1,14 +1,21 @@
 import { errorMonitor } from 'node:events';
 import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
-import { createReadStream, existsSync } from 'node:fs';
+import { createReadStream } from 'node:fs';
 import { readFile, stat, realpath } from 'node:fs/promises';
 import { basename, extname, join, relative, isAbsolute, sep } from 'node:path';
 import { bundlePath } from './bundle.js';
 
-// desktop-source-approval.yml runs source-approval.test.js on Windows without pnpm install,
-// whereas the packaged Electron app bundles @neurodesk/local-http inside app.asar/node_modules.
-const workspaceLocalHttp = new URL('../../local-http/src/node-http.js', import.meta.url);
+// Resolve the installed workspace package first so packaged Electron apps never probe outside app.asar,
+// falling back to the repository source tree when desktop-source-approval.yml runs without pnpm install.
+async function loadLocalHttp() {
+  try {
+    return await import(import.meta.resolve('@neurodesk/local-http'));
+  } catch {
+    return await import(new URL('../../local-http/src/node-http.js', import.meta.url).href);
+  }
+}
+
 const {
   hostedOrigins,
   isAllowedLoopbackHost,
@@ -17,7 +24,7 @@ const {
   safeRequestPathname,
   sendPlainText,
   staticResponseHeaders,
-} = await import(existsSync(workspaceLocalHttp) ? workspaceLocalHttp.href : import.meta.resolve('@neurodesk/local-http'));
+} = await loadLocalHttp();
 
 export { hostedOrigins, mimeType };
 

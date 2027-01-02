@@ -88,6 +88,27 @@ class NativePackageTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "different archive"):
                 native_package.verify_sha256_file(archive, check_name=True)
 
+    def test_safe_archive_path_rejects_windows_drives_and_zip64_handles_large_members(self):
+        with self.assertRaises(ValueError):
+            native_package.safe_archive_path("C:/Windows/System32/evil.dll")
+        with self.assertRaises(ValueError):
+            native_package.safe_archive_path("D:\\evil.exe")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            big = root / "payload.bin"
+            big.write_bytes(b"0123456789abcdef" * 8)
+            zip_out = root / "zip64.zip"
+            original_limit = zipfile.ZIP64_LIMIT
+            try:
+                zipfile.ZIP64_LIMIT = 64
+                native_package.write_deterministic_zip(zip_out, [("payload.bin", big, 0o644)])
+            finally:
+                zipfile.ZIP64_LIMIT = original_limit
+            extracted = root / "zip64-out"
+            native_package.safe_extract_archive(zip_out, extracted)
+            self.assertEqual((extracted / "payload.bin").read_bytes(), big.read_bytes())
+
 
 if __name__ == "__main__":
     unittest.main()

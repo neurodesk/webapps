@@ -136,6 +136,54 @@ test('the status page and /mcp answer only to this server’s own host names', a
   assert.equal((await get('/mcp', 'rebound.example')).status, 403);
 });
 
+test('/mcp streams GET SSE headers promptly, refuses unsupported methods with 405, and answers oversized bodies with 413', { timeout: 10000 }, async () => {
+  const controller = new AbortController();
+  const sse = await fetch(server.url, {
+    method: 'GET',
+    headers: { accept: 'text/event-stream' },
+    signal: controller.signal,
+  });
+  assert.equal(sse.status, 200);
+  assert.match(sse.headers.get('content-type') ?? '', /text\/event-stream/);
+  controller.abort();
+  await sse.body?.cancel().catch(() => {});
+
+  const traceStatus = await new Promise((resolveStatus, rejectStatus) => {
+    const req = request({ host: '127.0.0.1', port: server.port, path: '/mcp', method: 'TRACE' }, res => {
+      res.resume();
+      resolveStatus(res.statusCode);
+    });
+    req.on('error', rejectStatus);
+    req.end();
+  });
+  assert.equal(traceStatus, 405);
+
+  const oversized = await new Promise((resolveStatus, rejectStatus) => {
+    const payload = Buffer.alloc(4 * 1024 * 1024 + 1024, 0x61);
+    const req = request({
+      host: '127.0.0.1',
+      port: server.port,
+      path: '/mcp',
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        accept: 'application/json, text/event-stream',
+        'content-length': payload.length,
+      },
+    }, res => {
+      let body = '';
+      res.on('data', chunk => body += chunk);
+      res.on('end', () => resolveStatus({ status: res.statusCode, body }));
+    });
+    req.on('error', error => {
+      // Ignore write-side EPIPE/ECONNRESET after server sends 413 Connection: close.
+      if (!['EPIPE', 'ECONNRESET'].includes(error.code)) rejectStatus(error);
+    });
+    req.end(payload);
+  });
+  assert.equal(oversized.status, 413);
+});
+
 /** Writes `text` to the server as it is, resolves with the status line it answers, then closes or resets the connection. */
 function raw(text, { reset = false } = {}) {
   return new Promise((resolve, reject) => {

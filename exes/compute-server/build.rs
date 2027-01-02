@@ -49,7 +49,13 @@ impl Json {
     }
     fn as_i64(&self) -> i64 {
         match self {
-            Json::Num(n) => *n as i64,
+            Json::Num(n) => {
+                assert!(
+                    n.is_finite() && n.fract() == 0.0,
+                    "expected JSON integer, got {n}"
+                );
+                *n as i64
+            }
             _ => panic!("expected JSON integer"),
         }
     }
@@ -190,12 +196,35 @@ impl<'a> Parser<'a> {
                         'r' => out.push('\r'),
                         't' => out.push('\t'),
                         'u' => {
-                            let mut hex = String::with_capacity(4);
-                            for _ in 0..4 {
-                                hex.push(chars.next().expect("short \\u escape").1);
+                            let parse_hex4 = |iter: &mut std::str::CharIndices<'_>| -> u16 {
+                                let mut hex = String::with_capacity(4);
+                                for _ in 0..4 {
+                                    hex.push(iter.next().expect("short \\u escape").1);
+                                }
+                                u16::from_str_radix(&hex, 16).expect("valid \\u hex")
+                            };
+                            let unit = parse_hex4(&mut chars);
+                            if (0xD800..=0xDBFF).contains(&unit) {
+                                let (_, slash) = chars.next().expect("missing low surrogate");
+                                let (_, u_ch) = chars.next().expect("missing low surrogate \\u");
+                                assert!(
+                                    slash == '\\' && u_ch == 'u',
+                                    "expected \\uXXXX low surrogate"
+                                );
+                                let low = parse_hex4(&mut chars);
+                                assert!(
+                                    (0xDC00..=0xDFFF).contains(&low),
+                                    "invalid low surrogate 0x{low:04X}"
+                                );
+                                let code = 0x10000
+                                    + (((u32::from(unit) - 0xD800) << 10)
+                                        | (u32::from(low) - 0xDC00));
+                                out.push(char::from_u32(code).expect("valid Unicode scalar"));
+                            } else {
+                                out.push(
+                                    char::from_u32(u32::from(unit)).expect("valid Unicode scalar"),
+                                );
                             }
-                            let code = u32::from_str_radix(&hex, 16).expect("valid \\u hex");
-                            out.push(char::from_u32(code).expect("valid Unicode scalar"));
                         }
                         other => panic!("unsupported JSON escape \\{other}"),
                     }
@@ -228,7 +257,16 @@ impl<'a> Parser<'a> {
 fn parse_json(path: &Path) -> Json {
     let raw = fs::read_to_string(path)
         .unwrap_or_else(|err| panic!("failed to read {}: {err}", path.display()));
-    Parser::new(&raw).parse_value()
+    let mut parser = Parser::new(&raw);
+    let value = parser.parse_value();
+    parser.skip_ws();
+    assert_eq!(
+        parser.pos,
+        parser.bytes.len(),
+        "trailing content in {}",
+        path.display()
+    );
+    value
 }
 
 fn emit_str_slice(name: &str, items: &[&str], public: bool) -> String {
@@ -258,9 +296,7 @@ fn emit_output_specs(name: &str, items: &[&Json], public: bool) -> String {
 
 fn gen_origins(manifest_dir: &Path, out_dir: &Path) {
     let origins_path = manifest_dir.join("../../packages/local-http/src/catalog-origins.json");
-    let registry_path = manifest_dir.join("../../registry/apps.yml");
     println!("cargo:rerun-if-changed={}", origins_path.display());
-    println!("cargo:rerun-if-changed={}", registry_path.display());
 
     let parsed = parse_json(&origins_path);
     let origins: Vec<&str> = parsed

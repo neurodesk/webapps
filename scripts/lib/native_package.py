@@ -13,7 +13,7 @@ import gzip
 import hashlib
 import json
 import os
-from pathlib import Path, PurePosixPath
+from pathlib import Path, PurePosixPath, PureWindowsPath
 import platform
 import re
 import shutil
@@ -296,7 +296,8 @@ def write_deterministic_zip(
                 info.compress_type = zipfile.ZIP_DEFLATED
                 info.create_system = create_system
                 info.external_attr = (mode & 0xFFFF) << 16
-                with source.open("rb") as source_stream, bundle.open(info, "w") as output:
+                force_zip64 = source.stat().st_size >= zipfile.ZIP64_LIMIT
+                with source.open("rb") as source_stream, bundle.open(info, "w", force_zip64=force_zip64) as output:
                     shutil.copyfileobj(source_stream, output)
         partial.replace(archive)
     finally:
@@ -305,8 +306,11 @@ def write_deterministic_zip(
 
 
 def safe_archive_path(name: str) -> PurePosixPath:
-    path = PurePosixPath(name.replace("\\", "/"))
-    if path.is_absolute() or ".." in path.parts:
+    if PureWindowsPath(name).drive:
+        raise ValueError(f"unsafe archive path: {name}")
+    normalized = name.replace("\\", "/")
+    path = PurePosixPath(normalized)
+    if path.is_absolute() or ".." in path.parts or not path.parts:
         raise ValueError(f"unsafe archive path: {name}")
     return path
 

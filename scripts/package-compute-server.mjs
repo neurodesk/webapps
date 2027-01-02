@@ -6,13 +6,11 @@ import { spawnSync } from 'node:child_process';
 import { dirname, join, resolve, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { disabledAnalyticsModule, stripAnalyticsFromHtml } from './lib/disable-analytics.mjs';
-import { moduleClosure } from './lib/module-closure.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
 export async function checkFrontend(directory) {
   const problems = [];
-  const jsFiles = [];
   const checkRef = async (filename, ref) => {
     if (/^(?:https?:|data:|blob:|#)/.test(ref)) return;
     const target = resolve(ref.startsWith('/') ? directory : dirname(filename), ref.startsWith('/') ? `.${ref}` : ref.split(/[?#]/)[0]);
@@ -39,28 +37,16 @@ export async function checkFrontend(directory) {
           await checkRef(filename, match[1]);
         }
       } else if (/\.[cm]?js$/.test(filename)) {
-        jsFiles.push(filename);
         const text = await readFile(filename, 'utf8');
-        // moduleClosure resolves relative ESM/URL specifiers; also verify root-relative /... asset refs.
-        for (const match of text.matchAll(/(?:from\s*|import\s*\(?\s*|new URL\(\s*)["'](\/[^"']+)["']/g)) {
+        // Built Vite bundles minify imports without whitespace (e.g. `import{a}from"./chunk.js"`,
+        // `import"./side.js"`, `export{a}from"./re.js"`, `new URL("./w.wasm",self.location.href)`).
+        for (const match of text.matchAll(/(?:from\s*|import\s*\(?\s*|new URL\(\s*)["']((?:\.\.?\/|\/)[^"']+)["']/g)) {
           await checkRef(filename, match[1]);
         }
       }
     }
   };
   await walk(directory);
-  if (jsFiles.length) {
-    const seeds = jsFiles.map(file => relative(directory, file));
-    for (const resolvedRel of moduleClosure(directory, seeds, { missing: true })) {
-      if (resolvedRel.startsWith('..')) throw new Error(`Asset escapes frontend: ${resolvedRel}`);
-      const candidate = resolve(directory, resolvedRel);
-      try {
-        await stat(candidate);
-      } catch {
-        problems.push(`module closure -> ${resolvedRel}`);
-      }
-    }
-  }
   if (problems.length) throw new Error(`Missing packaged frontend dependencies:\n${problems.join('\n')}`);
   const index = await readFile(join(directory, 'nesvor/index.html'), 'utf8');
   if (!index.includes('/nesvor/assets/')) throw new Error('Expected production /nesvor/ asset base');

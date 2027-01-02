@@ -534,12 +534,16 @@ def package_macos_binaries(
         raise SystemExit("package_macos: bad VERSION")
     for tool in ("codesign", "pkgbuild", "productbuild", "pkgutil", "otool", "xattr"):
         if shutil.which(tool) is None:
-            raise SystemExit(f"package_macos: missing required tool: {tool}")
+            print(f"package_macos: missing required tool: {tool}", file=sys.stderr)
+            raise SystemExit(2)
 
     identity = os.environ.get("MACOS_SIGN_IDENTITY") or "-"
     installer_identity = os.environ.get("MACOS_INSTALLER_IDENTITY") or None
+    expected_team = os.environ.get("EXPECTED_TEAM_ID") or None
     if identity != "-":
         _check_keychain_identity(identity, codesigning=True)
+        if expected_team:
+            validate_team_id(expected_team)
     if installer_identity:
         _check_keychain_identity(installer_identity, codesigning=False)
     for src, _ in binaries:
@@ -568,7 +572,13 @@ def package_macos_binaries(
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(src, dest)
         for _, dest in staged_bins:
-            codesign_binary(dest, signing, hardened_adhoc=False, verify=True)
+            codesign_binary(
+                dest,
+                signing,
+                hardened_adhoc=False,
+                verify=True,
+                team=expected_team if identity != "-" else None,
+            )
 
         if self_check_dest:
             exe = dict(staged_bins)[self_check_dest.lstrip("/")]

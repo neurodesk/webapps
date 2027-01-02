@@ -254,10 +254,19 @@ try {
     }
   };
   if (mcpMode) {
-    const standaloneCatalog = await readFile(join(root, 'site/standalone.json'), 'utf8')
-      .then(text => JSON.parse(text))
-      .catch(() => null);
-    const nativeBinaries = await discoverNativeExecutables({ env: process.env, standaloneCatalog });
+    let standaloneCatalog = null;
+    try {
+      standaloneCatalog = JSON.parse(await readFile(join(root, 'site/standalone.json'), 'utf8'));
+    } catch (error) {
+      if (error?.code !== 'ENOENT') {
+        throw new Error(`Could not load standalone catalog ${join(root, 'site/standalone.json')}: ${error.message}`);
+      }
+    }
+    const nativeBinaries = await discoverNativeExecutables({
+      env: process.env,
+      standaloneCatalog,
+      onWarning: message => console.error(`native discovery warning: ${message}`),
+    });
     const service = createAutomationService({
       contracts: await loadAutomationContracts(root, bundle),
       outputRoot: argument('--output') || join(app.getPath('userData'), 'runs'),
@@ -270,6 +279,7 @@ try {
             contract: options.operation,
             binary: options.nativeEntry?.binary ?? options.nativeBinary,
             descriptor: options.nativeEntry?.descriptor ?? null,
+            catalogVerified: options.nativeEntry?.catalogVerified ?? null,
           });
         }
         return executeBrowser(options);

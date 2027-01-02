@@ -690,7 +690,7 @@ def _write_tar(stage: pathlib.Path, target: ReleaseTarget, archive: pathlib.Path
         )
         for source in sorted(path for path in stage.rglob("*") if path.is_file())
     ]
-    native_package.write_deterministic_tar_gz(archive, entries)
+    native_package.write_deterministic_tar_gz(archive, entries, tar_format=tarfile.DEFAULT_FORMAT)
 
 
 def preinstall_script(target: ReleaseTarget) -> str:

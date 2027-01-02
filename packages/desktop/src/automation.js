@@ -2,7 +2,7 @@ import { randomUUID, createHash } from 'node:crypto';
 import { mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { operationFor, parseContract, validateRequest } from './contracts.js';
-import { nativeEnvVarForApp } from './native.js';
+import { descriptorFromOperation, nativeEnvVarForApp, resolveNativeOptions } from './native.js';
 import { describeFile, describeInputFiles } from './reports.js';
 import { refuseCredentials } from './source-approval.js';
 import { createViewerSessions } from './viewer-sessions.js';
@@ -82,19 +82,33 @@ export function createAutomationService({ contracts, outputRoot, execute, native
     const nativeEntry = nativeEntryFor(app, targetOperation);
     const allowNative = Boolean(nativeEntry || targetOperation?.scanner);
     const request = await validateRequest(contract, value, { allowNative });
+    const explicitOptions = value?.parameters && typeof value.parameters === 'object'
+      ? Object.keys(value.parameters).filter(key => value.parameters[key] !== undefined)
+      : [];
     if (request.engine === 'native') {
       if (!nativeEntry) {
         if (app === 'synthseg') throw new Error('Native SynthSeg is unavailable. Set NEURODESK_SYNTHSEG_BIN to its installed executable.');
         throw new Error(`Native ${app} is unavailable. Set ${nativeEnvVarForApp(app)} or place a scanner.json bundle in NEURODESK_NATIVE_BIN_DIR.`);
       }
+      if (nativeEntry.catalogVerified === false) {
+        throw new Error(`Native ${app} descriptor failed catalog SHA-256 verification and cannot run.`);
+      }
       if (request.retainViewer) throw new Error('The native engine does not provide a viewer');
-      if (app === 'synthseg' && !nativeEntry.descriptor) {
+      if (app === 'synthseg') {
         if (request.parameters.ct === undefined) throw new Error('Native SynthSeg requires an explicit ct parameter.');
         if (request.inputs.image.length !== 1 || !/\.nii(?:\.gz)?$/i.test(request.inputs.image[0])) {
           throw new Error('Native SynthSeg requires one NIfTI input; convert DICOM with the browser engine first.');
         }
-      } else {
-        const scannerInputs = nativeEntry.descriptor?.inputs ?? targetOperation?.scanner?.inputs ?? [];
+      }
+      if (app !== 'synthseg' || nativeEntry.descriptor) {
+        const activeDescriptor = nativeEntry.descriptor
+          ?? descriptorFromOperation(contract, targetOperation, { executable: basename(nativeEntry.binary) });
+        resolveNativeOptions(activeDescriptor, {
+          options: request.parameters ?? {},
+          explicitOptions,
+          contractParameters: targetOperation.parameters ?? null,
+        });
+        const scannerInputs = activeDescriptor.inputs ?? [];
         for (const inputSpec of scannerInputs) {
           const files = request.inputs[inputSpec.role];
           if (!files) continue;
@@ -108,7 +122,7 @@ export function createAutomationService({ contracts, outputRoot, execute, native
         }
       }
     }
-    return request;
+    return { request, explicitOptions };
   };
   const projectRequest = async (operation, request) => {
     const inputs = { ...request.inputs };
@@ -129,7 +143,7 @@ export function createAutomationService({ contracts, outputRoot, execute, native
     return { recordedRequest, privateInputs, hasPrivateInputs };
   };
   const validate = async (app, value) => {
-    const request = await validateInternal(app, value);
+    const { request } = await validateInternal(app, value);
     const { contract } = lookup(app);
     const operation = operationFor(contract, request.operation);
     const { recordedRequest } = await projectRequest(operation, request);
@@ -166,7 +180,7 @@ export function createAutomationService({ contracts, outputRoot, execute, native
     },
     validate,
     async start(app, value) {
-      const request = await validateInternal(app, value);
+      const { request, explicitOptions } = await validateInternal(app, value);
       const { contract, sha256 } = lookup(app);
       const operation = operationFor(contract, request.operation);
       const { recordedRequest, privateInputs, hasPrivateInputs } = await projectRequest(operation, request);
@@ -200,7 +214,7 @@ export function createAutomationService({ contracts, outputRoot, execute, native
           run.snapshot.phase = 'processing';
           const nativeEntry = nativeEntryFor(app, operation);
           const outcome = await execute({
-            contract, operation, request, outputDirectory, signal: controller.signal,
+            contract, operation, request, explicitOptions, outputDirectory, signal: controller.signal,
             nativeBinary: nativeEntry?.binary ?? nativeBinary,
             nativeEntry,
             onProgress(page) {
