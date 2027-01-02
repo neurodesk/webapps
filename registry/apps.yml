@@ -232,7 +232,7 @@ site:
       description: Build new images from motion-corrupted stacks or scans of another contrast.
     - id: fetal-imaging
       title: Fetal Imaging
-      description: Reconstruct fetal brain images from MRI stacks.
+      description: Reconstruct and segment fetal brain MRI scans.
     - id: surfaces
       title: Surfaces & Meshes
       description: Reconstruct, annotate, measure and 3D-print cortical surfaces and dental scans.
@@ -7565,6 +7565,32 @@ apps:
     support_status: experimental
     handoff: dicom
     shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: fetalsegmentation
+    path: fetalsegmentation
+    catalog: neuro
+    title: Fetal Segmentation
+    description: Segment 19 fetal brain tissues in 3D T2w MRI with BOUNTI.
+    categories: [fetal-imaging, segmentation]
+    keywords: [fetal MRI, BOUNTI, SVRTK, brain segmentation, tissue parcellation, volumetry, prenatal, T2w, MONAI]
+    anatomy: [brain]
+    modalities: [mri]
+    inputs: [dicom, nifti]
+    hardware: webgpu-optional
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: models/fetalsegmentation.manifest.json
+    asset_manifest_schema: scientific-assets-v1
+    source: neurodesk/webapps@local
+    license: GPL-3.0-only
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    app_scoped_runtime_families: [ort-web-asyncify]
     ci:
       toolchains: [node]
       shared_runtime: false

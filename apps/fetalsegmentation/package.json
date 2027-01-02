@@ -1,0 +1,32 @@
+{
+  "name": "fetalsegmentation",
+  "version": "0.1.20270101",
+  "private": true,
+  "type": "module",
+  "license": "GPL-3.0-only",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build && node ../../scripts/theme-app-dist.mjs --app fetalsegmentation",
+    "preview": "vite preview",
+    "test": "pnpm --filter @neurodesk/fetalsegmentation test && pnpm --filter @neurodesk/fetalsegmentation test:reference && node --test test/*.test.js",
+    "test:e2e": "playwright test",
+    "lint": "node ../../scripts/lint.mjs --workspace"
+  },
+  "dependencies": {
+    "@neurodesk/fetalsegmentation": "workspace:*",
+    "@neurodesk/runtime-support": "workspace:*",
+    "@neurodesk/webapp-components": "workspace:*",
+    "@niivue/niivue": "1.0.0-rc.300",
+    "onnxruntime-web": "1.29.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.64.0",
+    "playwright": "1.64.0",
+    "vite": "^6.4.6"
+  },
+  "neurodeskWebapp": {
+    "static": {
+      "coiServiceWorker": true
+    }
+  }
+}

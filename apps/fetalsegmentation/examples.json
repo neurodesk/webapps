@@ -1,0 +1,26 @@
+[
+  {
+    "id": "dhcp-fetal-t2w-30w",
+    "label": "dHCP 30-week fetal brain · 3T T2w SVR (3.4 MB)",
+    "description": "30-week gestational age 3T T2w fetal brain MRI from the KCL dHCP spatio-temporal fetal brain atlas (0.5 mm isotropic world space, CC0 1.0 Public Domain).",
+    "expectedResult": "Segments 19 BOUNTI fetal brain tissue structures and binary BET brain mask, populating per-structure volumes (mm³ and mL), 30-week normative centiles, and downloadable NIfTI, CSV, and JSON reports.",
+    "source": "https://gin.g-node.org/kcl_cdb/fetal_brain_mri_atlas",
+    "license": "CC0-1.0",
+    "files": [
+      {
+        "role": "image",
+        "name": "dhcp-fetal-t2w-30w.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f87eaf664807f468de826e93fd300a05826fb7d/fetalsegmentation/examples/dhcp-fetal-t2w-30w.nii.gz",
+        "sha256": "68545a5b60a4c66f506083d583138f85f1f0cca46c39524352baf27395fd9b12",
+        "bytes": 3377520
+      }
+    ],
+    "automation": {
+      "parameters": {
+        "protocol": "bounti",
+        "mode": "standard",
+        "gaWeeks": 30
+      }
+    }
+  }
+]

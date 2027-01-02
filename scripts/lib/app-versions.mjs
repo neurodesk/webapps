@@ -111,6 +111,7 @@ export const LINKED_PACKAGES = Object.freeze({
   '@neurodesk/topofit': 'topofit',
   '@neurodesk/totalsegmentator': 'totalsegmentator',
   '@neurodesk/tractseg': 'tractseg',
+  '@neurodesk/fetalsegmentation': 'fetalsegmentation',
   '@neurodesk/tumor-kinetics': 'tumor-kinetics',
   '@neurodesk/tumour-report': 'tumour-report',
   '@neurodesk/variant-effects': 'variant-effects',
