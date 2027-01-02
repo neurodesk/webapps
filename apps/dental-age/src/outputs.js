@@ -3,7 +3,9 @@
 // - dental-age-report.json (Willems, Cameriere, Mincer, residuals, caveats, provenance)
 // - dental-age-teeth.csv (per-tooth FDI, stage, Willems contribution, L_px, A_px, x_i, closed)
 
-import { buildCsv, buildProvenanceReport, formatTooth } from "@neurodesk/dental-core";
+import { formatTooth } from "@neurodesk/dental-core/notation";
+import { buildCsv, buildDentalOutputs, buildProvenanceReport } from "@neurodesk/dental-core/report";
+import { buildLandmarkReviewRecord } from "@neurodesk/dental-core/landmarks";
 import { APP, LATERALITY } from "./config.js";
 import { CITATIONS, MINCER_APPROXIMATION_LABEL, RIGHT_SIDE_SUBSTITUTION_NOTE } from "./core/dentalAge.js";
 
@@ -69,6 +71,7 @@ export function buildDentalAgeReportPayload({
   inputMeta,
   calibration,
 }) {
+  const reviewRecord = buildLandmarkReviewRecord(landmarkReview);
   const base = buildProvenanceReport({
     app: APP.id,
     version: APP.version,
@@ -85,16 +88,7 @@ export function buildDentalAgeReportPayload({
     },
     landmarks: teethSnapshot,
     results: {
-      ...(landmarkReview
-        ? {
-            landmarkReview: {
-              status: landmarkReview.status,
-              placedCount: landmarkReview.placedCount,
-              totalCount: landmarkReview.totalCount,
-              untouchedLandmarks: [...landmarkReview.untouchedLandmarks],
-            },
-          }
-        : {}),
+      ...(reviewRecord ? { landmarkReview: reviewRecord } : {}),
       willems: estimate.willems,
       cameriere: estimate.cameriere,
       mincer: estimate.mincer,
@@ -142,30 +136,33 @@ export function buildOutputFiles({
     calibration,
   });
 
-  const files = {};
-
+  const entries = [];
   if (annotatedPngBytes) {
-    files.annotated = {
+    entries.push({
+      role: "annotated",
       description: "Annotated OPG (PNG)",
-      file: new File([annotatedPngBytes], OUTPUT_FILENAMES.annotated, {
-        type: "image/png",
-      }),
-    };
+      filename: OUTPUT_FILENAMES.annotated,
+      kind: "png",
+      content: annotatedPngBytes,
+    });
   }
+  entries.push(
+    {
+      role: "summary",
+      description: "Dental age report (JSON)",
+      filename: OUTPUT_FILENAMES.report,
+      kind: "json",
+      content: reportPayload,
+    },
+    {
+      role: "teeth",
+      description: "Per-tooth measurements (CSV)",
+      filename: OUTPUT_FILENAMES.teeth,
+      kind: "csv",
+      content: csvText,
+    },
+  );
 
-  files.summary = {
-    description: "Dental age report (JSON)",
-    file: new File([`${JSON.stringify(reportPayload, null, 2)}\n`], OUTPUT_FILENAMES.report, {
-      type: "application/json",
-    }),
-  };
-
-  files.teeth = {
-    description: "Per-tooth measurements (CSV)",
-    file: new File([csvText], OUTPUT_FILENAMES.teeth, {
-      type: "text/csv",
-    }),
-  };
-
+  const { files } = buildDentalOutputs(entries);
   return { reportPayload, csvText, files };
 }

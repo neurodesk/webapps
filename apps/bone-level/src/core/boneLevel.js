@@ -2,10 +2,10 @@
 // Pure ES module (safe in Node tests, main thread, and Web Workers).
 import { angle3PointsDeg, dist2d, projectPointOnLine } from "@neurodesk/dental-core/geometry2d";
 import {
-  calibrationFromPixelsPerMm,
   isCalibrated,
   mmToPx,
   pxToMm,
+  resolveCalibration as sharedResolveCalibration,
   uncalibrated,
 } from "@neurodesk/dental-core/calibration";
 import { describeTooth, formatTooth } from "@neurodesk/dental-core/notation";
@@ -280,16 +280,15 @@ export function resolveCalibration(
   baseCalibration = null,
   { manualScaleOverride = false } = {},
 ) {
-  if (!manualScaleOverride && isCalibrated(baseCalibration)) {
-    return baseCalibration;
-  }
-  if (Number.isFinite(pixelsPerMm) && pixelsPerMm > 0) {
-    return calibrationFromPixelsPerMm(pixelsPerMm, {
-      plane: "image plane",
-      note: `Manual spatial scale (${pixelsPerMm} px/mm)`,
-    });
-  }
-  return uncalibrated("Uncalibrated radiograph; distances reported in pixels and ratios in %.");
+  return sharedResolveCalibration({
+    pixelsPerMm,
+    dicomCalibration: manualScaleOverride ? null : baseCalibration,
+    manualScaleOverride,
+    preserveAnisotropic: false,
+    manualPlane: "image plane",
+    manualNote: `Manual spatial scale (${pixelsPerMm} px/mm)`,
+    uncalibratedNote: "Uncalibrated radiograph; distances reported in pixels and ratios in %.",
+  });
 }
 
 /**

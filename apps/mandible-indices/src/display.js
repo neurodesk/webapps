@@ -1,6 +1,7 @@
 // Viewer overlay builders and structured HTML report renderer for Mandible Indices.
 import { formatLength } from "@neurodesk/dental-core/calibration";
 import { dist2d } from "@neurodesk/dental-core/geometry2d";
+import { formatOpt, renderDentalReport } from "@neurodesk/dental-core/report";
 import {
   APP,
   HABETS_POSITIONING_CAVEAT,
@@ -125,44 +126,6 @@ export function buildViewerOverlays(landmarks, { width = 0, height = 0, calibrat
   return overlays;
 }
 
-function makeTable(doc, caption, header, rows, { numeric = [] } = {}) {
-  const wrapper = doc.createElement("div");
-  wrapper.className = "nd-table-scroll";
-  const table = doc.createElement("table");
-  table.className = "nd-data-table";
-  const cap = doc.createElement("caption");
-  cap.textContent = caption;
-  const thead = doc.createElement("thead");
-  const headRow = doc.createElement("tr");
-  for (const label of header) {
-    const th = doc.createElement("th");
-    th.scope = "col";
-    th.textContent = label;
-    headRow.append(th);
-  }
-  thead.append(headRow);
-  const tbody = doc.createElement("tbody");
-  for (const { cells, flag } of rows) {
-    const tr = doc.createElement("tr");
-    if (flag) tr.dataset.flag = flag;
-    cells.forEach((text, index) => {
-      const td = doc.createElement("td");
-      if (numeric.includes(index)) td.className = "nd-numeric";
-      td.textContent = text;
-      tr.append(td);
-    });
-    tbody.append(tr);
-  }
-  table.append(cap, thead, tbody);
-  wrapper.append(table);
-  return wrapper;
-}
-
-function formatNum(value, decimals = 2, suffix = "") {
-  if (!Number.isFinite(value)) return "—";
-  return `${value.toFixed(decimals)}${suffix}`;
-}
-
 /** Build a token-styled SVG intensity profile plot for one side's perpendicular cortical scan. */
 export function corticalProfileSvg(profile, title) {
   if (!profile || !profile.samples?.length) return "";
@@ -224,34 +187,12 @@ export function renderMandibleReport(container, run, inputName) {
   const { summary, mci, calibration, refinement, profiles } = run;
   const unit = summary.unit;
 
-  const stack = doc.createElement("div");
-  stack.className = "nd-report-stack";
-
-  const warning = doc.createElement("p");
-  warning.className = "nd-message warning";
-  warning.textContent = APP.disclaimer;
-
-  stack.append(warning);
-  for (const msg of run.warnings ?? []) {
-    const warnEl = doc.createElement("p");
-    warnEl.className = "nd-message warning";
-    warnEl.textContent = msg;
-    stack.append(warnEl);
-  }
-
-  const caveat = doc.createElement("p");
-  caveat.className = "nd-message info";
-  caveat.textContent = PANORAMIC_MAGNIFICATION_CAVEAT;
-
-  const lead = doc.createElement("p");
-  lead.className = "nd-report-lead";
-  const rMi = formatNum(summary.right.mentalIndex, 2, ` ${unit}`);
-  const lMi = formatNum(summary.left.mentalIndex, 2, ` ${unit}`);
+  const rMi = formatOpt(summary.right.mentalIndex, 2, ` ${unit}`);
+  const lMi = formatOpt(summary.left.mentalIndex, 2, ` ${unit}`);
   const habetsTxt =
     summary.bilateral.habetsSignedPct !== null
       ? `${summary.bilateral.habetsSignedPct >= 0 ? "+" : ""}${summary.bilateral.habetsSignedPct.toFixed(2)}% (|${summary.bilateral.habetsAbsPct.toFixed(2)}%|)`
       : "—";
-  lead.textContent = `Mental Index: ${LATERALITY.R.label} ${rMi} · ${LATERALITY.L.label} ${lMi} · Ramus height asymmetry (Co–Go, Habets-type index) ${habetsTxt}`;
 
   const miRefNote = (sideData) => {
     if (sideData.mentalIndex === null) return "Missing landmarks";
@@ -261,64 +202,6 @@ export function renderMandibleReport(container, run, inputName) {
       : `≥ ${REFERENCE_THRESHOLDS.mentalIndexMm.toFixed(1)} mm research screening threshold (Klemetti/Ledgerton/Taguchi)`;
   };
 
-  const corticalTable = makeTable(
-    doc,
-    `Bilateral mandibular cortical indices (${inputName})`,
-    ["Index", LATERALITY.R.label, LATERALITY.L.label, "Bilateral / Reference"],
-    [
-      {
-        cells: [
-          "Mental Index / MCW",
-          formatNum(summary.right.mentalIndex, 2, ` ${unit}`),
-          formatNum(summary.left.mentalIndex, 2, ` ${unit}`),
-          `Mean ${formatNum(summary.bilateral.meanMentalIndex, 2, ` ${unit}`)} · Ref ~3.0 mm (calibrated)`,
-        ],
-        flag: summary.calibrated && (summary.right.below3mmRef || summary.left.below3mmRef) ? "below-ref" : undefined,
-      },
-      {
-        cells: [
-          "Mental Index (pixels)",
-          formatNum(summary.right.mentalIndexPx, 1, " px"),
-          formatNum(summary.left.mentalIndexPx, 1, " px"),
-          calibration.note || "Uncalibrated",
-        ],
-      },
-      {
-        cells: [
-          "Panoramic Mandibular Index (PMI)",
-          formatNum(summary.right.pmi, 3),
-          formatNum(summary.left.pmi, 3),
-          `Mean ${formatNum(summary.bilateral.meanPmi, 3)} (dimensionless, calibration-independent)`,
-        ],
-      },
-      {
-        cells: [
-          "Mental foramen to inferior border",
-          formatNum(summary.right.mfToBorder, 2, ` ${unit}`),
-          formatNum(summary.left.mfToBorder, 2, ` ${unit}`),
-          "PMI denominator |MC_OUT − MF|",
-        ],
-      },
-      {
-        cells: [
-          "Klemetti MCI class",
-          mci.R.label,
-          mci.L.label,
-          "Klemetti et al. 1994 (user-selected qualitative class)",
-        ],
-      },
-      {
-        cells: [
-          "Cortical width reference note",
-          miRefNote(summary.right),
-          miRefNote(summary.left),
-          refinement.enabled ? "Auto-refined via gradient extrema" : "Manual landmark positions preserved",
-        ],
-      },
-    ],
-    { numeric: [1, 2] },
-  );
-
   const habetsFlag = summary.bilateral.exceedsHabets3Pct ? "asymmetric" : undefined;
   const habetsNote =
     summary.bilateral.habetsAbsPct === null
@@ -326,51 +209,6 @@ export function renderMandibleReport(container, run, inputName) {
       : summary.bilateral.exceedsHabets3Pct
         ? `Exceeds ${REFERENCE_THRESHOLDS.habetsAsymmetryPct}% symmetry reference (> 3%); ${HABETS_POSITIONING_CAVEAT}`
         : `Within ${REFERENCE_THRESHOLDS.habetsAsymmetryPct}% symmetry reference (≤ 3%); ${HABETS_POSITIONING_CAVEAT}`;
-
-  const ramusTable = makeTable(
-    doc,
-    "Ramus height (Co–Go) & Ramus height asymmetry (Co–Go, Habets-type index; formula: Habets et al. 1988)",
-    ["Measurement", "Value", "Units / Pixels", "Reference / Interpretation"],
-    [
-      {
-        cells: [
-          `Ramus height (Co–Go) — ${LATERALITY.R.label}`,
-          formatNum(summary.right.ramusHeight, 2, ` ${unit}`),
-          formatNum(summary.right.ramusHeightPx, 1, " px"),
-          "|R_CO − R_GO|",
-        ],
-      },
-      {
-        cells: [
-          `Ramus height (Co–Go) — ${LATERALITY.L.label}`,
-          formatNum(summary.left.ramusHeight, 2, ` ${unit}`),
-          formatNum(summary.left.ramusHeightPx, 1, " px"),
-          "|L_CO − L_GO|",
-        ],
-      },
-      {
-        cells: [
-          "Ramus height asymmetry (Co–Go, Habets-type index) — Signed",
-          summary.bilateral.habetsSignedPct !== null
-            ? `${summary.bilateral.habetsSignedPct >= 0 ? "+" : ""}${summary.bilateral.habetsSignedPct.toFixed(2)}%`
-            : "—",
-          "%",
-          "100 · (R − L) / (R + L) (+ indicates Right > Left; − indicates Left > Right)",
-        ],
-        flag: habetsFlag,
-      },
-      {
-        cells: [
-          "Ramus height asymmetry (Co–Go, Habets-type index) — Absolute",
-          formatNum(summary.bilateral.habetsAbsPct, 2, "%"),
-          "%",
-          habetsNote,
-        ],
-        flag: habetsFlag,
-      },
-    ],
-    { numeric: [1, 2] },
-  );
 
   const chartGrid = doc.createElement("div");
   chartGrid.className = "nd-chart-grid";
@@ -390,13 +228,114 @@ export function renderMandibleReport(container, run, inputName) {
     chartGrid.append(figure);
   }
 
-  const notes = doc.createElement("p");
-  notes.className = "nd-report-notes";
-  notes.textContent =
-    "Radiological convention: Patient Right = Image Left (x < width/2), Patient Left = Image Right (x > width/2). Straight-line Co–Go ramus height uses the Habets et al. (1988) asymmetry index formula 100·(R−L)/(R+L) %; panoramic head positioning variation alone can introduce up to ~6% vertical asymmetry. References: Ledgerton et al. 1999, Klemetti et al. 1994 & Taguchi et al. 2006 (MI/MCW ~3.0 mm research screening threshold), Benson et al. 1991 (PMI), Klemetti et al. 1994 (MCI C1–C3), Habets et al. 1988 (asymmetry index formula).";
-
-  stack.append(caveat, lead, corticalTable, ramusTable);
-  if (chartGrid.childElementCount > 0) stack.append(chartGrid);
-  stack.append(notes);
-  container.replaceChildren(stack);
+  renderDentalReport(container, {
+    disclaimer: APP.disclaimer,
+    warnings: run.warnings ?? [],
+    lead: `Mental Index: ${LATERALITY.R.label} ${rMi} · ${LATERALITY.L.label} ${lMi} · Ramus height asymmetry (Co–Go, Habets-type index) ${habetsTxt}`,
+    banners: [{ text: PANORAMIC_MAGNIFICATION_CAVEAT, kind: "info" }],
+    tables: [
+      {
+        caption: `Bilateral mandibular cortical indices (${inputName})`,
+        headers: ["Index", LATERALITY.R.label, LATERALITY.L.label, "Bilateral / Reference"],
+        numeric: [1, 2],
+        rows: [
+          {
+            cells: [
+              "Mental Index / MCW",
+              formatOpt(summary.right.mentalIndex, 2, ` ${unit}`),
+              formatOpt(summary.left.mentalIndex, 2, ` ${unit}`),
+              `Mean ${formatOpt(summary.bilateral.meanMentalIndex, 2, ` ${unit}`)} · Ref ~3.0 mm (calibrated)`,
+            ],
+            flag: summary.calibrated && (summary.right.below3mmRef || summary.left.below3mmRef) ? "below-ref" : undefined,
+          },
+          {
+            cells: [
+              "Mental Index (pixels)",
+              formatOpt(summary.right.mentalIndexPx, 1, " px"),
+              formatOpt(summary.left.mentalIndexPx, 1, " px"),
+              calibration.note || "Uncalibrated",
+            ],
+          },
+          {
+            cells: [
+              "Panoramic Mandibular Index (PMI)",
+              formatOpt(summary.right.pmi, 3),
+              formatOpt(summary.left.pmi, 3),
+              `Mean ${formatOpt(summary.bilateral.meanPmi, 3)} (dimensionless, calibration-independent)`,
+            ],
+          },
+          {
+            cells: [
+              "Mental foramen to inferior border",
+              formatOpt(summary.right.mfToBorder, 2, ` ${unit}`),
+              formatOpt(summary.left.mfToBorder, 2, ` ${unit}`),
+              "PMI denominator |MC_OUT − MF|",
+            ],
+          },
+          {
+            cells: [
+              "Klemetti MCI class",
+              mci.R.label,
+              mci.L.label,
+              "Klemetti et al. 1994 (user-selected qualitative class)",
+            ],
+          },
+          {
+            cells: [
+              "Cortical width reference note",
+              miRefNote(summary.right),
+              miRefNote(summary.left),
+              refinement.enabled ? "Auto-refined via gradient extrema" : "Manual landmark positions preserved",
+            ],
+          },
+        ],
+      },
+      {
+        caption: "Ramus height (Co–Go) & Ramus height asymmetry (Co–Go, Habets-type index; formula: Habets et al. 1988)",
+        headers: ["Measurement", "Value", "Units / Pixels", "Reference / Interpretation"],
+        numeric: [1, 2],
+        rows: [
+          {
+            cells: [
+              `Ramus height (Co–Go) — ${LATERALITY.R.label}`,
+              formatOpt(summary.right.ramusHeight, 2, ` ${unit}`),
+              formatOpt(summary.right.ramusHeightPx, 1, " px"),
+              "|R_CO − R_GO|",
+            ],
+          },
+          {
+            cells: [
+              `Ramus height (Co–Go) — ${LATERALITY.L.label}`,
+              formatOpt(summary.left.ramusHeight, 2, ` ${unit}`),
+              formatOpt(summary.left.ramusHeightPx, 1, " px"),
+              "|L_CO − L_GO|",
+            ],
+          },
+          {
+            cells: [
+              "Ramus height asymmetry (Co–Go, Habets-type index) — Signed",
+              summary.bilateral.habetsSignedPct !== null
+                ? `${summary.bilateral.habetsSignedPct >= 0 ? "+" : ""}${summary.bilateral.habetsSignedPct.toFixed(2)}%`
+                : "—",
+              "%",
+              "100 · (R − L) / (R + L) (+ indicates Right > Left; − indicates Left > Right)",
+            ],
+            flag: habetsFlag,
+          },
+          {
+            cells: [
+              "Ramus height asymmetry (Co–Go, Habets-type index) — Absolute",
+              formatOpt(summary.bilateral.habetsAbsPct, 2, "%"),
+              "%",
+              habetsNote,
+            ],
+            flag: habetsFlag,
+          },
+        ],
+      },
+    ],
+    sections: chartGrid.childElementCount > 0 ? [chartGrid] : [],
+    notes:
+      "Radiological convention: Patient Right = Image Left (x < width/2), Patient Left = Image Right (x > width/2). Straight-line Co–Go ramus height uses the Habets et al. (1988) asymmetry index formula 100·(R−L)/(R+L) %; panoramic head positioning variation alone can introduce up to ~6% vertical asymmetry. References: Ledgerton et al. 1999, Klemetti et al. 1994 & Taguchi et al. 2006 (MI/MCW ~3.0 mm research screening threshold), Benson et al. 1991 (PMI), Klemetti et al. 1994 (MCI C1–C3), Habets et al. 1988 (asymmetry index formula).",
+  });
 }

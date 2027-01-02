@@ -2,7 +2,8 @@
 // - ceph-superimpose-overlay.png (composite registered T1/T2 overlay with displacement vectors)
 // - ceph-superimpose-report.json (rigid transform, Pancherz SO, angular deltas, vectors, provenance)
 // - ceph-superimpose-pancherz.csv (Pancherz SO table, decomposition, angular deltas & landmark vectors)
-import { buildCsv, buildProvenanceReport } from "@neurodesk/dental-core";
+import { buildCsv, buildDentalOutputs, buildProvenanceReport } from "@neurodesk/dental-core/report";
+import { buildLandmarkReviewRecord } from "@neurodesk/dental-core/landmarks";
 import { APP } from "./config.js";
 
 function roundNum(val, decimals = 3) {
@@ -221,6 +222,7 @@ export function buildOutputFiles(
 ) {
   const t2FlippedHorizontal = Boolean(t2Info?.flippedHorizontal);
   const csvText = buildPancherzCsv(analysis, landmarkReview, { t2FlippedHorizontal });
+  const reviewRecord = buildLandmarkReviewRecord(landmarkReview);
 
   const record = buildProvenanceReport({
     app: APP.id,
@@ -278,16 +280,7 @@ export function buildOutputFiles(
       calibrated: analysis.calibrated,
       unit: analysis.unit,
       status: analysis.status,
-      ...(landmarkReview
-        ? {
-            landmarkReview: {
-              status: landmarkReview.status,
-              placedCount: landmarkReview.placedCount,
-              totalCount: landmarkReview.totalCount,
-              untouchedLandmarks: [...landmarkReview.untouchedLandmarks],
-            },
-          }
-        : {}),
+      ...(reviewRecord ? { landmarkReview: reviewRecord } : {}),
       registration: serializeRegistration(analysis.registration),
       cranialBaseRegistration: serializeRegistration(analysis.cranialBaseRegistration),
       pancherz: {
@@ -305,38 +298,11 @@ export function buildOutputFiles(
     warnings: analysis.warnings,
   });
 
-  const overlayFile = new File(
-    [overlayPngBytes ?? new Uint8Array()],
-    "ceph-superimpose-overlay.png",
-    { type: "image/png" },
-  );
-  const reportFile = new File(
-    [`${JSON.stringify(record, null, 2)}\n`],
-    "ceph-superimpose-report.json",
-    { type: "application/json" },
-  );
-  const pancherzFile = new File(
-    [csvText],
-    "ceph-superimpose-pancherz.csv",
-    { type: "text/csv;charset=utf-8" },
-  );
+  const { files } = buildDentalOutputs([
+    { role: "overlay", description: "Superimposition overlay (PNG)", filename: "ceph-superimpose-overlay.png", kind: "png", content: overlayPngBytes },
+    { role: "provenance", description: "Superimposition report (JSON)", filename: "ceph-superimpose-report.json", kind: "json", content: record },
+    { role: "pancherz", description: "Pancherz & displacements (CSV)", filename: "ceph-superimpose-pancherz.csv", kind: "csv", content: csvText },
+  ]);
 
-  return {
-    record,
-    csvText,
-    files: {
-      overlay: {
-        description: "Superimposition overlay (PNG)",
-        file: overlayFile,
-      },
-      provenance: {
-        description: "Superimposition report (JSON)",
-        file: reportFile,
-      },
-      pancherz: {
-        description: "Pancherz & displacements (CSV)",
-        file: pancherzFile,
-      },
-    },
-  };
+  return { record, csvText, files };
 }

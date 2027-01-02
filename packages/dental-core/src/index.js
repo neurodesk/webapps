@@ -4,6 +4,7 @@ export * from './geometry2d.js';
 export * from './analysis.js';
 export * from './raster.js';
 export * from './report.js';
+export * from './landmarks.js';
 export * from './viewer2d.js';
 export * from './phantoms.js';
 export * from './volume3d.js';

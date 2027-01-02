@@ -1,26 +1,24 @@
 // Ceph AI: automatic 29-landmark HRNet-W32 lateral cephalogram tracing & cephalometric analysis.
 import '@neurodesk/webapp-components/styles/imaging-workspace.css';
 import { mountImagingWorkspace } from '@neurodesk/webapp-components/core/mount-imaging-workspace';
-import {
-  bindFileDrop,
-  bindInfoTooltips,
-  createConsole,
-  createExampleSelector,
-  createInfoDialog,
-  createResultList,
-  ProgressManager,
-} from '@neurodesk/webapp-components/ui';
+import { createConsole, createInfoDialog } from '@neurodesk/webapp-components/ui';
 import { createViewerToolbar } from '@neurodesk/webapp-components/elements/viewer-toolbar-base';
-import { downloadFile } from '@neurodesk/webapp-components/file-io/download';
-import { imageFiles, registerAppAutomation } from '@neurodesk/webapp-components/automation';
+import { imageFiles } from '@neurodesk/webapp-components/automation';
 import {
+  buildDentalOutputs,
   calibrationFromPixelsPerMm,
-  decodeRadiographBytes,
-  encodeRgbaToPng,
+  canvasToPngBytes,
   isCalibrated,
-  sha256Hex,
+  observeCanvasLifecycle,
+  resolveThemeCanvasColors,
+  syncCanvasDpr,
   uncalibrated,
 } from '@neurodesk/dental-core';
+import {
+  createPersistentWorker,
+  loadRadiographFile,
+  mountDentalWorkspace,
+} from '@neurodesk/dental-core/workspace';
 import {
   APP,
   DEFAULTS,
@@ -37,95 +35,89 @@ import {
   extractDicomPixelSpacingXY,
 } from './core/cephAi.js';
 import { renderCephAiReport } from './display.js';
+import workerUrl from './worker.js?worker&url';
 import examples from '../examples.json';
-
-const $ = (id) => document.getElementById(id);
-
-const workspace = mountImagingWorkspace({
-  controls: '#controls',
-  viewer: '#viewer',
-  status: '#status',
-  title: APP.title,
-  subtitle: '29-Landmark HRNet-W32 · Steiner · Tweed · McNamara',
-  controlsContract: { about: '#aboutBtn', privacy: '#privacyBtn' },
-});
-
-let viewMode = 'tracing';
-const toolbar = createViewerToolbar({
-  views: [
-    {
-      id: 'tracing',
-      label: 'Tracing',
-      active: true,
-      onClick: () => {
-        viewMode = 'tracing';
-        toolbar.setActive('tracing');
-        updateViewMode();
-      },
-    },
-    {
-      id: 'report',
-      label: 'Report',
-      disabled: true,
-      onClick: () => {
-        if (!lastRun) {
-          toolbar.setActive(viewMode);
-          return;
-        }
-        viewMode = 'report';
-        toolbar.setActive('report');
-        updateViewMode();
-      },
-    },
-  ],
-  contrast: false,
-  window: false,
-  overlay: false,
-  colormap: false,
-  download: false,
-  screenshot: false,
-});
-$('viewer').prepend(toolbar);
-
-const log = createConsole({ id: 'technicalLog', resizable: true });
-$('viewer').append(log);
-const progress = new ProgressManager();
-bindInfoTooltips(document);
-
-const info = createInfoDialog();
-$('aboutBtn').onclick = () => info.open(`About ${APP.title}`, $('aboutContent'));
-$('privacyBtn').onclick = () => info.open('Privacy', $('privacyContent'));
-
-const results = createResultList({
-  element: $('resultList'),
-  onView: (stage) => {
-    viewMode = stage === 'tracing' ? 'tracing' : 'report';
-    toolbar.setActive(viewMode);
-    updateViewMode();
-  },
-  onDownload: (_stage, item) => downloadFile(item.file),
-});
 
 let imgState = null; // { rgba, width, height, bitmapCanvas, meta, dicomCalibration, dicomSpacingXY }
 let landmarks = null; // symbol -> { symbol, name, group, x, y, confidence, lowConfidence, refined }
-let lastRun = null; // { result, runMeta, snapMeta, inferenceOptions }
-let persistentWorker = null;
 let isRunning = false;
 let activeRunCancel = null;
 let runSeq = 0;
 let loadSeq = 0;
-let drawTransform = null; // { ox, oy, scale }
+let drawTransform = null; // { ox, oy, scale, w, h }
 let draggingSymbol = null;
 
-function status(message, error = false) {
-  $('statusText').textContent = message;
-  $('statusText').classList.toggle('error', error);
-  log.log(message, error ? 'error' : 'info');
-}
+const aiWorker = createPersistentWorker(workerUrl, {
+  errorLabel: 'Worker error during CEPHA29 inference',
+});
+
+const ws = mountDentalWorkspace({
+  app: APP,
+  workspace: mountImagingWorkspace({
+    controls: '#controls',
+    viewer: '#viewer',
+    status: '#status',
+    title: APP.title,
+    subtitle: '29-Landmark HRNet-W32 · Steiner · Tweed · McNamara',
+    controlsContract: { about: '#aboutBtn', privacy: '#privacyBtn' },
+  }),
+  toolbar: createViewerToolbar({
+    views: [
+      { id: 'tracing', label: 'Tracing', active: true },
+      { id: 'report', label: 'Report', disabled: true },
+    ],
+    contrast: false,
+    window: false,
+    overlay: false,
+    colormap: false,
+    download: false,
+    screenshot: false,
+  }),
+  log: createConsole({ id: 'technicalLog', resizable: true }),
+  info: createInfoDialog(),
+  defaultView: 'tracing',
+  reportId: 'reportView',
+  exampleControlId: 'exampleSlot',
+  resultViewForStage: (stage) => (stage === 'tracing' ? 'tracing' : 'report'),
+  examples,
+  onLoadExample: async (example, { fetchFiles, assertCurrent, signal }) => {
+    ws.progress.begin(`Downloading ${example.label}...`);
+    try {
+      const files = await fetchFiles();
+      assertCurrent();
+      if (!files.length) throw new Error('Example bundle missing radiograph file.');
+      const loaded = await loadRadiographFiles(files, signal);
+      assertCurrent();
+      if (!loaded) {
+        ws.progress.reset();
+        return;
+      }
+      ws.progress.reset(`Loaded ${example.label}`);
+      ws.status(`Loaded ${example.label}`);
+    } catch (err) {
+      ws.progress.reset();
+      if (signal?.aborted || err?.name === 'AbortError') {
+        ws.status('Example download cancelled');
+        return;
+      }
+      throw err;
+    }
+  },
+  onViewChange: (_viewId, { showReport }) => {
+    if (showReport) {
+      const run = ws.getRun();
+      if (run) renderCephAiReport($('reportView'), run.result, run.runMeta);
+    } else {
+      renderTracingCanvas();
+    }
+  },
+  onCancel: () => abortActiveRun(),
+});
+
+const { $ } = ws;
 
 function syncViewTabs() {
-  const reportTab = toolbar.viewTabs?.querySelector('[data-view="report"]');
-  if (reportTab) reportTab.disabled = !lastRun;
+  ws.syncTabDisabled('report', !ws.getRun());
 }
 
 function updateRunButton() {
@@ -134,13 +126,6 @@ function updateRunButton() {
 
 function abortActiveRun() {
   activeRunCancel?.();
-}
-
-function resetWorker() {
-  if (persistentWorker) {
-    persistentWorker.terminate();
-    persistentWorker = null;
-  }
 }
 
 function currentCalibration(overrideSpacingMm = undefined) {
@@ -165,28 +150,26 @@ function currentCalibration(overrideSpacingMm = undefined) {
 function renderTracingCanvas() {
   const canvas = $('canvas');
   const ctx = canvas.getContext('2d');
-  const rect = canvas.getBoundingClientRect();
-  const w = Math.max(400, Math.round(rect.width || canvas.width || 760));
-  const h = Math.max(280, Math.round(rect.height || canvas.height || 520));
-  if (canvas.width !== w || canvas.height !== h) {
-    canvas.width = w;
-    canvas.height = h;
-  }
+  const { w, h, dpr } = syncCanvasDpr(canvas, {
+    minWidth: 400,
+    minHeight: 280,
+    fallbackWidth: 760,
+    fallbackHeight: 520,
+  });
+  const colors = resolveThemeCanvasColors(canvas);
 
-  const cs = getComputedStyle(document.documentElement);
-  const bg = cs.getPropertyValue('--nd-color-viewer-bg').trim() || '#11161d';
-  const fg = cs.getPropertyValue('--nd-color-text').trim() || '#e5e7eb';
-  const accent = cs.getPropertyValue('--nd-color-primary').trim() || '#16a34a';
-
-  ctx.fillStyle = bg;
+  ctx.save();
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.fillStyle = colors.bg;
   ctx.fillRect(0, 0, w, h);
 
   if (!imgState) {
     drawTransform = null;
-    ctx.fillStyle = fg;
+    ctx.fillStyle = colors.fg;
     ctx.font = '14px Inter, sans-serif';
     ctx.textAlign = 'center';
     ctx.fillText('Load a lateral cephalogram or select the Aariz clinical example.', w / 2, h / 2);
+    ctx.restore();
     return;
   }
 
@@ -196,17 +179,18 @@ function renderTracingCanvas() {
   const drawH = imgState.height * scale;
   const ox = (w - drawW) * 0.5;
   const oy = (h - drawH) * 0.5;
-  drawTransform = { ox, oy, scale };
+  drawTransform = { ox, oy, scale, w, h };
 
   ctx.imageSmoothingEnabled = true;
   ctx.drawImage(imgState.bitmapCanvas, ox, oy, drawW, drawH);
 
-  if (!landmarks) return;
+  if (!landmarks) {
+    ctx.restore();
+    return;
+  }
 
   const toCanvas = (p) => [ox + p.x * scale, oy + p.y * scale];
 
-  // Draw cephalometric reference planes
-  ctx.save();
   ctx.lineWidth = 1.5;
   ctx.strokeStyle = 'rgba(56, 189, 248, 0.85)';
   for (const [aSym, bSym] of CEPH_TRACING_LINES) {
@@ -221,7 +205,6 @@ function renderTracingCanvas() {
     ctx.stroke();
   }
 
-  // Draw 29 landmarks color-coded by confidence / group
   ctx.font = 'bold 11px Inter, sans-serif';
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
@@ -236,7 +219,7 @@ function renderTracingCanvas() {
           ? '#f472b6'
           : lm.group === 'dental'
             ? '#facc15'
-            : accent;
+            : colors.accent;
     ctx.fillStyle = color;
     ctx.strokeStyle = '#0f172a';
     ctx.lineWidth = 1.5;
@@ -260,40 +243,29 @@ function renderTracingCanvas() {
   ctx.restore();
 }
 
-function updateViewMode() {
-  $('canvas').hidden = viewMode !== 'tracing';
-  $('reportView').hidden = viewMode !== 'report';
-  if (viewMode === 'tracing') renderTracingCanvas();
-  if (viewMode === 'report' && lastRun) renderCephAiReport($('reportView'), lastRun.result, lastRun.runMeta);
-}
+const stopCanvasObserve = observeCanvasLifecycle($('canvas'), () => {
+  if (ws.getView() === 'tracing') renderTracingCanvas();
+});
+
+ws.onDestroy(() => {
+  abortActiveRun();
+  aiWorker.destroy();
+  stopCanvasObserve();
+});
 
 function buildResultFiles(result, snapMeta) {
   renderTracingCanvas();
-  const canvas = $('canvas');
-  const ctx = canvas.getContext('2d');
-  const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-  const pngBytes = encodeRgbaToPng(imgData.data, canvas.width, canvas.height);
+  const pngBytes = canvasToPngBytes($('canvas'));
   const jsonText = buildCephAiReportJson(result, { radiograph: snapMeta });
   const csvText = buildCephAiCsv(result);
   const stem = snapMeta.name.replace(/\.[^.]+$/, '');
 
-  return {
-    files: {
-      tracing: {
-        description: 'Annotated 29-Landmark Cephalometric Tracing (PNG)',
-        file: new File([pngBytes], `${stem}_ceph-ai-tracing.png`, { type: 'image/png' }),
-      },
-      provenance: {
-        description: 'Cephalometric Analysis & Landmarks Report (JSON)',
-        file: new File([jsonText], `${stem}_ceph-ai-report.json`, { type: 'application/json' }),
-      },
-      metrics: {
-        description: 'Cephalometric Measurements & Landmarks (CSV)',
-        file: new File([csvText], `${stem}_ceph-ai-metrics.csv`, { type: 'text/csv' }),
-      },
-    },
-    provenanceObj: JSON.parse(jsonText),
-  };
+  const { files } = buildDentalOutputs([
+    { role: 'tracing', description: 'Annotated 29-Landmark Cephalometric Tracing (PNG)', filename: `${stem}_ceph-ai-tracing.png`, kind: 'png', content: pngBytes },
+    { role: 'provenance', description: 'Cephalometric Analysis & Landmarks Report (JSON)', filename: `${stem}_ceph-ai-report.json`, kind: 'json', content: jsonText },
+    { role: 'metrics', description: 'Cephalometric Measurements & Landmarks (CSV)', filename: `${stem}_ceph-ai-metrics.csv`, kind: 'csv', content: csvText },
+  ]);
+  return { files, provenanceObj: JSON.parse(jsonText) };
 }
 
 function recomputeAndPublish(opts, runMeta, snapMeta, inferenceOptions) {
@@ -305,19 +277,24 @@ function recomputeAndPublish(opts, runMeta, snapMeta, inferenceOptions) {
     pixelSpacingXY,
     autoFlipped: Boolean(runMeta?.autoFlipped),
   });
-  lastRun = { result, runMeta, snapMeta, inferenceOptions };
-  syncViewTabs();
   const { files, provenanceObj } = buildResultFiles(result, snapMeta);
-  results.render(files);
-  $('outputSection').open = true;
-  if (viewMode === 'report') renderCephAiReport($('reportView'), result, runMeta);
+  const pub = ws.publishRun(
+    { result, runMeta, snapMeta, inferenceOptions },
+    {
+      files,
+      provenance: provenanceObj,
+      renderReport: (el) => renderCephAiReport(el, result, runMeta),
+      statusMessage: '',
+    },
+  );
+  syncViewTabs();
   const s = result.summary;
   const msg = `Detected ${s.detectedLandmarks} landmarks · SNA ${s.snaDeg ?? '—'}° · SNB ${s.snbDeg ?? '—'}° · ANB ${s.anbDeg ?? '—'}° (${s.skeletalClass})`;
-  return { result, files, provenanceObj, msg };
+  return { result, artifacts: pub.artifacts, provenanceObj, msg };
 }
 
 function readPostprocessOptionsWithInferenceSnapshot() {
-  const snap = lastRun?.inferenceOptions || {
+  const snap = ws.getRun()?.inferenceOptions || {
     flipHorizontal: DEFAULTS.flipHorizontal,
     backend: DEFAULTS.backend,
   };
@@ -329,13 +306,11 @@ function readPostprocessOptionsWithInferenceSnapshot() {
   });
 }
 
-// Interactive drag-to-refine for any detected landmark
 function pointerToImage(e) {
   if (!drawTransform || !imgState) return null;
-  const canvas = $('canvas');
-  const rect = canvas.getBoundingClientRect();
-  const cx = ((e.clientX - rect.left) / Math.max(1, rect.width)) * canvas.width;
-  const cy = ((e.clientY - rect.top) / Math.max(1, rect.height)) * canvas.height;
+  const rect = $('canvas').getBoundingClientRect();
+  const cx = ((e.clientX - rect.left) / Math.max(1, rect.width)) * drawTransform.w;
+  const cy = ((e.clientY - rect.top) / Math.max(1, rect.height)) * drawTransform.h;
   return {
     cx,
     cy,
@@ -381,7 +356,8 @@ $('canvas').addEventListener('pointermove', (e) => {
 });
 
 function finishDrag() {
-  if (!draggingSymbol || !lastRun) {
+  const run = ws.getRun();
+  if (!draggingSymbol || !run) {
     draggingSymbol = null;
     return;
   }
@@ -389,10 +365,10 @@ function finishDrag() {
   draggingSymbol = null;
   try {
     const opts = readPostprocessOptionsWithInferenceSnapshot();
-    const { msg } = recomputeAndPublish(opts, lastRun.runMeta, lastRun.snapMeta, lastRun.inferenceOptions);
-    status(`Refined ${sym} · ${msg}`);
+    const { msg } = recomputeAndPublish(opts, run.runMeta, run.snapMeta, run.inferenceOptions);
+    ws.status(`Refined ${sym} · ${msg}`);
   } catch (err) {
-    status(err instanceof Error ? err.message : String(err), true);
+    ws.status(err instanceof Error ? err.message : String(err), true);
   }
 }
 
@@ -404,60 +380,50 @@ async function loadRadiographFiles(files, signal = null) {
   if (!list.length) return false;
   const myLoadSeq = ++loadSeq;
   const file = list[0];
-  const bytes = new Uint8Array(await file.arrayBuffer());
-  if (myLoadSeq !== loadSeq || signal?.aborted) return false;
-  const sha256 = await sha256Hex(bytes);
-  if (myLoadSeq !== loadSeq || signal?.aborted) return false;
-  const decoded = await decodeRadiographBytes(bytes, file.name);
+  const loaded = await loadRadiographFile(file, { signal });
   if (myLoadSeq !== loadSeq || signal?.aborted) return false;
 
   const off = document.createElement('canvas');
-  off.width = decoded.width;
-  off.height = decoded.height;
-  off.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(decoded.rgba), decoded.width, decoded.height), 0, 0);
+  off.width = loaded.width;
+  off.height = loaded.height;
+  off.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(loaded.rgba), loaded.width, loaded.height), 0, 0);
 
-  const dicomSpacingXY = extractDicomPixelSpacingXY(decoded.meta);
+  const dicomSpacingXY = extractDicomPixelSpacingXY(loaded.meta);
 
   runSeq += 1;
   abortActiveRun();
   imgState = {
-    rgba: decoded.rgba,
-    width: decoded.width,
-    height: decoded.height,
+    rgba: loaded.rgba,
+    width: loaded.width,
+    height: loaded.height,
     bitmapCanvas: off,
-    meta: { name: file.name, sha256, size: bytes.byteLength, width: decoded.width, height: decoded.height },
-    dicomCalibration: decoded.calibration,
+    meta: { name: file.name, sha256: loaded.sha256, size: loaded.bytes.byteLength, width: loaded.width, height: loaded.height },
+    dicomCalibration: loaded.calibration,
     dicomSpacingXY,
   };
+  ws.syncCommittedFiles('radiographInput', [file]);
   landmarks = null;
-  lastRun = null;
-  results.render({});
-  $('reportView').replaceChildren();
+  ws.clearRun({ resetView: false });
   syncViewTabs();
-  if (viewMode === 'report') {
-    viewMode = 'tracing';
-    toolbar.setActive('tracing');
-    updateViewMode();
-  }
-  $('emptyState').hidden = true;
+  ws.setEmptyStateHidden(true);
 
   if (isVerifiedAarizExample(imgState.meta)) {
     $('pixelSpacingMm').value = String(VERIFIED_AARIZ_EXAMPLE.pixelSpacingMm);
-    log.log(`Verified Aariz clinical lateral cephalogram detected (${VERIFIED_AARIZ_EXAMPLE.pixelSpacingMm} mm/px; ${VERIFIED_AARIZ_EXAMPLE.citation}).`);
+    ws.logLine(`Verified Aariz clinical lateral cephalogram detected (${VERIFIED_AARIZ_EXAMPLE.pixelSpacingMm} mm/px; ${VERIFIED_AARIZ_EXAMPLE.citation}).`);
   } else if (dicomSpacingXY?.anisotropic) {
     $('pixelSpacingMm').value = '';
-    log.log(`Loaded anisotropic DICOM spacing (${dicomSpacingXY.note}); physical row/column scaling will be applied to angular and linear metrics.`);
-  } else if (decoded.calibration && isCalibrated(decoded.calibration)) {
-    $('pixelSpacingMm').value = String(decoded.calibration.mmPerPixel);
-    log.log(`Loaded DICOM pixel spacing calibration: ${decoded.calibration.mmPerPixel} mm/px.`);
+    ws.logLine(`Loaded anisotropic DICOM spacing (${dicomSpacingXY.note}); physical row/column scaling will be applied to angular and linear metrics.`);
+  } else if (loaded.calibration && isCalibrated(loaded.calibration)) {
+    $('pixelSpacingMm').value = String(loaded.calibration.mmPerPixel);
+    ws.logLine(`Loaded DICOM pixel spacing calibration: ${loaded.calibration.mmPerPixel} mm/px.`);
   } else {
     $('pixelSpacingMm').value = '';
   }
 
-  $('fileInfo').textContent = `${file.name} (${decoded.width}×${decoded.height} px)`;
+  $('fileInfo').textContent = `${file.name} (${loaded.width}×${loaded.height} px)`;
   updateRunButton();
   renderTracingCanvas();
-  status(`Loaded lateral cephalogram "${file.name}" (${decoded.width}×${decoded.height} px).`);
+  ws.status(`Loaded lateral cephalogram "${file.name}" (${loaded.width}×${loaded.height} px).`);
   return true;
 }
 
@@ -467,60 +433,6 @@ function readOptionsFromUi() {
     confidenceThreshold: Number($('confidenceThreshold').value),
     flipHorizontal: $('flipHorizontal').checked,
     backend: $('backend').value,
-  });
-}
-
-function runWorkerDetection(rgba, width, height, options, signal = null) {
-  return new Promise((resolve, reject) => {
-    if (signal?.aborted) {
-      const err = new Error('Operation cancelled');
-      err.name = 'AbortError';
-      reject(err);
-      return;
-    }
-    if (!persistentWorker) {
-      persistentWorker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
-    }
-    const worker = persistentWorker;
-
-    const detach = () => {
-      signal?.removeEventListener('abort', onCancel);
-      worker.onmessage = null;
-      worker.onerror = null;
-    };
-
-    const onCancel = () => {
-      detach();
-      resetWorker();
-      const err = new Error('Operation cancelled');
-      err.name = 'AbortError';
-      reject(err);
-    };
-    signal?.addEventListener('abort', onCancel, { once: true });
-
-    worker.onmessage = (e) => {
-      const msg = e.data || {};
-      if (msg.type === 'progress') {
-        const frac = Number.isFinite(msg.pct) ? Math.max(0, Math.min(1, msg.pct / 100)) : 0;
-        progress.setProgress(frac, msg.message);
-      } else if (msg.type === 'log') {
-        log.log(msg.message);
-      } else if (msg.type === 'done') {
-        detach();
-        resolve(msg);
-      } else if (msg.type === 'error') {
-        detach();
-        resetWorker();
-        reject(new Error(msg.message || 'CEPHA29 inference failed'));
-      }
-    };
-    worker.onerror = (err) => {
-      detach();
-      resetWorker();
-      reject(new Error(err.message || 'Worker error during CEPHA29 inference'));
-    };
-
-    worker.postMessage({ rgba, width, height, options });
   });
 }
 
@@ -549,10 +461,20 @@ async function runDetection(overrideOptions = null, externalSignal = null) {
   const snapMeta = { ...imgState.meta };
 
   try {
-    progress.begin('Starting CEPHA29 landmark detection...');
-    const out = await runWorkerDetection(snapRgba, snapW, snapH, opts, runSignal);
+    ws.progress.begin('Starting CEPHA29 landmark detection...');
+    const out = await aiWorker.run(
+      { rgba: snapRgba, width: snapW, height: snapH, options: opts },
+      {
+        signal: runSignal,
+        onProgress: (pct, message) => {
+          const frac = Number.isFinite(pct) ? Math.max(0, Math.min(1, pct / 100)) : 0;
+          ws.progress.setProgress(frac, message);
+        },
+        onLog: (message) => ws.logLine(message),
+      },
+    );
     if (snapSeq !== runSeq || runSignal.aborted) {
-      progress.reset(runSignal.aborted ? 'Detection cancelled' : 'Detection superseded');
+      ws.progress.reset(runSignal.aborted ? 'Detection cancelled' : 'Detection superseded');
       return null;
     }
     landmarks = out.landmarks;
@@ -566,27 +488,24 @@ async function runDetection(overrideOptions = null, externalSignal = null) {
       inferenceMs: out.inferenceMs,
       autoFlipped: Boolean(out.autoFlipped),
     };
-    const { result, files, provenanceObj, msg } = recomputeAndPublish(
+    const { result, artifacts, provenanceObj, msg } = recomputeAndPublish(
       effectiveOpts,
       runMeta,
       snapMeta,
       inferenceOptions,
     );
-    progress.end(msg);
-    status(msg);
-    return {
-      result,
-      artifacts: Object.entries(files).map(([role, { file }]) => ({ role, file })),
-      provenance: provenanceObj,
-    };
+    ws.progress.end(msg);
+    ws.status(msg);
+    return { result, artifacts, provenance: provenanceObj };
   } catch (err) {
     if (err?.name === 'AbortError' || runSignal.aborted) {
-      progress.reset('Detection cancelled');
-      status('Detection cancelled');
+      ws.progress.reset('Detection cancelled');
+      ws.status('Detection cancelled');
       return null;
     }
-    progress.reset('Detection failed');
-    status(err instanceof Error ? err.message : String(err), true);
+    aiWorker.reset();
+    ws.progress.reset('Detection failed');
+    ws.status(err instanceof Error ? err.message : String(err), true);
     throw err;
   } finally {
     externalSignal?.removeEventListener('abort', onExternalAbort);
@@ -598,33 +517,33 @@ async function runDetection(overrideOptions = null, externalSignal = null) {
   }
 }
 
-$('radiographInput').addEventListener('change', async (e) => {
-  try {
-    await loadRadiographFiles(e.target.files);
-  } catch (err) {
-    status(err instanceof Error ? err.message : String(err), true);
-  }
+ws.bindFileInput('radiographInput', (files) => loadRadiographFiles(files), {
+  dropZone: 'radiographField',
+  cancelExample: false,
+  onDropError: (err) => ws.status(err instanceof Error ? err.message : String(err), true),
 });
 
 $('pixelSpacingMm').addEventListener('change', () => {
-  if (!landmarks || !lastRun) return;
+  const run = ws.getRun();
+  if (!landmarks || !run) return;
   try {
     const opts = readPostprocessOptionsWithInferenceSnapshot();
-    const { msg } = recomputeAndPublish(opts, lastRun.runMeta, lastRun.snapMeta, lastRun.inferenceOptions);
-    status(`Updated calibration · ${msg}`);
+    const { msg } = recomputeAndPublish(opts, run.runMeta, run.snapMeta, run.inferenceOptions);
+    ws.status(`Updated calibration · ${msg}`);
   } catch (err) {
-    status(err instanceof Error ? err.message : String(err), true);
+    ws.status(err instanceof Error ? err.message : String(err), true);
   }
 });
 
 $('confidenceThreshold').addEventListener('change', () => {
-  if (!landmarks || !lastRun) return;
+  const run = ws.getRun();
+  if (!landmarks || !run) return;
   try {
     const opts = readPostprocessOptionsWithInferenceSnapshot();
-    const { msg } = recomputeAndPublish(opts, lastRun.runMeta, lastRun.snapMeta, lastRun.inferenceOptions);
-    status(`Updated confidence threshold · ${msg}`);
+    const { msg } = recomputeAndPublish(opts, run.runMeta, run.snapMeta, run.inferenceOptions);
+    ws.status(`Updated confidence threshold · ${msg}`);
   } catch (err) {
-    status(err instanceof Error ? err.message : String(err), true);
+    ws.status(err instanceof Error ? err.message : String(err), true);
   }
 });
 
@@ -632,74 +551,34 @@ $('runBtn').addEventListener('click', () => {
   runDetection().catch(() => {});
 });
 
-bindFileDrop($('radiographField'), (files) => loadRadiographFiles(files).catch((err) => status(err.message, true)));
-
-const exampleSelector = createExampleSelector({
-  examples,
-  onStatus: status,
-  onLoad: async (example, { fetchFiles, assertCurrent, signal }) => {
-    progress.begin(`Downloading ${example.label}...`);
-    try {
-      const files = await fetchFiles();
-      assertCurrent();
-      if (!files.length) throw new Error('Example bundle missing radiograph file.');
-      const loaded = await loadRadiographFiles(files, signal);
-      assertCurrent();
-      if (!loaded) {
-        progress.reset();
-        return;
-      }
-      progress.reset(`Loaded ${example.label}`);
-      status(`Loaded ${example.label}`);
-    } catch (err) {
-      progress.reset();
-      if (signal?.aborted || err?.name === 'AbortError') {
-        status('Example download cancelled');
-        return;
-      }
-      throw err;
-    }
-  },
-});
-$('exampleSlot').append(exampleSelector);
-
-$('cancelButton').onclick = () => {
-  exampleSelector.cancel();
-  abortActiveRun();
-};
-
 updateRunButton();
 syncViewTabs();
 renderTracingCanvas();
 
-registerAppAutomation({
-  app: APP.id,
-  operations: {
-    detect: async ({ inputs, inputDetails, parameters = {}, signal }) => {
-      const loaded = await loadRadiographFiles(imageFiles(inputs, inputDetails, { image: 'radiograph' }), signal);
-      if (!loaded || signal?.aborted) return { artifacts: [], provenance: { cancelled: true } };
-      const opts = validateCephAiOptions({
-        pixelSpacingMm: parameters.pixelSpacingMm ?? ($('pixelSpacingMm').value.trim() ? Number($('pixelSpacingMm').value) : null),
-        confidenceThreshold: parameters.confidenceThreshold ?? DEFAULTS.confidenceThreshold,
-        flipHorizontal: parameters.flipHorizontal ?? DEFAULTS.flipHorizontal,
-        backend: parameters.backend ?? DEFAULTS.backend,
-      });
-      if (opts.pixelSpacingMm !== null) $('pixelSpacingMm').value = String(opts.pixelSpacingMm);
-      $('confidenceThreshold').value = String(opts.confidenceThreshold);
-      $('flipHorizontal').checked = opts.flipHorizontal;
-      $('backend').value = opts.backend;
+ws.registerAutomation({
+  detect: async ({ inputs, inputDetails, parameters = {}, signal }) => {
+    const loaded = await loadRadiographFiles(imageFiles(inputs, inputDetails, { image: 'radiograph' }), signal);
+    if (!loaded || signal?.aborted) return { artifacts: [], provenance: { cancelled: true } };
+    const opts = validateCephAiOptions({
+      pixelSpacingMm: parameters.pixelSpacingMm ?? ($('pixelSpacingMm').value.trim() ? Number($('pixelSpacingMm').value) : null),
+      confidenceThreshold: parameters.confidenceThreshold ?? DEFAULTS.confidenceThreshold,
+      flipHorizontal: parameters.flipHorizontal ?? DEFAULTS.flipHorizontal,
+      backend: parameters.backend ?? DEFAULTS.backend,
+    });
+    if (opts.pixelSpacingMm !== null) $('pixelSpacingMm').value = String(opts.pixelSpacingMm);
+    ws.applyFormValues(
+      [
+        { key: 'confidenceThreshold', type: 'number' },
+        { key: 'flipHorizontal', type: 'boolean' },
+        { key: 'backend', type: 'string' },
+      ],
+      opts,
+    );
 
-      const out = await runDetection(opts, signal);
-      if (!out) return { artifacts: [], provenance: { cancelled: true } };
-      return { artifacts: out.artifacts, provenance: out.provenance };
-    },
+    const out = await runDetection(opts, signal);
+    if (!out) return { artifacts: [], provenance: { cancelled: true } };
+    return { artifacts: out.artifacts, provenance: out.provenance };
   },
 });
 
-window.addEventListener('pagehide', () => {
-  exampleSelector.destroy?.();
-  abortActiveRun();
-  resetWorker();
-});
-
-export default Object.freeze({ workspace, toolbar, log, info, results });
+export default ws.exports();

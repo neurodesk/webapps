@@ -1,26 +1,19 @@
 // CBCT Panorama: curved panoramic MPR and perpendicular buccal-lingual cross-sectional
 // CBCT reslicer running off-main-thread in a cancellable Web Worker.
 import "@neurodesk/webapp-components/styles/imaging-workspace.css";
-import "./cbct-panorama.css";
 import { mountImagingWorkspace } from "@neurodesk/webapp-components/core/mount-imaging-workspace";
-import {
-  createResultList,
-  createInfoDialog,
-  createConsole,
-  createExampleSelector,
-  bindInfoTooltips,
-  ProgressManager,
-} from "@neurodesk/webapp-components/ui";
+import "@neurodesk/dental-core/styles/dental-workspace.css";
+import { createConsole, createInfoDialog } from "@neurodesk/webapp-components/ui";
 import { createViewerToolbar } from "@neurodesk/webapp-components/elements/viewer-toolbar-base";
-import { downloadFile } from "@neurodesk/webapp-components/file-io/download";
-import { imageFiles, registerAppAutomation } from "@neurodesk/webapp-components/automation";
+import { imageFiles } from "@neurodesk/webapp-components/automation";
 import { readImageFiles, runDcm2niix } from "@neurodesk/runtime-support/dcm2niix-client";
+import { assertTotalInputSize, worldToVoxel } from "@neurodesk/dental-core/volume3d";
+import { blockCanvasInteractionWhileBusy } from "@neurodesk/dental-core/landmarks";
 import {
-  MAX_NIFTI_FILE_BYTES,
-  assertNiftiFileSize,
-  assertTotalInputSize,
-  worldToVoxel,
-} from "@neurodesk/dental-core/volume3d";
+  loadCbctVolume,
+  mountDentalWorkspace,
+  runInWorker,
+} from "@neurodesk/dental-core/workspace";
 import workerUrl from "./worker.js?worker&url";
 import {
   APP,
@@ -41,172 +34,97 @@ import { renderPanoramaReport } from "./display.js";
 import { buildOutputFiles } from "./outputs.js";
 import examples from "../examples.json";
 
-const $ = (id) => document.getElementById(id);
-const ADVANCED_FIELDS = new Set(["crossSectionWidthMm", "crossSectionHeightMm"]);
-
-const workspace = mountImagingWorkspace({
-  controls: "#controls",
-  viewer: "#viewer",
-  status: "#status",
-  title: APP.title,
-  subtitle: "Curved panoramic MPR & cross-sectional CBCT reslicer",
-  controlsContract: { about: "#aboutBtn", privacy: "#privacyBtn" },
-});
-
-const toolbar = createViewerToolbar({
-  views: [
-    { id: "all", label: "Multi-view", active: true },
-    { id: "axial", label: "Axial" },
-    { id: "panorama", label: "Panorama" },
-    { id: "cross-section", label: "Cross-section" },
-    { id: "report", label: "Report" },
-  ],
-  viewsLabel: "CBCT view",
-  contrast: false,
-  window: false,
-  overlay: false,
-  colormap: false,
-  download: false,
-  screenshot: false,
-});
-$("viewer").prepend(toolbar);
-
-const log = createConsole({
-  id: "technicalLog",
-  resizable: true,
-  channels: [
-    { id: "analysis", label: "Analysis" },
-    { id: "technical", label: "Technical" },
-  ],
-});
-$("viewer").append(log);
-
-const progress = new ProgressManager();
-bindInfoTooltips(document);
-
-const info = createInfoDialog();
-$("aboutBtn").onclick = () => info.open(`About ${APP.title}`, $("aboutContent"));
-$("privacyBtn").onclick = () => info.open("Privacy", $("privacyContent"));
-
-// Application state
-let input = null; // { file, volume, sha256, isReferencePhantom }
+let input = null; // { file, sourceFiles, volume, sha256, isReferencePhantom, examplePreset }
 let archControlPointsMm = [];
 let archOrigin = "default-centered";
 let addPointMode = false;
-let run = null; // { reconstruction, inputName, record, files, csvText }
 let activeCrossSectionIndex = 0;
-let loading = null;
-let running = null;
 let loadSeq = 0;
-let activeView = "all";
-let workerMessageId = 0;
 
 function makeSupersededError() {
-  return new DOMException("Superseded", "AbortError");
+  return Object.assign(new DOMException("Superseded", "AbortError"), { superseded: true });
 }
 
-function isSupersededError(error) {
-  return error?.name === "AbortError" && error?.message === "Superseded";
-}
-
-function readArrayBufferAbortable(file, signal) {
-  signal?.throwIfAborted();
-  return new Promise((resolve, reject) => {
-    const onAbort = () => reject(signal.reason ?? new DOMException("Cancelled", "AbortError"));
-    signal?.addEventListener("abort", onAbort, { once: true });
-    file.arrayBuffer().then(
-      (buffer) => {
-        signal?.removeEventListener("abort", onAbort);
-        resolve(buffer);
+const ws = mountDentalWorkspace({
+  app: APP,
+  workspace: mountImagingWorkspace({
+    controls: "#controls",
+    viewer: "#viewer",
+    status: "#status",
+    title: APP.title,
+    subtitle: "Curved panoramic MPR & cross-sectional CBCT reslicer",
+    controlsContract: { about: "#aboutBtn", privacy: "#privacyBtn" },
+  }),
+  toolbar: createViewerToolbar({
+    views: [
+      { id: "all", label: "Multi-view", active: true },
+      { id: "axial", label: "Axial" },
+      { id: "panorama", label: "Panorama" },
+      { id: "cross-section", label: "Cross-section" },
+      { id: "report", label: "Report" },
+    ],
+    viewsLabel: "CBCT view",
+    contrast: false,
+    window: false,
+    overlay: false,
+    colormap: false,
+    download: false,
+    screenshot: false,
+  }),
+  log: createConsole({
+    id: "technicalLog",
+    resizable: true,
+    channels: [
+      { id: "analysis", label: "Analysis" },
+      { id: "technical", label: "Technical" },
+    ],
+  }),
+  info: createInfoDialog(),
+  defaultView: "all",
+  channels: true,
+  SettingsError,
+  advancedFields: ["crossSectionWidthMm", "crossSectionHeightMm"],
+  reportEmptyMessage: "Reconstruct panorama to inspect the metrics report",
+  resultViewForStage: (stage) => {
+    if (stage === "panorama_png" || stage === "panorama_nifti") return "panorama";
+    if (stage === "cross_sections_png") return "cross-section";
+    return "report";
+  },
+  examples,
+  onLoadExample: async (example, { fetchFiles, assertCurrent, signal }) => {
+    await loadFiles(
+      async (loadSignal) => {
+        const files = await fetchFiles();
+        assertCurrent();
+        loadSignal.throwIfAborted();
+        return files;
       },
-      (error) => {
-        signal?.removeEventListener("abort", onAbort);
-        reject(error);
-      },
+      signal,
+      { message: `Loading ${example.label}…`, restoreOnError: true, supersede: true },
     );
-  });
-}
-
-async function resolveSingleNiftiFile(files, signal) {
-  if (!Array.isArray(files) || files.length === 0) {
-    throw new Error("Choose a 3D CBCT NIfTI volume or a single DICOM series.");
-  }
-  const isSingleNifti = files.length === 1 && /\.nii(\.gz)?$/i.test(files[0].name);
-  if (isSingleNifti) {
-    const [file] = files;
-    // Enforce NIfTI file size limit BEFORE reading bytes into memory.
-    assertNiftiFileSize(file.size);
-    return file;
-  }
-
-  // Enforce total input size budget (128 MiB) BEFORE reading or converting DICOM series.
-  let totalBytes = 0;
-  for (const f of files) {
-    const size = Number(f?.size);
-    if (!Number.isFinite(size) || size < 0) {
-      throw new Error("Invalid input file size.");
+    assertCurrent();
+  },
+  onViewChange: (viewId, { showReport }) => {
+    if (showReport) {
+      renderPanoramaReport($("report"), ws.getRun(), activeCrossSectionIndex);
+    } else {
+      viewer?.setViewMode(viewId);
     }
-    totalBytes += size;
-    if (totalBytes > MAX_NIFTI_FILE_BYTES) {
-      throw new Error(
-        `Selected files (${(totalBytes / (1024 * 1024)).toFixed(1)} MiB) exceed the ${(MAX_NIFTI_FILE_BYTES / (1024 * 1024)).toFixed(0)} MiB safety limit.`,
-      );
-    }
-  }
-  if (totalBytes === 0) {
-    throw new Error("Selected files are empty.");
-  }
+  },
+  onClearRun: () => {
+    activeCrossSectionIndex = 0;
+    $("activeSection").min = "0";
+    $("activeSection").max = "0";
+    $("activeSection").value = "0";
+    $("activeSectionValue").textContent = "—";
+    viewer?.setReconstruction(null);
+  },
+  onBusyChange: () => updateControls(),
+});
 
-  const hasNonNifti = files.some((f) => !/\.nii(\.gz)?$/i.test(f.name));
-  if (hasNonNifti) {
-    progress.setProgress(0.1, "Converting DICOM series to NIfTI-1…");
-    log.log(`Converting ${files.length} input file(s) via dcm2niix…`, "info", "technical");
-  }
-  const converted = await readImageFiles(files, { signal });
-  signal?.throwIfAborted();
-  if (converted.length === 0) {
-    throw new Error(
-      "No 3D NIfTI volume could be produced. Choose one NIfTI file or a single DICOM series.",
-    );
-  }
-  if (converted.length > 1) {
-    throw new Error(
-      `Expected one 3D CBCT volume or a single DICOM series, but found ${converted.length} volumes. Select one series at a time.`,
-    );
-  }
-  const [niftiFile] = converted;
-  assertNiftiFileSize(niftiFile.size);
-  return niftiFile;
-}
-
-function status(message, error = false, channel = "analysis") {
-  $("statusText").textContent = message;
-  $("statusText").classList.toggle("error", error);
-  log.log(message, error ? "error" : "info", channel);
-}
-
-function reportError(error) {
-  if (error instanceof SettingsError) {
-    if (ADVANCED_FIELDS.has(error.field)) $("advancedSettings").open = true;
-    $(error.field)?.focus();
-  }
-  status(
-    error.name === "AbortError" ? "Cancelled" : error.message,
-    error.name !== "AbortError",
-  );
-}
-
-function syncCommittedFiles(cancelPending = false) {
-  $("imageInput").dispatchEvent(
-    new CustomEvent("nd-files", {
-      bubbles: true,
-      detail: {
-        files: input ? [input.file] : [],
-        ...(cancelPending ? { cancelPending: true } : {}),
-      },
-    }),
-  );
-}
+const { $ } = ws;
+const canvas = $("canvas");
+ws.onDestroy(blockCanvasInteractionWhileBusy(canvas, ws.isBusy));
 
 function currentWindowLevel() {
   const ww = Math.max(
@@ -221,6 +139,7 @@ function currentWindowLevel() {
 }
 
 function updateActiveSectionLocation() {
+  const run = ws.getRun();
   if (!run) return;
   const sec = run.reconstruction.crossSections[activeCrossSectionIndex];
   if (!sec) return;
@@ -230,53 +149,42 @@ function updateActiveSectionLocation() {
   $("location").textContent = `Section #${activeCrossSectionIndex + 1}/${total} · arc ${sec.arcMm.toFixed(1)} / ${run.reconstruction.metrics.totalArchLengthMm.toFixed(1)} mm · BL ${sec.widthMm} × SI ${sec.heightMm} mm · mean ${sec.stats.meanHu.toFixed(0)} HU`;
 }
 
-// ---------------------------------------------------------------------------------------------
-// Interactive 3-panel Canvas 2D viewer
-
-const canvas = $("canvas");
-
-function blockCanvasInteractionWhileBusy(event) {
-  if (loading || running) {
-    event.stopImmediatePropagation();
-  }
-}
-canvas.addEventListener("pointerdown", blockCanvasInteractionWhileBusy, true);
-
 const viewer = createCbctPanoramaViewer(canvas, {
   onSelectPoint: (index, pt) => {
-    if (loading || running) return;
+    if (ws.isBusy()) return;
     $("location").textContent = `Arch P${index + 1} (${pt[0].toFixed(1)}, ${pt[1].toFixed(1)}, ${pt[2].toFixed(1)} mm)`;
   },
   onMovePoint: (index, pt) => {
-    if (loading || running || !input) return;
+    if (ws.isBusy() || !input) return;
     if (index < 0 || index >= archControlPointsMm.length) return;
     archControlPointsMm[index] = [...pt];
     archOrigin = "user-edited";
-    clearStaleRun();
+    ws.clearStaleRun();
     viewer.setControlPoints(archControlPointsMm, index);
     $("location").textContent = `Arch P${index + 1} moved to (${pt[0].toFixed(1)}, ${pt[1].toFixed(1)}, ${pt[2].toFixed(1)} mm)`;
     updateControls();
   },
   onAddPoint: (pt) => {
-    if (loading || running || !input) return;
+    if (ws.isBusy() || !input) return;
     if (archControlPointsMm.length >= LIMITS.maxArchPoints) {
-      status(`Arch spline is limited to ${LIMITS.maxArchPoints} control points.`, true, "technical");
+      ws.status(`Arch spline is limited to ${LIMITS.maxArchPoints} control points.`, true, "technical");
       return;
     }
     archControlPointsMm.push([...pt]);
     archOrigin = "user-edited";
     addPointMode = false;
     viewer.setAddPointMode(false);
-    clearStaleRun();
+    ws.clearStaleRun();
     viewer.setControlPoints(archControlPointsMm, archControlPointsMm.length - 1);
     $("location").textContent = `Added arch P${archControlPointsMm.length} (${pt[0].toFixed(1)}, ${pt[1].toFixed(1)}, ${pt[2].toFixed(1)} mm)`;
     updateControls();
   },
   onSelectCrossSection: (index) => {
+    const run = ws.getRun();
     if (!run) return;
     activeCrossSectionIndex = index;
     updateActiveSectionLocation();
-    if (activeView === "report") {
+    if (ws.getView() === "report") {
       renderPanoramaReport($("report"), run, activeCrossSectionIndex);
     }
   },
@@ -285,47 +193,12 @@ const viewer = createCbctPanoramaViewer(canvas, {
     if (infoHit.panel === "axial" && infoHit.worldMm) {
       const [x, y, z] = infoHit.worldMm;
       $("location").textContent = `Axial (${x.toFixed(1)}, ${y.toFixed(1)}, ${z.toFixed(1)} mm) · ${archControlPointsMm.length} arch pts`;
-    } else if (infoHit.panel === "panorama" && Number.isFinite(infoHit.arcMm) && run) {
-      $("location").textContent = `Panorama arc ${infoHit.arcMm.toFixed(1)} / ${run.reconstruction.metrics.totalArchLengthMm.toFixed(1)} mm · click to select cross-section`;
+    } else if (infoHit.panel === "panorama" && Number.isFinite(infoHit.arcMm) && ws.getRun()) {
+      $("location").textContent = `Panorama arc ${infoHit.arcMm.toFixed(1)} / ${ws.getRun().reconstruction.metrics.totalArchLengthMm.toFixed(1)} mm · click to select cross-section`;
     }
   },
 });
-
-function setView(viewId) {
-  activeView = viewId;
-  toolbar.setActive(viewId);
-  const showReport = viewId === "report" && Boolean(run);
-  $("report").hidden = !showReport;
-  canvas.hidden = showReport;
-  if (showReport) {
-    renderPanoramaReport($("report"), run, activeCrossSectionIndex);
-  } else {
-    viewer.setViewMode(viewId);
-  }
-}
-
-toolbar.addEventListener("nd-view-change", ({ detail }) => {
-  if (detail.value === "report" && !run) {
-    status("Reconstruct panorama to inspect the metrics report");
-    toolbar.setActive(activeView);
-    return;
-  }
-  setView(detail.value);
-});
-
-// ---------------------------------------------------------------------------------------------
-// Controls and results
-
-const results = createResultList({
-  element: $("resultList"),
-  onView: (stage) => {
-    if (!run) return;
-    if (stage === "panorama_png" || stage === "panorama_nifti") setView("panorama");
-    else if (stage === "cross_sections_png") setView("cross-section");
-    else setView("report");
-  },
-  onDownload: (_stage, result) => downloadFile(result.file),
-});
+ws.onDestroy(() => viewer.destroy());
 
 function formValues() {
   return {
@@ -351,14 +224,13 @@ function applyFormSettings(settings) {
 }
 
 function updateControls() {
-  const busy = Boolean(loading || running);
+  const busy = ws.isBusy();
   const hasInput = Boolean(input);
-  const hasRun = Boolean(run);
-  results.inert = busy;
+  const hasRun = Boolean(ws.getRun());
   viewer.setLocked(busy);
+  $("imageInput").disabled = ws.isRunning();
 
   for (const id of [
-    "imageInput",
     "slabThicknessMm",
     "slabMode",
     "crossSectionSpacingMm",
@@ -381,47 +253,7 @@ function updateControls() {
   $("zoomInBtn").disabled = busy || !hasInput;
   $("zoomOutBtn").disabled = busy || !hasInput;
   $("resetViewBtn").disabled = busy || !hasInput;
-  exampleControl?.setDisabled(busy);
   $("runButton").disabled = busy || !hasInput || archControlPointsMm.length < 2;
-}
-
-function clearRun({ resetView = true } = {}) {
-  run = null;
-  activeCrossSectionIndex = 0;
-  $("activeSection").min = "0";
-  $("activeSection").max = "0";
-  $("activeSection").value = "0";
-  $("activeSectionValue").textContent = "—";
-  results.render();
-  $("outputSection").open = false;
-  $("report").replaceChildren();
-  viewer.setReconstruction(null);
-  setView(resetView || activeView === "report" ? "all" : activeView);
-}
-
-function clearStaleRun() {
-  if (!run) return;
-  clearRun({ resetView: false });
-}
-
-function beginOperation(message, signal) {
-  if (loading || running) {
-    throw new Error("Wait for the current operation to finish, or cancel it.");
-  }
-  signal?.throwIfAborted();
-  const controller = new AbortController();
-  const abort = () => controller.abort(signal.reason);
-  signal?.addEventListener("abort", abort, { once: true });
-  progress.begin(message);
-  status(message, false, "technical");
-  return { controller, release: () => signal?.removeEventListener("abort", abort) };
-}
-
-function finishOperation(operation) {
-  operation.release();
-  progress.stopTimer();
-  progress.setCancellable(false);
-  updateControls();
 }
 
 function matchExamplePreset(name, sha256) {
@@ -438,7 +270,6 @@ function initializeArchForInput(volume, isReferencePhantom, examplePreset = null
     if (resetDefaults) applyFormSettings(readSettings({}));
     archControlPointsMm = getReferenceMandibleArchMm();
     archOrigin = "reference-phantom";
-    // Align axial slider to the reference arch z = 6.0 mm plane
     const [, , fk] = worldToVoxel(volume.invAffine, 0, 0, archControlPointsMm[0][2]);
     return Math.max(0, Math.min(volume.dims[2] - 1, Math.round(fk)));
   }
@@ -460,106 +291,85 @@ function initializeArchForInput(volume, isReferencePhantom, examplePreset = null
   return Math.floor((volume.dims[2] - 1) / 2);
 }
 
-// ---------------------------------------------------------------------------------------------
-// Cancellable Web Worker execution
-
-function runInWorker(message, { signal, onProgress, transfer = [] } = {}) {
-  signal?.throwIfAborted();
-  return new Promise((resolve, reject) => {
-    const worker = new Worker(workerUrl, { type: "module" });
-    const id = ++workerMessageId;
-    const stop = () => {
-      signal?.removeEventListener("abort", onAbort);
-      worker.terminate();
-    };
-    const onAbort = () => {
-      stop();
-      reject(signal.reason ?? new DOMException("Cancelled", "AbortError"));
-    };
-    signal?.addEventListener("abort", onAbort, { once: true });
-    worker.onerror = (event) => {
-      stop();
-      reject(new Error(event.message || "The CBCT panorama worker failed."));
-    };
-    worker.onmessage = ({ data }) => {
-      if (data.id !== id) return;
-      if (data.type === "progress") {
-        onProgress?.(data.value, data.message);
-        return;
-      }
-      stop();
-      if (data.type === "error") reject(new Error(data.message));
-      else resolve(data.result);
-    };
-    worker.postMessage({ id, ...message }, transfer);
-  });
-}
-
-// ---------------------------------------------------------------------------------------------
-// Volume loading (size guard BEFORE arrayBuffer/DICOM conversion, decoded in Web Worker)
-
 async function loadFiles(
   filesSource,
   signal,
-  { message = "Loading CBCT volume…", restoreOnError = true, supersedeLoading = false } = {},
+  { message = "Loading CBCT volume…", restoreOnError = true, supersede = false } = {},
 ) {
-  const mySeq = ++loadSeq;
-  if (supersedeLoading && loading && !running) {
-    const prevLoading = loading;
-    loading = null;
-    prevLoading.abort(makeSupersededError());
+  if (ws.isRunning()) {
+    if (restoreOnError) {
+      await Promise.resolve();
+      ws.syncCommittedFiles("imageInput", input ? input.sourceFiles : [], { cancelPending: true });
+    }
+    throw new Error("Wait for the current operation to finish, or cancel it.");
   }
+  if (supersede && ws.isLoading()) {
+    ws.abortLoading(makeSupersededError());
+  }
+  const seq = ++loadSeq;
   let operation;
   try {
-    operation = beginOperation(message, signal);
+    operation = ws.beginOperation("load", message, signal);
   } catch (error) {
-    if (restoreOnError && mySeq === loadSeq) {
+    if (restoreOnError && seq === loadSeq) {
       await Promise.resolve();
-      syncCommittedFiles(true);
+      ws.syncCommittedFiles("imageInput", input ? input.sourceFiles : [], { cancelPending: true });
     }
     throw error;
   }
-  loading = operation.controller;
-  updateControls();
-  progress.setCancellable(true);
-  const current = operation.controller.signal;
+  const current = operation.signal;
+
   try {
-    const files =
-      typeof filesSource === "function" ? await filesSource(current) : await filesSource;
-    current.throwIfAborted();
-    if (mySeq !== loadSeq) throw makeSupersededError();
+    const rawList = typeof filesSource === "function" ? await filesSource(current) : await filesSource;
+    if (seq !== loadSeq) throw makeSupersededError();
+    const rawFiles = Array.from(rawList || []);
 
-    const file = await resolveSingleNiftiFile(files, current);
-    current.throwIfAborted();
-    if (mySeq !== loadSeq) throw makeSupersededError();
+    let loaded;
+    try {
+      loaded = await loadCbctVolume(rawFiles, {
+        readImageFiles,
+        signal: current,
+        decode: false,
+        computeSha256: false,
+        onProgress: (value, msg) => ws.progress.setProgress(value, msg),
+        onLog: (msg) => ws.logLine(msg, "info", "technical"),
+      });
+    } catch (err) {
+      if (/Selection produced \d+ volumes/i.test(err?.message || "")) {
+        throw new Error(`${err.message} Select one series at a time.`);
+      }
+      throw err;
+    }
+    if (seq !== loadSeq) throw makeSupersededError();
 
-    const arrayBuffer = await readArrayBufferAbortable(file, current);
-    current.throwIfAborted();
-    if (mySeq !== loadSeq) throw makeSupersededError();
-    const bytes = new Uint8Array(arrayBuffer);
-
+    const workerCopy = loaded.bytes.slice();
     const decoded = await runInWorker(
-      { action: "decode", bytes },
+      workerUrl,
+      { action: "decode", bytes: workerCopy },
       {
         signal: current,
-        transfer: [bytes.buffer],
+        transfer: [workerCopy.buffer],
+        errorLabel: "The CBCT panorama worker failed.",
         onProgress: (value, msg) => {
-          if (mySeq !== loadSeq) return;
-          progress.setProgress(value, msg);
-          log.log(msg, "info", "technical");
+          if (seq !== loadSeq) return;
+          ws.progress.setProgress(value, msg);
+          ws.logLine(msg, "info", "technical");
         },
       },
     );
-    current.throwIfAborted();
-    if (mySeq !== loadSeq) throw makeSupersededError();
+    if (seq !== loadSeq) throw makeSupersededError();
 
     const hadExamplePreset = Boolean(input?.examplePreset);
     const { volume, sha256 } = decoded;
-    const isRefPhantom = isReferenceMandiblePhantom(file.name, sha256);
-    const examplePreset = !isRefPhantom ? matchExamplePreset(file.name, sha256) : null;
+    if (loaded.seriesWarning) {
+      volume.warnings = [loaded.seriesWarning, ...(volume.warnings || [])];
+    }
+    const isRefPhantom = isReferenceMandiblePhantom(loaded.file.name, sha256);
+    const examplePreset = !isRefPhantom ? matchExamplePreset(loaded.file.name, sha256) : null;
 
     input = {
-      file,
+      file: loaded.file,
+      sourceFiles: rawFiles,
       volume,
       sha256,
       isReferencePhantom: isRefPhantom,
@@ -572,13 +382,13 @@ async function loadFiles(
     $("axialSlice").value = String(initialAxialIdx);
     $("axialSliceValue").textContent = `${initialAxialIdx + 1} / ${volume.dims[2]}`;
 
-    clearRun();
+    ws.clearRun();
     const wl = currentWindowLevel();
     viewer.setWindowLevel(wl.windowWidth, wl.windowLevel);
     viewer.setVolume(volume, initialAxialIdx);
     viewer.setControlPoints(archControlPointsMm, 0);
-    $("emptyState").hidden = true;
-    syncCommittedFiles(false);
+    ws.setEmptyStateHidden(true);
+    ws.syncCommittedFiles("imageInput", rawFiles);
 
     const spStr = volume.spacing.map((s) => s.toFixed(2)).join("×");
     const archTag = isRefPhantom
@@ -588,51 +398,43 @@ async function loadFiles(
         : archOrigin === "auto-fitted"
           ? "auto-fitted arch"
           : "centered arch";
-    $("fileInfo").hidden = false;
-    $("fileInfo").textContent = `${file.name} · ${volume.dims.join("×")} · ${spStr} mm (${volume.affineSource}) · ${archTag}`;
-    $("dropZone").classList.add("has-files");
-    progress.setProgress(0);
+    ws.setFileInfo(
+      "fileInfo",
+      "dropZone",
+      `${loaded.file.name} · ${volume.dims.join("×")} · ${spStr} mm (${volume.affineSource}) · ${archTag}`,
+    );
+    ws.progress.setProgress(0);
 
     for (const w of volume.warnings || []) {
-      log.log(w, "warn", "technical");
+      ws.logLine(w, "warn", "technical");
     }
 
     const readyMsg = isRefPhantom
-      ? `${file.name} loaded with verified reference mandible arch · ready to reconstruct`
+      ? `${loaded.file.name} loaded with verified reference mandible arch · ready to reconstruct`
       : archOrigin === "example-preset"
-        ? `${file.name} loaded with preset mandibular arch · adjust arch or reconstruct`
+        ? `${loaded.file.name} loaded with preset mandibular arch · adjust arch or reconstruct`
         : archOrigin === "auto-fitted"
-          ? `${file.name} loaded with auto-fitted bone arch · adjust arch or reconstruct`
-          : `${file.name} loaded · no dental arch auto-fitted; place the arch by hand on the axial view`;
-    status(readyMsg);
-    log.log(
-      `Loaded ${file.name} (${volume.dims.join("×")}, spacing ${spStr} mm, ${volume.affineSource}, sha256 ${sha256.slice(0, 12)}…)`,
+          ? `${loaded.file.name} loaded with auto-fitted bone arch · adjust arch or reconstruct`
+          : `${loaded.file.name} loaded · no dental arch auto-fitted; place the arch by hand on the axial view`;
+    ws.status(readyMsg);
+    ws.logLine(
+      `Loaded ${loaded.file.name} (${volume.dims.join("×")}, spacing ${spStr} mm, ${volume.affineSource}, sha256 ${sha256.slice(0, 12)}…)`,
       "info",
       "technical",
     );
   } catch (error) {
-    if (mySeq !== loadSeq) {
-      throw makeSupersededError();
+    if (seq !== loadSeq) throw makeSupersededError();
+    ws.progress.stopTimer(true);
+    ws.progress.setProgress(0);
+    if (restoreOnError) {
+      ws.syncCommittedFiles("imageInput", input ? input.sourceFiles : [], { cancelPending: true });
     }
-    progress.stopTimer(true);
-    progress.setProgress(0);
-    if (restoreOnError) syncCommittedFiles(true);
     throw error;
   } finally {
-    operation.release();
-    if (loading === operation.controller) {
-      loading = null;
-    }
-    if (mySeq === loadSeq) {
-      progress.stopTimer();
-      progress.setCancellable(false);
-      updateControls();
-    }
+    if (seq === loadSeq) ws.finishOperation(operation);
+    else operation.release();
   }
 }
-
-// ---------------------------------------------------------------------------------------------
-// Curved panoramic & cross-section reconstruction in Web Worker
 
 async function reconstructPanorama(signal, rawSettings = formValues()) {
   if (!input) throw new Error("Load a 3D CBCT NIfTI volume before reconstructing.");
@@ -646,12 +448,9 @@ async function reconstructPanorama(signal, rawSettings = formValues()) {
     throw new Error("Place at least 2 arch control points before reconstructing.");
   }
 
-  const operation = beginOperation(`Reconstructing panorama for ${input.file.name}…`, signal);
-  running = operation.controller;
-  updateControls();
-  progress.setCancellable(true);
-  const current = operation.controller.signal;
-  clearRun({ resetView: false });
+  const operation = ws.beginOperation("run", `Reconstructing panorama for ${input.file.name}…`, signal);
+  const current = operation.signal;
+  ws.clearRun({ resetView: false });
 
   try {
     const started = performance.now();
@@ -660,6 +459,7 @@ async function reconstructPanorama(signal, rawSettings = formValues()) {
     const wl = currentWindowLevel();
 
     const { reconstruction, panoramaNiftiGz } = await runInWorker(
+      workerUrl,
       {
         action: "reconstruct",
         volume: input.volume,
@@ -675,9 +475,10 @@ async function reconstructPanorama(signal, rawSettings = formValues()) {
       },
       {
         signal: current,
+        errorLabel: "The CBCT panorama worker failed.",
         onProgress: (value, msg) => {
-          progress.setProgress(value * 0.92, msg);
-          log.log(msg, "info", "technical");
+          ws.progress.setProgress(value * 0.92, msg);
+          ws.logLine(msg, "info", "technical");
         },
       },
     );
@@ -699,92 +500,45 @@ async function reconstructPanorama(signal, rawSettings = formValues()) {
       warnings: runWarnings,
     });
 
-    run = {
-      reconstruction,
-      inputName: input.file.name,
-      record,
-      files,
-      csvText,
-    };
-
     activeCrossSectionIndex = reconstruction.metrics.activeCrossSectionIndex;
     $("activeSection").min = "0";
     $("activeSection").max = String(Math.max(0, reconstruction.crossSections.length - 1));
     $("activeSection").value = String(activeCrossSectionIndex);
-    updateActiveSectionLocation();
-
-    renderPanoramaReport($("report"), run, activeCrossSectionIndex);
-    results.render(run.files);
-    $("outputSection").open = true;
-    viewer.setReconstruction(reconstruction, activeCrossSectionIndex);
 
     const seconds = (performance.now() - started) / 1000;
     const { metrics } = reconstruction;
     const done = `Panorama ready · arch ${metrics.totalArchLengthMm.toFixed(1)} mm · ${metrics.crossSectionCount} cross-sections (${metrics.slabMode}, ${metrics.slabThicknessMm} mm)`;
-    log.log(
-      `${done} · ${metrics.panoramaDims[0]}×${metrics.panoramaDims[1]} px · origin: ${metrics.archOrigin}`,
-      "info",
-      "analysis",
-    );
-    log.log(
-      `Reconstructed curved MPR and ${metrics.crossSectionCount} cross-sections in ${seconds.toFixed(2)} s`,
-      "info",
-      "technical",
-    );
-    progress.end(done);
-    status(done);
 
-    return {
-      artifacts: Object.entries(run.files).map(([role, { file }]) => ({ role, file })),
-      provenance: run.record,
-    };
+    const pub = ws.publishRun(
+      { reconstruction, inputName: input.file.name, record, files, csvText },
+      {
+        files,
+        provenance: record,
+        renderReport: (el, data) => renderPanoramaReport(el, data, activeCrossSectionIndex),
+        statusMessage: done,
+        analysisLog: `${done} · ${metrics.panoramaDims[0]}×${metrics.panoramaDims[1]} px · origin: ${metrics.archOrigin}`,
+        technicalLog: `Reconstructed curved MPR and ${metrics.crossSectionCount} cross-sections in ${seconds.toFixed(2)} s`,
+      },
+    );
+
+    updateActiveSectionLocation();
+    viewer.setReconstruction(reconstruction, activeCrossSectionIndex);
+    return pub;
   } catch (error) {
-    run = null;
-    results.render();
-    $("outputSection").open = false;
-    progress.reset(input ? "Ready" : "Drag and drop files");
+    ws.clearRun({ resetView: false });
+    ws.progress.reset(input ? "Ready" : "Drag and drop files");
     throw error;
   } finally {
-    if (running === operation.controller) {
-      running = null;
-    }
-    finishOperation(operation);
+    ws.finishOperation(operation);
   }
 }
 
-// ---------------------------------------------------------------------------------------------
-// User events, examples, and WebMCP automation
-
-function importFiles(files) {
-  if (loading && !running) {
-    loadSeq += 1;
-    const prevLoading = loading;
-    loading = null;
-    prevLoading.abort(makeSupersededError());
-  }
-  if (!running) {
-    exampleControl.cancel();
-  }
-  return loadFiles(files, undefined, {
-    restoreOnError: true,
-    supersedeLoading: true,
-  }).catch((error) => {
-    if (isSupersededError(error)) return;
-    reportError(error);
+ws.bindFileInput("imageInput", (files) => {
+  if (!ws.isRunning()) ws.exampleControl?.cancel();
+  return loadFiles(files, undefined, { restoreOnError: true, supersede: true }).catch((error) => {
+    if (!error?.superseded) ws.reportError(error);
   });
-}
-
-$("cancelButton").onclick = () => {
-  exampleControl.cancel();
-  loading?.abort();
-  running?.abort();
-};
-
-$("imageInput").addEventListener("change", (event) => {
-  const files = Array.from(event.target.files);
-  event.target.value = "";
-  if (files.length) void importFiles(Promise.resolve(files));
-});
+}, { cancelExample: false });
 
 $("axialSlice").addEventListener("input", () => {
   if (!input) return;
@@ -794,11 +548,12 @@ $("axialSlice").addEventListener("input", () => {
 });
 
 $("activeSection").addEventListener("input", () => {
+  const run = ws.getRun();
   if (!run) return;
   activeCrossSectionIndex = Number($("activeSection").value);
   viewer.setActiveCrossSection(activeCrossSectionIndex);
   updateActiveSectionLocation();
-  if (activeView === "report") {
+  if (ws.getView() === "report") {
     renderPanoramaReport($("report"), run, activeCrossSectionIndex);
   }
 });
@@ -810,8 +565,8 @@ for (const id of [
   "crossSectionWidthMm",
   "crossSectionHeightMm",
 ]) {
-  $(id).addEventListener("change", () => clearStaleRun());
-  $(id).addEventListener("input", () => clearStaleRun());
+  $(id).addEventListener("change", () => ws.clearStaleRun());
+  $(id).addEventListener("input", () => ws.clearStaleRun());
 }
 
 $("wlPreset").addEventListener("change", () => {
@@ -837,7 +592,7 @@ $("addPointModeBtn").addEventListener("click", () => {
   addPointMode = !addPointMode;
   viewer.setAddPointMode(addPointMode);
   updateControls();
-  status(
+  ws.status(
     addPointMode ? "Click on the Axial panel to append a new arch control point" : "Add-point mode disabled",
     false,
     "technical",
@@ -849,10 +604,10 @@ $("removePointBtn").addEventListener("click", () => {
   const idx = viewer.getSelectedPointIndex();
   archControlPointsMm.splice(idx, 1);
   archOrigin = "user-edited";
-  clearStaleRun();
+  ws.clearStaleRun();
   viewer.setControlPoints(archControlPointsMm, Math.max(0, idx - 1));
   updateControls();
-  status(`Removed arch point (${archControlPointsMm.length} points remaining)`, false, "analysis");
+  ws.status(`Removed arch point (${archControlPointsMm.length} points remaining)`, false, "analysis");
 });
 
 $("resetArchBtn").addEventListener("click", () => {
@@ -862,51 +617,23 @@ $("resetArchBtn").addEventListener("click", () => {
   $("axialSliceValue").textContent = `${axialIdx + 1} / ${input.volume.dims[2]}`;
   viewer.setAxialSlice(axialIdx);
   viewer.setControlPoints(archControlPointsMm, 0);
-  clearStaleRun();
+  ws.clearStaleRun();
   updateControls();
-  status("Arch control points reset to initial spline", false, "analysis");
+  ws.status("Arch control points reset to initial spline", false, "analysis");
 });
 
 $("zoomInBtn").addEventListener("click", () => viewer.zoomBy(1.25));
 $("zoomOutBtn").addEventListener("click", () => viewer.zoomBy(0.8));
 $("resetViewBtn").addEventListener("click", () => viewer.resetView());
 
-const exampleControl = createExampleSelector({
-  examples,
-  onStatus: (message, error) => status(message, error, "technical"),
-  onLoad: async (example, { fetchFiles, assertCurrent, signal }) => {
-    await loadFiles(
-      async (loadSignal) => {
-        const files = await fetchFiles();
-        assertCurrent();
-        loadSignal.throwIfAborted();
-        return files;
-      },
-      signal,
-      {
-        message: `Loading ${example.label}…`,
-        restoreOnError: true,
-        supersedeLoading: true,
-      },
-    );
-    assertCurrent();
-  },
-});
-$("exampleControl").append(exampleControl);
-
 $("runButton").addEventListener("click", () => {
-  void reconstructPanorama(undefined, formValues()).catch(reportError);
+  void reconstructPanorama(undefined, formValues()).catch(ws.reportError);
 });
 
-registerAppAutomation({
-  app: APP.id,
-  convertDicom: (files, opts) => {
-    assertTotalInputSize(files);
-    return runDcm2niix(files, opts);
-  },
-  operations: {
+ws.registerAutomation(
+  {
     run: async ({ inputs, inputDetails, parameters, signal }) => {
-      await loadFiles(Promise.resolve(imageFiles(inputs, inputDetails)), signal);
+      await loadFiles(Promise.resolve(imageFiles(inputs, inputDetails)), signal, { supersede: true });
       const overrides = Object.fromEntries(
         Object.entries(parameters ?? {}).filter(([, value]) => value !== undefined),
       );
@@ -916,16 +643,14 @@ registerAppAutomation({
       return reconstructPanorama(signal, merged);
     },
   },
-});
-
-window.addEventListener("pagehide", () => {
-  canvas.removeEventListener("pointerdown", blockCanvasInteractionWhileBusy, true);
-  exampleControl.destroy();
-  viewer.destroy();
-  loading?.abort();
-  running?.abort();
-});
+  {
+    convertDicom: (files, opts) => {
+      assertTotalInputSize(files);
+      return runDcm2niix(files, opts);
+    },
+  },
+);
 
 updateControls();
 
-export default Object.freeze({ workspace, toolbar, log, info, results, viewer });
+export default ws.exports({ viewer });

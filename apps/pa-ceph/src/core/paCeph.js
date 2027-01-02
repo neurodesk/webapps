@@ -6,10 +6,9 @@
 // Pure DOM-free module so it executes identically in Web Workers and Node tests.
 import {
   calibrationFromDicomMeta,
-  calibrationFromPixelsPerMm,
-  calibrationFromRuler,
   isCalibrated,
   pxToMm,
+  resolveCalibration as sharedResolveCalibration,
   uncalibrated,
 } from "@neurodesk/dental-core/calibration";
 import {
@@ -165,66 +164,40 @@ export function resolveCalibration({
   dicomMeta = null,
   manualNote = null,
 } = {}) {
-  if (calibrationMode === "none") {
-    return uncalibrated(
-      "Uncalibrated pixel mode; linear distances are in px and areas in px².",
-    );
-  }
-
-  if (calibrationMode === "ruler") {
-    if (!rulerP1 || !rulerP2 || !Number.isFinite(knownMm) || knownMm <= 0) {
-      throw new RangeError(
-        "2-point ruler calibration requires rulerP1, rulerP2, and positive knownMm.",
-      );
-    }
-    return calibrationFromRuler(rulerP1, rulerP2, knownMm, {
-      kind: "ruler",
-      plane: "object plane",
-      label: "PA calibration ruler",
-    });
-  }
-
-  if (calibrationMode === "manual") {
-    if (!Number.isFinite(pixelsPerMm) || pixelsPerMm <= 0) {
-      throw new RangeError("Manual calibration requires a positive pixelsPerMm value.");
-    }
-    return calibrationFromPixelsPerMm(pixelsPerMm, {
-      plane: "object plane",
-      note: manualNote || `Manual PA scale (${pixelsPerMm} px/mm)`,
-    });
-  }
+  const resolvedDicom = isCalibrated(dicomCalibration)
+    ? dicomCalibration
+    : dicomMeta
+      ? calibrationFromDicomMeta(dicomMeta)
+      : dicomCalibration;
 
   if (calibrationMode === "dicom") {
-    if (isCalibrated(dicomCalibration)) return dicomCalibration;
-    if (dicomMeta) return calibrationFromDicomMeta(dicomMeta);
-    return uncalibrated(
-      "DICOM pixel spacing unavailable; linear distances stay in px without fabricating mm.",
-    );
+    return sharedResolveCalibration({
+      calibrationMode: "auto",
+      dicomCalibration: resolvedDicom,
+      preserveAnisotropic: false,
+      uncalibratedNote:
+        "DICOM pixel spacing unavailable; linear distances stay in px without fabricating mm.",
+    });
   }
 
-  // Default "auto" mode: explicit ruler -> explicit manual scale -> DICOM -> uncalibrated.
-  if (rulerP1 && rulerP2 && Number.isFinite(knownMm) && knownMm > 0) {
-    return calibrationFromRuler(rulerP1, rulerP2, knownMm, {
-      kind: "ruler",
-      plane: "object plane",
-      label: "PA calibration ruler",
-    });
-  }
-  if (Number.isFinite(pixelsPerMm) && pixelsPerMm > 0) {
-    return calibrationFromPixelsPerMm(pixelsPerMm, {
-      plane: "object plane",
-      note: manualNote || `Manual PA scale (${pixelsPerMm} px/mm)`,
-    });
-  }
-  if (isCalibrated(dicomCalibration)) {
-    return dicomCalibration;
-  }
-  if (dicomMeta) {
-    return calibrationFromDicomMeta(dicomMeta);
-  }
-  return uncalibrated(
-    "Uncalibrated PA radiograph; linear distances stay in px and areas in px².",
-  );
+  return sharedResolveCalibration({
+    calibrationMode,
+    pixelsPerMm,
+    rulerP1,
+    rulerP2,
+    knownMm,
+    dicomCalibration: resolvedDicom,
+    preserveAnisotropic: false,
+    rulerKind: "ruler",
+    rulerPlane: "object plane",
+    rulerLabel: "PA calibration ruler",
+    manualPlane: "object plane",
+    manualNote: manualNote || `Manual PA scale (${pixelsPerMm} px/mm)`,
+    uncalibratedNote:
+      calibrationMode === "none"
+        ? "Uncalibrated pixel mode; linear distances are in px and areas in px²."
+        : "Uncalibrated PA radiograph; linear distances stay in px and areas in px².",
+  });
 }
 
 // Compute orthonormal anatomical Z-plane and MSR frames.

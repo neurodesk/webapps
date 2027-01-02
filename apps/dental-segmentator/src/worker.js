@@ -136,9 +136,11 @@ self.onmessage = async (event) => {
     self.postMessage(
       {
         type: 'done',
-        backend,
-        inferenceMs,
-        result,
+        result: {
+          backend,
+          inferenceMs,
+          result,
+        },
       },
       [result.labels.buffer],
     );

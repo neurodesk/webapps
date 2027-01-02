@@ -5,10 +5,11 @@
 // - cbct-panorama.csv (arch geometry & cross-section metrics CSV)
 // - cbct-panorama.json (provenance & arch geometry JSON)
 import {
-  canvasToPngBytes,
+  drawMprPolyline,
   drawSliceInPanel,
-  resolveThemeCanvasColors,
+  renderMprSnapshotPng,
 } from "@neurodesk/dental-core/mprViewer";
+import { buildDentalOutputs } from "@neurodesk/dental-core/report";
 import {
   buildPanoramaMetricsCsv,
   buildPanoramaProvenanceJson,
@@ -18,25 +19,14 @@ import {
   renderPanoramaPngBytes,
 } from "./core/panorama.js";
 
-function exportPalette() {
-  return resolveThemeCanvasColors();
-}
-
 function buildAnnotatedPanoramaPngBrowser(reconstruction, { windowWidth, windowLevel, activeIndex }) {
   if (typeof document === "undefined") {
     return renderPanoramaPngBytes(reconstruction, { windowWidth, windowLevel, activeIndex });
   }
   const { panorama, crossSections, metrics } = reconstruction;
   const scale = panorama.width < 420 ? 2 : 1;
-  const padX = 24;
-  const padTop = 36;
-  const padBot = 28;
-  const w = panorama.width * scale + padX * 2;
-  const h = panorama.height * scale + padTop + padBot;
-  const offscreen = document.createElement("canvas");
-  offscreen.width = w;
-  offscreen.height = h;
-  const ctx = offscreen.getContext("2d");
+  const w = panorama.width * scale + 48;
+  const h = panorama.height * scale + 64;
 
   const wl = computePanoramaDisplayWindow({
     windowWidth,
@@ -46,43 +36,41 @@ function buildAnnotatedPanoramaPngBrowser(reconstruction, { windowWidth, windowL
     stepMm: panorama.stepMm,
   });
 
-  const sliceObj = {
-    width: panorama.width,
-    height: panorama.height,
-    spacingX: panorama.stepMm,
-    spacingY: panorama.stepMm,
-    data: panorama.data,
-  };
-  const palette = exportPalette();
-  const transform = drawSliceInPanel(ctx, sliceObj, { x: 0, y: 0, w, h }, {
-    windowWidth: wl.windowWidth,
-    windowCenter: wl.windowCenter,
-    title: `CBCT Panorama · ${metrics.slabMode.toUpperCase()} ${metrics.slabThicknessMm} mm · Arch ${metrics.totalArchLengthMm.toFixed(1)} mm`,
-    colors: palette,
+  return renderMprSnapshotPng(w, h, (ctx, { palette }) => {
+    const transform = drawSliceInPanel(
+      ctx,
+      {
+        width: panorama.width,
+        height: panorama.height,
+        spacingX: panorama.stepMm,
+        spacingY: panorama.stepMm,
+        data: panorama.data,
+      },
+      { x: 0, y: 0, w, h },
+      {
+        windowWidth: wl.windowWidth,
+        windowCenter: wl.windowCenter,
+        title: `CBCT Panorama · ${metrics.slabMode.toUpperCase()} ${metrics.slabThicknessMm} mm · Arch ${metrics.totalArchLengthMm.toFixed(1)} mm`,
+        colors: palette,
+      },
+    );
+
+    const activeSec = crossSections[activeIndex] ?? crossSections[metrics.activeCrossSectionIndex];
+    if (activeSec && panorama.totalLengthMm > 0) {
+      const col = (activeSec.arcMm / panorama.totalLengthMm) * (panorama.width - 1);
+      const [cx, topY] = transform.toCanvas(col, 0);
+      const [, botY] = transform.toCanvas(col, panorama.height - 1);
+      drawMprPolyline(ctx, [[cx, topY], [cx, botY]], palette.warn, { lineWidth: 2 });
+    }
+
+    const panoLabels = derivePanoramaEndLabels(panorama.samples);
+    ctx.fillStyle = palette.muted;
+    ctx.font = "600 11px Inter, system-ui, sans-serif";
+    ctx.textAlign = "left";
+    ctx.fillText(panoLabels.left, 10, h - 10);
+    ctx.textAlign = "right";
+    ctx.fillText(panoLabels.right, w - 10, h - 10);
   });
-
-  const activeSec = crossSections[activeIndex] ?? crossSections[metrics.activeCrossSectionIndex];
-  if (activeSec && panorama.totalLengthMm > 0) {
-    const col = (activeSec.arcMm / panorama.totalLengthMm) * (panorama.width - 1);
-    const [cx, topY] = transform.toCanvas(col, 0);
-    const [, botY] = transform.toCanvas(col, panorama.height - 1);
-    ctx.strokeStyle = palette.warn;
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(cx, topY);
-    ctx.lineTo(cx, botY);
-    ctx.stroke();
-  }
-
-  const panoLabels = derivePanoramaEndLabels(panorama.samples);
-  ctx.fillStyle = palette.muted;
-  ctx.font = "600 11px Inter, system-ui, sans-serif";
-  ctx.textAlign = "left";
-  ctx.fillText(panoLabels.left, 10, h - 10);
-  ctx.textAlign = "right";
-  ctx.fillText(panoLabels.right, w - 10, h - 10);
-
-  return canvasToPngBytes(offscreen);
 }
 
 function buildAnnotatedMontagePngBrowser(reconstruction, { windowWidth, windowLevel, activeIndex }) {
@@ -111,51 +99,40 @@ function buildAnnotatedMontagePngBrowser(reconstruction, { windowWidth, windowLe
   const headerH = 30;
   const outW = cols * tileW;
   const outH = headerH + rows * tileH;
-  const offscreen = document.createElement("canvas");
-  offscreen.width = outW;
-  offscreen.height = outH;
-  const ctx = offscreen.getContext("2d");
-
-  const palette = exportPalette();
-  ctx.fillStyle = palette.bg;
-  ctx.fillRect(0, 0, outW, outH);
-  ctx.fillStyle = palette.fg;
-  ctx.font = "600 12px Inter, system-ui, sans-serif";
-  ctx.fillText(
-    `CBCT Cross-Sections (${metrics.crossSectionWidthMm}×${metrics.crossSectionHeightMm} mm · L left / B right)`,
-    10,
-    19,
-  );
-
   const activeIdx = activeIndex ?? metrics.activeCrossSectionIndex;
-  for (let t = 0; t < selected.length; t++) {
-    const sec = selected[t];
-    const c = t % cols;
-    const r = Math.floor(t / cols);
-    const rect = { x: c * tileW, y: headerH + r * tileH, w: tileW, h: tileH };
-    drawSliceInPanel(
-      ctx,
-      {
-        width: sec.widthPx,
-        height: sec.heightPx,
-        spacingX: sec.stepMm,
-        spacingY: sec.stepMm,
-        data: sec.data,
-      },
-      rect,
-      {
-        windowWidth,
-        windowCenter: windowLevel,
-        title: `#${sec.index + 1} · ${sec.arcMm.toFixed(1)} mm`,
-        colors:
-          sec.index === activeIdx
-            ? { ...palette, border: palette.accent }
-            : palette,
-      },
-    );
-  }
 
-  return canvasToPngBytes(offscreen);
+  return renderMprSnapshotPng(outW, outH, (ctx, { palette }) => {
+    ctx.fillStyle = palette.fg;
+    ctx.font = "600 12px Inter, system-ui, sans-serif";
+    ctx.fillText(
+      `CBCT Cross-Sections (${metrics.crossSectionWidthMm}×${metrics.crossSectionHeightMm} mm · L left / B right)`,
+      10,
+      19,
+    );
+
+    for (let t = 0; t < selected.length; t++) {
+      const sec = selected[t];
+      const c = t % cols;
+      const r = Math.floor(t / cols);
+      drawSliceInPanel(
+        ctx,
+        {
+          width: sec.widthPx,
+          height: sec.heightPx,
+          spacingX: sec.stepMm,
+          spacingY: sec.stepMm,
+          data: sec.data,
+        },
+        { x: c * tileW, y: headerH + r * tileH, w: tileW, h: tileH },
+        {
+          windowWidth,
+          windowCenter: windowLevel,
+          title: `#${sec.index + 1} · ${sec.arcMm.toFixed(1)} mm`,
+          colors: sec.index === activeIdx ? { ...palette, border: palette.accent } : palette,
+        },
+      );
+    }
+  });
 }
 
 /**
@@ -193,46 +170,13 @@ export function buildOutputFiles(
     warnings,
   });
 
-  const panoramaPngFile = new File([panoramaPngBytes], "cbct-panorama.png", {
-    type: "image/png",
-  });
-  const montagePngFile = new File([montagePngBytes], "cbct-cross-sections.png", {
-    type: "image/png",
-  });
-  const panoramaNiftiFile = new File([panoramaNiftiGz], "cbct-panorama.nii.gz", {
-    type: "application/gzip",
-  });
-  const csvFile = new File([csvText], "cbct-panorama.csv", {
-    type: "text/csv;charset=utf-8",
-  });
-  const jsonFile = new File([`${JSON.stringify(record, null, 2)}\n`], "cbct-panorama.json", {
-    type: "application/json",
-  });
+  const { files } = buildDentalOutputs([
+    { role: "panorama_png", description: "Synthetic panoramic PNG", filename: "cbct-panorama.png", kind: "png", content: panoramaPngBytes },
+    { role: "cross_sections_png", description: "Cross-section montage PNG", filename: "cbct-cross-sections.png", kind: "png", content: montagePngBytes },
+    { role: "panorama_nifti", description: "Curved panoramic NIfTI-1 (.nii.gz)", filename: "cbct-panorama.nii.gz", kind: "nifti", content: panoramaNiftiGz },
+    { role: "metrics_csv", description: "Arch geometry & metrics (CSV)", filename: "cbct-panorama.csv", kind: "csv", content: csvText },
+    { role: "provenance_json", description: "Arch geometry & provenance (JSON)", filename: "cbct-panorama.json", kind: "json", content: record },
+  ]);
 
-  return {
-    record,
-    csvText,
-    files: {
-      panorama_png: {
-        description: "Synthetic panoramic PNG",
-        file: panoramaPngFile,
-      },
-      cross_sections_png: {
-        description: "Cross-section montage PNG",
-        file: montagePngFile,
-      },
-      panorama_nifti: {
-        description: "Curved panoramic NIfTI-1 (.nii.gz)",
-        file: panoramaNiftiFile,
-      },
-      metrics_csv: {
-        description: "Arch geometry & metrics (CSV)",
-        file: csvFile,
-      },
-      provenance_json: {
-        description: "Arch geometry & provenance (JSON)",
-        file: jsonFile,
-      },
-    },
-  };
+  return { record, csvText, files };
 }

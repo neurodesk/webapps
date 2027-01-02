@@ -12,11 +12,11 @@
 
 import { evaluateMeasureSet } from "@neurodesk/dental-core/analysis";
 import {
-  calibrationFromPixelsPerMm,
   isCalibrated,
   pxToMm,
-  uncalibrated,
+  resolveCalibration,
 } from "@neurodesk/dental-core/calibration";
+import { cloneLandmarks as sharedCloneLandmarks } from "@neurodesk/dental-core/landmarks";
 import {
   asymmetryIndexPercent,
   dist2d,
@@ -38,15 +38,7 @@ import {
 const GAUSSIAN_5 = [0.0625, 0.25, 0.375, 0.25, 0.0625];
 
 function cloneLandmarks(landmarks) {
-  const out = {};
-  if (!landmarks) return out;
-  for (const id of LANDMARK_IDS) {
-    const pt = landmarks[id];
-    if (pt && Number.isFinite(pt.x) && Number.isFinite(pt.y)) {
-      out[id] = { x: Number(pt.x), y: Number(pt.y) };
-    }
-  }
-  return out;
+  return sharedCloneLandmarks(landmarks, LANDMARK_IDS);
 }
 
 function smoothSeries(values) {
@@ -473,19 +465,15 @@ export function analyzeMandibleIndices({
   }
 
   // Resolve calibration: explicit settings.pixelsPerMm overrides input/DICOM calibration.
-  let calibration;
-  if (settings.pixelsPerMm > 0) {
-    calibration = calibrationFromPixelsPerMm(settings.pixelsPerMm, {
-      plane: "vertical panoramic calibration",
-      note: `Vertical scale ${settings.pixelsPerMm} px/mm (panoramic magnification caveat applies horizontally)`,
-    });
-  } else if (isCalibrated(inputCalibration)) {
-    calibration = inputCalibration;
-  } else {
-    calibration = uncalibrated(
+  const calibration = resolveCalibration({
+    pixelsPerMm: settings.pixelsPerMm,
+    dicomCalibration: inputCalibration,
+    preserveAnisotropic: false,
+    manualPlane: "vertical panoramic calibration",
+    manualNote: `Vertical scale ${settings.pixelsPerMm} px/mm (panoramic magnification caveat applies horizontally)`,
+    uncalibratedNote:
       "Uncalibrated panoramic radiograph; linear measurements are in pixels. Dimensionless PMI and Ramus height asymmetry (Co–Go, Habets-type index) remain valid.",
-    );
-  }
+  });
   const calibrated = isCalibrated(calibration);
 
   const effectiveLandmarks = cloneLandmarks(manualLandmarks);

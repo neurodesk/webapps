@@ -1,61 +1,13 @@
 // Structured HTML report renderer for `#report` (.nd-viewer-report).
-import { DENTAL_DISCLAIMER } from "@neurodesk/dental-core";
+import { DENTAL_DISCLAIMER, renderDentalReport } from "@neurodesk/dental-core/report";
 import { CITATIONS } from "./config.js";
 
-function makeTable(doc, caption, header, rows, { numeric = [] } = {}) {
-  const wrapper = doc.createElement("div");
-  wrapper.className = "nd-table-scroll";
-  const table = doc.createElement("table");
-  table.className = "nd-data-table";
-  const cap = doc.createElement("caption");
-  cap.textContent = caption;
-  const thead = doc.createElement("thead");
-  const headRow = doc.createElement("tr");
-  header.forEach((label, index) => {
-    const th = doc.createElement("th");
-    th.scope = "col";
-    if (numeric.includes(index)) th.className = "nd-numeric";
-    th.textContent = label;
-    headRow.append(th);
-  });
-  thead.append(headRow);
-  const tbody = doc.createElement("tbody");
-  for (const cells of rows) {
-    const tr = doc.createElement("tr");
-    cells.forEach((text, index) => {
-      const td = doc.createElement("td");
-      if (numeric.includes(index)) td.className = "nd-numeric";
-      td.textContent = text;
-      tr.append(td);
-    });
-    tbody.append(tr);
-  }
-  table.append(cap, thead, tbody);
-  wrapper.append(table);
-  return wrapper;
-}
-
 export function renderCephReport(container, run) {
-  const doc = container.ownerDocument;
   const { synthesis, inputName, record } = run;
 
-  const stack = doc.createElement("div");
-  stack.className = "nd-report-stack";
-
-  const warning = doc.createElement("p");
-  warning.className = "nd-message warning";
-  warning.textContent = DENTAL_DISCLAIMER;
-
-  const lead = doc.createElement("p");
-  lead.className = "nd-report-lead";
   const geometryText = synthesis.geometryLabel.includes("×")
     ? synthesis.geometryLabel
     : `${synthesis.geometryLabel} (${synthesis.magnificationFactor.toFixed(4)}×)`;
-  lead.textContent = `${synthesis.viewLabel} · ${geometryText} · ${synthesis.modeLabel} · ${synthesis.width}×${synthesis.height} px · midsagittal ${synthesis.midplaneMmPerPx.toFixed(4)} mm/px`;
-
-  const scaleInfo = doc.createElement("p");
-  scaleInfo.className = "nd-message info";
-  scaleInfo.textContent = `${synthesis.scaleBar.calibrationNote} Export cbct-ceph-raw.png for downstream import into ceph-tracer, pa-ceph, cvm-staging, or soft-profile (${(1 / synthesis.midplaneMmPerPx).toFixed(4)} px/mm at patient midsagittal plane).`;
 
   const geomRows = [
     ["View", synthesis.viewLabel],
@@ -103,18 +55,24 @@ export function renderCephReport(container, run) {
     ],
   ];
 
-  const geomTable = makeTable(
-    doc,
-    `CBCT-to-Ceph projection geometry & calibration (${inputName})`,
-    ["Parameter", "Value"],
-    geomRows,
-    { numeric: [1] },
-  );
-
-  const notes = doc.createElement("p");
-  notes.className = "nd-report-notes";
-  notes.textContent = `Citations: ${CITATIONS.map((c) => c.reference).join(" ")} ${DENTAL_DISCLAIMER}`;
-
-  stack.append(warning, lead, scaleInfo, geomTable, notes);
-  container.replaceChildren(stack);
+  renderDentalReport(container, {
+    disclaimer: DENTAL_DISCLAIMER,
+    lead: `${synthesis.viewLabel} · ${geometryText} · ${synthesis.modeLabel} · ${synthesis.width}×${synthesis.height} px · midsagittal ${synthesis.midplaneMmPerPx.toFixed(4)} mm/px`,
+    banners: [
+      {
+        kind: "info",
+        text: `${synthesis.scaleBar.calibrationNote} Export cbct-ceph-raw.png for downstream import into ceph-tracer, pa-ceph, cvm-staging, or soft-profile (${(1 / synthesis.midplaneMmPerPx).toFixed(4)} px/mm at patient midsagittal plane).`,
+      },
+    ],
+    tables: [
+      {
+        caption: `CBCT-to-Ceph projection geometry & calibration (${inputName})`,
+        headers: ["Parameter", "Value"],
+        rows: geomRows,
+        numeric: [1],
+        headerNumeric: true,
+      },
+    ],
+    notes: `Citations: ${CITATIONS.map((c) => c.reference).join(" ")} ${DENTAL_DISCLAIMER}`,
+  });
 }

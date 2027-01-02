@@ -7,8 +7,10 @@
 import {
   baseStem,
   buildCsv,
+  buildDentalOutputs,
   buildProvenanceReport,
 } from "@neurodesk/dental-core/report";
+import { buildLandmarkReviewRecord } from "@neurodesk/dental-core/landmarks";
 import {
   APP,
   HABETS_POSITIONING_CAVEAT,
@@ -116,6 +118,7 @@ export function buildCorticalProfilesPayload(result, inputMeta = {}) {
 }
 
 export function buildMandibleProvenance(result, inputMeta = {}) {
+  const reviewRecord = buildLandmarkReviewRecord(inputMeta?.landmarkReview);
   const base = buildProvenanceReport({
     app: APP.id,
     version: APP.version,
@@ -139,16 +142,7 @@ export function buildMandibleProvenance(result, inputMeta = {}) {
         L: result.mci.L.id,
       },
       refinement: result.refinement,
-      ...(inputMeta?.landmarkReview
-        ? {
-            landmarkReview: {
-              status: inputMeta.landmarkReview.status,
-              placedCount: inputMeta.landmarkReview.placedCount,
-              totalCount: inputMeta.landmarkReview.totalCount,
-              untouchedLandmarks: [...inputMeta.landmarkReview.untouchedLandmarks],
-            },
-          }
-        : {}),
+      ...(reviewRecord ? { landmarkReview: reviewRecord } : {}),
     },
     warnings: result.warnings,
   });
@@ -180,44 +174,14 @@ export function buildOutputFiles(result, inputMeta = {}, annotatedPngBytes = nul
   const profilesPayload = buildCorticalProfilesPayload(result, inputMeta);
   const record = buildMandibleProvenance(result, inputMeta);
 
-  const metricsFile = new File([csvText], `${stem}_mandible_indices.csv`, {
-    type: "text/csv",
-  });
-  const profilesFile = new File(
-    [`${JSON.stringify(profilesPayload, null, 2)}\n`],
-    `${stem}_cortical_profiles.json`,
-    { type: "application/json" },
-  );
-  const provenanceFile = new File(
-    [`${JSON.stringify(record, null, 2)}\n`],
-    `${stem}_provenance.json`,
-    { type: "application/json" },
-  );
-
-  const files = {
-    metrics: {
-      description: "Mandible indices (CSV)",
-      file: metricsFile,
-    },
-    profiles: {
-      description: "Cortical profiles (JSON)",
-      file: profilesFile,
-    },
-  };
-
-  if (annotatedPngBytes) {
-    files.annotated = {
-      description: "Annotated radiograph (PNG)",
-      file: new File([annotatedPngBytes], `${stem}_annotated.png`, {
-        type: "image/png",
-      }),
-    };
-  }
-
-  files.provenance = {
-    description: "Provenance report (JSON)",
-    file: provenanceFile,
-  };
+  const { files } = buildDentalOutputs([
+    { role: "metrics", description: "Mandible indices (CSV)", filename: `${stem}_mandible_indices.csv`, kind: "csv", content: csvText },
+    { role: "profiles", description: "Cortical profiles (JSON)", filename: `${stem}_cortical_profiles.json`, kind: "json", content: profilesPayload },
+    annotatedPngBytes
+      ? { role: "annotated", description: "Annotated radiograph (PNG)", filename: `${stem}_annotated.png`, kind: "png", content: annotatedPngBytes }
+      : null,
+    { role: "provenance", description: "Provenance report (JSON)", filename: `${stem}_provenance.json`, kind: "json", content: record },
+  ]);
 
   return { record, profilesPayload, csvText, files };
 }

@@ -1,28 +1,17 @@
 // Dental Age: panoramic dental maturation age estimation (Demirjian 1973, Willems 2001,
 // Cameriere 2006 open-apex regression, and Mincer 1993 third-molar reference).
 import "@neurodesk/webapp-components/styles/imaging-workspace.css";
-import "./dental-age.css";
 import { mountImagingWorkspace } from "@neurodesk/webapp-components/core/mount-imaging-workspace";
-import {
-  createResultList,
-  createInfoDialog,
-  createConsole,
-  createExampleSelector,
-  bindInfoTooltips,
-  ProgressManager,
-} from "@neurodesk/webapp-components/ui";
+import "@neurodesk/dental-core/styles/dental-workspace.css";
+import { createConsole, createInfoDialog } from "@neurodesk/webapp-components/ui";
 import { createViewerToolbar } from "@neurodesk/webapp-components/elements/viewer-toolbar-base";
-import { downloadFile } from "@neurodesk/webapp-components/file-io/download";
-import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
-import {
-  MAX_RASTER_FILE_BYTES,
-  createRadiographViewer,
-  decodeRadiographBytes,
-  dist2d,
-  encodeRgbaToPng,
-  generatePediatricOpgPhantom,
-  sha256Hex,
-} from "@neurodesk/dental-core";
+import { dist2d } from "@neurodesk/dental-core/geometry2d";
+import { blockCanvasInteractionWhileBusy } from "@neurodesk/dental-core/landmarks";
+import { resolveThemeCanvasColors } from "@neurodesk/dental-core/mprViewer";
+import { generatePediatricOpgPhantom } from "@neurodesk/dental-core/phantomsWave3";
+import { encodeRgbaToPng } from "@neurodesk/dental-core/raster";
+import { createRadiographViewer } from "@neurodesk/dental-core/viewer2d";
+import { loadRadiographFile, mountDentalWorkspace } from "@neurodesk/dental-core/workspace";
 import {
   APP,
   DEMIRJIAN_STAGES,
@@ -52,117 +41,96 @@ import {
 import { buildOutputFiles } from "./outputs.js";
 import examples from "../examples.json";
 
-const $ = (id) => document.getElementById(id);
-const THIRD_MOLAR_FIELDS = new Set(["thirdMolarStage", "thirdMolarJaw"]);
-
-const workspace = mountImagingWorkspace({
-  controls: "#controls",
-  viewer: "#viewer",
-  status: "#status",
-  title: APP.title,
-  subtitle: "Panoramic dental age (Willems, Cameriere & Mincer)",
-  controlsContract: { about: "#aboutBtn", privacy: "#privacyBtn" },
-});
-
-const toolbar = createViewerToolbar({
-  views: [
-    { id: "radiograph", label: "Radiograph", active: true },
-    { id: "report", label: "Report" },
-  ],
-  viewsLabel: "Dental age view",
-  contrast: false,
-  window: false,
-  overlay: false,
-  colormap: false,
-  download: false,
-  screenshot: false,
-});
-$("viewer").prepend(toolbar);
-
-const log = createConsole({
-  id: "technicalLog",
-  resizable: true,
-  channels: [
-    { id: "analysis", label: "Analysis" },
-    { id: "technical", label: "Technical" },
-  ],
-});
-$("viewer").append(log);
-
-const progress = new ProgressManager();
-bindInfoTooltips(document);
-
-const info = createInfoDialog();
-$("aboutBtn").onclick = () => info.open(`About ${APP.title}`, $("aboutContent"));
-$("privacyBtn").onclick = () => info.open("Privacy", $("privacyContent"));
-
-// Lazily cached reference phantom metadata
 let cachedPhantom = null;
 function getReferencePhantom() {
-  if (!cachedPhantom) {
-    cachedPhantom = generatePediatricOpgPhantom();
-  }
+  if (!cachedPhantom) cachedPhantom = generatePediatricOpgPhantom();
   return cachedPhantom;
 }
 
-// Application state
+function makeSupersededError() {
+  return Object.assign(new DOMException("Superseded by a newer load", "AbortError"), { superseded: true });
+}
+
 let input = null;
 let teeth = defaultTeethForSize(840, 420);
 let reviewedStages = new Set();
 let reviewedCalipers = new Set();
 let activeFdi = TOOTH_FDIS[0];
 let caliperStep = "CROWN";
-let run = null;
-let loading = null;
-let running = null;
 let loadSeq = 0;
-let activeView = "radiograph";
-
-function token(name) {
-  return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-}
 
 function viewerTokens() {
+  const c = resolveThemeCanvasColors(document.documentElement);
   return {
-    primary: token("--nd-color-primary") || "#22c55e",
-    accent: token("--nd-color-accent") || "#38bdf8",
-    warning: token("--nd-color-warning") || "#f59e0b",
-    muted: token("--nd-color-text-muted") || "#94a3b8",
+    primary: c.accent || "#22c55e",
+    accent: c.info || "#38bdf8",
+    warning: c.warn || "#f59e0b",
+    muted: c.muted || "#94a3b8",
   };
 }
 
-function status(message, error = false, channel = "analysis") {
-  $("statusText").textContent = message;
-  $("statusText").classList.toggle("error", error);
-  log.log(message, error ? "error" : "info", channel);
-}
-
-function reportError(error) {
-  if (error instanceof SettingsError) {
-    if (THIRD_MOLAR_FIELDS.has(error.field)) $("thirdMolarSection").open = true;
-    $(error.field)?.focus();
-  }
-  status(
-    error.name === "AbortError" ? "Cancelled" : error.message,
-    error.name !== "AbortError",
-  );
-}
-
-function syncCommittedFiles(cancelPending = false) {
-  $("imageInput").dispatchEvent(
-    new CustomEvent("nd-files", {
-      bubbles: true,
-      detail: {
-        files: input ? [input.file] : [],
-        ...(cancelPending ? { cancelPending: true } : {}),
+const ws = mountDentalWorkspace({
+  app: APP,
+  workspace: mountImagingWorkspace({
+    controls: "#controls",
+    viewer: "#viewer",
+    status: "#status",
+    title: APP.title,
+    subtitle: "Panoramic dental age (Willems, Cameriere & Mincer)",
+    controlsContract: { about: "#aboutBtn", privacy: "#privacyBtn" },
+  }),
+  toolbar: createViewerToolbar({
+    views: [
+      { id: "radiograph", label: "Radiograph", active: true },
+      { id: "report", label: "Report" },
+    ],
+    viewsLabel: "Dental age view",
+    contrast: false,
+    window: false,
+    overlay: false,
+    colormap: false,
+    download: false,
+    screenshot: false,
+  }),
+  log: createConsole({
+    id: "technicalLog",
+    resizable: true,
+    channels: [
+      { id: "analysis", label: "Analysis" },
+      { id: "technical", label: "Technical" },
+    ],
+  }),
+  info: createInfoDialog(),
+  defaultView: "radiograph",
+  channels: true,
+  SettingsError,
+  advancedSectionId: "thirdMolarSection",
+  advancedFields: ["thirdMolarStage", "thirdMolarJaw"],
+  reportEmptyMessage: "Estimate dental age to view the report",
+  resultViewForStage: (stage) => (stage === "annotated" ? "radiograph" : "report"),
+  examples,
+  onLoadExample: async (example, { fetchFiles, assertCurrent, signal }) => {
+    await loadFiles(
+      async (loadSignal) => {
+        const files = await fetchFiles();
+        assertCurrent();
+        loadSignal.throwIfAborted();
+        return files;
       },
-    }),
-  );
-}
+      signal,
+      { message: `Loading ${example.label}…`, restoreOnError: true, rethrowSuperseded: true },
+    );
+    assertCurrent();
+  },
+  onViewChange: (_viewId, { showReport }) => {
+    if (!showReport) viewer?.render();
+  },
+  onBusyChange: () => updateControls(),
+});
 
-// ---------------------------------------------------------------------------------------------
+const { $ } = ws;
+
 // Compact 7-tooth staging table (31–37) synchronized with canvas calipers
-
 function buildTeethTable() {
   const tbody = $("teethTableBody");
   tbody.replaceChildren();
@@ -171,18 +139,18 @@ function buildTeethTable() {
     tr.dataset.fdi = spec.fdi;
 
     const idTd = document.createElement("td");
-    idTd.className = "da-tooth-id";
+    idTd.className = "dental-tooth-id";
     idTd.textContent = spec.fdi;
     idTd.title = `${spec.fdi} — ${spec.shortName} (click to select active tooth)`;
     idTd.addEventListener("click", () => {
-      if (loading || running) return;
+      if (ws.isBusy()) return;
       selectActiveTooth(spec.fdi);
     });
 
     const stageTd = document.createElement("td");
     const stageSelect = document.createElement("select");
     stageSelect.id = `stage-${spec.fdi}`;
-    stageSelect.className = "da-stage-select";
+    stageSelect.className = "dental-stage-select";
     stageSelect.setAttribute("aria-label", `Tooth ${spec.fdi} Demirjian stage`);
     for (const s of DEMIRJIAN_STAGES) {
       const opt = document.createElement("option");
@@ -191,7 +159,7 @@ function buildTeethTable() {
       stageSelect.append(opt);
     }
     stageSelect.addEventListener("change", () => {
-      if (loading || running) return;
+      if (ws.isBusy()) return;
       teeth[spec.fdi].stage = stageSelect.value;
       reviewedStages.add(spec.fdi);
       invalidateRun();
@@ -205,7 +173,7 @@ function buildTeethTable() {
     closedCb.type = "checkbox";
     closedCb.setAttribute("aria-label", `Tooth ${spec.fdi} apex closed`);
     closedCb.addEventListener("change", () => {
-      if (loading || running) return;
+      if (ws.isBusy()) return;
       const t = teeth[spec.fdi];
       t.closed = closedCb.checked;
       reviewedCalipers.add(spec.fdi);
@@ -230,14 +198,14 @@ function buildTeethTable() {
     const lenTd = document.createElement("td");
     const lenInput = document.createElement("input");
     lenInput.id = `length-${spec.fdi}`;
-    lenInput.className = "da-num-input";
+    lenInput.className = "dental-num-input";
     lenInput.type = "number";
     lenInput.min = "0";
     lenInput.step = "0.5";
     lenInput.inputMode = "decimal";
     lenInput.setAttribute("aria-label", `Tooth ${spec.fdi} length in pixels`);
     lenInput.addEventListener("change", () => {
-      if (loading || running) return;
+      if (ws.isBusy()) return;
       const val = Number(lenInput.value);
       if (!Number.isFinite(val) || val < 0) {
         syncTeethTable();
@@ -270,14 +238,14 @@ function buildTeethTable() {
     const openTd = document.createElement("td");
     const openInput = document.createElement("input");
     openInput.id = `open-${spec.fdi}`;
-    openInput.className = "da-num-input";
+    openInput.className = "dental-num-input";
     openInput.type = "number";
     openInput.min = "0";
     openInput.step = "0.5";
     openInput.inputMode = "decimal";
     openInput.setAttribute("aria-label", `Tooth ${spec.fdi} open apex width in pixels`);
     openInput.addEventListener("change", () => {
-      if (loading || running) return;
+      if (ws.isBusy()) return;
       const val = Number(openInput.value);
       if (!Number.isFinite(val) || val < 0) {
         syncTeethTable();
@@ -307,7 +275,7 @@ function buildTeethTable() {
 }
 
 function syncTeethTable() {
-  const busy = Boolean(loading || running);
+  const busy = ws.isBusy();
   for (const spec of TOOTH_SPECS) {
     const t = teeth[spec.fdi];
     const row = $("teethTableBody").querySelector(`tr[data-fdi="${spec.fdi}"]`);
@@ -338,24 +306,13 @@ function selectActiveTooth(fdi) {
   viewer.render();
 }
 
-// ---------------------------------------------------------------------------------------------
-// Interactive 2D radiograph viewer
-
 const canvas = $("canvas");
-function blockCanvasEditsWhenBusy(event) {
-  if (!loading && !running) return;
-  if (event.type === "keydown") {
-    if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)) {
-      event.preventDefault();
-      event.stopImmediatePropagation();
-    }
-    return;
-  }
-  event.preventDefault();
-  event.stopImmediatePropagation();
-}
-canvas.addEventListener("pointerdown", blockCanvasEditsWhenBusy, true);
-canvas.addEventListener("keydown", blockCanvasEditsWhenBusy, true);
+ws.onDestroy(
+  blockCanvasInteractionWhileBusy(canvas, ws.isBusy, {
+    preventDefault: true,
+    blockKeyboard: true,
+  }),
+);
 
 function updateToothPin(fdi, part, pt, advanceStep = false) {
   const t = teeth[fdi];
@@ -364,17 +321,13 @@ function updateToothPin(fdi, part, pt, advanceStep = false) {
 
   if (part === "CROWN") {
     t.crownTip = next;
-    if (t.apexCenter) {
-      t.lengthPx = Number(dist2d(t.crownTip, t.apexCenter).toFixed(2));
-    }
+    if (t.apexCenter) t.lengthPx = Number(dist2d(t.crownTip, t.apexCenter).toFixed(2));
     if (advanceStep) caliperStep = "APEX";
   } else if (part === "APEX") {
     const dx = t.apexCenter ? next.x - t.apexCenter.x : 0;
     const dy = t.apexCenter ? next.y - t.apexCenter.y : 0;
     t.apexCenter = next;
-    if (t.crownTip) {
-      t.lengthPx = Number(dist2d(t.crownTip, t.apexCenter).toFixed(2));
-    }
+    if (t.crownTip) t.lengthPx = Number(dist2d(t.crownTip, t.apexCenter).toFixed(2));
     if (!t.closed && t.apexLeft && t.apexRight) {
       t.apexLeft = { x: Number((t.apexLeft.x + dx).toFixed(2)), y: Number((t.apexLeft.y + dy).toFixed(2)) };
       t.apexRight = { x: Number((t.apexRight.x + dx).toFixed(2)), y: Number((t.apexRight.y + dy).toFixed(2)) };
@@ -383,17 +336,13 @@ function updateToothPin(fdi, part, pt, advanceStep = false) {
   } else if (part === "A1") {
     t.closed = false;
     t.apexLeft = next;
-    if (!t.apexRight) {
-      t.apexRight = { x: next.x, y: next.y };
-    }
+    if (!t.apexRight) t.apexRight = { x: next.x, y: next.y };
     t.openApexPx = Number(dist2d(t.apexLeft, t.apexRight).toFixed(2));
     if (advanceStep) caliperStep = "A2";
   } else if (part === "A2") {
     t.closed = false;
     t.apexRight = next;
-    if (!t.apexLeft) {
-      t.apexLeft = { x: next.x, y: next.y };
-    }
+    if (!t.apexLeft) t.apexLeft = { x: next.x, y: next.y };
     t.openApexPx = Number(dist2d(t.apexLeft, t.apexRight).toFixed(2));
     t.closed = t.openApexPx === 0;
     if (t.closed) {
@@ -424,13 +373,13 @@ const viewer = createRadiographViewer(canvas, {
           width: input.width,
           height: input.height,
           activeFdi,
-          estimate: run?.estimate ?? null,
+          estimate: ws.getRun()?.estimate ?? null,
           tokens: viewerTokens(),
         })
       : [],
-  getActiveLandmarkId: () => (loading || running ? null : `${activeFdi}_${caliperStep}`),
+  getActiveLandmarkId: () => (ws.isBusy() ? null : `${activeFdi}_${caliperStep}`),
   onSelectLandmark: (pinId) => {
-    if (loading || running) return;
+    if (ws.isBusy()) return;
     const parsed = parsePinId(pinId);
     if (!parsed) return;
     activeFdi = parsed.fdi;
@@ -439,13 +388,13 @@ const viewer = createRadiographViewer(canvas, {
     viewer.render();
   },
   onMoveLandmark: (pinId, pt) => {
-    if (loading || running) return;
+    if (ws.isBusy()) return;
     const parsed = parsePinId(pinId);
     if (!parsed) return;
     updateToothPin(parsed.fdi, parsed.part, pt, false);
   },
   onPlacePoint: (pinId, pt) => {
-    if (loading || running) return;
+    if (ws.isBusy()) return;
     const parsed = parsePinId(pinId);
     if (!parsed) return;
     updateToothPin(parsed.fdi, parsed.part, pt, true);
@@ -457,37 +406,7 @@ const viewer = createRadiographViewer(canvas, {
     $("location").textContent = `x ${x.toFixed(1)} · y ${y.toFixed(1)}${valText} · ${side} · Tooth ${activeFdi}`;
   },
 });
-
-function setView(viewId) {
-  activeView = viewId;
-  toolbar.setActive(viewId);
-  const showReport = viewId === "report" && Boolean(run);
-  $("report").hidden = !showReport;
-  canvas.hidden = showReport;
-  if (!showReport) viewer.render();
-}
-
-toolbar.addEventListener("nd-view-change", ({ detail }) => {
-  if (detail.value === "report" && !run) {
-    status("Estimate dental age to view the report");
-    toolbar.setActive(activeView);
-    return;
-  }
-  setView(detail.value);
-});
-
-// ---------------------------------------------------------------------------------------------
-// Controls and results
-
-const results = createResultList({
-  element: $("resultList"),
-  onView: (stage) => {
-    if (!run) return;
-    if (stage === "annotated") setView("radiograph");
-    else setView("report");
-  },
-  onDownload: (_stage, result) => downloadFile(result.file),
-});
+ws.onDestroy(() => viewer.destroy());
 
 function formValues() {
   return {
@@ -507,9 +426,8 @@ function applyFormSettings(settings) {
 }
 
 function updateControls() {
-  const busy = Boolean(loading || running);
+  const busy = ws.isBusy();
   const hasInput = Boolean(input);
-  results.inert = busy;
   canvas.setAttribute("aria-busy", String(busy));
   for (const id of [
     "imageInput",
@@ -527,24 +445,15 @@ function updateControls() {
   }
   $("resetCalipersBtn").disabled = busy || !hasInput;
   $("resetViewBtn").disabled = busy || !hasInput;
-  exampleControl?.setDisabled(busy);
   $("runButton").disabled = busy || !hasInput;
   syncTeethTable();
 }
 
-function clearRun() {
-  run = null;
-  results.render();
-  $("outputSection").open = false;
-  $("report").replaceChildren();
-  setView("radiograph");
-}
-
 function invalidateRun() {
-  if (!run) return;
-  clearRun();
-  progress.setProgress(0);
-  status("Inputs changed · estimate dental age to update results");
+  if (!ws.getRun()) return;
+  ws.clearRun();
+  ws.progress.setProgress(0);
+  ws.status("Inputs changed · estimate dental age to update results");
 }
 
 function applyInitialTeethForInput(isVerifiedPhantom, width, height, isClinicalSts2d = false) {
@@ -573,45 +482,36 @@ function applyInitialTeethForInput(isVerifiedPhantom, width, height, isClinicalS
   return false;
 }
 
-function makeSupersededError() {
-  return new DOMException("Superseded by a newer load", "AbortError");
-}
-
-// ---------------------------------------------------------------------------------------------
-// Radiograph loading (pre-allocation size check BEFORE arrayBuffer + monotonic loadSeq)
-
 async function loadFiles(
   filesSource,
   signal,
   { message = "Reading panoramic radiograph…", restoreOnError = true, rethrowSuperseded = false } = {},
 ) {
-  if (running) {
+  if (ws.isRunning()) {
     if (restoreOnError) {
       await Promise.resolve();
-      syncCommittedFiles(true);
+      ws.syncCommittedFiles("imageInput", input ? [input.file] : [], { cancelPending: true });
     }
     throw new Error("Wait for the current estimation to finish, or cancel it.");
   }
   signal?.throwIfAborted();
 
   const seq = ++loadSeq;
-  if (loading) {
-    const prev = loading;
-    loading = null;
-    prev.abort(makeSupersededError());
+  if (ws.isLoading()) {
+    ws.abortLoading(makeSupersededError());
   }
 
-  const controller = new AbortController();
-  const onExternalAbort = () => controller.abort(signal.reason);
-  signal?.addEventListener("abort", onExternalAbort, { once: true });
-  const release = () => signal?.removeEventListener("abort", onExternalAbort);
-
-  loading = controller;
-  progress.begin(message);
-  status(message, false, "technical");
-  updateControls();
-  progress.setCancellable(true);
-  const current = controller.signal;
+  let operation;
+  try {
+    operation = ws.beginOperation("load", message, signal);
+  } catch (error) {
+    if (restoreOnError) {
+      await Promise.resolve();
+      ws.syncCommittedFiles("imageInput", input ? [input.file] : [], { cancelPending: true });
+    }
+    throw error;
+  }
+  const current = operation.signal;
 
   const checkCurrent = () => {
     if (seq !== loadSeq) {
@@ -623,51 +523,19 @@ async function loadFiles(
   };
 
   try {
-    const files =
-      typeof filesSource === "function" ? await filesSource(current) : await filesSource;
+    const rawFiles = typeof filesSource === "function" ? await filesSource(current) : await filesSource;
     if (!checkCurrent()) return;
 
-    const list = Array.from(files || []);
+    const list = Array.from(rawFiles || []);
     if (list.length !== 1) {
       throw new Error(`Choose one panoramic radiograph; this selection has ${list.length} files.`);
     }
-    const [file] = list;
-    if (!file || !file.size) throw new Error(`${file?.name || "Input file"} is empty.`);
-
-    // Enforce bounded file size strictly BEFORE allocating file.arrayBuffer().
-    if (Number.isFinite(file.size) && file.size > MAX_RASTER_FILE_BYTES) {
-      throw new Error(
-        `Input "${file.name}" exceeds maximum supported file size (${Math.round(MAX_RASTER_FILE_BYTES / (1024 * 1024))} MiB).`,
-      );
-    }
-
-    const buffer = await file.arrayBuffer();
+    const decoded = await loadRadiographFile(list[0], { signal: current });
     if (!checkCurrent()) return;
 
-    const bytes = new Uint8Array(buffer);
-    if (bytes.byteLength > MAX_RASTER_FILE_BYTES) {
-      throw new Error(
-        `Input "${file.name}" exceeds maximum supported file size (${Math.round(MAX_RASTER_FILE_BYTES / (1024 * 1024))} MiB).`,
-      );
-    }
-
-    const decoded = await decodeRadiographBytes(bytes, file.name);
-    if (!checkCurrent()) return;
-
-    const digest = await sha256Hex(bytes);
-    if (!checkCurrent()) return;
-
-    // Strict phantom guard: BOTH filename AND SHA-256 must match the pinned example.
-    const verifiedPhantom = isVerifiedPediatricPhantom(file.name, digest);
-    const isClinicalSts2d = !verifiedPhantom && isVerifiedClinicalSts2dOpg(file.name, digest);
-
-    input = {
-      file,
-      ...decoded,
-      sha256: digest,
-      isVerifiedPhantom: verifiedPhantom,
-      isClinicalSts2d,
-    };
+    const verifiedPhantom = isVerifiedPediatricPhantom(decoded.file.name, decoded.sha256);
+    const isClinicalSts2d = !verifiedPhantom && isVerifiedClinicalSts2dOpg(decoded.file.name, decoded.sha256);
+    input = { ...decoded, isVerifiedPhantom: verifiedPhantom, isClinicalSts2d };
 
     $("windowCenter").value = "0.5";
     $("windowWidth").value = "1";
@@ -681,7 +549,7 @@ async function loadFiles(
     );
     activeFdi = TOOTH_FDIS[0];
     caliperStep = "CROWN";
-    clearRun();
+    ws.clearRun();
 
     viewer.setImage({
       width: input.width,
@@ -691,23 +559,21 @@ async function loadFiles(
       min: input.min,
       max: input.max,
     });
-    $("emptyState").hidden = true;
+    ws.setEmptyStateHidden(true);
     syncTeethTable();
     viewer.render();
-    syncCommittedFiles(false);
+    ws.syncCommittedFiles("imageInput", [input.file]);
 
-    const fmt = (input.meta?.format || "image").toUpperCase();
-    $("fileInfo").hidden = false;
-    $("fileInfo").textContent = `${file.name} · ${input.width} × ${input.height} · ${fmt}`;
-    $("dropZone").classList.add("has-files");
-    progress.setProgress(0);
-    status(
+    const fmt = input.format.toUpperCase();
+    ws.setFileInfo("fileInfo", "dropZone", `${input.file.name} · ${input.width} × ${input.height} · ${fmt}`);
+    ws.progress.setProgress(0);
+    ws.status(
       usedPhantomTruth
-        ? `${file.name} loaded with verified synthetic pediatric stages & calipers · ready`
-        : `${file.name} loaded · stage teeth 31–37 and measure open apices`,
+        ? `${input.file.name} loaded with verified synthetic pediatric stages & calipers · ready`
+        : `${input.file.name} loaded · stage teeth 31–37 and measure open apices`,
     );
-    log.log(
-      `Loaded ${file.name} (${input.width} × ${input.height}, ${fmt}, sha256 ${digest.slice(0, 12)}…${usedPhantomTruth ? ", verified synthetic pediatric phantom" : ""})`,
+    ws.logLine(
+      `Loaded ${input.file.name} (${input.width} × ${input.height}, ${fmt}, sha256 ${input.sha256.slice(0, 12)}…${usedPhantomTruth ? ", verified synthetic pediatric phantom" : ""})`,
       "info",
       "technical",
     );
@@ -717,25 +583,15 @@ async function loadFiles(
       if (signal?.aborted) throw error;
       return;
     }
-    progress.stopTimer(true);
-    progress.setProgress(0);
-    if (restoreOnError) syncCommittedFiles(true);
+    ws.progress.stopTimer(true);
+    ws.progress.setProgress(0);
+    if (restoreOnError) ws.syncCommittedFiles("imageInput", input ? [input.file] : [], { cancelPending: true });
     throw error;
   } finally {
-    release();
-    if (loading === controller) {
-      loading = null;
-    }
-    if (seq === loadSeq) {
-      progress.stopTimer();
-      progress.setCancellable(false);
-      updateControls();
-    }
+    if (seq === loadSeq) ws.finishOperation(operation);
+    else operation.release();
   }
 }
-
-// ---------------------------------------------------------------------------------------------
-// Estimation & frozen snapshot output generation
 
 function exportAnnotatedPngBytes(teethSnapshot, estimate) {
   const tokens = viewerTokens();
@@ -759,11 +615,6 @@ function exportAnnotatedPngBytes(teethSnapshot, estimate) {
 
 async function computeDentalAge(signal, rawSettings = formValues()) {
   if (!input) throw new Error("Load a panoramic radiograph before estimating dental age.");
-  if (loading || running) {
-    throw new Error("Wait for the current operation to finish, or cancel it.");
-  }
-  signal?.throwIfAborted();
-
   const settings = readSettings(rawSettings);
   if (settings.teethJson) {
     teeth = mergeTeethOverrides(teeth, settings.teethJson);
@@ -771,27 +622,17 @@ async function computeDentalAge(signal, rawSettings = formValues()) {
     syncTeethTable();
   }
 
-  const controller = new AbortController();
-  const onExternalAbort = () => controller.abort(signal.reason);
-  signal?.addEventListener("abort", onExternalAbort, { once: true });
-  const release = () => signal?.removeEventListener("abort", onExternalAbort);
+  const operation = ws.beginOperation("run", `Estimating dental age for ${input.file.name}…`, signal);
+  const current = operation.signal;
+  ws.clearRun();
 
-  running = controller;
-  const current = controller.signal;
-  progress.begin(`Estimating dental age for ${input.file.name}…`);
-  status(`Estimating dental age for ${input.file.name}…`, false, "technical");
-  updateControls();
-  progress.setCancellable(true);
-  clearRun();
-
-  // Freeze snapshot inputs at Run time
   const teethSnapshot = cloneTeeth(teeth);
   const inputMeta = {
     name: input.file.name,
     size: input.file.size,
     width: input.width,
     height: input.height,
-    format: input.meta?.format || "image",
+    format: input.format,
     sha256: input.sha256,
     isVerifiedPhantom: input.isVerifiedPhantom,
   };
@@ -799,7 +640,7 @@ async function computeDentalAge(signal, rawSettings = formValues()) {
 
   try {
     const started = performance.now();
-    progress.setProgress(0.35, "Evaluating Willems, Cameriere & Mincer…");
+    ws.progress.setProgress(0.35, "Evaluating Willems, Cameriere & Mincer…");
     current.throwIfAborted();
 
     const estimate = estimateDentalAge({
@@ -811,15 +652,12 @@ async function computeDentalAge(signal, rawSettings = formValues()) {
     });
     current.throwIfAborted();
 
-    const landmarkReview = summarizeDentalAgeReview({
-      reviewedStages,
-      reviewedCalipers,
-    });
+    const landmarkReview = summarizeDentalAgeReview({ reviewedStages, reviewedCalipers });
     if (landmarkReview.hasUntouched) {
       estimate.warnings.unshift(landmarkReview.warning);
     }
 
-    progress.setProgress(0.75, "Rendering annotated panoramic PNG…");
+    ws.progress.setProgress(0.75, "Rendering annotated panoramic PNG…");
     const annotatedBytes = exportAnnotatedPngBytes(teethSnapshot, estimate);
     current.throwIfAborted();
 
@@ -833,12 +671,6 @@ async function computeDentalAge(signal, rawSettings = formValues()) {
       annotatedPngBytes: annotatedBytes,
     });
 
-    run = { estimate, teethSnapshot, landmarkReview, settings, reportPayload, csvText, files };
-    renderDentalAgeReport($("report"), run, input.file.name);
-    results.render(run.files);
-    $("outputSection").open = true;
-    viewer.render();
-
     const seconds = (performance.now() - started) / 1000;
     const wText = estimate.willems.atMaturityCeiling
       ? `${estimate.willems.ageYears.toFixed(2)} y (saturated)`
@@ -846,68 +678,44 @@ async function computeDentalAge(signal, rawSettings = formValues()) {
     const cText = `${estimate.cameriere.ageYears.toFixed(2)} y`;
     const done = `${landmarkReview.statusPrefix}Dental age ready · Willems ${wText} · Cameriere ${cText}`;
 
-    log.log(
-      `Sex=${estimate.sex} | Willems=${wText} | Cameriere=${cText} (N0=${estimate.cameriere.variables.N0}, s=${estimate.cameriere.variables.s.toFixed(4)}, x5=${estimate.cameriere.variables.x5.toFixed(4)})${estimate.mincer.evaluated ? ` | Mincer ${estimate.mincer.jaw} ${estimate.mincer.stage}=${estimate.mincer.meanYears.toFixed(1)} y` : ""}`,
-      "info",
-      "analysis",
-    );
-    for (const warningMsg of estimate.warnings ?? []) {
-      log.log(warningMsg, "warning", "analysis");
-    }
-    log.log(`Completed estimation in ${seconds.toFixed(2)} s`, "info", "technical");
-    progress.end(done);
-    status(done);
-
-    return {
-      artifacts: Object.entries(run.files).map(([role, { file }]) => ({ role, file })),
-      provenance: run.reportPayload,
-    };
+    const runData = { estimate, teethSnapshot, landmarkReview, settings, reportPayload, csvText, files };
+    const result = ws.publishRun(runData, {
+      files,
+      provenance: reportPayload,
+      renderReport: (el, data) => renderDentalAgeReport(el, data, inputMeta.name),
+      statusMessage: done,
+      analysisLog: `Sex=${estimate.sex} | Willems=${wText} | Cameriere=${cText} (N0=${estimate.cameriere.variables.N0}, s=${estimate.cameriere.variables.s.toFixed(4)}, x5=${estimate.cameriere.variables.x5.toFixed(4)})${estimate.mincer.evaluated ? ` | Mincer ${estimate.mincer.jaw} ${estimate.mincer.stage}=${estimate.mincer.meanYears.toFixed(1)} y` : ""}`,
+      warnings: estimate.warnings,
+      technicalLog: `Completed estimation in ${seconds.toFixed(2)} s`,
+    });
+    viewer.render();
+    return result;
   } catch (error) {
-    run = null;
-    results.render();
-    $("outputSection").open = false;
-    progress.reset(input ? "Ready" : "Drag and drop files");
+    ws.clearRun();
+    ws.progress.reset(input ? "Ready" : "Drag and drop files");
     throw error;
   } finally {
-    release();
-    if (running === controller) running = null;
-    progress.stopTimer();
-    progress.setCancellable(false);
-    updateControls();
+    ws.finishOperation(operation);
   }
 }
 
-// ---------------------------------------------------------------------------------------------
-// User events, examples, and automation
+ws.bindFileInput(
+  "imageInput",
+  (files) => {
+    if (!ws.isRunning()) ws.exampleControl?.cancel();
+    return loadFiles(files, undefined, { restoreOnError: true, rethrowSuperseded: false });
+  },
+  { cancelExample: false },
+);
 
-function importFiles(files) {
-  if (!running) exampleControl.cancel();
-  return loadFiles(files, undefined, { restoreOnError: true }).catch(reportError);
-}
-
-$("cancelButton").onclick = () => {
-  exampleControl.cancel();
-  loading?.abort();
-  running?.abort();
-};
-
-$("imageInput").addEventListener("change", (event) => {
-  const files = Array.from(event.target.files);
-  event.target.value = "";
-  if (files.length) void importFiles(Promise.resolve(files));
-});
-
-$("activeTooth").addEventListener("change", (event) => {
-  selectActiveTooth(event.target.value);
-});
-
+$("activeTooth").addEventListener("change", (event) => selectActiveTooth(event.target.value));
 $("caliperStep").addEventListener("change", (event) => {
   caliperStep = event.target.value;
   viewer.render();
 });
 
 $("resetCalipersBtn").addEventListener("click", () => {
-  if (!input || loading || running) return;
+  if (!input || ws.isBusy()) return;
   applyInitialTeethForInput(
     Boolean(input.isVerifiedPhantom),
     input.width,
@@ -916,11 +724,11 @@ $("resetCalipersBtn").addEventListener("click", () => {
   );
   activeFdi = TOOTH_FDIS[0];
   caliperStep = "CROWN";
-  clearRun();
+  ws.clearRun();
   syncTeethTable();
   updateControls();
   viewer.render();
-  status(
+  ws.status(
     input.isVerifiedPhantom
       ? "Restored verified synthetic pediatric stages & calipers"
       : "Reset tooth calipers to default positions",
@@ -951,75 +759,44 @@ $("resetViewBtn").addEventListener("click", () => {
   viewer.resetView();
 });
 
-const exampleControl = createExampleSelector({
-  examples,
-  onStatus: (message, error) => status(message, error, "technical"),
-  onLoad: async (example, { fetchFiles, assertCurrent, signal }) => {
-    await loadFiles(
-      async (loadSignal) => {
-        const files = await fetchFiles();
-        assertCurrent();
-        loadSignal.throwIfAborted();
-        return files;
-      },
-      signal,
-      { message: `Loading ${example.label}…`, restoreOnError: true, rethrowSuperseded: true },
-    );
-    assertCurrent();
-  },
-});
-$("exampleControl").append(exampleControl);
-
 $("runButton").addEventListener("click", () => {
-  void computeDentalAge(undefined, formValues()).catch(reportError);
+  void computeDentalAge(undefined, formValues()).catch(ws.reportError);
 });
 
-registerAppAutomation({
-  app: APP.id,
-  operations: {
-    estimate: async ({ inputs, parameters = {}, signal }) => {
-      const incomingFiles = Array.from(inputs.image || []);
-      const sameLoadedInput =
-        Boolean(input) && incomingFiles.length === 1 && incomingFiles[0] === input.file;
-      if (!sameLoadedInput) {
-        await loadFiles(Promise.resolve(incomingFiles), signal, {
-          restoreOnError: true,
-          rethrowSuperseded: true,
-        });
-      }
-      const currentForm = formValues();
-      const merged = readSettings({
-        sex: parameters.sex !== undefined ? parameters.sex : currentForm.sex,
-        chronologicalAgeYears:
-          parameters.chronologicalAgeYears !== undefined
-            ? parameters.chronologicalAgeYears
-            : currentForm.chronologicalAgeYears,
-        thirdMolarStage:
-          parameters.thirdMolarStage !== undefined
-            ? parameters.thirdMolarStage
-            : currentForm.thirdMolarStage,
-        thirdMolarJaw:
-          parameters.thirdMolarJaw !== undefined
-            ? parameters.thirdMolarJaw
-            : currentForm.thirdMolarJaw,
-        teethJson: parameters.teethJson !== undefined ? parameters.teethJson : "",
+ws.registerAutomation({
+  estimate: async ({ inputs, parameters = {}, signal }) => {
+    const incomingFiles = Array.from(inputs.image || []);
+    const sameLoadedInput =
+      Boolean(input) && incomingFiles.length === 1 && incomingFiles[0] === input.file;
+    if (!sameLoadedInput) {
+      await loadFiles(Promise.resolve(incomingFiles), signal, {
+        restoreOnError: true,
+        rethrowSuperseded: true,
       });
-      applyFormSettings(merged);
-      return computeDentalAge(signal, merged);
-    },
+    }
+    const currentForm = formValues();
+    const merged = readSettings({
+      sex: parameters.sex !== undefined ? parameters.sex : currentForm.sex,
+      chronologicalAgeYears:
+        parameters.chronologicalAgeYears !== undefined
+          ? parameters.chronologicalAgeYears
+          : currentForm.chronologicalAgeYears,
+      thirdMolarStage:
+        parameters.thirdMolarStage !== undefined
+          ? parameters.thirdMolarStage
+          : currentForm.thirdMolarStage,
+      thirdMolarJaw:
+        parameters.thirdMolarJaw !== undefined
+          ? parameters.thirdMolarJaw
+          : currentForm.thirdMolarJaw,
+      teethJson: parameters.teethJson !== undefined ? parameters.teethJson : "",
+    });
+    applyFormSettings(merged);
+    return computeDentalAge(signal, merged);
   },
-});
-
-window.addEventListener("pagehide", () => {
-  canvas.removeEventListener("pointerdown", blockCanvasEditsWhenBusy, true);
-  canvas.removeEventListener("keydown", blockCanvasEditsWhenBusy, true);
-  exampleControl.destroy();
-  loading?.abort();
-  running?.abort();
-  viewer.destroy();
 });
 
 buildTeethTable();
 updateControls();
 
-export default Object.freeze({ workspace, toolbar, log, info, results, viewer });
+export default ws.exports({ viewer });

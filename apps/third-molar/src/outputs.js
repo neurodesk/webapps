@@ -2,7 +2,11 @@
 // 1. Annotated multi-panel PNG (`third-molar-risk.png`)
 // 2. Structured risk report CSV (`third-molar-risk.csv`)
 // 3. Structured risk & provenance JSON (`third-molar-risk.json`)
-import { buildCsv, buildProvenanceReport } from "@neurodesk/dental-core/report";
+import {
+  buildCsv,
+  buildDentalOutputs,
+  buildProvenanceReport,
+} from "@neurodesk/dental-core/report";
 import { APP, POINT_LANDMARK_DEFS } from "./config.js";
 
 function roundNum(val, decimals = 3) {
@@ -130,36 +134,29 @@ export function buildOutputFiles(
     warnings: analysis.warnings || [],
   });
 
-  const annotatedFile = new File(
-    [annotatedPngBytes ?? new Uint8Array()],
-    "third-molar-risk.png",
-    { type: "image/png" },
-  );
-  const metricsFile = new File([csvText], "third-molar-risk.csv", {
-    type: "text/csv;charset=utf-8",
-  });
-  const reportFile = new File(
-    [`${JSON.stringify(record, null, 2)}\n`],
-    "third-molar-risk.json",
-    { type: "application/json" },
-  );
-
-  return {
-    record,
-    csvText,
-    files: {
-      annotated: {
-        description: "Annotated M3/IAN 3-panel view (PNG)",
-        file: annotatedFile,
-      },
-      metrics: {
-        description: "Third molar assessment metrics (CSV)",
-        file: metricsFile,
-      },
-      provenance: {
-        description: "Structured assessment & provenance (JSON)",
-        file: reportFile,
-      },
+  const { files } = buildDentalOutputs([
+    {
+      role: "annotated",
+      description: "Annotated M3/IAN 3-panel view (PNG)",
+      filename: "third-molar-risk.png",
+      kind: "png",
+      content: annotatedPngBytes,
     },
-  };
+    {
+      role: "metrics",
+      description: "Third molar assessment metrics (CSV)",
+      filename: "third-molar-risk.csv",
+      kind: "csv",
+      content: csvText,
+    },
+    {
+      role: "provenance",
+      description: "Structured assessment & provenance (JSON)",
+      filename: "third-molar-risk.json",
+      kind: "json",
+      content: record,
+    },
+  ]);
+
+  return { record, csvText, files };
 }

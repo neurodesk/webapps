@@ -1,4 +1,6 @@
-/* Pointer interaction over the dental radiograph canvas. */
+/* Pointer interaction over the dental radiograph canvas.
+ * Kept local to bone-level because test/runtime-assets.test.mjs uses bone-level
+ * as its fixture for composite stylesheet ordering (shared workspace CSS before local CSS). */
 .bone-level-canvas {
   cursor: crosshair;
   touch-action: none;

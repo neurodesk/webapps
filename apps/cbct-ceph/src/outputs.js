@@ -3,10 +3,8 @@
 // - cbct-ceph-raw.png (unannotated grayscale DRR PNG ready for downstream 2D cephalometry apps)
 // - cbct-ceph-report.json (projection geometry, magnification, calibration, Euler angles, provenance, citations)
 // - cbct-ceph-metrics.csv (tabular geometry & calibration summary)
-import {
-  canvasToPngBytes,
-  resolveThemeCanvasColors,
-} from "@neurodesk/dental-core/mprViewer";
+import { renderMprSnapshotPng } from "@neurodesk/dental-core/mprViewer";
+import { buildDentalOutputs } from "@neurodesk/dental-core/report";
 import {
   buildCephMetricsCsv,
   buildCephReportJson,
@@ -25,21 +23,15 @@ function buildAnnotatedCephPngBrowser(synthesis) {
   const outW = Math.max(420, synthesis.width * scale + padX * 2);
   const outH = Math.max(360, synthesis.height * scale + padTop + padBot);
 
-  const offscreen = document.createElement("canvas");
-  offscreen.width = outW;
-  offscreen.height = outH;
-  const ctx = offscreen.getContext("2d");
-  const palette = resolveThemeCanvasColors();
-
-  drawAnnotatedCephCanvas(ctx, synthesis, { x: 0, y: 0, w: outW, h: outH }, {
-    annotated: true,
-    zoom: 1,
-    panX: 0,
-    panY: 0,
-    palette,
+  return renderMprSnapshotPng(outW, outH, (ctx, { width, height, palette }) => {
+    drawAnnotatedCephCanvas(ctx, synthesis, { x: 0, y: 0, w: width, h: height }, {
+      annotated: true,
+      zoom: 1,
+      panX: 0,
+      panY: 0,
+      palette,
+    });
   });
-
-  return canvasToPngBytes(offscreen);
 }
 
 /**
@@ -59,41 +51,36 @@ export function buildOutputFiles(
   });
   const csvText = buildCephMetricsCsv(synthesis, { inputName });
 
-  const annotatedPngFile = new File([annotatedPngBytes], "cbct-ceph-annotated.png", {
-    type: "image/png",
-  });
-  const rawPngFile = new File([rawPngBytes], "cbct-ceph-raw.png", {
-    type: "image/png",
-  });
-  const reportJsonFile = new File(
-    [`${JSON.stringify(record, null, 2)}\n`],
-    "cbct-ceph-report.json",
-    { type: "application/json" },
-  );
-  const metricsCsvFile = new File([csvText], "cbct-ceph-metrics.csv", {
-    type: "text/csv;charset=utf-8",
-  });
-
-  return {
-    record,
-    csvText,
-    files: {
-      annotated_png: {
-        description: "Annotated cephalogram PNG",
-        file: annotatedPngFile,
-      },
-      raw_png: {
-        description: "Raw DRR PNG (unannotated)",
-        file: rawPngFile,
-      },
-      report_json: {
-        description: "Geometry & provenance (JSON)",
-        file: reportJsonFile,
-      },
-      metrics_csv: {
-        description: "Geometry summary (CSV)",
-        file: metricsCsvFile,
-      },
+  const { files } = buildDentalOutputs([
+    {
+      role: "annotated_png",
+      description: "Annotated cephalogram PNG",
+      filename: "cbct-ceph-annotated.png",
+      kind: "png",
+      content: annotatedPngBytes,
     },
-  };
+    {
+      role: "raw_png",
+      description: "Raw DRR PNG (unannotated)",
+      filename: "cbct-ceph-raw.png",
+      kind: "png",
+      content: rawPngBytes,
+    },
+    {
+      role: "report_json",
+      description: "Geometry & provenance (JSON)",
+      filename: "cbct-ceph-report.json",
+      kind: "json",
+      content: record,
+    },
+    {
+      role: "metrics_csv",
+      description: "Geometry summary (CSV)",
+      filename: "cbct-ceph-metrics.csv",
+      kind: "csv",
+      content: csvText,
+    },
+  ]);
+
+  return { record, csvText, files };
 }

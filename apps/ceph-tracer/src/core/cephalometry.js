@@ -11,11 +11,10 @@
 
 import {
   calibrationFromPixelsPerMm,
-  calibrationFromRuler,
-  calibrationWithAnisotropicRatio,
   isAnisotropicCalibration,
   isCalibrated,
   pxToMm,
+  resolveCalibration as sharedResolveCalibration,
   uncalibrated,
 } from "@neurodesk/dental-core/calibration";
 import {
@@ -71,44 +70,8 @@ function calibratedLinear(rawPx, calibration) {
  * Resolve spatial calibration provenance from explicit ruler, manual px/mm,
  * DICOM header metadata, or uncalibrated fallback.
  */
-export function resolveCalibration({
-  pixelsPerMm = 0,
-  rulerP1 = null,
-  rulerP2 = null,
-  knownMm = 0,
-  dicomCalibration = null,
-} = {}) {
-  if (rulerP1 && rulerP2 && Number.isFinite(knownMm) && knownMm > 0) {
-    const base = calibrationFromRuler(rulerP1, rulerP2, knownMm, {
-      kind: "ruler",
-      plane: "calibration bar plane",
-      label: "2-point calibration ruler",
-    });
-    return calibrationWithAnisotropicRatio({
-      calibration: base,
-      dicomCalibration,
-      rulerP1,
-      rulerP2,
-      knownMm,
-    });
-  }
-  if (Number.isFinite(pixelsPerMm) && pixelsPerMm > 0) {
-    const base = calibrationFromPixelsPerMm(pixelsPerMm, {
-      plane: "image plane",
-      note: `Manual scale (${pixelsPerMm} px/mm)`,
-    });
-    return calibrationWithAnisotropicRatio({
-      calibration: base,
-      dicomCalibration,
-    });
-  }
-  if (dicomCalibration && isCalibrated(dicomCalibration)) {
-    return dicomCalibration;
-  }
-  if (isAnisotropicCalibration(dicomCalibration)) {
-    return dicomCalibration;
-  }
-  return uncalibrated("Uncalibrated radiograph; linear measures remain in pixels (px).");
+export function resolveCalibration(options = {}) {
+  return sharedResolveCalibration(options);
 }
 
 /**

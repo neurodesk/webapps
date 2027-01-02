@@ -3,12 +3,10 @@
 // Catmull-Rom curved arc length, and known-file-length radiographic calibration.
 import {
   calibrationFromPixelsPerMm,
-  calibrationFromRuler,
-  calibrationWithAnisotropicRatio,
   isAnisotropicCalibration,
   isCalibrated,
   pxToMm,
-  uncalibrated,
+  resolveCalibration as sharedResolveCalibration,
 } from "@neurodesk/dental-core/calibration";
 import {
   angle3PointsDeg,
@@ -61,49 +59,25 @@ export function resolveCalibration({
   pixelsPerMm = 0,
   imageCalibration = null,
 } = {}) {
-  if (Number.isFinite(pixelsPerMm) && pixelsPerMm > 0) {
-    const base = calibrationFromPixelsPerMm(pixelsPerMm, {
-      plane: "image plane",
-      note: `Manual scale: ${pixelsPerMm.toFixed(2)} px/mm`,
-    });
-    return calibrationWithAnisotropicRatio({
-      calibration: base,
-      dicomCalibration: imageCalibration,
-    });
-  }
-
-  if (
-    isPoint(fileStart) &&
-    isPoint(fileEnd) &&
-    dist2d(fileStart, fileEnd) > MIN_SEGMENT_PX &&
-    Number.isFinite(knownFileLengthMm) &&
-    knownFileLengthMm > 0
-  ) {
-    const base = calibrationFromRuler(fileStart, fileEnd, knownFileLengthMm, {
-      kind: "known-object",
-      plane: "root canal plane",
-      label: "Reference endodontic file",
-    });
-    return calibrationWithAnisotropicRatio({
-      calibration: base,
-      dicomCalibration: imageCalibration,
-      rulerP1: fileStart,
-      rulerP2: fileEnd,
-      knownMm: knownFileLengthMm,
-    });
-  }
-
-  if (isCalibrated(imageCalibration)) {
-    return imageCalibration;
-  }
-
-  if (isAnisotropicCalibration(imageCalibration)) {
-    return imageCalibration;
-  }
-
-  return uncalibrated(
-    "Uncalibrated radiograph; place F1–F2 reference file or enter px/mm to report millimetres.",
-  );
+  return sharedResolveCalibration({
+    pixelsPerMm,
+    rulerP1: fileStart,
+    rulerP2: fileEnd,
+    knownMm: knownFileLengthMm,
+    dicomCalibration: imageCalibration,
+    manualFirst: true,
+    preserveAnisotropic: true,
+    rulerKind: "known-object",
+    rulerPlane: "root canal plane",
+    rulerLabel: "Reference endodontic file",
+    manualPlane: "image plane",
+    manualNote: Number.isFinite(pixelsPerMm) && pixelsPerMm > 0
+      ? `Manual scale: ${pixelsPerMm.toFixed(2)} px/mm`
+      : null,
+    uncalibratedNote:
+      "Uncalibrated radiograph; place F1–F2 reference file or enter px/mm to report millimetres.",
+    minRulerPx: MIN_SEGMENT_PX,
+  });
 }
 
 export function computePruettCircle(curveStart, midCurve, apex, curvedSpline, calibration) {

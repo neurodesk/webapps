@@ -1,13 +1,12 @@
 // Pure deterministic bitewing interproximal contact overlap & crown-span quantification.
 // Runs identically in Node tests and in the browser Web Worker (no DOM dependencies).
 import {
-  calibrationFromPixelsPerMm,
-  calibrationFromRuler,
   dot2d,
   intervalOverlap,
   isCalibrated,
   midpoint2d,
   pxToMm,
+  resolveCalibration as sharedResolveCalibration,
   sampleGrayBilinear,
   sub2d,
   uncalibrated,
@@ -34,37 +33,36 @@ export function resolveCalibration({
   rulerPlaced = true,
   dicomCalibration = null,
 } = {}) {
-  if (calibrationMode === "none") {
-    return uncalibrated("Uncalibrated mode selected; measurements reported in pixels.");
+  if (calibrationMode === "ruler" && rulerPlaced && (!ruler?.p1 || !ruler?.p2)) {
+    throw new Error("Place both endpoints of the calibration bar before quantifying with ruler calibration.");
   }
-  if (calibrationMode === "ruler") {
-    if (!rulerPlaced) {
-      return uncalibrated(
-        "Calibration bar endpoints (CAL 1, CAL 2) remain at default template positions; place both endpoints on a known reference object to calibrate millimetres.",
-      );
-    }
-    if (!ruler?.p1 || !ruler?.p2) {
-      throw new Error("Place both endpoints of the calibration bar before quantifying with ruler calibration.");
-    }
-    return calibrationFromRuler(ruler.p1, ruler.p2, knownMm, {
-      kind: "ruler",
-      plane: "object plane",
-      label: "Two-point calibration bar",
-    });
-  }
-  if (Number.isFinite(pixelsPerMm) && pixelsPerMm > 0) {
-    return calibrationFromPixelsPerMm(pixelsPerMm, {
-      plane: "image plane",
-      note: `Manual scale (${pixelsPerMm} px/mm)`,
-    });
-  }
-  if (isCalibrated(dicomCalibration)) {
+  const isRulerMode = calibrationMode === "ruler";
+  const result = sharedResolveCalibration({
+    calibrationMode,
+    pixelsPerMm,
+    rulerP1: isRulerMode ? ruler?.p1 : null,
+    rulerP2: isRulerMode ? ruler?.p2 : null,
+    knownMm: isRulerMode ? knownMm : 0,
+    rulerPlaced,
+    dicomCalibration,
+    manualFirst: true,
+    preserveAnisotropic: false,
+    rulerKind: "ruler",
+    rulerPlane: "object plane",
+    rulerLabel: "Two-point calibration bar",
+    manualPlane: "image plane",
+    manualNote: `Manual scale (${pixelsPerMm} px/mm)`,
+    rulerUnplacedNote:
+      "Calibration bar endpoints (CAL 1, CAL 2) remain at default template positions; place both endpoints on a known reference object to calibrate millimetres.",
+    uncalibratedNote:
+      calibrationMode === "none"
+        ? "Uncalibrated mode selected; measurements reported in pixels."
+        : "No spatial calibration set; measurements reported in pixels.",
+  });
+  if (result.kind === "none" && calibrationMode === "auto" && dicomCalibration?.anisotropic) {
     return dicomCalibration;
   }
-  if (dicomCalibration?.anisotropic) {
-    return dicomCalibration;
-  }
-  return uncalibrated("No spatial calibration set; measurements reported in pixels.");
+  return result;
 }
 
 export function gradeOverlap({ overlapPx, overlapMm = null, normalizedByMinPct = 0, spanAPx, spanBPx }) {

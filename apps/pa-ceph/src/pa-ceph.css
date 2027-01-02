@@ -1,5 +1,0 @@
-/* Pointer and touch interaction over the PA frontal cephalogram canvas. */
-.pa-ceph-canvas {
-  cursor: crosshair;
-  touch-action: none;
-}

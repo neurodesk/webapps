@@ -1,31 +1,17 @@
 // Ceph Superimpose: longitudinal T1/T2 lateral cephalogram superimposition
 // (rigid landmark Kabsch approximations, Steiner 1953, and Pancherz 1982 SO analysis).
 import "@neurodesk/webapp-components/styles/imaging-workspace.css";
-import "./ceph-superimpose.css";
 import { mountImagingWorkspace } from "@neurodesk/webapp-components/core/mount-imaging-workspace";
-import {
-  bindFileDrop,
-  bindInfoTooltips,
-  createConsole,
-  createExampleSelector,
-  createInfoDialog,
-  createResultList,
-  ProgressManager,
-} from "@neurodesk/webapp-components/ui";
+import "@neurodesk/dental-core/styles/dental-workspace.css";
+import { createConsole, createInfoDialog } from "@neurodesk/webapp-components/ui";
 import { createViewerToolbar } from "@neurodesk/webapp-components/elements/viewer-toolbar-base";
-import { downloadFile } from "@neurodesk/webapp-components/file-io/download";
-import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
-import {
-  decodeRadiographBytes,
-  generateSerialCephPairPhantom,
-  isCalibrated,
-  MAX_RASTER_FILE_BYTES,
-  sha256Hex,
-  summarizeLandmarkReview,
-} from "@neurodesk/dental-core";
+import { formatCalibrationBadge, isCalibrated } from "@neurodesk/dental-core/calibration";
+import { cloneLandmarks, populateSelect } from "@neurodesk/dental-core/landmarks";
+import { generateSerialCephPairPhantom } from "@neurodesk/dental-core/phantomsWave3";
+import { summarizeLandmarkReview } from "@neurodesk/dental-core/viewer2d";
+import { loadRadiographFile, mountDentalWorkspace } from "@neurodesk/dental-core/workspace";
 import {
   APP,
-  cloneLandmarks,
   defaultLandmarksForSize,
   LANDMARK_DEFS,
   LANDMARK_IDS,
@@ -45,73 +31,12 @@ import { renderSuperimposeReport } from "./display.js";
 import { buildOutputFiles } from "./outputs.js";
 import examples from "../examples.json";
 
-const $ = (id) => document.getElementById(id);
-const ADVANCED_FIELDS = new Set(["pxPerMmT1", "pxPerMmT2"]);
-
-const workspace = mountImagingWorkspace({
-  controls: "#controls",
-  viewer: "#viewer",
-  status: "#status",
-  title: APP.title,
-  subtitle: "Longitudinal T1/T2 cephalogram superimposition & Pancherz SO analysis",
-  controlsContract: { about: "#aboutBtn", privacy: "#privacyBtn" },
-});
-
-const toolbar = createViewerToolbar({
-  views: [
-    { id: "blend", label: "Blend", active: true },
-    { id: "flicker", label: "Flicker" },
-    { id: "wipe", label: "Split wipe" },
-    { id: "vectors", label: "Vectors" },
-    { id: "report", label: "Report" },
-  ],
-  viewsLabel: "Superimposition view",
-  contrast: false,
-  window: false,
-  overlay: false,
-  colormap: false,
-  download: false,
-  screenshot: false,
-});
-$("viewer").prepend(toolbar);
-
-const log = createConsole({
-  id: "technicalLog",
-  resizable: true,
-  channels: [
-    { id: "analysis", label: "Analysis" },
-    { id: "technical", label: "Technical" },
-  ],
-});
-$("viewer").append(log);
-
-const progress = new ProgressManager();
-bindInfoTooltips(document);
-
-const info = createInfoDialog();
-$("aboutBtn").onclick = () => info.open(`About ${APP.title}`, $("aboutContent"));
-$("privacyBtn").onclick = () => info.open("Privacy", $("privacyContent"));
-
-// Populate 19 anatomical landmarks selector
-const activeLandmarkSelect = $("activeLandmark");
-for (const def of LANDMARK_DEFS) {
-  const opt = document.createElement("option");
-  opt.value = def.id;
-  opt.textContent = `${def.id} — ${def.name}`;
-  activeLandmarkSelect.append(opt);
-}
-activeLandmarkSelect.value = "S";
-
-// Lazy cache of reference synthetic phantom landmarks (never applied unless filename + SHA-256 match)
 let cachedPhantom = null;
 function getPhantomReference() {
-  if (!cachedPhantom) {
-    cachedPhantom = generateSerialCephPairPhantom();
-  }
+  if (!cachedPhantom) cachedPhantom = generateSerialCephPairPhantom();
   return cachedPhantom;
 }
 
-// Application state
 const slots = { t1: null, t2: null };
 const landmarks = { t1: {}, t2: {} };
 const placedLandmarks = { t1: new Set(), t2: new Set() };
@@ -120,61 +45,117 @@ const activeLoadControllers = { t1: null, t2: null };
 
 let activeTimepoint = "t1";
 let activeLandmarkId = "S";
-let activeView = "blend";
 let blendOpacity = 0.5;
 let wipePosition = 0.5;
 let flickerTarget = "t1";
 let liveRegistration = null;
-let run = null;
-let running = null;
 
 function isLoadingAny() {
   return Boolean(activeLoadControllers.t1 || activeLoadControllers.t2);
 }
 
-function status(message, error = false, channel = "analysis") {
-  $("statusText").textContent = message;
-  $("statusText").classList.toggle("error", error);
-  log.log(message, error ? "error" : "info", channel);
+const ws = mountDentalWorkspace({
+  app: APP,
+  workspace: mountImagingWorkspace({
+    controls: "#controls",
+    viewer: "#viewer",
+    status: "#status",
+    title: APP.title,
+    subtitle: "Longitudinal T1/T2 cephalogram superimposition & Pancherz SO analysis",
+    controlsContract: { about: "#aboutBtn", privacy: "#privacyBtn" },
+  }),
+  toolbar: createViewerToolbar({
+    views: [
+      { id: "blend", label: "Blend", active: true },
+      { id: "flicker", label: "Flicker" },
+      { id: "wipe", label: "Split wipe" },
+      { id: "vectors", label: "Vectors" },
+      { id: "report", label: "Report" },
+    ],
+    viewsLabel: "Superimposition view",
+    contrast: false,
+    window: false,
+    overlay: false,
+    colormap: false,
+    download: false,
+    screenshot: false,
+  }),
+  log: createConsole({
+    id: "technicalLog",
+    resizable: true,
+    channels: [
+      { id: "analysis", label: "Analysis" },
+      { id: "technical", label: "Technical" },
+    ],
+  }),
+  info: createInfoDialog(),
+  defaultView: "blend",
+  channels: true,
+  SettingsError,
+  advancedFields: ["pxPerMmT1", "pxPerMmT2"],
+  reportEmptyMessage: "Compute superimposition to view the full report",
+  resultViewForStage: (stage) => (stage === "overlay" ? "blend" : "report"),
+  examples,
+  onLoadExample: async (example, { fetchFiles, assertCurrent, signal }) => {
+    const files = await fetchFiles();
+    assertCurrent();
+    const baselineIdx = example.files.findIndex((f) => f.role === "baseline");
+    const followupIdx = example.files.findIndex((f) => f.role === "followup");
+    const baselineFile = files[baselineIdx >= 0 ? baselineIdx : 0];
+    const followupFile = files[followupIdx >= 0 ? followupIdx : 1];
+    if (!baselineFile || !followupFile) {
+      throw new Error("Example bundle must provide both Baseline T1 and Follow-up T2 files.");
+    }
+    await loadPairFiles([baselineFile], [followupFile], {
+      signal,
+      message: `Loading ${example.label}…`,
+    });
+    assertCurrent();
+    if (example.automation?.parameters) {
+      $("method").value = example.automation.parameters.method;
+      recomputeLiveRegistration();
+      viewer.render();
+    }
+  },
+  onViewChange: (_viewId, { showReport }) => {
+    if (!showReport) viewer?.render();
+  },
+  onBusyChange: () => updateControls(),
+  onCancel: () => {
+    activeLoadControllers.t1?.abort(new DOMException("Cancelled", "AbortError"));
+    activeLoadControllers.t2?.abort(new DOMException("Cancelled", "AbortError"));
+  },
+});
+
+if (ws.exampleControl) ws.exampleControl.fileActions = false;
+
+const { $ } = ws;
+const activeLandmarkSelect = $("activeLandmark");
+populateSelect(activeLandmarkSelect, LANDMARK_DEFS, { selectedValue: "S" });
+
+function isAnyBusy() {
+  return isLoadingAny() || ws.isRunning();
 }
 
-function reportError(error) {
-  if (error instanceof SettingsError) {
-    if (ADVANCED_FIELDS.has(error.field)) $("advancedSettings").open = true;
-    $(error.field)?.focus();
-  }
-  const cancelled = error?.name === "AbortError";
-  status(cancelled ? "Cancelled" : (error?.message || String(error)), !cancelled);
+function slotInputId(slot) {
+  return slot === "t1" ? "t1Input" : "t2Input";
 }
 
-function slotInputEl(slot) {
-  return slot === "t1" ? $("t1Input") : $("t2Input");
+function slotDropZoneId(slot) {
+  return slot === "t1" ? "t1DropZone" : "t2DropZone";
 }
 
-function slotDropZoneEl(slot) {
-  return slot === "t1" ? $("t1DropZone") : $("t2DropZone");
-}
-
-function slotFileInfoEl(slot) {
-  return slot === "t1" ? $("t1FileInfo") : $("t2FileInfo");
+function slotFileInfoId(slot) {
+  return slot === "t1" ? "t1FileInfo" : "t2FileInfo";
 }
 
 function slotScaleEl(slot) {
   return slot === "t1" ? $("pxPerMmT1") : $("pxPerMmT2");
 }
 
-function syncCommittedFiles(slot, cancelPending = false) {
-  const inputEl = slotInputEl(slot);
+function syncSlotFiles(slot, cancelPending = false) {
   const loaded = slots[slot];
-  inputEl.dispatchEvent(
-    new CustomEvent("nd-files", {
-      bubbles: true,
-      detail: {
-        files: loaded ? [loaded.file] : [],
-        ...(cancelPending ? { cancelPending: true } : {}),
-      },
-    }),
-  );
+  ws.syncCommittedFiles(slotInputId(slot), loaded ? [loaded.file] : [], { cancelPending });
 }
 
 function currentPairCalibration() {
@@ -223,7 +204,7 @@ function updateLandmarkLocationBar(id, tp, pt) {
 }
 
 function handleLandmarkEdit(id, tp, pt) {
-  if (isLoadingAny() || running) return;
+  if (isAnyBusy()) return;
   if (!LANDMARK_IDS.includes(id)) return;
   const key = tp === "t2" ? "t2" : "t1";
   landmarks[key][id] = { x: Number(pt.x), y: Number(pt.y) };
@@ -232,16 +213,14 @@ function handleLandmarkEdit(id, tp, pt) {
   $("activeTimepoint").value = key;
   activeLandmarkId = id;
   activeLandmarkSelect.value = id;
-  clearStaleRun();
+  ws.clearStaleRun();
   recomputeLiveRegistration();
   updateLandmarkLocationBar(id, key, landmarks[key][id]);
 }
 
-const canvas = $("canvas");
-
-const viewer = createSuperimposeViewer(canvas, {
+const viewer = createSuperimposeViewer($("canvas"), {
   getState: () => ({
-    mode: activeView === "report" ? "blend" : activeView,
+    mode: ws.getView() === "report" ? "blend" : ws.getView(),
     blendOpacity,
     wipePosition,
     flickerTarget,
@@ -251,22 +230,17 @@ const viewer = createSuperimposeViewer(canvas, {
     landmarksT2: landmarks.t2,
     registration: liveRegistration,
   }),
-  isBusy: () => isLoadingAny() || Boolean(running),
+  isBusy: isAnyBusy,
   onSelectLandmark: (id, tp) => {
-    if (isLoadingAny() || running) return;
-    if (!LANDMARK_IDS.includes(id)) return;
+    if (isAnyBusy() || !LANDMARK_IDS.includes(id)) return;
     activeTimepoint = tp;
     $("activeTimepoint").value = tp;
     activeLandmarkId = id;
     activeLandmarkSelect.value = id;
     updateLandmarkLocationBar(id, tp, landmarks[tp][id]);
   },
-  onMoveLandmark: (id, tp, pt) => {
-    handleLandmarkEdit(id, tp, pt);
-  },
-  onPlaceLandmark: (id, tp, pt) => {
-    handleLandmarkEdit(id, tp, pt);
-  },
+  onMoveLandmark: (id, tp, pt) => handleLandmarkEdit(id, tp, pt),
+  onPlaceLandmark: (id, tp, pt) => handleLandmarkEdit(id, tp, pt),
   onHover: ({ x, y }) => {
     if (!slots.t1 && !slots.t2) return;
     const pt = landmarks[activeTimepoint]?.[activeLandmarkId];
@@ -278,32 +252,10 @@ const viewer = createSuperimposeViewer(canvas, {
   },
 });
 
-function setView(viewId) {
-  activeView = viewId;
-  toolbar.setActive(viewId);
-  const showReport = viewId === "report" && Boolean(run);
-  $("report").hidden = !showReport;
-  canvas.hidden = showReport;
-  if (!showReport) viewer.render();
-}
-
-toolbar.addEventListener("nd-view-change", ({ detail }) => {
-  if (detail.value === "report" && !run) {
-    status("Compute superimposition to view the full report");
-    toolbar.setActive(activeView);
-    return;
-  }
-  setView(detail.value);
-});
-
-const results = createResultList({
-  element: $("resultList"),
-  onView: (stage) => {
-    if (!run) return;
-    if (stage === "overlay") setView("blend");
-    else setView("report");
-  },
-  onDownload: (_stage, result) => downloadFile(result.file),
+ws.onDestroy(() => {
+  activeLoadControllers.t1?.abort();
+  activeLoadControllers.t2?.abort();
+  viewer.destroy();
 });
 
 function formValues() {
@@ -333,11 +285,12 @@ function applyFormSettings(settings) {
 }
 
 function updateControls() {
-  const busy = isLoadingAny() || Boolean(running);
+  const busy = isAnyBusy();
   const hasAny = Boolean(slots.t1 || slots.t2);
   const hasBoth = Boolean(slots.t1 && slots.t2);
 
-  results.inert = busy;
+  ws.results.inert = busy;
+  ws.exampleControl?.setDisabled(busy);
   for (const id of [
     "t1Input",
     "t2Input",
@@ -356,21 +309,7 @@ function updateControls() {
   $("flipT2Btn").disabled = busy || !slots.t2;
   $("resetLandmarksBtn").disabled = busy || !hasAny;
   $("resetViewBtn").disabled = busy || !hasAny;
-  exampleControl?.setDisabled(busy);
   $("runButton").disabled = busy || !hasBoth;
-}
-
-function clearRun({ resetView = true } = {}) {
-  run = null;
-  results.render();
-  $("outputSection").open = false;
-  $("report").replaceChildren();
-  setView(resetView || activeView === "report" ? "blend" : activeView);
-}
-
-function clearStaleRun() {
-  if (!run) return;
-  clearRun({ resetView: false });
 }
 
 function isStrictPhantomMatch(slot, filename, digest) {
@@ -412,39 +351,30 @@ function initializeSlotLandmarks(slot, { fromReset = false } = {}) {
     });
     landmarks[slot] = state.landmarks;
     placedLandmarks[slot] = state.placedIds;
-    if (isCalibrated(loaded.calibration)) {
-      slotScaleEl(slot).value = String(Number(loaded.calibration.pixelsPerMm.toFixed(4)));
-    } else {
-      slotScaleEl(slot).value = "0";
-    }
+    slotScaleEl(slot).value = isCalibrated(loaded.calibration)
+      ? String(Number(loaded.calibration.pixelsPerMm.toFixed(4)))
+      : "0";
   }
 }
 
 function updateSlotFileBadge(slot) {
   const loaded = slots[slot];
-  const infoEl = slotFileInfoEl(slot);
-  const zoneEl = slotDropZoneEl(slot);
   if (!loaded) {
-    infoEl.hidden = true;
-    infoEl.textContent = "";
-    zoneEl.classList.remove("has-files");
+    ws.setFileInfo(slotFileInfoId(slot), slotDropZoneId(slot), "", { hasFiles: false });
     return;
   }
-  const calBadge = loaded.isPhantom
-    ? `${PHANTOM_GUARDS[slot].pxPerMm.toFixed(1)} px/mm (synthetic truth)`
-    : isCalibrated(loaded.calibration)
-      ? `${loaded.calibration.pixelsPerMm.toFixed(2)} px/mm (DICOM)`
-      : loaded.calibration?.anisotropic
-        ? `anisotropic ${loaded.calibration.rowMmPerPx.toFixed(3)}×${loaded.calibration.colMmPerPx.toFixed(3)} mm/px (DICOM)`
-        : "uncalibrated (px)";
+  const calBadge = formatCalibrationBadge(loaded.calibration, {
+    customLabel: loaded.isPhantom
+      ? `${PHANTOM_GUARDS[slot].pxPerMm.toFixed(1)} px/mm (synthetic truth)`
+      : null,
+  });
   const flipBadge = loaded.flippedHorizontal ? " · flipped horizontally" : "";
-  infoEl.hidden = false;
-  infoEl.textContent = `${loaded.file.name} · ${loaded.width} × ${loaded.height} · ${loaded.format.toUpperCase()} · ${calBadge}${flipBadge}`;
-  zoneEl.classList.add("has-files");
+  ws.setFileInfo(
+    slotFileInfoId(slot),
+    slotDropZoneId(slot),
+    `${loaded.file.name} · ${loaded.width} × ${loaded.height} · ${loaded.format.toUpperCase()} · ${calBadge}${flipBadge}`,
+  );
 }
-
-// ---------------------------------------------------------------------------------------------
-// Monotonic per-slot radiograph loading (with pre-read size guard & rethrowSuperseded)
 
 async function loadSlotFile(
   slot,
@@ -458,7 +388,6 @@ async function loadSlotFile(
 ) {
   signal?.throwIfAborted();
   const seq = ++loadSeq[slot];
-  // Abort any previous in-flight load for this slot
   activeLoadControllers[slot]?.abort(new DOMException("Superseded by newer file load", "AbortError"));
   const controller = new AbortController();
   const forwardAbort = () => controller.abort(signal.reason ?? new DOMException("Cancelled", "AbortError"));
@@ -467,9 +396,9 @@ async function loadSlotFile(
 
   const label = slot === "t1" ? "Baseline T1" : "Follow-up T2";
   if (!quietStatus) {
-    progress.begin(`Reading ${label}…`);
-    progress.setCancellable(true);
-    status(`Reading ${label}…`, false, "technical");
+    ws.progress.begin(`Reading ${label}…`);
+    ws.progress.setCancellable(true);
+    ws.status(`Reading ${label}…`, false, "technical");
   }
   updateControls();
 
@@ -488,44 +417,21 @@ async function loadSlotFile(
     if (files.length !== 1 || !files[0]) {
       throw new Error(`Choose one ${label} cephalogram; received ${files.length} files.`);
     }
-    const [file] = files;
-    if (!file.size) {
-      throw new Error(`${file.name || label} is empty.`);
-    }
-    // Check file size BEFORE allocating file.arrayBuffer()
-    if (Number.isFinite(file.size) && file.size > MAX_RASTER_FILE_BYTES) {
-      throw new Error(
-        `${file.name || label} exceeds maximum size (${Math.round(MAX_RASTER_FILE_BYTES / (1024 * 1024))} MiB).`,
-      );
-    }
-
-    const buffer = await file.arrayBuffer();
-    checkCurrent();
-    const bytes = new Uint8Array(buffer);
-    if (bytes.byteLength > MAX_RASTER_FILE_BYTES) {
-      throw new Error(
-        `${file.name || label} exceeds maximum size (${Math.round(MAX_RASTER_FILE_BYTES / (1024 * 1024))} MiB).`,
-      );
-    }
-
-    const decoded = await decodeRadiographBytes(bytes, file.name);
-    checkCurrent();
-    const digest = await sha256Hex(bytes);
+    const decoded = await loadRadiographFile(files[0], { signal: controller.signal });
     checkCurrent();
 
-    const isPhantom = isStrictPhantomMatch(slot, file.name, digest);
+    const digest = decoded.sha256;
+    const isPhantom = isStrictPhantomMatch(slot, decoded.file.name, digest);
     slots[slot] = {
-      file,
       ...decoded,
       digest,
       isPhantom,
       flippedHorizontal: false,
-      format: decoded.meta?.format || "image",
     };
 
     initializeSlotLandmarks(slot);
     updateSlotFileBadge(slot);
-    clearRun({ resetView: false });
+    ws.clearRun({ resetView: false });
 
     const imgPayload = {
       width: slots[slot].width,
@@ -538,58 +444,60 @@ async function loadSlotFile(
     if (slot === "t1") viewer.setT1Image(imgPayload);
     else viewer.setT2Image(imgPayload);
 
-    $("emptyState").hidden = true;
+    ws.setEmptyStateHidden(true);
     recomputeLiveRegistration();
     viewer.render();
-    syncCommittedFiles(slot, false);
+    syncSlotFiles(slot, false);
 
     if (!quietStatus) {
-      progress.setProgress(0);
+      ws.progress.setProgress(0);
       const readyStr =
         slots.t1 && slots.t2
-          ? `${file.name} loaded · T1 & T2 ready for superimposition`
-          : `${label} (${file.name}) loaded · now load ${slot === "t1" ? "Follow-up T2" : "Baseline T1"}`;
-      status(readyStr);
+          ? `${decoded.file.name} loaded · T1 & T2 ready for superimposition`
+          : `${label} (${decoded.file.name}) loaded · now load ${slot === "t1" ? "Follow-up T2" : "Baseline T1"}`;
+      ws.status(readyStr);
     }
-    log.log(
-      `Loaded ${label}: ${file.name} (${slots[slot].width} × ${slots[slot].height}, ${slots[slot].format}, phantom=${isPhantom})`,
+    ws.logLine(
+      `Loaded ${label}: ${decoded.file.name} (${slots[slot].width} × ${slots[slot].height}, ${slots[slot].format}, phantom=${isPhantom})`,
       "info",
       "technical",
     );
   } catch (error) {
     const superseded = seq !== loadSeq[slot];
     if (!quietStatus) {
-      progress.stopTimer(true);
-      progress.setProgress(0);
+      ws.progress.stopTimer(true);
+      ws.progress.setProgress(0);
     }
     if (restoreOnError && !superseded) {
-      syncCommittedFiles(slot, true);
+      syncSlotFiles(slot, true);
     }
-    if (superseded && !rethrowSuperseded) {
-      return;
-    }
+    if (superseded && !rethrowSuperseded) return;
     throw error;
   } finally {
     signal?.removeEventListener("abort", forwardAbort);
     if (activeLoadControllers[slot] === controller) {
       activeLoadControllers[slot] = null;
     }
-    if (!quietStatus && !isLoadingAny() && !running) {
-      progress.stopTimer();
-      progress.setCancellable(false);
+    if (!quietStatus && !isAnyBusy()) {
+      ws.progress.stopTimer();
+      ws.progress.setCancellable(false);
     }
     updateControls();
   }
 }
 
-async function loadPairFiles(baselineFiles, followupFiles, { signal = null, message = "Loading T1/T2 pair…" } = {}) {
+async function loadPairFiles(
+  baselineFiles,
+  followupFiles,
+  { signal = null, message = "Loading T1/T2 pair…" } = {},
+) {
   signal?.throwIfAborted();
-  if (running) {
+  if (ws.isRunning()) {
     throw new Error("Wait for the current superimposition run to finish, or cancel it.");
   }
-  progress.begin(message);
-  progress.setCancellable(true);
-  status(message, false, "technical");
+  ws.progress.begin(message);
+  ws.progress.setCancellable(true);
+  ws.status(message, false, "technical");
   try {
     await loadSlotFile("t1", baselineFiles, {
       signal,
@@ -605,30 +513,26 @@ async function loadPairFiles(baselineFiles, followupFiles, { signal = null, mess
       quietStatus: true,
     });
     signal?.throwIfAborted();
-    progress.setProgress(0);
-    const doneMsg = `Loaded ${slots.t1.file.name} & ${slots.t2.file.name} · ready to compute superimposition`;
-    status(doneMsg);
+    ws.progress.setProgress(0);
+    ws.status(`Loaded ${slots.t1.file.name} & ${slots.t2.file.name} · ready to compute superimposition`);
   } catch (error) {
-    progress.stopTimer(true);
-    progress.setProgress(0);
+    ws.progress.stopTimer(true);
+    ws.progress.setProgress(0);
     throw error;
   } finally {
-    if (!isLoadingAny() && !running) {
-      progress.stopTimer();
-      progress.setCancellable(false);
+    if (!isAnyBusy()) {
+      ws.progress.stopTimer();
+      ws.progress.setCancellable(false);
     }
     updateControls();
   }
 }
 
-// ---------------------------------------------------------------------------------------------
-// Superimposition computation & frozen-snapshot artifact export
-
 async function runSuperimposition(signal, rawSettings = formValues()) {
   if (!slots.t1 || !slots.t2) {
     throw new Error("Load both Baseline T1 and Follow-up T2 cephalograms first.");
   }
-  if (isLoadingAny() || running) {
+  if (isAnyBusy()) {
     throw new Error("Wait for the current operation to finish, or cancel it.");
   }
   const settings = readSettings(rawSettings);
@@ -638,23 +542,16 @@ async function runSuperimposition(signal, rawSettings = formValues()) {
     viewer.render();
   }
 
-  signal?.throwIfAborted();
-  const controller = new AbortController();
-  const abort = () => controller.abort(signal.reason ?? new DOMException("Cancelled", "AbortError"));
-  signal?.addEventListener("abort", abort, { once: true });
-  running = controller;
-  progress.begin("Computing cephalometric superimposition…");
-  progress.setCancellable(true);
-  status("Computing cephalometric superimposition…", false, "technical");
-  updateControls();
-  clearRun({ resetView: false });
+  const operation = ws.beginOperation("run", "Computing cephalometric superimposition…", signal);
+  const current = operation.signal;
+  ws.clearRun({ resetView: false });
 
   try {
     const started = performance.now();
     const t1Snapshot = slots.t1;
     const t2Snapshot = slots.t2;
-    const lmT1Snapshot = cloneLandmarks(landmarks.t1);
-    const lmT2Snapshot = cloneLandmarks(landmarks.t2);
+    const lmT1Snapshot = cloneLandmarks(landmarks.t1, LANDMARK_IDS);
+    const lmT2Snapshot = cloneLandmarks(landmarks.t2, LANDMARK_IDS);
 
     const calT1 = resolveTimepointCalibration({
       pxPerMm: settings.pxPerMmT1,
@@ -667,8 +564,8 @@ async function runSuperimposition(signal, rawSettings = formValues()) {
       label: "Follow-up T2",
     });
 
-    controller.signal.throwIfAborted();
-    progress.setProgress(0.4, "Fitting 2D rigid superimposition…");
+    current.throwIfAborted();
+    ws.progress.setProgress(0.4, "Fitting 2D rigid superimposition…");
 
     const analysis = computeSuperimposition({
       landmarksT1: lmT1Snapshot,
@@ -693,14 +590,21 @@ async function runSuperimposition(signal, rawSettings = formValues()) {
     if (landmarkReview.hasUntouched) {
       analysis.warnings.unshift(landmarkReview.warning);
     }
-    if (examples.some(example => example.files.some(file =>
-      file.sha256 === t1Snapshot.digest || file.sha256 === t2Snapshot.digest))) {
-      analysis.warnings.push("The starting landmarks are estimates on published figures. Review placement and scale before interpreting displacements.");
+    if (
+      examples.some((example) =>
+        example.files.some(
+          (file) => file.sha256 === t1Snapshot.digest || file.sha256 === t2Snapshot.digest,
+        ),
+      )
+    ) {
+      analysis.warnings.push(
+        "The starting landmarks are estimates on published figures. Review placement and scale before interpreting displacements.",
+      );
     }
-    controller.signal.throwIfAborted();
+    current.throwIfAborted();
 
     liveRegistration = analysis.registration;
-    progress.setProgress(0.75, "Rendering composite overlay PNG…");
+    ws.progress.setProgress(0.75, "Rendering composite overlay PNG…");
 
     const overlayPngBytes = viewer.exportOverlayPngBytes({
       t1Image: {
@@ -723,7 +627,7 @@ async function runSuperimposition(signal, rawSettings = formValues()) {
       landmarksT2: lmT2Snapshot,
       registration: analysis.registration,
     });
-    controller.signal.throwIfAborted();
+    current.throwIfAborted();
 
     const t1Info = {
       name: t1Snapshot.file.name,
@@ -752,12 +656,6 @@ async function runSuperimposition(signal, rawSettings = formValues()) {
       overlayPngBytes,
     });
 
-    run = { analysis, t1Info, t2Info, landmarkReview, record, csvText, files };
-    renderSuperimposeReport($("report"), run);
-    results.render(run.files);
-    $("outputSection").open = true;
-    viewer.render();
-
     const seconds = (performance.now() - started) / 1000;
     const reg = analysis.registration;
     const ojDelta = analysis.pancherz?.byId?.overjet?.delta;
@@ -768,87 +666,50 @@ async function runSuperimposition(signal, rawSettings = formValues()) {
       `${landmarkReview.statusPrefix}Superimposition complete · θ ${reg.rotationDeg >= 0 ? "+" : ""}${reg.rotationDeg.toFixed(2)}° · ` +
       `RMS ${reg.rms.toFixed(3)} ${reg.unit}${ojStr}`;
 
-    log.log(`${done} (${reg.label})`, "info", "analysis");
-    for (const warningMsg of analysis.warnings ?? []) {
-      log.log(warningMsg, "warning", "analysis");
-    }
-    log.log(
-      `Completed in ${seconds.toFixed(2)} s · ${analysis.calibration.note}`,
-      "info",
-      "technical",
-    );
-    progress.end(done);
-    status(done);
-
-    return {
-      artifacts: Object.entries(run.files).map(([role, { file }]) => ({ role, file })),
-      provenance: run.record,
-    };
+    const runData = { analysis, t1Info, t2Info, landmarkReview, record, csvText, files };
+    const result = ws.publishRun(runData, {
+      files,
+      provenance: record,
+      renderReport: (el, data) => renderSuperimposeReport(el, data),
+      statusMessage: done,
+      analysisLog: `${done} (${reg.label})`,
+      warnings: analysis.warnings,
+      technicalLog: `Completed in ${seconds.toFixed(2)} s · ${analysis.calibration.note}`,
+    });
+    viewer.render();
+    return result;
   } catch (error) {
-    run = null;
-    results.render();
-    $("outputSection").open = false;
-    progress.reset(slots.t1 && slots.t2 ? "Ready" : "Drag and drop files");
-    reportError(error);
+    ws.clearRun({ resetView: false });
+    ws.progress.reset(slots.t1 && slots.t2 ? "Ready" : "Drag and drop files");
+    ws.reportError(error);
     throw error;
   } finally {
-    signal?.removeEventListener("abort", abort);
-    if (running === controller) {
-      running = null;
-    }
-    progress.stopTimer();
-    progress.setCancellable(false);
-    updateControls();
+    ws.finishOperation(operation);
   }
 }
 
-// ---------------------------------------------------------------------------------------------
-// Event wiring, example selector, and WebMCP automation
-
-function importSlotFiles(slot, filesPromise) {
-  if (!isLoadingAny() && !running) {
-    exampleControl.cancel();
+function importSlotFiles(slot, files) {
+  if (ws.isRunning()) {
+    ws.reportError(new Error("Wait for the current superimposition run to finish, or cancel it."));
+    return;
   }
-  return loadSlotFile(slot, filesPromise, {
+  if (!isLoadingAny()) ws.exampleControl?.cancel();
+  return loadSlotFile(slot, files, {
     restoreOnError: true,
     rethrowSuperseded: false,
-  }).catch(reportError);
+  }).catch(ws.reportError);
 }
 
-$("cancelButton").onclick = () => {
-  exampleControl.cancel();
-  activeLoadControllers.t1?.abort(new DOMException("Cancelled", "AbortError"));
-  activeLoadControllers.t2?.abort(new DOMException("Cancelled", "AbortError"));
-  running?.abort(new DOMException("Cancelled", "AbortError"));
-};
-
-$("t1Input").addEventListener("change", (event) => {
-  const files = Array.from(event.target.files);
-  event.target.value = "";
-  if (files.length) void importSlotFiles("t1", Promise.resolve(files));
+ws.bindFileInput("t1Input", (files) => importSlotFiles("t1", files), {
+  dropZone: "t1DropZone",
+  cancelExample: false,
+});
+ws.bindFileInput("t2Input", (files) => importSlotFiles("t2", files), {
+  dropZone: "t2DropZone",
+  cancelExample: false,
 });
 
-$("t2Input").addEventListener("change", (event) => {
-  const files = Array.from(event.target.files);
-  event.target.value = "";
-  if (files.length) void importSlotFiles("t2", Promise.resolve(files));
-});
-
-const t1DropBinding = bindFileDrop(
-  $("t1DropZone"),
-  (filesPromise) => void importSlotFiles("t1", filesPromise),
-  document,
-  () => isLoadingAny() || Boolean(running),
-);
-const t2DropBinding = bindFileDrop(
-  $("t2DropZone"),
-  (filesPromise) => void importSlotFiles("t2", filesPromise),
-  document,
-  () => isLoadingAny() || Boolean(running),
-);
-
-$("method").addEventListener("change", () => {
-  clearStaleRun();
+ws.bindSettingsClearOnChange(["method"], () => {
   recomputeLiveRegistration();
   viewer.render();
 });
@@ -867,11 +728,8 @@ activeLandmarkSelect.addEventListener("change", () => {
 
 $("flickerBtn").addEventListener("click", () => {
   flickerTarget = flickerTarget === "t1" ? "t2" : "t1";
-  if (activeView !== "flicker") {
-    setView("flicker");
-  } else {
-    viewer.render();
-  }
+  if (ws.getView() !== "flicker") ws.setView("flicker");
+  else viewer.render();
   updateControls();
 });
 
@@ -879,18 +737,18 @@ $("blendOpacity").addEventListener("input", () => {
   const pct = Number($("blendOpacity").value);
   blendOpacity = Math.max(0, Math.min(1, pct / 100));
   $("blendOpacityValue").textContent = `${Math.round(blendOpacity * 100)}%`;
-  if (activeView === "blend") viewer.render();
+  if (ws.getView() === "blend") viewer.render();
 });
 
 $("wipePosition").addEventListener("input", () => {
   const pct = Number($("wipePosition").value);
   wipePosition = Math.max(0, Math.min(1, pct / 100));
   $("wipePositionValue").textContent = `${Math.round(wipePosition * 100)}%`;
-  if (activeView === "wipe") viewer.render();
+  if (ws.getView() === "wipe") viewer.render();
 });
 
 function handleScaleChange() {
-  clearStaleRun();
+  ws.clearStaleRun();
   recomputeLiveRegistration();
   viewer.render();
 }
@@ -902,11 +760,11 @@ $("pxPerMmT2").addEventListener("change", handleScaleChange);
 $("resetLandmarksBtn").addEventListener("click", () => {
   if (slots.t1) initializeSlotLandmarks("t1", { fromReset: true });
   if (slots.t2) initializeSlotLandmarks("t2", { fromReset: true });
-  clearStaleRun();
+  ws.clearStaleRun();
   recomputeLiveRegistration();
   viewer.render();
   updateControls();
-  status("Landmarks reset to initial positions", false, "analysis");
+  ws.status("Landmarks reset to initial positions", false, "analysis");
 });
 
 function mirrorSlotHorizontal(slot) {
@@ -962,77 +820,34 @@ function mirrorSlotHorizontal(slot) {
 }
 
 $("flipT2Btn").addEventListener("click", () => {
-  if (!slots.t2 || isLoadingAny() || running) return;
+  if (!slots.t2 || isAnyBusy()) return;
   mirrorSlotHorizontal("t2");
-  clearStaleRun();
+  ws.clearStaleRun();
   recomputeLiveRegistration();
   viewer.render();
-  status("Mirrored Follow-up T2 horizontally", false, "analysis");
+  ws.status("Mirrored Follow-up T2 horizontally", false, "analysis");
 });
 
-$("resetViewBtn").addEventListener("click", () => {
-  viewer.resetView();
-});
-
-const exampleControl = createExampleSelector({
-  examples,
-  fileActions: false,
-  onStatus: (message, error) => status(message, error, "technical"),
-  onLoad: async (example, { fetchFiles, assertCurrent, signal }) => {
-    const files = await fetchFiles();
-    assertCurrent();
-    const baselineIdx = example.files.findIndex((f) => f.role === "baseline");
-    const followupIdx = example.files.findIndex((f) => f.role === "followup");
-    const baselineFile = files[baselineIdx >= 0 ? baselineIdx : 0];
-    const followupFile = files[followupIdx >= 0 ? followupIdx : 1];
-    if (!baselineFile || !followupFile) {
-      throw new Error("Example bundle must provide both Baseline T1 and Follow-up T2 files.");
-    }
-    await loadPairFiles([baselineFile], [followupFile], {
-      signal,
-      message: `Loading ${example.label}…`,
-    });
-    assertCurrent();
-    if (example.automation?.parameters) {
-      $("method").value = example.automation.parameters.method;
-      recomputeLiveRegistration();
-      viewer.render();
-    }
-  },
-});
-$("exampleControl").append(exampleControl);
+$("resetViewBtn").addEventListener("click", () => viewer.resetView());
 
 $("runButton").addEventListener("click", () => {
-  void runSuperimposition(undefined, formValues()).catch(reportError);
+  void runSuperimposition(undefined, formValues()).catch(() => {});
 });
 
-registerAppAutomation({
-  app: APP.id,
-  operations: {
-    superimpose: async ({ inputs, parameters, signal }) => {
-      await loadPairFiles(inputs.baseline, inputs.followup, {
-        signal,
-        message: "Loading T1 & T2 radiographs…",
-      });
-      const merged = readSettings({ ...formValues(), ...parameters });
-      applyFormSettings(merged);
-      recomputeLiveRegistration();
-      viewer.render();
-      return runSuperimposition(signal, merged);
-    },
+ws.registerAutomation({
+  superimpose: async ({ inputs, parameters, signal }) => {
+    await loadPairFiles(inputs.baseline, inputs.followup, {
+      signal,
+      message: "Loading T1 & T2 radiographs…",
+    });
+    const merged = readSettings({ ...formValues(), ...parameters });
+    applyFormSettings(merged);
+    recomputeLiveRegistration();
+    viewer.render();
+    return runSuperimposition(signal, merged);
   },
-});
-
-window.addEventListener("pagehide", () => {
-  t1DropBinding.destroy();
-  t2DropBinding.destroy();
-  exampleControl.destroy();
-  viewer.destroy();
-  activeLoadControllers.t1?.abort();
-  activeLoadControllers.t2?.abort();
-  running?.abort();
 });
 
 updateControls();
 
-export default Object.freeze({ workspace, toolbar, log, info, results, viewer });
+export default ws.exports({ viewer });

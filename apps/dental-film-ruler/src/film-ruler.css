@@ -1,5 +1,0 @@
-/* Interactive crosshair cursor and touch-drag isolation for the 2D radiograph canvas. */
-.dental-film-ruler-canvas {
-  cursor: crosshair;
-  touch-action: none;
-}

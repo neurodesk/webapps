@@ -1,7 +1,7 @@
 // Frozen-snapshot export serializers for Mandibular Canal Tracer:
 // watertight binary STL, 3D binary NIfTI mask (.nii.gz), annotated multiplanar PNG,
 // centerline & diameter profile CSV, and provenance/metrics JSON.
-import { buildCsv } from "@neurodesk/dental-core/report";
+import { buildCsv, buildDentalOutputs } from "@neurodesk/dental-core/report";
 import { APP } from "./config.js";
 
 export const EXPORT_FILENAMES = Object.freeze({
@@ -47,7 +47,6 @@ export function buildOutputFiles(
   { inputName, volumeMeta, settings, annotatedPngBytes },
 ) {
   const csvText = buildProfileCsv(analysis);
-
   const record = {
     schema: "neurodesk-canal-tracer-v1",
     app: APP.id,
@@ -78,50 +77,13 @@ export function buildOutputFiles(
     warnings: analysis.warnings,
   };
 
-  const stlFile = new File([analysis.stlBytes], EXPORT_FILENAMES.stl, {
-    type: "model/stl",
-  });
-  const maskFile = new File([analysis.maskNiftiGzBytes], EXPORT_FILENAMES.mask, {
-    type: "application/gzip",
-  });
-  const annotatedFile = new File(
-    [annotatedPngBytes ?? new Uint8Array()],
-    EXPORT_FILENAMES.annotated,
-    { type: "image/png" },
-  );
-  const profileFile = new File([csvText], EXPORT_FILENAMES.profile, {
-    type: "text/csv;charset=utf-8",
-  });
-  const reportFile = new File(
-    [`${JSON.stringify(record, null, 2)}\n`],
-    EXPORT_FILENAMES.provenance,
-    { type: "application/json" },
-  );
+  const { files } = buildDentalOutputs([
+    { role: "stl", description: "Mandibular canal mesh (STL, RAS mm)", filename: EXPORT_FILENAMES.stl, kind: "stl", content: analysis.stlBytes },
+    { role: "mask", description: "3D canal label mask (NIfTI)", filename: EXPORT_FILENAMES.mask, kind: "nifti", content: analysis.maskNiftiGzBytes },
+    { role: "annotated", description: "Annotated multiplanar view (PNG)", filename: EXPORT_FILENAMES.annotated, kind: "png", content: annotatedPngBytes },
+    { role: "profile", description: "Centerline & diameter profile (CSV)", filename: EXPORT_FILENAMES.profile, kind: "csv", content: csvText },
+    { role: "provenance", description: "Canal morphometry report (JSON)", filename: EXPORT_FILENAMES.provenance, kind: "json", content: record },
+  ]);
 
-  return {
-    record,
-    csvText,
-    files: {
-      stl: {
-        description: "Mandibular canal mesh (STL, RAS mm)",
-        file: stlFile,
-      },
-      mask: {
-        description: "3D canal label mask (NIfTI)",
-        file: maskFile,
-      },
-      annotated: {
-        description: "Annotated multiplanar view (PNG)",
-        file: annotatedFile,
-      },
-      profile: {
-        description: "Centerline & diameter profile (CSV)",
-        file: profileFile,
-      },
-      provenance: {
-        description: "Canal morphometry report (JSON)",
-        file: reportFile,
-      },
-    },
-  };
+  return { record, csvText, files };
 }

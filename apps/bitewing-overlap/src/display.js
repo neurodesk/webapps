@@ -1,5 +1,6 @@
 // Interactive canvas landmark/overlay builders and HTML report renderer for Bitewing Contact Overlap.
 import { formatLength, formatTooth, isCalibrated } from "@neurodesk/dental-core";
+import { renderDentalReport } from "@neurodesk/dental-core/report";
 import { analyzeContact } from "./core/overlap.js";
 
 const GRADE_COLORS = Object.freeze({
@@ -187,39 +188,6 @@ export function buildViewerOverlays(
   return overlays;
 }
 
-function makeTable(doc, caption, header, rows, { numeric = [] } = {}) {
-  const wrapper = doc.createElement("div");
-  wrapper.className = "nd-table-scroll";
-  const table = doc.createElement("table");
-  table.className = "nd-data-table";
-  const cap = doc.createElement("caption");
-  cap.textContent = caption;
-  const thead = doc.createElement("thead");
-  const headRow = doc.createElement("tr");
-  for (const label of header) {
-    const th = doc.createElement("th");
-    th.scope = "col";
-    th.textContent = label;
-    headRow.append(th);
-  }
-  thead.append(headRow);
-  const tbody = doc.createElement("tbody");
-  for (const { cells, flag } of rows) {
-    const tr = doc.createElement("tr");
-    if (flag) tr.dataset.flag = flag;
-    cells.forEach((text, index) => {
-      const td = doc.createElement("td");
-      if (numeric.includes(index)) td.className = "nd-numeric";
-      td.textContent = text;
-      tr.append(td);
-    });
-    tbody.append(tr);
-  }
-  table.append(cap, thead, tbody);
-  wrapper.append(table);
-  return wrapper;
-}
-
 function fmtSpan(px, mm, calibrated) {
   if (calibrated && Number.isFinite(mm)) {
     return `${mm.toFixed(2)} mm (${px.toFixed(1)} px)`;
@@ -229,18 +197,8 @@ function fmtSpan(px, mm, calibrated) {
 
 /** Populate `#report` with structured interproximal contact overlap tables and QC notes. */
 export function renderOverlapReport(container, run, inputName) {
-  const doc = container.ownerDocument;
   const { summary, contacts, calibration, calibrated } = run;
 
-  const stack = doc.createElement("div");
-  stack.className = "nd-report-stack";
-
-  const warning = doc.createElement("p");
-  warning.className = "nd-message warning";
-  warning.textContent = run.disclaimer;
-
-  const lead = doc.createElement("p");
-  lead.className = "nd-report-lead";
   const maxText = calibrated && summary.maxOverlapMm !== null
     ? `${summary.maxOverlapMm.toFixed(2)} mm (${summary.maxOverlapPx.toFixed(1)} px)`
     : `${summary.maxOverlapPx.toFixed(1)} px`;
@@ -248,9 +206,6 @@ export function renderOverlapReport(container, run, inputName) {
     ? " · Severe overlap QC flag (horizontal angulation review)"
     : " · No severe overlap flagged";
   const invalidPart = summary.invalidCount > 0 ? `, ${summary.invalidCount} invalid` : "";
-  lead.textContent =
-    `${summary.contactCount} contacts analyzed (${summary.openCount} open, ${summary.minimalCount} minimal, ` +
-    `${summary.moderateCount} moderate, ${summary.severeCount} severe${invalidPart}) · Max overlap ${maxText}${flagText}`;
 
   const contactRows = contacts.map((c) => {
     const isInvalid = c.grade === "invalid";
@@ -281,54 +236,47 @@ export function renderOverlapReport(container, run, inputName) {
     };
   });
 
-  const contactsTable = makeTable(
-    doc,
-    `Interproximal contact overlap & crown spans (${inputName})`,
-    [
-      "Tooth pair",
-      "Arch",
-      "Crown A span",
-      "Crown B span",
-      "Overlap",
-      "Gap",
-      "% Min / % Mean",
-      "Radiopacity boost",
-      "QC grade & note",
-    ],
-    contactRows,
-    { numeric: [2, 3, 4, 5, 6, 7] },
-  );
-
   const calSummary = isCalibrated(calibration)
     ? `${calibration.kind} · ${calibration.pixelsPerMm.toFixed(3)} px/mm (${calibration.mmPerPixel.toFixed(4)} mm/px)`
     : `Uncalibrated (${calibration?.note || "pixels only"})`;
 
-  const provenanceTable = makeTable(
-    doc,
-    "Acquisition & analysis parameters",
-    ["Parameter", "Value"],
-    [
-      { cells: ["Input image", `${inputName} (${run.width} × ${run.height} px)`] },
-      { cells: ["Spatial calibration", calSummary] },
-      { cells: ["Projection axis", run.axisMode === "local" ? "Local interproximal occlusal axis" : "Image horizontal axis"] },
-      { cells: ["Display notation", `${run.notation.toUpperCase()} (FDI ISO 3950 stored internally)`] },
-      { cells: ["Intensity sampling band", `±${run.bandHalfPx} px transverse half-height (boost ≥ 1.15× confirmation)`] },
+  renderDentalReport(container, {
+    disclaimer: run.disclaimer,
+    warnings: run.warnings ?? [],
+    lead:
+      `${summary.contactCount} contacts analyzed (${summary.openCount} open, ${summary.minimalCount} minimal, ` +
+      `${summary.moderateCount} moderate, ${summary.severeCount} severe${invalidPart}) · Max overlap ${maxText}${flagText}`,
+    tables: [
+      {
+        caption: `Interproximal contact overlap & crown spans (${inputName})`,
+        headers: [
+          "Tooth pair",
+          "Arch",
+          "Crown A span",
+          "Crown B span",
+          "Overlap",
+          "Gap",
+          "% Min / % Mean",
+          "Radiopacity boost",
+          "QC grade & note",
+        ],
+        rows: contactRows,
+        numeric: [2, 3, 4, 5, 6, 7],
+      },
+      {
+        caption: "Acquisition & analysis parameters",
+        headers: ["Parameter", "Value"],
+        rows: [
+          { cells: ["Input image", `${inputName} (${run.width} × ${run.height} px)`] },
+          { cells: ["Spatial calibration", calSummary] },
+          { cells: ["Projection axis", run.axisMode === "local" ? "Local interproximal occlusal axis" : "Image horizontal axis"] },
+          { cells: ["Display notation", `${run.notation.toUpperCase()} (FDI ISO 3950 stored internally)`] },
+          { cells: ["Intensity sampling band", `±${run.bandHalfPx} px transverse half-height (boost ≥ 1.15× confirmation)`] },
+        ],
+      },
     ],
-  );
-
-  const notes = doc.createElement("p");
-  notes.className = "nd-report-notes";
-  notes.textContent =
-    "Horizontal X-ray beam angulation error projects adjacent proximal enamel surfaces over each other (Sewerin, 1981). " +
-    "App-defined heuristic QC bands (not published clinical guidelines): open (0), minimal (<5% or <0.5 mm), moderate (5–15%), severe (>15%); collapsed crown spans (<2 px) are marked invalid.";
-
-  stack.append(warning);
-  for (const msg of run.warnings ?? []) {
-    const warnEl = doc.createElement("p");
-    warnEl.className = "nd-message warning";
-    warnEl.textContent = msg;
-    stack.append(warnEl);
-  }
-  stack.append(lead, contactsTable, provenanceTable, notes);
-  container.replaceChildren(stack);
+    notes:
+      "Horizontal X-ray beam angulation error projects adjacent proximal enamel surfaces over each other (Sewerin, 1981). " +
+      "App-defined heuristic QC bands (not published clinical guidelines): open (0), minimal (<5% or <0.5 mm), moderate (5–15%), severe (>15%); collapsed crown spans (<2 px) are marked invalid.",
+  });
 }

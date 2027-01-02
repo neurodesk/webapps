@@ -1,6 +1,7 @@
 // Radiograph overlay builders and structured HTML report renderer for Bone Level.
 import { angle3PointsDeg, dist2d, projectPointOnLine } from "@neurodesk/dental-core/geometry2d";
 import { isCalibrated, pxToMm } from "@neurodesk/dental-core/calibration";
+import { renderDentalReport } from "@neurodesk/dental-core/report";
 import { LANDMARK_SPECS, MIN_ROOT_LENGTH_PX } from "./config.js";
 
 const SITE_COLOR = {
@@ -122,39 +123,6 @@ export function buildViewerOverlays(landmarks, analysis, calibration) {
   return overlays;
 }
 
-function makeTable(doc, caption, header, rows, { numeric = [] } = {}) {
-  const wrapper = doc.createElement("div");
-  wrapper.className = "nd-table-scroll";
-  const table = doc.createElement("table");
-  table.className = "nd-data-table";
-  const cap = doc.createElement("caption");
-  cap.textContent = caption;
-  const thead = doc.createElement("thead");
-  const headRow = doc.createElement("tr");
-  for (const label of header) {
-    const th = doc.createElement("th");
-    th.scope = "col";
-    th.textContent = label;
-    headRow.append(th);
-  }
-  thead.append(headRow);
-  const tbody = doc.createElement("tbody");
-  for (const { cells, flag } of rows) {
-    const tr = doc.createElement("tr");
-    if (flag) tr.dataset.flag = flag;
-    cells.forEach((text, index) => {
-      const td = doc.createElement("td");
-      if (numeric.includes(index)) td.className = "nd-numeric";
-      td.textContent = text;
-      tr.append(td);
-    });
-    tbody.append(tr);
-  }
-  table.append(cap, thead, tbody);
-  wrapper.append(table);
-  return wrapper;
-}
-
 function fmtPt(pt) {
   if (!isValidPoint(pt)) return "—";
   return `(${pt.x.toFixed(1)}, ${pt.y.toFixed(1)})`;
@@ -170,20 +138,10 @@ function fmtDist(px, mm, calibrated) {
 
 /** Populate `#report` with structured Bone Level measurement tables and reference categories. */
 export function renderBoneLevelReport(container, analysis, inputName) {
-  const doc = container.ownerDocument;
-  const stack = doc.createElement("div");
-  stack.className = "nd-report-stack";
-
-  const warning = doc.createElement("p");
-  warning.className = "nd-message warning";
-  warning.textContent = analysis.disclaimer;
-
   const { tooth, summary, calibration, settings } = analysis;
   const calibrated = isCalibrated(calibration);
   const toothHeader = `Tooth ${tooth.active} (${tooth.notation.toUpperCase()} · FDI ${tooth.fdi} · Univ ${tooth.universal} · Palmer ${tooth.palmer} · ${tooth.name})`;
 
-  const lead = doc.createElement("p");
-  lead.className = "nd-report-lead";
   const mesialSite = analysis.sites.mesial;
   const distalSite = analysis.sites.distal;
   const mesialTxt =
@@ -194,7 +152,6 @@ export function renderBoneLevelReport(container, analysis, inputName) {
     distalSite?.status === "complete"
       ? `Distal ${distalSite.scheiPercent.toFixed(1)}%${calibrated ? ` (${distalSite.cejToCrestMm.toFixed(2)} mm)` : ""}`
       : "Distal incomplete";
-  lead.textContent = `${toothHeader}: ${mesialTxt} · ${distalTxt} · Worst site ${summary.worstSiteLabel} (${summary.rblBand.band})`;
 
   const siteRows = [];
   for (const key of ["mesial", "distal"]) {
@@ -246,23 +203,6 @@ export function renderBoneLevelReport(container, analysis, inputName) {
     ],
   });
 
-  const siteTable = makeTable(
-    doc,
-    `Interproximal alveolar bone level (${inputName})`,
-    [
-      "Site",
-      "Schei RBL (%)",
-      "Projected CEJ–crest (root axis)",
-      "Direct CEJ–crest (Euclidean)",
-      "Root length",
-      "Defect angle",
-      "2018 World Workshop RBL reference category",
-      "%RBL / age",
-    ],
-    siteRows,
-    { numeric: [1, 2, 3, 4, 5, 7] },
-  );
-
   const geomRows = [];
   for (const key of ["mesial", "distal"]) {
     const s = analysis.sites[key];
@@ -295,14 +235,6 @@ export function renderBoneLevelReport(container, analysis, inputName) {
       ],
     });
   }
-
-  const geomTable = makeTable(
-    doc,
-    "Landmark coordinates & root-axis projection geometry",
-    ["Site", "CEJ (px)", "Crest (px)", "Apex (px)", "Projected foot (px)", "Perp. offset", "Angular defect base"],
-    geomRows,
-    { numeric: [5] },
-  );
 
   const provRows = [
     {
@@ -347,18 +279,38 @@ export function renderBoneLevelReport(container, analysis, inputName) {
     });
   }
 
-  const provTable = makeTable(
-    doc,
-    "Calibration & method provenance",
-    ["Parameter", "Value", "Detail"],
-    provRows,
-  );
-
-  const notes = doc.createElement("p");
-  notes.className = "nd-report-notes";
-  notes.textContent =
-    "2018 World Workshop radiographic bone-loss bands and %RBL/age ratios are reported strictly as published reference categories (Tonetti et al. 2018), not clinical diagnoses. Root-length projection follows Schei et al. (1959).";
-
-  stack.append(warning, lead, siteTable, geomTable, provTable, notes);
-  container.replaceChildren(stack);
+  renderDentalReport(container, {
+    disclaimer: analysis.disclaimer,
+    lead: `${toothHeader}: ${mesialTxt} · ${distalTxt} · Worst site ${summary.worstSiteLabel} (${summary.rblBand.band})`,
+    tables: [
+      {
+        caption: `Interproximal alveolar bone level (${inputName})`,
+        headers: [
+          "Site",
+          "Schei RBL (%)",
+          "Projected CEJ–crest (root axis)",
+          "Direct CEJ–crest (Euclidean)",
+          "Root length",
+          "Defect angle",
+          "2018 World Workshop RBL reference category",
+          "%RBL / age",
+        ],
+        rows: siteRows,
+        numeric: [1, 2, 3, 4, 5, 7],
+      },
+      {
+        caption: "Landmark coordinates & root-axis projection geometry",
+        headers: ["Site", "CEJ (px)", "Crest (px)", "Apex (px)", "Projected foot (px)", "Perp. offset", "Angular defect base"],
+        rows: geomRows,
+        numeric: [5],
+      },
+      {
+        caption: "Calibration & method provenance",
+        headers: ["Parameter", "Value", "Detail"],
+        rows: provRows,
+      },
+    ],
+    notes:
+      "2018 World Workshop radiographic bone-loss bands and %RBL/age ratios are reported strictly as published reference categories (Tonetti et al. 2018), not clinical diagnoses. Root-length projection follows Schei et al. (1959).",
+  });
 }

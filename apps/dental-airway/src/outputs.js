@@ -1,7 +1,11 @@
 // Frozen-snapshot output artifact builders for Airway & Sinus Volumetry:
 // binary NIfTI mask, watertight STL mesh, annotated multiplanar+profile PNG,
 // slice-by-slice area profile CSV, and summary provenance JSON.
-import { buildCsv, buildProvenanceReport } from "@neurodesk/dental-core/report";
+import {
+  buildCsv,
+  buildDentalOutputs,
+  buildProvenanceReport,
+} from "@neurodesk/dental-core/report";
 import { APP } from "./config.js";
 
 export function buildProfileCsv(analysis) {
@@ -91,48 +95,13 @@ export function buildOutputFiles(
     warnings: analysis.warnings,
   });
 
-  const maskFile = new File([maskNiftiGz ?? new Uint8Array()], "airway-sinus-mask.nii.gz", {
-    type: "application/gzip",
-  });
-  const meshFile = new File([stlBytes ?? new Uint8Array()], "airway-sinus.stl", {
-    type: "model/stl",
-  });
-  const annotatedFile = new File([annotatedPngBytes ?? new Uint8Array()], "airway-sinus.png", {
-    type: "image/png",
-  });
-  const profileFile = new File([csvText], "airway-sinus-profile.csv", {
-    type: "text/csv;charset=utf-8",
-  });
-  const summaryFile = new File(
-    [`${JSON.stringify(record, null, 2)}\n`],
-    "airway-sinus.json",
-    { type: "application/json" },
-  );
+  const { files } = buildDentalOutputs([
+    { role: "mask", description: "Binary segmentation mask (NIfTI .nii.gz)", filename: "airway-sinus-mask.nii.gz", kind: "nifti", content: maskNiftiGz },
+    { role: "mesh", description: "Watertight 3D surface mesh (STL, RAS mm)", filename: "airway-sinus.stl", kind: "stl", content: stlBytes },
+    { role: "annotated", description: "Annotated MPR + area profile (PNG)", filename: "airway-sinus.png", kind: "png", content: annotatedPngBytes },
+    { role: "profile", description: "Slice-by-slice area profile (CSV)", filename: "airway-sinus-profile.csv", kind: "csv", content: csvText },
+    { role: "summary", description: "Volumetry summary & provenance (JSON)", filename: "airway-sinus.json", kind: "json", content: record },
+  ]);
 
-  return {
-    record,
-    csvText,
-    files: {
-      mask: {
-        description: "Binary segmentation mask (NIfTI .nii.gz)",
-        file: maskFile,
-      },
-      mesh: {
-        description: "Watertight 3D surface mesh (STL, RAS mm)",
-        file: meshFile,
-      },
-      annotated: {
-        description: "Annotated MPR + area profile (PNG)",
-        file: annotatedFile,
-      },
-      profile: {
-        description: "Slice-by-slice area profile (CSV)",
-        file: profileFile,
-      },
-      summary: {
-        description: "Volumetry summary & provenance (JSON)",
-        file: summaryFile,
-      },
-    },
-  };
+  return { record, csvText, files };
 }

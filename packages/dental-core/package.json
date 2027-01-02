@@ -15,6 +15,7 @@
     "./analysis": "./src/analysis.js",
     "./raster": "./src/raster.js",
     "./report": "./src/report.js",
+    "./landmarks": "./src/landmarks.js",
     "./viewer2d": "./src/viewer2d.js",
     "./phantoms": "./src/phantoms.js",
     "./volume3d": "./src/volume3d.js",
@@ -26,7 +27,9 @@
     "./meshGeometry": "./src/meshGeometry.js",
     "./meshViewer": "./src/meshViewer.js",
     "./phantomsWave4": "./src/phantomsWave4.js",
-    "./phantomsWave5": "./src/phantomsWave5.js"
+    "./phantomsWave5": "./src/phantomsWave5.js",
+    "./workspace": "./src/workspace.js",
+    "./styles/dental-workspace.css": "./src/styles/dental-workspace.css"
   },
   "files": [
     "src",
@@ -37,7 +40,11 @@
     "lint": "node ../../scripts/lint.mjs --workspace"
   },
   "dependencies": {
+    "@neurodesk/webapp-components": "workspace:*",
     "fast-png": "8.0.0"
+  },
+  "devDependencies": {
+    "jsdom": "24.1.3"
   },
   "repository": {
     "type": "git",

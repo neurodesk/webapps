@@ -1,31 +1,23 @@
 // CSV, annotated PNG, and JSON provenance output builders for Canal Curvature.
 import {
+  appendLandmarkReviewMeasure,
   baseStem,
+  buildDentalOutputs,
   buildMetricsCsv,
   buildProvenanceReport,
 } from "@neurodesk/dental-core/report";
+import { buildLandmarkReviewRecord } from "@neurodesk/dental-core/landmarks";
 import { APP } from "./config.js";
 
 export function buildMetricsCsvText(analysis, landmarkReview = null) {
-  const rows = landmarkReview?.hasUntouched
-    ? [
-        ...analysis.measures,
-        {
-          id: "landmark_review",
-          label: "Landmark review status",
-          group: "Provenance",
-          value: null,
-          unit: "",
-          valuePx: null,
-          status: landmarkReview.status,
-          citation: landmarkReview.warning,
-        },
-      ]
-    : analysis.measures;
-  return buildMetricsCsv(rows, { decimals: 3 });
+  return buildMetricsCsv(
+    appendLandmarkReviewMeasure(analysis.measures, landmarkReview),
+    { decimals: 3 },
+  );
 }
 
 export function buildProvenanceObject(analysis, { inputName, settings, landmarkReview = null }) {
+  const reviewRecord = buildLandmarkReviewRecord(landmarkReview);
   return buildProvenanceReport({
     app: APP.id,
     version: APP.version,
@@ -43,16 +35,7 @@ export function buildProvenanceObject(analysis, { inputName, settings, landmarkR
     },
     landmarks: analysis.landmarks,
     results: {
-      ...(landmarkReview
-        ? {
-            landmarkReview: {
-              status: landmarkReview.status,
-              placedCount: landmarkReview.placedCount,
-              totalCount: landmarkReview.totalCount,
-              untouchedLandmarks: [...landmarkReview.untouchedLandmarks],
-            },
-          }
-        : {}),
+      ...(reviewRecord ? { landmarkReview: reviewRecord } : {}),
       schneider: analysis.schneider,
       weine: analysis.weine,
       pruett: {
@@ -74,33 +57,12 @@ export function buildOutputFiles(analysis, annotatedPngBytes, { inputName, setti
   const stem = baseStem(inputName || "periapical-radiograph");
   const csvText = buildMetricsCsvText(analysis, landmarkReview);
   const record = buildProvenanceObject(analysis, { inputName, settings, landmarkReview });
-  const jsonText = `${JSON.stringify(record, null, 2)}\n`;
 
-  const metricsFile = new File([csvText], `${stem}_canal_curvature.csv`, {
-    type: "text/csv",
-  });
-  const annotatedFile = new File([annotatedPngBytes], `${stem}_annotated.png`, {
-    type: "image/png",
-  });
-  const provenanceFile = new File([jsonText], `${stem}_provenance.json`, {
-    type: "application/json",
-  });
+  const { files } = buildDentalOutputs([
+    { role: "metrics", description: "Canal curvature metrics (CSV)", filename: `${stem}_canal_curvature.csv`, kind: "csv", content: csvText },
+    { role: "annotated", description: "Annotated radiograph (PNG)", filename: `${stem}_annotated.png`, kind: "png", content: annotatedPngBytes },
+    { role: "provenance", description: "Provenance report (JSON)", filename: `${stem}_provenance.json`, kind: "json", content: record },
+  ]);
 
-  return {
-    record,
-    files: {
-      metrics: {
-        description: "Canal curvature metrics (CSV)",
-        file: metricsFile,
-      },
-      annotated: {
-        description: "Annotated radiograph (PNG)",
-        file: annotatedFile,
-      },
-      provenance: {
-        description: "Provenance report (JSON)",
-        file: provenanceFile,
-      },
-    },
-  };
+  return { record, files };
 }
