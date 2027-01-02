@@ -15547,6 +15547,56 @@
         "bytes": 2419,
         "kind": "attribution"
       }
+    ],
+    "functionnectome": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/me-ica/motor-3echo-compact/sub-01_task-motor_echo-2_bold.nii.gz",
+        "sha256": "e120cb611bd774129c80cd00551370cd65c6e3973ae8a9b00b4bcb823e375a7b",
+        "bytes": 9116321,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/251637c4e003d4841ea3e28a583bca7dc264a610/disconnectome/atlas/enigma_symmetric.tvx.gz",
+        "sha256": "878fcd273077cbf84e9a4491f438d62c8ba4a6b11dbb88a65bb99706425127f5",
+        "bytes": 7902214,
+        "kind": "atlas-template"
+      },
+      {
+        "url": "https://raw.githubusercontent.com/ThomasYeoLab/CBIG/10858c07f8c7de85343be5d8b5ab3fac05efaf61/stable_projects/brain_parcellation/Schaefer2018_LocalGlobal/Parcellations/MNI/Schaefer2018_100Parcels_7Networks_order_FSLMNI152_2mm.nii.gz",
+        "sha256": "101cb2e643531826e5d52d35751f3cf7134c394b08b8ce0affa259a224350f67",
+        "bytes": 52328,
+        "kind": "atlas-template"
+      },
+      {
+        "url": "https://raw.githubusercontent.com/ThomasYeoLab/CBIG/10858c07f8c7de85343be5d8b5ab3fac05efaf61/stable_projects/brain_parcellation/Schaefer2018_LocalGlobal/Parcellations/MNI/Centroid_coordinates/Schaefer2018_100Parcels_7Networks_order_FSLMNI152_2mm.Centroid_RAS.csv",
+        "sha256": "b59d28adece3f956103b77319e76afd2afb95f2df89d7e7964f75bb53325adab",
+        "bytes": 3938,
+        "kind": "atlas-template"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3390ec024ac302bde8f365a4f6169b4a1580538f/fastprep/templates/tpl-MNI152NLin2009cAsym/tpl-MNI152NLin2009cAsym_res-01_desc-brain_T1w.nii.gz",
+        "sha256": "0d3f168c8f9990197d6dad59a7bab8e4f144fcc8a4e3e5513053ebd533edc309",
+        "bytes": 3388655,
+        "kind": "atlas-template"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/me-ica/motor-3echo-compact/README.md",
+        "sha256": "55de6170be4d36e83c766ee978d37fe0f2c86048ec5cc47aeb94e35c7581ae30",
+        "bytes": 3361,
+        "kind": "attribution"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/me-ica/motor-3echo-compact/LICENSE",
+        "sha256": "48f7b32be687bb6d74d8fb5c1989af4f82d349b43ff856e19bc5bca2d4fb83a5",
+        "bytes": 365,
+        "kind": "attribution"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/me-ica/motor-3echo-compact/NOTICE.txt",
+        "sha256": "12f68ed3ac296a5c12a7fac087d7b239aa74c7f9ecbd87d942a2d48d03897768",
+        "bytes": 2331,
+        "kind": "attribution"
+      }
     ]
   },
   "exclusions": [],

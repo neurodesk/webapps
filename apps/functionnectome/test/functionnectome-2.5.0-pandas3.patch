@@ -1,0 +1,11 @@
+--- a/Functionnectome/functionnectome.py
++++ b/Functionnectome/functionnectome.py
+@@ -1038,7 +1038,7 @@
+         dict_var["bold_DF_Shape"]
+     )
+     sharedDF = pd.DataFrame(sharedDF_np, columns=dict_var["regionDF"])
+-    split_sharedDF = np.array_split(sharedDF, dict_var["nb_batch"], 0)
++    split_sharedDF = [sharedDF.iloc[ix] for ix in np.array_split(np.arange(len(sharedDF)), dict_var["nb_batch"])]
+     current_split_in = split_sharedDF[batch_num]
+ 
+     logFile = os.path.join(dict_var["outDir"], f"log_{batch_num}.txt")

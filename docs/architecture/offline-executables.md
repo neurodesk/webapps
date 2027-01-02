@@ -30,6 +30,7 @@ Paths in this table are relative to the repository root. Existing implementation
 
 | App | Useful batch operation | Existing code and next work |
 | --- | --- | --- |
+| `functionnectome` | Regionwise white-matter projection (Schaefer-100 × ENIGMA Symmetric / custom HDF5) | Upstream Neurodesk `functionnectome` 2.5.0 container provides CLI + voxelwise HDF5 mode. |
 | `dicom-validator` | Browser TypeScript port of `dicom-validator 0.9.1` | Exact parity with `validate_iods` in the Neurodesk `dicom-validator` container; interactive web and desktop bundle. |
 | `glmsingle` | cvnlab/GLMsingle container | Browser engine reproduces GLMsingle v1.2.0 (Types A–D) locally; Standalone dialog lists the Neurodesk `glmsingle 1.2.0` container. |
 | `rshrf` | BIDS-Apps rsHRF container | Browser engine reproduces rsHRF v1.8.0 locally; Standalone dialog lists the Neurodesk `rshrf 1.8.0` container. |

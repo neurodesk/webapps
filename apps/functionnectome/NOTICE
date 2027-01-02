@@ -1,0 +1,33 @@
+Functionnectome Webapp — Third-Party & Data Notices
+
+1. Functionnectome (Upstream Reference Method)
+   Author: Victor Nozais et al. (BCBlab / NotaCS)
+   Source: https://github.com/NotaCS/Functionnectome
+   License: GPL-3.0-or-later
+   Citation: Nozais V, Forkel SJ, Foulon C, Petit L, Thiebaut de Schotten M.
+     Functionnectome as a framework to analyse the contribution of brain
+     circuits to fMRI. Communications Biology. 2021;4:1035.
+     https://doi.org/10.1038/s42003-021-02530-2
+
+2. ENIGMA Symmetric White Matter Tractography Atlas v1.0.0 (External Pinned Data)
+   Source: https://zenodo.org/records/19656193
+   License: CC-BY-4.0 (separately licensed data fetched at runtime)
+   Citation: Ba Gari I, Alibrando JD, Feng Y, et al. ENIGMA Symmetric White
+     Matter Tractography Atlas v1.0.0. Zenodo; 2026.
+
+3. Schaefer 2018 100-Parcel 7-Network Cortical Parcellation (External Pinned Data)
+   Source: https://github.com/ThomasYeoLab/CBIG
+   License: MIT (separately licensed data fetched at runtime)
+   Citation: Schaefer A, Kong R, Gordon EM, et al. Local-Global Parcellation
+     of the Human Cerebral Cortex from Intrinsic Functional Connectivity MRI.
+     Cerebral Cortex. 2018;28(9):3095-3114.
+
+4. MNI152NLin2009cAsym 1 mm Brain Template Underlay (External Pinned Data)
+   Source: TemplateFlow / McConnell Brain Imaging Centre (mirrored in neurodeskorg/webapps)
+   License: McConnell Brain Imaging Centre permissive notice
+   Citation: Fonov V, Evans AC, Botteron K, et al. Unbiased average age-appropriate
+     atlases for pediatric studies. NeuroImage. 2011;54(1):313-327.
+
+5. 3T Human Motor-Task 4D BOLD Example Dataset (External Pinned Data)
+   Author: Chris Rorden (mirrored in neurodeskorg/webapps)
+   License: CC0-1.0

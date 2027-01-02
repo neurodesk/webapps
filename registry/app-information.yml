@@ -8438,3 +8438,34 @@ apps:
         reference: "Mason D. SU-E-T-33: pydicom: An Open Source DICOM Library. Medical Physics. 2011;38(6Part10):3493."
         doi: 10.1118/1.3611983
         code: https://github.com/pydicom/dicom-validator
+
+  functionnectome:
+    packages:
+      - { name: Functionnectome, url: https://github.com/NotaCS/Functionnectome, role: "regionwise white-matter functional projection reference (v2.5.0, GPL-3.0-or-later)" }
+      - { name: ENIGMA Symmetric Atlas, url: https://zenodo.org/records/19656193, role: 65-bundle white-matter tractography atlas (CC-BY-4.0) }
+      - { name: Schaefer 2018 Parcellation, url: https://github.com/ThomasYeoLab/CBIG, role: 100-parcel 7-network cortical atlas in MNI152 2 mm (MIT) }
+      - { name: h5wasm, url: https://github.com/usnistgov/h5wasm, role: streaming HDF5 reader for custom Functionnectome regionwise priors }
+      - { name: NiiVue, url: https://github.com/niivue/niivue, role: WebGL2 neuroimaging viewer }
+    citations:
+      - group: White-matter functional projection
+        title: The Functionnectome
+        reference: "Nozais V, Forkel SJ, Foulon C, Petit L, Thiebaut de Schotten M. Functionnectome as a framework to analyse the contribution of brain circuits to fMRI. Communications Biology. 2021;4:1035."
+        doi: 10.1038/s42003-021-02530-2
+        code: https://github.com/NotaCS/Functionnectome
+      - group: Structural tractography prior
+        title: ENIGMA Symmetric White Matter Tractography Atlas v1.0.0
+        reference: "Ba Gari I, Alibrando JD, Feng Y, Villalon-Reina JE, Cabalinan A, Nabulsi L, Thompson PM, Yeh FC, Chandio BQ, Nir TM, Jahanshad N. ENIGMA Symmetric White Matter Tractography Atlas v1.0.0. Zenodo; 2026."
+        doi: 10.5281/zenodo.19656193
+      - group: Cortical parcellation
+        title: Schaefer 2018 Local-Global Cortical Parcellation
+        reference: "Schaefer A, Kong R, Gordon EM, Laumann TO, Zuo XN, Holmes AJ, Eickhoff SB, Yeo BTT. Local-Global Parcellation of the Human Cerebral Cortex from Intrinsic Functional Connectivity MRI. Cerebral Cortex. 2018;28(9):3095–3114."
+        doi: 10.1093/cercor/bhx179
+        code: https://github.com/ThomasYeoLab/CBIG
+      - group: Anatomical template
+        title: MNI152NLin2009cAsym
+        reference: "Fonov V, Evans AC, Botteron K, Almli CR, McKinstry RC, Collins DL. Unbiased average age-appropriate atlases for pediatric studies. NeuroImage. 2011;54(1):313–327."
+        doi: 10.1016/j.neuroimage.2010.07.033
+      - group: Visualization
+        title: NiiVue
+        reference: "NiiVue Contributors. NiiVue: a WebGL2 medical image viewer [Computer software]."
+        url: https://github.com/niivue/niivue

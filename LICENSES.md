@@ -255,6 +255,7 @@ Complete inventory of every application in `registry/apps.yml` and every workspa
 | `apps/elastix` | `Apache-2.0` | `packages/elastix/LICENSE`, `packages/elastix/NOTICE` |
 | `apps/fastprep` | `GPL-3.0-or-later` | `apps/fastprep/LICENSE`, `apps/fastprep/NOTICE` |
 | `apps/fireants` | `Apache-2.0` | `packages/fireants/LICENSE`, `packages/fireants/NOTICE` |
+| `apps/functionnectome` | `GPL-3.0-or-later` | `apps/functionnectome/LICENSE`, `apps/functionnectome/NOTICE` |
 | `apps/gliomoda` | `Apache-2.0` | `packages/gliomoda/LICENSE`, `packages/gliomoda/NOTICE` |
 | `apps/glmsingle` | `BSD-2-Clause AND BSD-3-Clause` | `apps/glmsingle/LICENSE`, `apps/glmsingle/NOTICE` |
 | `apps/greedy` | `Apache-2.0` | `packages/greedy/LICENSE`, `packages/greedy/NOTICE` |

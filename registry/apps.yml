@@ -7570,3 +7570,28 @@ apps:
       shared_runtime: false
       browser_test: true
       release: false
+  - id: functionnectome
+    path: functionnectome
+    catalog: neuro
+    title: Functionnectome
+    description: Project grey-matter fMRI onto white-matter tract circuits.
+    categories: [functional-imaging]
+    keywords: [functionnectome, fmri, bold, white-matter, tractography, structural-priors, functional-imaging, mni152]
+    anatomy: [brain]
+    modalities: [mri]
+    inputs: [nifti]
+    hardware: cpu
+    legacy_domain: null
+    runtime: react-vite
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: GPL-3.0-or-later
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
