@@ -88,20 +88,22 @@ enum StagedTarget {
 }
 
 fn is_rename_fallback_error(err: &io::Error) -> bool {
-    if matches!(
-        err.kind(),
-        ErrorKind::CrossesDevices | ErrorKind::ResourceBusy
-    ) {
-        return true;
-    }
     #[cfg(unix)]
-    if matches!(err.raw_os_error(), Some(16) | Some(18)) {
-        return true;
+    {
+        matches!(
+            err.kind(),
+            ErrorKind::CrossesDevices | ErrorKind::ResourceBusy
+        ) || matches!(err.raw_os_error(), Some(16) | Some(18))
     }
-    false
+    #[cfg(not(unix))]
+    {
+        matches!(
+            err.kind(),
+            ErrorKind::CrossesDevices | ErrorKind::ResourceBusy
+        )
+    }
 }
 
-#[cfg_attr(not(test), allow(dead_code))]
 fn publish_with_writer(
     files: &[(&Path, Vec<u8>)],
     force: bool,
@@ -141,8 +143,6 @@ fn publish_with_ops(
             ensure_parent_dir(&target)?;
             match Temporary::create(&target) {
                 Ok((temp, mut file)) => {
-                    write(&mut file, data)
-                        .map_err(|e| format!("Cannot write {}: {e}", temp.path.display()))?;
                     if force {
                         if let Ok(meta) = fs::metadata(&target) {
                             if meta.is_file() && !meta.permissions().readonly() {
@@ -150,6 +150,8 @@ fn publish_with_ops(
                             }
                         }
                     }
+                    write(&mut file, data)
+                        .map_err(|e| format!("Cannot write {}: {e}", temp.path.display()))?;
                     staged.push(StagedTarget::Temp { target, temp });
                 }
                 Err(err)
