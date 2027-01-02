@@ -3,7 +3,7 @@
 // and 2018 World Workshop RBL reference categories) in a Web Worker.
 import "@neurodesk/webapp-components/styles/imaging-workspace.css";
 import { mountImagingWorkspace } from "@neurodesk/webapp-components/core/mount-imaging-workspace";
-import "@neurodesk/dental-core/styles/dental-workspace.css";
+import "./bone-level.css";
 import { createConsole, createInfoDialog } from "@neurodesk/webapp-components/ui";
 import { createViewerToolbar } from "@neurodesk/webapp-components/elements/viewer-toolbar-base";
 import {
