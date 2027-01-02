@@ -83,7 +83,7 @@ async function ensureModel(modelId) {
 }
 
 async function ensureEncoderSession(backend) {
-  const desired = await ortRuntime.selectBackend(backend);
+  const desired = await ortRuntime.selectBackend(backend, { respectStickyFallback: true });
   if (encoderSession && encoderBackend === desired) return desired;
   if (encoderSession) {
     await encoderSession.release();

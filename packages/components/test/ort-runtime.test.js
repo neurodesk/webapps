@@ -203,17 +203,22 @@ test('createOrtSession falls back from WebGPU to WASM unless aborted or disabled
   );
 });
 
-test('createOrtWorkerRuntime memoizes nested-worker probing, falls back on create/run errors, and caches sticky fallback', async () => {
+test('createOrtWorkerRuntime memoizes nested-worker probing, falls back on create/run errors, and keeps explicit WebGPU requests non-sticky by default', async () => {
   const bytes = new Uint8Array([1, 2, 3, 4]);
+  const adapterRequests = [];
   const hardwareGpu = {
-    requestAdapter: async () => ({
-      info: { vendor: 'nvidia', isFallbackAdapter: false },
-      limits: { maxStorageBufferBindingSize: 1024 * 1024 * 1024 },
-    }),
+    requestAdapter: async (options) => {
+      adapterRequests.push(options);
+      return {
+        info: { vendor: 'nvidia', isFallbackAdapter: false },
+        limits: { maxStorageBufferBindingSize: 1024 * 1024 * 1024 },
+      };
+    },
   };
 
   let probeCount = 0;
   const ort = makeFakeOrt({ failRunOn: 'webgpu' });
+  ort.env.webgpu = {};
   const logs = [];
   const runtime = createOrtWorkerRuntime(ort, {
     wasmPaths: { wasm: '/ort.wasm', mjs: '/ort.mjs' },
@@ -231,25 +236,74 @@ test('createOrtWorkerRuntime memoizes nested-worker probing, falls back on creat
   // No probing occurs at construction time (safe for module workers).
   assert.equal(probeCount, 0);
 
-  // withSession tries WebGPU, releases the failed GPU session, retries on WASM, and records sticky fallback.
-  const first = await runtime.withSession(bytes, async (session) => {
-    const out = await session.run({ input: new ort.Tensor('float32', Float32Array.of(9), [1]) });
-    return out.output.provider;
-  }, { backend: 'auto' });
+  // runWithFallback tries WebGPU, retries on WASM on failure, and records sticky fallback.
+  const first = await runtime.runWithFallback('auto', async (backend) => {
+    const { session } = await runtime.createSession(bytes, { executionProviders: [backend], fallbackToWasm: false });
+    try {
+      const out = await session.run({ input: new ort.Tensor('float32', Float32Array.of(9), [1]) });
+      return out.output.provider;
+    } finally {
+      await session.release();
+    }
+  });
   assert.equal(first.backend, 'wasm');
   assert.equal(first.result, 'wasm');
   assert.equal(first.threads, 4);
   assert.equal(probeCount, 1);
+  assert.deepEqual(adapterRequests, [undefined]);
   assert.deepEqual(ort.released, ['webgpu', 'wasm']);
   assert.equal(runtime.webgpuFailed, true);
   assert.ok(logs.some((line) => /WebGPU failed/.test(line)));
 
   // Subsequent auto run uses sticky WASM without retrying WebGPU or re-probing nested workers.
-  const second = await runtime.withSession(bytes, async (session) => session.provider, { backend: 'auto' });
-  assert.equal(second.backend, 'wasm');
-  assert.equal(second.result, 'wasm');
+  assert.equal(await runtime.selectBackend('auto'), 'wasm');
+  // Explicit webgpu request still honours user choice unless respectStickyFallback is opted in.
+  assert.equal(await runtime.selectBackend('webgpu'), 'webgpu');
+  assert.equal(await runtime.selectBackend('webgpu', { respectStickyFallback: true }), 'wasm');
   assert.equal(probeCount, 1);
-  assert.deepEqual(ort.created.map((c) => c.options.executionProviders[0]), ['webgpu', 'wasm', 'wasm']);
+
+  // Explicit powerPreference syncs with ort.env.webgpu so probe and ORT select the same adapter.
+  const prefOrt = makeFakeOrt();
+  prefOrt.env.webgpu = {};
+  const prefRequests = [];
+  const prefRuntime = createOrtWorkerRuntime(prefOrt, {
+    crossOriginIsolated: false,
+    powerPreference: 'high-performance',
+    gpu: {
+      requestAdapter: async (options) => {
+        prefRequests.push(options);
+        return { info: { vendor: 'nvidia', isFallbackAdapter: false } };
+      },
+    },
+  });
+  assert.equal(prefOrt.env.webgpu.powerPreference, 'high-performance');
+  assert.equal(await prefRuntime.selectBackend('auto'), 'webgpu');
+  assert.deepEqual(prefRequests, [{ powerPreference: 'high-performance' }]);
+});
+
+test('createOrtWorkerRuntime.configure isolates caller AbortSignal and aborts immediately during slow probes', async () => {
+  const ort = makeFakeOrt();
+  let finishProbe;
+  const runtime = createOrtWorkerRuntime(ort, {
+    crossOriginIsolated: true,
+    hardwareConcurrency: 4,
+    maxThreads: 4,
+    probe: () => new Promise((resolve) => { finishProbe = resolve; }),
+  });
+
+  const controllerA = new AbortController();
+  const callerA = runtime.configure({ signal: controllerA.signal });
+  const callerB = runtime.configure();
+
+  const started = performance.now();
+  controllerA.abort(new DOMException('Caller A cancelled', 'AbortError'));
+  await assert.rejects(callerA, { name: 'AbortError', message: 'Caller A cancelled' });
+  assert.ok(performance.now() - started < 200, 'aborted caller must reject without waiting for the probe');
+
+  finishProbe(true);
+  const resultB = await callerB;
+  assert.deepEqual(resultB, { threads: 4, nestedWorkers: true });
+  assert.equal(ort.env.wasm.numThreads, 4);
 });
 
 test('createOrtWorkerRuntime respects AbortSignal and shouldNotFallback during runWithFallback', async () => {
@@ -286,32 +340,6 @@ test('createOrtWorkerRuntime respects AbortSignal and shouldNotFallback during r
   );
   assert.equal(domainCalls, 1);
   assert.equal(runtime.webgpuFailed, false);
-});
-
-test('createOrtWorkerRuntime.createAdaptiveOrt falls back on session create and run failures', async () => {
-  const bytes = new Uint8Array([1, 2, 3]);
-  const ort = makeFakeOrt({ failRunOn: 'webgpu' });
-  const providers = [];
-  const fallbacks = [];
-  const runtime = createOrtWorkerRuntime(ort, {
-    crossOriginIsolated: true,
-    hardwareConcurrency: 4,
-    maxThreads: 4,
-    probe: async () => false,
-  });
-
-  const adaptive = runtime.createAdaptiveOrt({
-    webgpuAvailable: true,
-    onProviderSelected: (provider) => providers.push(provider),
-    onFallback: (_error, phase) => fallbacks.push(phase),
-  });
-  const session = await adaptive.InferenceSession.create(bytes, { executionProviders: ['webgpu', 'wasm'] });
-  assert.equal(ort.env.wasm.numThreads, 1, 'nested-worker failure forces 1 thread before session creation');
-  const out = await session.run({ input: new adaptive.Tensor('float32', Float32Array.of(5), [1]) });
-  assert.equal(out.output.provider, 'wasm');
-  assert.deepEqual(fallbacks, ['run']);
-  assert.deepEqual(providers, ['webgpu', 'wasm']);
-  await session.release();
 });
 
 test('createOrtWorkerRuntime.loadModel forwards AbortSignal to fetchModel', async () => {

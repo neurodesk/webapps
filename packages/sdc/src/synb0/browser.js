@@ -11,13 +11,24 @@ import { gzip } from '../syn/browser.js';
 /** ONNX Runtime Web gains little past 4 threads on this network (the #508 benchmarks). */
 export const MAX_ORT_THREADS = 4;
 
+function sameOriginWorkerUrl(url) {
+  const base = globalThis.location?.href;
+  const resolved = base ? new URL(String(url), base) : new URL(String(url));
+  const origin = globalThis.location?.origin;
+  if (origin && origin !== 'null' && resolved.origin !== origin) {
+    throw new Error(`Refusing cross-origin worker URL: ${resolved.origin}`);
+  }
+  return resolved;
+}
+
 /**
  * Posts one message to a new module worker and resolves with `pick(reply)`. `onReply(data)` sees
  * every reply first and returns true for the ones that are not the answer (pepolar's log lines).
  */
 function once(url, message, signal, pick, onReply = () => false) {
+  const workerUrl = sameOriginWorkerUrl(url);
   return runWorkerTask({
-    createWorker: () => new Worker(url, { type: 'module' }),
+    createWorker: () => new Worker(workerUrl, { type: 'module' }),
     message,
     signal,
     abortMessage: 'Cancelled.',

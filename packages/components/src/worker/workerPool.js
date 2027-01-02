@@ -24,11 +24,11 @@ export function defaultWorkerCount({
 }
 
 function defaultParseReply(data, job, errorMessage) {
-  if (job.matchId !== undefined && data?.id !== job.matchId) {
+  if (job?.matchId !== undefined && data?.id !== job.matchId) {
     return { ignore: true };
   }
   if (data?.type === 'progress') {
-    job.onProgress?.(data);
+    job?.onProgress?.(data);
     return { ignore: true };
   }
   if (data?.type === 'error') {
@@ -157,7 +157,20 @@ export function createWorkerPool({
       }
 
       const job = busy.get(worker);
-      if (!job) return;
+      if (!job) {
+        if (!record.ready || !parseReply) {
+          let parsed;
+          try {
+            parsed = parseReply
+              ? parseReply(data, null)
+              : defaultParseReply(data, null, errorMessage);
+          } catch (error) {
+            parsed = { error };
+          }
+          if (parsed?.error) stop(parsed.error);
+        }
+        return;
+      }
 
       let parsed;
       try {
@@ -207,7 +220,7 @@ export function createWorkerPool({
         }
       }
 
-      job.resolve(parsed.value);
+      job.resolve(job.discardValue ? undefined : parsed.value);
       if (!stopped) {
         idle.push(record);
         pump();
@@ -317,6 +330,7 @@ export function createWorkerPool({
             payload: task,
             onProgress: task?.onProgress ?? null,
             onResolve: task?.onResolve ?? null,
+            discardValue: Boolean(task?.discardValue),
             matchId: task?.matchId,
             meta: task?.meta,
             resolve,
@@ -337,6 +351,7 @@ export function createWorkerPool({
     const promises = items.map((item, index) => run({
       prepare: (taskId) => buildTask(item, index, taskId),
       onResolve: onResult ? (value) => onResult(value, item, index) : null,
+      discardValue: true,
     }));
     await Promise.all(promises);
   }

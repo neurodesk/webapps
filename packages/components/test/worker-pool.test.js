@@ -329,3 +329,81 @@ test('createWorkerPool supports initWorker ready handshake, startTimeoutMs, fail
   );
   assert.equal(okSpawner.workers[0].terminated, true);
 });
+
+test('createWorkerPool fails immediately when a worker reports an error before ready, even when another worker succeeds', async () => {
+  // Custom parseReply (NODDI init failure pattern): one worker reports ready, the other reports error.
+  const initWorkers = [];
+  const customPool = createWorkerPool({
+    createWorker: (index) => {
+      const worker = {
+        terminated: false,
+        postMessage(message) {
+          if (message.type === 'init') {
+            setTimeout(() => {
+              if (worker.terminated) return;
+              if (index === 0) worker.onmessage?.({ data: { type: 'ready' } });
+              else worker.onmessage?.({ data: { type: 'error', message: 'noddi.wasm download failed' } });
+            }, index === 0 ? 2 : 5);
+          }
+        },
+        terminate() { worker.terminated = true; },
+      };
+      initWorkers.push(worker);
+      return worker;
+    },
+    size: 2,
+    lazy: false,
+    initWorker: (worker) => worker.postMessage({ type: 'init' }),
+    isReadyMessage: (message) => message?.type === 'ready',
+    waitUntilReady: true,
+    parseReply: (message) => {
+      if (message?.type === 'error') return { error: new Error(message.message) };
+      if (message?.type !== 'done') return { ignore: true };
+      return { value: message };
+    },
+    taskErrorMode: 'fail-pool',
+  });
+  await assert.rejects(
+    customPool.forEach([0, 1], (id) => ({ message: { type: 'fit', id } })),
+    /noddi\.wasm download failed/,
+  );
+  assert.ok(initWorkers.every((worker) => worker.terminated));
+
+  // Default parseReply also stops the pool when a pre-ready worker emits { type: 'error' }.
+  const defaultWorkers = [];
+  const defaultPool = createWorkerPool({
+    createWorker: () => {
+      const worker = {
+        terminated: false,
+        postMessage() {
+          setTimeout(() => {
+            if (!worker.terminated) worker.onmessage?.({ data: { type: 'error', message: 'wasm init failed' } });
+          }, 2);
+        },
+        terminate() { worker.terminated = true; },
+      };
+      defaultWorkers.push(worker);
+      return worker;
+    },
+    size: 1,
+    lazy: false,
+    initWorker: (worker) => worker.postMessage({ type: 'init' }),
+    isReadyMessage: (message) => message?.type === 'ready',
+    waitUntilReady: true,
+  });
+  await assert.rejects(defaultPool.run({ message: { id: 0 } }), /wasm init failed/);
+  assert.equal(defaultWorkers[0].terminated, true);
+
+  // discardValue releases reply objects immediately instead of retaining them across pool.run/forEach.
+  const discardSpawner = makeFakeWorkerSpawner({ delayMs: 1 });
+  const discardPool = createWorkerPool({ createWorker: discardSpawner.createWorker, size: 1 });
+  const seen = [];
+  const discarded = await discardPool.run({
+    message: { id: 1, value: 7 },
+    onResolve: (reply) => seen.push(reply.value),
+    discardValue: true,
+  });
+  assert.equal(discarded, undefined);
+  assert.deepEqual(seen, [14]);
+  await discardPool.close();
+});

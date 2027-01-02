@@ -1,6 +1,5 @@
 // Lightweight Promise + AbortSignal helpers for dedicated Web Workers.
 // Pure ESM with no DOM/Node imports so browser apps and Node worker-thread adapters share it.
-import { collectTransferables } from '../inference/workerProtocol.js';
 
 const noop = () => {};
 
@@ -28,7 +27,6 @@ export function runWorkerTask({
   createWorker,
   message,
   transfer,
-  autoTransfer = false,
   signal,
   abortMessage = 'Worker task cancelled',
   errorMessage = 'Worker failed',
@@ -101,10 +99,7 @@ export function runWorkerTask({
     };
 
     try {
-      const transferList = transfer !== undefined
-        ? transfer
-        : (autoTransfer ? collectTransferables(message) : undefined);
-      if (transferList !== undefined) worker.postMessage(message, transferList);
+      if (transfer !== undefined) worker.postMessage(message, transfer);
       else worker.postMessage(message);
     } catch (error) {
       finish(error);

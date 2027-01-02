@@ -69,3 +69,31 @@ test('fitVolume rejects an invalid directionFit before running dtifit or startin
   );
   assert.equal(dtifitCalled, false);
 });
+
+test('fitVolume rejects immediately when a worker fails during init before signalling ready', async () => {
+  const workers = [];
+  const spawn = () => {
+    const worker = {
+      terminated: false,
+      postMessage(message) {
+        if (message.type === 'init') {
+          setTimeout(() => {
+            if (!worker.terminated) worker.onmessage?.({ data: { type: 'error', message: 'noddi.wasm download failed' } });
+          }, 2);
+        }
+      },
+      terminate() { worker.terminated = true; },
+    };
+    workers.push(worker);
+    return worker;
+  };
+  await assert.rejects(
+    fitVolume({
+      input, mask: Uint8Array.of(1), noddi: true, method: 'amico', tensorFit: 'wls', directionFit: 'wls',
+      workers: 1, spawn,
+    }),
+    /noddi\.wasm download failed/,
+  );
+  assert.equal(workers.length, 1);
+  assert.equal(workers[0].terminated, true);
+});

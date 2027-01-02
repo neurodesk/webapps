@@ -19,6 +19,29 @@ function isAbortError(error, signal) {
   return Boolean(signal?.aborted || error?.name === 'AbortError');
 }
 
+function abortError(signal) {
+  return signal?.reason ?? new DOMException('Aborted', 'AbortError');
+}
+
+function raceAbort(promise, signal) {
+  if (!signal) return promise;
+  if (signal.aborted) return Promise.reject(abortError(signal));
+  return new Promise((resolve, reject) => {
+    const onAbort = () => reject(abortError(signal));
+    signal.addEventListener('abort', onAbort, { once: true });
+    promise.then(
+      (value) => {
+        signal.removeEventListener('abort', onAbort);
+        resolve(value);
+      },
+      (error) => {
+        signal.removeEventListener('abort', onAbort);
+        reject(error);
+      },
+    );
+  });
+}
+
 function formatMib(bytes) {
   return `${Math.round(bytes / (1024 * 1024))} MiB`;
 }
@@ -42,7 +65,7 @@ export function isSoftwareWebGpuAdapter(adapter) {
  */
 export async function probeWebGpuAdapter({
   gpu = globalThis.navigator?.gpu,
-  powerPreference = 'high-performance',
+  powerPreference,
   minStorageBufferBindingSize = 0,
   minBufferSize = 0,
   allowSoftware = false,
@@ -230,12 +253,11 @@ export async function createOrtSession(ort, modelBytes, {
  *
  * Designed to be instantiated at module top level in a Web Worker without performing any
  * async work until the first message triggers `configure()`, `selectBackend()`,
- * `createSession()`, `withSession()`, or `runWithFallback()`.
+ * `createSession()`, or `runWithFallback()`.
  */
 export function createOrtWorkerRuntime(ort, {
   wasmPaths,
   wasmBinary,
-  loadWasmBinary,
   logLevel,
   maxThreads = 8,
   reserve = 0,
@@ -245,7 +267,7 @@ export function createOrtWorkerRuntime(ort, {
   hardwareConcurrency,
   probe,
   gpu,
-  powerPreference = 'high-performance',
+  powerPreference,
   minStorageBufferBindingSize = 0,
   minBufferSize = 0,
   allowSoftware = false,
@@ -262,6 +284,9 @@ export function createOrtWorkerRuntime(ort, {
   if (wasmPaths !== undefined) ort.env.wasm.wasmPaths = wasmPaths;
   if (wasmBinary !== undefined) ort.env.wasm.wasmBinary = wasmBinary;
   if (logLevel !== undefined) ort.env.logLevel = logLevel;
+  if (powerPreference !== undefined && ort.env.webgpu) {
+    ort.env.webgpu.powerPreference = powerPreference;
+  }
 
   let configPromise = null;
   let configResult = null;
@@ -271,41 +296,43 @@ export function createOrtWorkerRuntime(ort, {
     const signal = overrides.signal;
     signal?.throwIfAborted();
     if (!configPromise) {
-      const pending = (async () => {
-        const binary = overrides.wasmBinary ?? wasmBinary
-          ?? (loadWasmBinary ? await loadWasmBinary({ signal }) : undefined);
-        return configureOrtWasm(ort, {
-          wasmPaths: overrides.wasmPaths ?? wasmPaths,
-          wasmBinary: binary,
-          logLevel: overrides.logLevel ?? logLevel,
-          maxThreads: overrides.maxThreads !== undefined ? overrides.maxThreads : maxThreads,
-          reserve: overrides.reserve ?? reserve,
-          probeUrl: overrides.probeUrl ?? probeUrl,
-          probeTimeoutMs: overrides.probeTimeoutMs ?? probeTimeoutMs,
-          crossOriginIsolated: overrides.crossOriginIsolated ?? crossOriginIsolated,
-          hardwareConcurrency: overrides.hardwareConcurrency ?? hardwareConcurrency,
-          probe: overrides.probe ?? probe,
-          signal,
-          onLog: overrides.onLog ?? onLog,
-        });
-      })();
+      const pending = configureOrtWasm(ort, {
+        wasmPaths: overrides.wasmPaths ?? wasmPaths,
+        wasmBinary: overrides.wasmBinary ?? wasmBinary,
+        logLevel: overrides.logLevel ?? logLevel,
+        maxThreads: overrides.maxThreads !== undefined ? overrides.maxThreads : maxThreads,
+        reserve: overrides.reserve ?? reserve,
+        probeUrl: overrides.probeUrl ?? probeUrl,
+        probeTimeoutMs: overrides.probeTimeoutMs ?? probeTimeoutMs,
+        crossOriginIsolated: overrides.crossOriginIsolated ?? crossOriginIsolated,
+        hardwareConcurrency: overrides.hardwareConcurrency ?? hardwareConcurrency,
+        probe: overrides.probe ?? probe,
+        onLog: overrides.onLog ?? onLog,
+      }).then(
+        (result) => {
+          configResult = result;
+          return result;
+        },
+        (error) => {
+          if (configPromise === pending) configPromise = null;
+          throw error;
+        },
+      );
+      // Prevent unhandled rejection if a caller aborts before `pending` rejects.
+      pending.catch(() => {});
       configPromise = pending;
-      try {
-        configResult = await pending;
-      } catch (error) {
-        if (configPromise === pending) configPromise = null;
-        throw error;
-      }
     }
-    const result = await configPromise;
-    signal?.throwIfAborted();
-    return result;
+    return raceAbort(configPromise, signal);
+  }
+
+  function effectivePowerPreference(override) {
+    return override ?? powerPreference ?? ort.env.webgpu?.powerPreference;
   }
 
   function probeWebGpu(overrides = {}) {
     return probeWebGpuAdapter({
       gpu: overrides.gpu ?? gpu,
-      powerPreference: overrides.powerPreference ?? powerPreference,
+      powerPreference: effectivePowerPreference(overrides.powerPreference),
       minStorageBufferBindingSize: overrides.minStorageBufferBindingSize ?? minStorageBufferBindingSize,
       minBufferSize: overrides.minBufferSize ?? minBufferSize,
       allowSoftware: overrides.allowSoftware ?? allowSoftware,
@@ -315,13 +342,13 @@ export function createOrtWorkerRuntime(ort, {
   async function selectBackend(requested = 'auto', overrides = {}) {
     await configure({ signal: overrides.signal, onLog: overrides.onLog });
     if (requested === 'wasm') return 'wasm';
-    if (stickyFallback && webgpuFailed && (requested === 'auto' || overrides.respectStickyFallback !== false)) {
+    if (stickyFallback && webgpuFailed && (requested === 'auto' || overrides.respectStickyFallback === true)) {
       return 'wasm';
     }
     const { backend } = await selectOrtExecutionProvider({
       requested,
       gpu: overrides.gpu ?? gpu,
-      powerPreference: overrides.powerPreference ?? powerPreference,
+      powerPreference: effectivePowerPreference(overrides.powerPreference),
       minStorageBufferBindingSize: overrides.minStorageBufferBindingSize ?? minStorageBufferBindingSize,
       minBufferSize: overrides.minBufferSize ?? minBufferSize,
       allowSoftware: overrides.allowSoftware ?? allowSoftware,
@@ -385,103 +412,14 @@ export function createOrtWorkerRuntime(ort, {
     }
   }
 
-  async function withSession(modelBytes, fn, options = {}) {
-    const requestedBackend = options.backend ?? 'auto';
-    return runWithFallback(requestedBackend, async (backend, meta) => {
-      const { session } = await createOrtSession(ort, modelBytes, {
-        executionProviders: [backend],
-        graphOptimizationLevel: options.graphOptimizationLevel ?? graphOptimizationLevel,
-        sessionOptions: { ...sessionOptions, ...options.sessionOptions },
-        fallbackToWasm: false,
-        signal: options.signal,
-      });
-      try {
-        return await fn(session, { ...meta, backend });
-      } finally {
-        await session.release?.().catch(() => {});
-      }
-    }, options);
-  }
-
-  function createAdaptiveOrt({
-    webgpuAvailable = false,
-    onProviderSelected = null,
-    onFallback = null,
-  } = {}) {
-    return {
-      Tensor: ort.Tensor,
-      InferenceSession: {
-        async create(bytes, options = {}) {
-          await configure();
-          const configured = Array.isArray(options.executionProviders) && options.executionProviders.length
-            ? options.executionProviders
-            : ['wasm'];
-          const allowGpu = webgpuAvailable && !(stickyFallback && webgpuFailed) && configured.includes('webgpu');
-          const requested = allowGpu
-            ? (configured.includes('wasm') ? [...configured] : [...configured, 'wasm'])
-            : (configured.filter((provider) => provider !== 'webgpu').length
-              ? configured.filter((provider) => provider !== 'webgpu')
-              : ['wasm']);
-          const wasmOptions = { ...options, executionProviders: ['wasm'] };
-
-          let activeProvider = allowGpu ? 'webgpu' : 'wasm';
-          let innerSession;
-          if (allowGpu) {
-            try {
-              innerSession = await ort.InferenceSession.create(bytes, {
-                ...options,
-                executionProviders: requested,
-              });
-            } catch (error) {
-              if (stickyFallback) webgpuFailed = true;
-              onFallback?.(error, 'create');
-              activeProvider = 'wasm';
-              innerSession = await ort.InferenceSession.create(bytes, wasmOptions);
-            }
-          } else {
-            innerSession = await ort.InferenceSession.create(bytes, wasmOptions);
-          }
-
-          onProviderSelected?.(activeProvider);
-          let modelBytes = bytes;
-          return {
-            get inputNames() { return innerSession.inputNames; },
-            get outputNames() { return innerSession.outputNames; },
-            async run(inputs) {
-              try {
-                return await innerSession.run(inputs);
-              } catch (error) {
-                if (activeProvider !== 'webgpu' || !modelBytes) throw error;
-                if (stickyFallback) webgpuFailed = true;
-                onFallback?.(error, 'run');
-                await innerSession.release?.().catch(() => {});
-                activeProvider = 'wasm';
-                innerSession = await ort.InferenceSession.create(modelBytes, wasmOptions);
-                onProviderSelected?.('wasm');
-                return innerSession.run(inputs);
-              }
-            },
-            async release() {
-              modelBytes = null;
-              return innerSession.release?.();
-            },
-          };
-        },
-      },
-    };
-  }
-
   return Object.freeze({
     configure,
     probeWebGpu,
     selectBackend,
     loadModel,
     createSession,
-    withSession,
     runWithFallback,
-    createAdaptiveOrt,
     markWebGpuFailed() { webgpuFailed = true; },
-    resetWebGpuFallback() { webgpuFailed = false; },
     get webgpuFailed() { return webgpuFailed; },
     get ort() { return ort; },
     get threads() { return configResult?.threads ?? ort.env.wasm.numThreads ?? 1; },

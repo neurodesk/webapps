@@ -56,8 +56,8 @@ test('shared styles have scoped entrypoints', async () => {
 test('all ORT workers use shared input and thread policy', async () => {
   for (const app of inferenceApps) {
     const worker = await source('apps', app, 'web', 'js', 'inference-worker.js');
-    // resolveWasmThreads is getOptimalWasmThreads plus a check that worker threads can start.
-    assert.match(worker, /getOptimalWasmThreads|resolveWasmThreads/);
+    // configureOrtWasm probes nested workers via resolveWasmThreads before setting numThreads.
+    assert.match(worker, /configureOrtWasm/);
     assert.doesNotMatch(worker, /function\s+getOptimalWasmThreads\s*\(/);
     assert.doesNotMatch(worker, /navigator\.hardwareConcurrency/);
   }
