@@ -9183,6 +9183,13 @@
           "apptainerName": "glmsingle_1.2.0_20261112"
         }
       ]
+    },
+    "dicom-validator": {
+      "desktop": true,
+      "profile": "interactive",
+      "assets": [],
+      "downloads": [],
+      "containers": []
     }
   },
   "scanners": {

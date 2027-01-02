@@ -1,0 +1,22 @@
+DICOM Validator
+Copyright (c) 2027 Neurodesk
+MIT
+
+Third-party components and data
+
+dicom-validator (0.9.1), MIT, https://github.com/pydicom/dicom-validator
+  Reference IOD validation algorithm, condition semantics, and standard JSON schema
+  ported to TypeScript.
+
+pydicom (3.0.2), MIT, https://github.com/pydicom/pydicom
+  Reference DICOM Value Representation (VR) regular expressions and length rules.
+
+DICOM Standard (PS3.3, PS3.4, PS3.6, Edition 2026e), NEMA / MITA,
+  https://dicom.nema.org/medical/dicom/2026e/
+  Compact IOD, module, data element dictionary, and UID registry tables extracted
+  via dicom-validator 0.9.1 (apps/dicom-validator/src/spec/).
+
+Example data
+
+Siemens XA60 anonymized 3T brain MRI study (5 series, 6 Enhanced MR DICOM files),
+  Public Domain, pinned in examples.json from neurodeskorg/webapps on Hugging Face.

@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>DICOM Validator — NeuroDesk</title>
+  </head>
+  <body>
+    <header id="controls">
+      <details class="nd-sidebar-section" id="inputSection" open>
+        <summary class="nd-section-title">DICOM files</summary>
+        <div class="nd-section-content">
+          <div id="exampleControl"></div>
+          <label class="nd-file" id="dropZone">
+            <input id="dicomInput" type="file" data-neurodesk-input="image" multiple aria-label="Choose DICOM files" />
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            <span>Drop DICOM files or folder</span>
+          </label>
+          <p id="fileInfo" class="nd-file-info" hidden></p>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="taskSection" open>
+        <summary class="nd-section-title">Validation</summary>
+        <div class="nd-section-content">
+          <details class="nd-sidebar-section" id="advancedSettings">
+            <summary class="nd-section-title">Validation options</summary>
+            <div class="nd-section-content">
+              <label class="nd-check">
+                <input id="suppressVrWarnings" type="checkbox" />
+                Suppress VR value checks
+              </label>
+              <label class="nd-check">
+                <input id="forceRead" type="checkbox" />
+                Force-read without DICM header
+              </label>
+              <label class="nd-check">
+                <input id="checkAdvisories" type="checkbox" checked />
+                Include VM &amp; retired-tag warnings
+              </label>
+            </div>
+          </details>
+          <button id="runButton" class="nd-btn nd-btn-primary" type="button" disabled>Validate DICOM files</button>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="seriesSection">
+        <summary class="nd-section-title">Files &amp; series</summary>
+        <div class="nd-section-content">
+          <div id="seriesList" class="dv-series-list"></div>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="outputSection">
+        <summary class="nd-section-title">Output</summary>
+        <div class="nd-section-content">
+          <div id="resultList"></div>
+        </div>
+      </details>
+
+      <button id="aboutBtn" type="button" hidden>About</button>
+      <button id="privacyBtn" type="button" hidden>Privacy</button>
+    </header>
+
+    <main id="viewer">
+      <div class="nd-viewer-canvas-wrapper">
+        <canvas id="gl1" class="nd-raster-slice dv-preview-canvas" aria-label="DICOM image preview"></canvas>
+        <p id="emptyState" class="nd-viewer-empty">Drop DICOM files or a folder anywhere, or choose an example.</p>
+        <p id="viewerNotice" class="nd-viewer-notice" hidden></p>
+
+        <section id="complianceReport" class="nd-viewer-report" aria-label="Compliance report" hidden>
+          <div class="nd-report-controls">
+            <div class="nd-field">
+              <label for="fileFilter">File</label>
+              <select id="fileFilter">
+                <option value="">All files</option>
+              </select>
+            </div>
+            <div class="nd-field">
+              <label for="severityFilter">Severity</label>
+              <select id="severityFilter">
+                <option value="all">All findings</option>
+                <option value="error">Errors only</option>
+                <option value="warning">Warnings only</option>
+              </select>
+            </div>
+            <div class="nd-field">
+              <label for="moduleFilter">Module</label>
+              <select id="moduleFilter">
+                <option value="">All modules</option>
+              </select>
+            </div>
+            <div class="nd-field">
+              <label for="findingSearch">Filter</label>
+              <input id="findingSearch" type="search" placeholder="Tag, keyword, IOD or message" />
+            </div>
+            <button id="exportJsonBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button">Download JSON</button>
+            <button id="exportCsvBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button">Download CSV</button>
+          </div>
+          <div id="summaryCards" class="nd-stat-grid"></div>
+          <p id="reportSummaryNote" class="nd-report-notes"></p>
+          <div class="nd-table-scroll">
+            <table class="nd-data-table nd-wrap-words" aria-label="Validation findings">
+              <thead>
+                <tr>
+                  <th>File</th>
+                  <th>Severity</th>
+                  <th>Module (PS3.3)</th>
+                  <th>Tag path</th>
+                  <th>Type</th>
+                  <th>Finding</th>
+                  <th>Expected / Actual</th>
+                </tr>
+              </thead>
+              <tbody id="findingsBody"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="modulesReport" class="nd-viewer-report" aria-label="Modules and IOD" hidden>
+          <div class="nd-report-controls">
+            <div class="nd-field">
+              <label for="moduleFileSelect">Instance</label>
+              <select id="moduleFileSelect"></select>
+            </div>
+          </div>
+          <div id="iodSummaryCards" class="nd-stat-grid"></div>
+          <p id="iodMetaNote" class="nd-report-notes"></p>
+          <div class="nd-table-scroll">
+            <table class="nd-data-table nd-wrap-words" aria-label="IOD module conformance">
+              <thead>
+                <tr>
+                  <th>Module</th>
+                  <th>PS3.3 ref</th>
+                  <th>Usage</th>
+                  <th>Status</th>
+                  <th class="nd-numeric">Errors</th>
+                </tr>
+              </thead>
+              <tbody id="modulesBody"></tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+
+      <div id="frameControls" class="nd-slice-controls" hidden>
+        <label for="frameSlider">
+          Frame <span id="frameLabel">1 / 1</span>
+          <input id="frameSlider" type="range" min="0" max="0" value="0" />
+        </label>
+      </div>
+      <div class="nd-viewer-info">
+        <span id="imageLabel" class="nd-viewer-info-label"></span>
+        <span id="location" class="nd-viewer-info-primary"></span>
+      </div>
+    </main>
+
+    <footer id="status">
+      <span class="nd-status-label">Status</span>
+      <span id="statusText" class="nd-status-text" role="status" aria-live="polite">Drag and drop files</span>
+      <span id="elapsed" class="nd-status-elapsed"></span>
+      <progress id="progress" max="1" value="0" aria-label="Validation progress"></progress>
+      <button id="cancelButton" class="nd-btn-cancel" type="button" title="Cancel validation" aria-label="Cancel validation" hidden>×</button>
+    </footer>
+
+    <template id="aboutContent">
+      <p>DICOM Validator checks DICOM files and folders locally in your browser against the DICOM Standard (PS3.3 Information Object Definitions, PS3.4 Storage SOP Classes, and PS3.6 Data Dictionary &amp; UID Registry, Edition 2026e). It ports pydicom/dicom-validator (0.9.1) to TypeScript so IOD module presence (M/C/U), attribute types (1, 1C, 2, 2C, 3), conditional rules, shared and per-frame functional groups, enumerated values, and value representation (VR) conformance run with zero server uploads across MR, Enhanced MR, CT, PET, RT, Secondary Capture, and Supplement 221 Dermoscopic Photography IODs. Optional PS3.6 value multiplicity (VM) and retired-tag advisories are reported separately from strict IOD errors. Validation checks structural DICOM conformance and is not a clinical diagnosis or quality endorsement.</p>
+    </template>
+    <template id="privacyContent">
+      <p>DICOM files are parsed and validated entirely in this browser and are never uploaded to any server. Example datasets are fetched from a commit-pinned Hugging Face revision only when you choose them.</p>
+    </template>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

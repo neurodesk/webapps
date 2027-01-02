@@ -45,6 +45,11 @@ canonical source commit and declared licence for each app are recorded in
   (`packages/spinalcordtoolbox/LICENSE`, `packages/spinalcordtoolbox/NOTICE`)
 - `apps/dicompare` and `packages/dicompare`: MIT (`apps/dicompare/LICENSE`,
   `packages/dicompare/LICENSE`, `packages/dicompare/NOTICE`)
+- `apps/dicom-validator`: MIT (`apps/dicom-validator/LICENSE`,
+  `apps/dicom-validator/NOTICE`); TypeScript port of `pydicom/dicom-validator`
+  0.9.1 (MIT) and `pydicom` VR validation rules (MIT), bundling compact NEMA
+  DICOM Standard 2026e PS3.3/PS3.4/PS3.6 lookup tables; Public Domain Siemens
+  XA60 example data
 - `packages/components`: MIT (`packages/components/LICENSE`)
 - `packages/omezarr-convert`: Apache-2.0 (`packages/omezarr-convert/LICENSE`); its vendored OME-NGFF JSON
   schemas are under the W3C Software and Document License (`packages/omezarr-convert/schemas/LICENSE.md`,
