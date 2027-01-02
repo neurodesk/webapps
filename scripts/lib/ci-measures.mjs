@@ -105,6 +105,7 @@ export const WORKFLOWS = Object.freeze({
   'cellpose-native': TEST,
   'cest-mri-native': TEST,
   'code-quality': TEST,
+  codeql: TEST,
   'compute-server-native': TEST,
   'coverage-qc-native': TEST,
   'dce-mri-native': TEST,
