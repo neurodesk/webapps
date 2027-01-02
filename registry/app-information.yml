@@ -8438,3 +8438,24 @@ apps:
         reference: "Mason D. SU-E-T-33: pydicom: An Open Source DICOM Library. Medical Physics. 2011;38(6Part10):3493."
         doi: 10.1118/1.3611983
         code: https://github.com/pydicom/dicom-validator
+
+  nomis:
+    packages:
+      - { name: "Neurodesk analysis workspace", url: https://github.com/neurodesk/webapps/tree/main/apps/nomis, role: "browser-native TypeScript Web Worker normative regression engine, MGZ CNR calculator, and interactive SVG report" }
+      - { name: NOMIS, url: https://git.valeria.science/medics/archives/github/nomis, role: FreeSurfer 6.0 normative morphometry models (BSD-3-Clause) }
+      - { name: fflate, url: https://github.com/101arrowz/fflate, role: ZIP archive and gzip/MGZ decompression }
+    citations:
+      - group: Normative morphometry
+        title: NOMIS
+        reference: "Potvin O, Dieumegarde L, Duchesne S. NOMIS: Quantifying morphometric deviations from normality over the lifetime of the adult human brain. Human Brain Mapping. 2022;43(17):5248–5264."
+        doi: 10.1002/hbm.25971
+        code: https://git.valeria.science/medics/archives/github/nomis
+      - group: Normative morphometry
+        title: NOMIS (preprint)
+        reference: "Potvin O, Dieumegarde L, Duchesne S. NOMIS: Quantifying morphometry deviations from the normality over the lifetime of the adult human brain. bioRxiv. 2021;2021.01.25.428063."
+        doi: 10.1101/2021.01.25.428063
+      - group: Cortical and subcortical morphometry
+        title: FreeSurfer
+        reference: "Fischl B. FreeSurfer. NeuroImage. 2012;62(2):774–781."
+        doi: 10.1016/j.neuroimage.2012.01.021
+        url: https://surfer.nmr.mgh.harvard.edu

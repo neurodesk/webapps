@@ -9190,6 +9190,22 @@
       "assets": [],
       "downloads": [],
       "containers": []
+    },
+    "nomis": {
+      "desktop": true,
+      "profile": "interactive",
+      "assets": [],
+      "downloads": [],
+      "containers": [
+        {
+          "id": "nomis",
+          "label": "nomis 20220225 (20261012)",
+          "url": "https://hub.docker.com/r/vnmd/nomis_20220225",
+          "dockerImage": "vnmd/nomis_20220225:20261012",
+          "apptainerUrl": "https://neurocontainers.neurodesk.workers.dev/nomis_20220225_20261012.simg",
+          "apptainerName": "nomis_20220225_20261012"
+        }
+      ]
     }
   },
   "scanners": {

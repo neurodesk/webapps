@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>NOMIS — Neurodesk</title>
+  </head>
+  <body>
+    <header id="controls">
+      <details class="nd-sidebar-section" id="inputSection" open>
+        <summary class="nd-section-title">Input data</summary>
+        <div class="nd-section-content">
+          <div id="exampleControl"></div>
+          <label class="nd-file" id="dropZone">
+            <input id="filesInput" type="file" data-neurodesk-input="dataset" data-neurodesk-folder multiple aria-label="Choose FreeSurfer stats, ZIP bundle, or CSV/TSV files" />
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            <span>Drop FreeSurfer stats, folder, ZIP, or CSV/TSV</span>
+          </label>
+          <p id="fileInfo" class="nd-file-info" hidden></p>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="taskSection" open>
+        <summary class="nd-section-title">Normative model</summary>
+        <div class="nd-section-content">
+          <div class="nd-field">
+            <label for="atlas">Cortical atlas</label>
+            <select id="atlas">
+              <option value="DK" selected>Desikan-Killiany (aparc)</option>
+              <option value="DKT">DKT (aparc.DKTatlas)</option>
+              <option value="Destrieux">Destrieux (aparc.a2009s)</option>
+            </select>
+          </div>
+          <div class="nd-field">
+            <label for="modelVersion">Adjustment model
+              <span class="nd-info-icon" tabindex="0" aria-label="About NOMIS adjustment models">i<span class="nd-info-tooltip">Full adjusts for age, sex, eTIV, surface holes, regional CNR and voxel size. Variants hold omitted covariates at the NOMIS normative mean (or F reference level for sex).</span></span>
+            </label>
+            <select id="modelVersion">
+              <option value="full" selected>Full (Age + Sex + eTIV + Image Quality)</option>
+              <option value="age">Age + eTIV + Image Quality</option>
+              <option value="sex">Sex + eTIV + Image Quality</option>
+              <option value="base">eTIV + Image Quality only</option>
+              <option value="age_sex_iq">Age + Sex + Image Quality (no eTIV)</option>
+              <option value="age_sex_etiv">Age + Sex + eTIV (mean Quality)</option>
+              <option value="age_sex">Age + Sex only (mean eTIV &amp; Quality)</option>
+            </select>
+          </div>
+          <div class="nd-row">
+            <div class="nd-field">
+              <label for="ageInput">Age <small>18–100 y</small></label>
+              <input id="ageInput" type="number" min="18" max="100" step="0.5" placeholder="e.g. 46" />
+            </div>
+            <div class="nd-field">
+              <label for="sexInput">Sex</label>
+              <select id="sexInput">
+                <option value="">From input</option>
+                <option value="F">Female (F)</option>
+                <option value="M">Male (M)</option>
+              </select>
+            </div>
+          </div>
+          <details class="nd-sidebar-section" id="advancedSettings">
+            <summary class="nd-section-title">More settings</summary>
+            <div class="nd-section-content">
+              <div class="nd-field">
+                <label for="outlierThreshold">Outlier threshold <small>|Z|</small>
+                  <span class="nd-info-icon" tabindex="0" aria-label="About outlier threshold">i<span class="nd-info-tooltip">Measures with |Z| at or above this threshold are flagged as outliers (1.96 corresponds to the 2.5th and 97.5th normative centiles).</span></span>
+                </label>
+                <input id="outlierThreshold" type="number" min="0.5" max="5" step="0.01" value="1.96" />
+              </div>
+              <div class="nd-field">
+                <label for="voxelSize">Voxel size <small>mm³</small></label>
+                <input id="voxelSize" type="number" min="0.01" max="100" step="0.01" value="1.0" />
+              </div>
+              <div class="nd-field">
+                <label for="etivOverride">eTIV override <small>mm³</small></label>
+                <input id="etivOverride" type="number" min="100000" max="5000000" step="100" placeholder="From aseg.stats" />
+              </div>
+              <div class="nd-field">
+                <label for="surfaceHolesOverride">Surface holes
+                  <span class="nd-info-icon" tabindex="0" aria-label="About surface holes and Euler number">i<span class="nd-info-tooltip">Total FreeSurfer SurfaceHoles from aseg.stats (related to bilateral Euler number by SurfaceHoles = (4 − Euler) / 2). Leave blank to use input value.</span></span>
+                </label>
+                <input id="surfaceHolesOverride" type="number" min="1" max="5000" step="1" placeholder="From aseg.stats" />
+              </div>
+            </div>
+          </details>
+          <button id="runButton" class="nd-btn nd-btn-primary" type="button" disabled>Compute Z-scores</button>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="outputSection">
+        <summary class="nd-section-title">Output</summary>
+        <div class="nd-section-content">
+          <div id="resultList"></div>
+        </div>
+      </details>
+
+      <button id="aboutBtn" type="button" hidden>About</button>
+      <button id="privacyBtn" type="button" hidden>Privacy</button>
+    </header>
+
+    <main id="viewer">
+      <div class="nd-viewer-canvas-wrapper">
+        <canvas id="gl1" aria-label="NOMIS workspace canvas"></canvas>
+        <p id="emptyState" class="nd-viewer-empty">Drop FreeSurfer 6.0 stats, a subject folder or ZIP, a CSV/TSV table, or choose an example.</p>
+        <section class="nd-viewer-report" id="report" aria-label="NOMIS normative report" hidden></section>
+      </div>
+      <div class="nd-viewer-info"><span id="location" class="nd-viewer-info-primary"></span></div>
+    </main>
+
+    <footer id="status">
+      <span class="nd-status-label">Status</span>
+      <span id="statusText" class="nd-status-text" role="status" aria-live="polite">Drag and drop files</span>
+      <span id="elapsed" class="nd-status-elapsed"></span>
+      <progress id="progress" max="1" value="0" aria-label="Processing progress"></progress>
+      <button id="cancelButton" class="nd-btn-cancel" type="button" title="Cancel processing" aria-label="Cancel processing" hidden>×</button>
+    </footer>
+
+    <template id="aboutContent">
+      <p>NOMIS (NOrmative Morphometry Image Statistics) computes normative Z-scores and centiles for 1,342 FreeSurfer 6.0 cortical, subcortical, white-matter, hippocampal subfield, and brainstem morphometry measures modelled on 6,909 cognitively healthy adults aged 18–100 years (Potvin, Dieumegarde &amp; Duchesne, 2022).</p>
+      <p>Models are calibrated strictly for FreeSurfer 6.0 <code>recon-all -all</code> outputs without manual edits or expert flags. Providing <code>mri/brain.mgz</code> and parcellation MGZ volumes enables exact regional CNR calculation; when only <code>stats/</code> files or tabular CSV/TSV measurements are supplied, regional CNR defaults to the normative population mean. Research use only.</p>
+    </template>
+    <template id="privacyContent">
+      <p>All FreeSurfer statistics, MRI volumes, and morphometry tables are processed locally in this browser and are never uploaded. Model coefficients and optional examples are fetched from pinned public Neurodesk archives.</p>
+    </template>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
