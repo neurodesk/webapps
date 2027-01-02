@@ -1,8 +1,16 @@
-// Pure DOM-free downloadable outputs (PNG maps via fast-png, colorimetry CSV, provenance JSON)
+// Pure DOM-free downloadable outputs (PNG maps via @neurodesk/dermatology-core, colorimetry CSV, provenance JSON)
 // and the inline SVG L*–b* ITA° typology diagram for the report view.
-import { encode as encodePng } from "fast-png";
+import {
+  encodeRgbaPng,
+  escapeXml,
+  formatCsv as sharedFormatCsv,
+  outputStem as sharedOutputStem,
+  provenanceJson,
+} from "@neurodesk/dermatology-core/outputs";
 import { ITA_MIN_B, ITA_UNAVAILABLE_LABEL, classifyIta, computeIta } from "./core/colorimetry.js";
 import { renderMapRgba } from "./display.js";
+
+export { provenanceJson };
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 const DEG_TO_RAD = Math.PI / 180;
@@ -10,33 +18,13 @@ const PROXY_MODEL_NOTE = "Uncalibrated fixed-basis RGB optical-density proxies (
 
 /** Input filename without .jpg, .jpeg or .png extension. */
 export function outputStem(name) {
-  return String(name).replace(/\.(jpe?g|png)$/i, "") || "skin-image";
+  return sharedOutputStem(name, { fallback: "skin-image" });
 }
 
-function csvCell(value) {
-  if (value === null || value === undefined) return "";
-  if (typeof value === "number") return Number.isFinite(value) ? String(Number(value.toPrecision(7))) : "";
-  const text = String(value);
-  return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
-}
-
-function formatCsv(header, rows) {
-  return `${[header, ...rows].map((row) => row.map(csvCell).join(",")).join("\n")}\n`;
-}
-
-/** Encodes a chromophore OD proxy or ITA° map to 8-bit RGBA PNG bytes using fast-png. */
+/** Encodes a chromophore OD proxy or ITA° map to 8-bit RGBA PNG bytes. */
 export function encodeMapPng(kind, analysis) {
   const data = renderMapRgba(kind, analysis, { opaque: true });
-  const encoded = encodePng({
-    width: analysis.width,
-    height: analysis.height,
-    data,
-    channels: 4,
-    depth: 8,
-  });
-  return encoded.byteOffset === 0 && encoded.byteLength === encoded.buffer.byteLength
-    ? encoded
-    : encoded.slice();
+  return encodeRgbaPng(data, analysis.width, analysis.height);
 }
 
 /** Per-ROI colorimetry & uncalibrated RGB chromophore proxy summary table (CSV). */
@@ -164,20 +152,11 @@ export function colorimetryCsv(analysis) {
     comparison.deltaE2000,
   ];
 
-  return formatCsv(header, [
+  return sharedFormatCsv(header, [
     roiRow("target", target),
     roiRow("reference", reference),
     diffRow,
-  ]);
-}
-
-/** Provenance JSON string. */
-export function provenanceJson(record) {
-  return `${JSON.stringify(record, null, 2)}\n`;
-}
-
-function escapeXml(text) {
-  return String(text).replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[ch]);
+  ], { precision: 7 });
 }
 
 function formatMeanCoordIta(L, b) {

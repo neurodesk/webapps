@@ -1,5 +1,6 @@
 // Pure RGBA compositing helpers for Curtain, Checkerboard, ΔE2000 heatmap, and lesion contours.
 // DOM-free so both the Web Worker (PNG export) and Node tests can import it.
+import { isMaskBoundary as isBoundary, sampleColorRamp } from "@neurodesk/dermatology-core/display";
 import { ALPHA_VALID_THRESHOLD } from "./core/preprocess.js";
 
 export const DELTA_E_SCALE_MAX = 30;
@@ -20,28 +21,7 @@ export const CONTOUR_COLORS = Object.freeze({
 
 /** Map a CIEDE2000 value (0..30+) to an RGB triple on an Inferno-like perceptual ramp. */
 export function deltaERgb(deltaE) {
-  const clamped = Math.max(0, Math.min(DELTA_E_SCALE_MAX, Number.isFinite(deltaE) ? deltaE : 0));
-  for (let i = 0; i < HEAT_STOPS.length - 1; i++) {
-    const [x0, r0, g0, b0] = HEAT_STOPS[i];
-    const [x1, r1, g1, b1] = HEAT_STOPS[i + 1];
-    if (clamped <= x1) {
-      const t = x1 > x0 ? (clamped - x0) / (x1 - x0) : 0;
-      return [
-        Math.round(r0 + (r1 - r0) * t),
-        Math.round(g0 + (g1 - g0) * t),
-        Math.round(b0 + (b1 - b0) * t),
-      ];
-    }
-  }
-  const last = HEAT_STOPS[HEAT_STOPS.length - 1];
-  return [last[1], last[2], last[3]];
-}
-
-function isBoundary(mask, x, y, width, height) {
-  const idx = y * width + x;
-  if (!mask[idx]) return false;
-  if (x === 0 || x === width - 1 || y === 0 || y === height - 1) return true;
-  return !mask[idx - 1] || !mask[idx + 1] || !mask[idx - width] || !mask[idx + width];
+  return sampleColorRamp(HEAT_STOPS, deltaE, { max: DELTA_E_SCALE_MAX });
 }
 
 /**

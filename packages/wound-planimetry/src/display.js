@@ -1,5 +1,6 @@
 // Pure pixel-buffer rendering helpers for the color-based RYB tissue overlay,
 // wound boundary contour, and downloadable binary mask.
+export { imagePixel, maskToGrayscale } from "@neurodesk/dermatology-core/display";
 
 export const RYB_PALETTE = Object.freeze({
   1: Object.freeze([220, 38, 38]),   // Red: granulation
@@ -89,23 +90,4 @@ export function compositeRybRgba(baseRgba, rybLabels, boundary, width, height, o
     }
   }
   return out;
-}
-
-/**
- * Convert a binary 0/1 wound mask to an 8-bit 0/255 grayscale array for PNG encoding.
- */
-export function maskToGrayscale(mask) {
-  const out = new Uint8Array(mask.length);
-  for (let i = 0; i < mask.length; i++) out[i] = mask[i] ? 255 : 0;
-  return out;
-}
-
-/**
- * Convert an image coordinate into an integer pixel index, or null when outside bounds.
- */
-export function imagePixel(x, y, width, height) {
-  const px = Math.floor(x);
-  const py = Math.floor(y);
-  if (px < 0 || py < 0 || px >= width || py >= height) return null;
-  return [px, py];
 }
