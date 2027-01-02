@@ -3,8 +3,8 @@
   "repository": "neurodesk/webapps",
   "suites": {
     "neuro": {
-      "version": "0.50.20261231",
-      "revision": "7807305627f1ff1eb73f224fdb0df2d1f2a0c5d6",
+      "version": "0.50.20270102",
+      "revision": "a17542e0d58cfda39311295f5850343deffbd2cd",
       "apps": [
         {
           "id": "vesselboost",
@@ -24,7 +24,7 @@
         },
         {
           "id": "dicompare",
-          "version": "0.15.20261230"
+          "version": "0.15.20270101"
         },
         {
           "id": "deface",
@@ -32,11 +32,11 @@
         },
         {
           "id": "study-deidentify",
-          "version": "0.3.20261230"
+          "version": "0.3.20270101"
         },
         {
           "id": "easy-mp2rage",
-          "version": "0.9.20261230"
+          "version": "0.9.20261231"
         },
         {
           "id": "niimath",
@@ -44,7 +44,7 @@
         },
         {
           "id": "mri2vid",
-          "version": "0.6.20261230"
+          "version": "0.6.20270101"
         },
         {
           "id": "browserqc",
@@ -60,7 +60,7 @@
         },
         {
           "id": "synthsr",
-          "version": "0.7.20261230"
+          "version": "0.7.20270101"
         },
         {
           "id": "synthseg",
@@ -68,7 +68,7 @@
         },
         {
           "id": "syncro",
-          "version": "1.0.20261230"
+          "version": "1.0.20270101"
         },
         {
           "id": "dwi2trx",
@@ -96,7 +96,7 @@
         },
         {
           "id": "topofit",
-          "version": "0.18.20261230"
+          "version": "0.18.20270101"
         },
         {
           "id": "fireants",
@@ -104,7 +104,7 @@
         },
         {
           "id": "brain-extraction",
-          "version": "0.7.20261230"
+          "version": "0.7.20270101"
         },
         {
           "id": "lcmodel",
@@ -112,11 +112,11 @@
         },
         {
           "id": "white-matter-lesions",
-          "version": "0.7.20261230"
+          "version": "0.7.20270101"
         },
         {
           "id": "nesvor",
-          "version": "0.4.20261230"
+          "version": "0.4.20270101"
         },
         {
           "id": "elastix",
@@ -124,11 +124,11 @@
         },
         {
           "id": "dicomview",
-          "version": "0.5.20261230"
+          "version": "0.5.20270101"
         },
         {
           "id": "fastprep",
-          "version": "0.3.20261230"
+          "version": "0.3.20270101"
         },
         {
           "id": "noddi",
@@ -144,7 +144,7 @@
         },
         {
           "id": "dcm2niix",
-          "version": "0.2.20261230"
+          "version": "0.2.20270101"
         },
         {
           "id": "dwidenoise",
@@ -196,7 +196,7 @@
         },
         {
           "id": "gliomoda",
-          "version": "0.3.20261230"
+          "version": "0.3.20270101"
         },
         {
           "id": "histo2mri",
@@ -204,7 +204,7 @@
         },
         {
           "id": "tumour-report",
-          "version": "0.2.20261230"
+          "version": "0.2.20270101"
         },
         {
           "id": "medsam2",
@@ -220,7 +220,7 @@
         },
         {
           "id": "aurora",
-          "version": "0.2.20261230"
+          "version": "0.2.20270101"
         },
         {
           "id": "openads",
@@ -240,7 +240,7 @@
         },
         {
           "id": "aria-report",
-          "version": "0.2.20261230"
+          "version": "0.2.20270101"
         },
         {
           "id": "hippunfold",
@@ -256,7 +256,7 @@
         },
         {
           "id": "lst-ai",
-          "version": "0.3.20261230"
+          "version": "0.3.20270101"
         },
         {
           "id": "table-profile",
@@ -369,151 +369,175 @@
         {
           "id": "videpe",
           "version": "1.1.20261230"
+        },
+        {
+          "id": "rshrf",
+          "version": "0.0.20261230"
+        },
+        {
+          "id": "radtract",
+          "version": "0.1.20261230"
+        },
+        {
+          "id": "shim-toolbox",
+          "version": "0.1.20261230"
+        },
+        {
+          "id": "rapidtide",
+          "version": "0.0.20261230"
+        },
+        {
+          "id": "pypet2bids",
+          "version": "0.1.20261230"
+        },
+        {
+          "id": "tractseg",
+          "version": "0.1.20261230"
         }
       ],
       "downloads": [
         {
           "kind": "desktop",
           "platform": "macos-arm64",
-          "version": "0.50.20261231",
-          "bytes": 2131637670,
-          "url": "https://github.com/neurodesk/webapps/releases/download/webapps-v0.50.20261231/webapps-0.50.20261231-mac-arm64.zip.install.txt",
-          "sha256": "a8f8d9f653952bb0287011009e30a1d3985affda827b37b9be9d0ebbf7767971",
+          "version": "0.50.20270102",
+          "bytes": 2181767321,
+          "url": "https://github.com/neurodesk/webapps/releases/download/webapps-v0.50.20270102/webapps-0.50.20270102-mac-arm64.zip.install.txt",
+          "sha256": "4a110858831a8a08da52a28d2987ac7d137c7a3603a3b8115051adf5a9ce9fdb",
           "parts": [
             {
-              "filename": "webapps-0.50.20261231-mac-arm64.zip.part01",
-              "url": "https://github.com/neurodesk/webapps/releases/download/webapps-v0.50.20261231/webapps-0.50.20261231-mac-arm64.zip.part01",
+              "filename": "webapps-0.50.20270102-mac-arm64.zip.part01",
+              "url": "https://github.com/neurodesk/webapps/releases/download/webapps-v0.50.20270102/webapps-0.50.20270102-mac-arm64.zip.part01",
               "bytes": 1900000000,
-              "sha256": "8e47009307e5543d4fd4dd2ae7533670eef4c739bd0d4f699b0e28ab49c7712f"
+              "sha256": "09758d118554b4f0336435f5b79c1262b7a44b9e317221758357068696c08f15"
             },
             {
-              "filename": "webapps-0.50.20261231-mac-arm64.zip.part02",
-              "url": "https://github.com/neurodesk/webapps/releases/download/webapps-v0.50.20261231/webapps-0.50.20261231-mac-arm64.zip.part02",
-              "bytes": 231637670,
-              "sha256": "ba02634afab3e8e8f8cdff48570cca3c006238a1bf87caade5e42f34ffec3df4"
+              "filename": "webapps-0.50.20270102-mac-arm64.zip.part02",
+              "url": "https://github.com/neurodesk/webapps/releases/download/webapps-v0.50.20270102/webapps-0.50.20270102-mac-arm64.zip.part02",
+              "bytes": 281767321,
+              "sha256": "191fc2213d20b413750851b68867ea5cefd0e28fc9b1e90d7e384a514d1e9a83"
             }
           ],
-          "archiveSha256": "3cf6d76df7e392cfc499bd809083c418fb103a8c79e0016dfc2c2ca574ec72ce",
-          "archiveFilename": "webapps-0.50.20261231-mac-arm64.zip",
-          "command": "cat webapps-0.50.20261231-mac-arm64.zip.part01 webapps-0.50.20261231-mac-arm64.zip.part02 > webapps-0.50.20261231-mac-arm64.zip\nunzip webapps-0.50.20261231-mac-arm64.zip"
+          "archiveSha256": "d1edf44c8077c0980bb8659447f41f57dc90820ca5e587f6a70f0be3d58f208f",
+          "archiveFilename": "webapps-0.50.20270102-mac-arm64.zip",
+          "command": "cat webapps-0.50.20270102-mac-arm64.zip.part01 webapps-0.50.20270102-mac-arm64.zip.part02 > webapps-0.50.20270102-mac-arm64.zip\nunzip webapps-0.50.20270102-mac-arm64.zip"
         },
         {
           "kind": "desktop",
           "platform": "linux-x64",
-          "version": "0.50.20261231",
-          "bytes": 2144043308,
-          "url": "https://github.com/neurodesk/webapps/releases/download/webapps-v0.50.20261231/webapps-0.50.20261231-linux-x64.tar.gz.install.txt",
-          "sha256": "0f4097f8ed05ff14f34546bcd07c4d17547883d436fa68f44b608ace3b7b9380",
+          "version": "0.50.20270102",
+          "bytes": 2194741000,
+          "url": "https://github.com/neurodesk/webapps/releases/download/webapps-v0.50.20270102/webapps-0.50.20270102-linux-x64.tar.gz.install.txt",
+          "sha256": "6b4e96304ea5d1adc94ab5c57ab4ef022c80bd342bc3cbfe19cb9e078dd3417f",
           "parts": [
             {
-              "filename": "webapps-0.50.20261231-linux-x64.tar.gz.part01",
-              "url": "https://github.com/neurodesk/webapps/releases/download/webapps-v0.50.20261231/webapps-0.50.20261231-linux-x64.tar.gz.part01",
+              "filename": "webapps-0.50.20270102-linux-x64.tar.gz.part01",
+              "url": "https://github.com/neurodesk/webapps/releases/download/webapps-v0.50.20270102/webapps-0.50.20270102-linux-x64.tar.gz.part01",
               "bytes": 1900000000,
-              "sha256": "6b37ed4cee742dd333ff0343c4858ba25a4b6579980c023a2f14da4681bd2f9b"
+              "sha256": "47ba9889228fddeea5da127def5b20f7283aa58c6d86a59b1cf814e26de2ef9d"
             },
             {
-              "filename": "webapps-0.50.20261231-linux-x64.tar.gz.part02",
-              "url": "https://github.com/neurodesk/webapps/releases/download/webapps-v0.50.20261231/webapps-0.50.20261231-linux-x64.tar.gz.part02",
-              "bytes": 244043308,
-              "sha256": "7c5a5552e4a2c3e4ae4a3df9b2c683ccef7ee1ad49dd23257c6e2c667b3b589f"
+              "filename": "webapps-0.50.20270102-linux-x64.tar.gz.part02",
+              "url": "https://github.com/neurodesk/webapps/releases/download/webapps-v0.50.20270102/webapps-0.50.20270102-linux-x64.tar.gz.part02",
+              "bytes": 294741000,
+              "sha256": "e84d0f41718d9820c056db78d248f8dcb145f3b2b80dd4add250536035adf334"
             }
           ],
-          "archiveSha256": "98cb877b29e2a77c4267e3dcf99a18e76ff73bbaebb6ea5e264883465defe7e1",
-          "archiveFilename": "webapps-0.50.20261231-linux-x64.tar.gz",
-          "command": "cat webapps-0.50.20261231-linux-x64.tar.gz.part01 webapps-0.50.20261231-linux-x64.tar.gz.part02 > webapps-0.50.20261231-linux-x64.tar.gz\ntar -xzf webapps-0.50.20261231-linux-x64.tar.gz"
+          "archiveSha256": "7a6603ad08e52d1f8ed75831f87b874137ee69f09041e6565460ac84bf3da372",
+          "archiveFilename": "webapps-0.50.20270102-linux-x64.tar.gz",
+          "command": "cat webapps-0.50.20270102-linux-x64.tar.gz.part01 webapps-0.50.20270102-linux-x64.tar.gz.part02 > webapps-0.50.20270102-linux-x64.tar.gz\ntar -xzf webapps-0.50.20270102-linux-x64.tar.gz"
         },
         {
           "kind": "desktop",
           "platform": "windows-x64",
-          "version": "0.50.20261231",
-          "bytes": 2170070953,
-          "url": "https://github.com/neurodesk/webapps/releases/download/webapps-v0.50.20261231/webapps-0.50.20261231-win-x64.zip.install.txt",
-          "sha256": "879c4891c8d2ecffb0726628172609918cba255d527fcdf403f71c0374f90f24",
+          "version": "0.50.20270102",
+          "bytes": 2233298222,
+          "url": "https://github.com/neurodesk/webapps/releases/download/webapps-v0.50.20270102/webapps-0.50.20270102-win-x64.zip.install.txt",
+          "sha256": "32f36f202fe39f5bac3f7b42acc8a9dbfbb5a17bf33782b0ded55920b0eae0d5",
           "parts": [
             {
-              "filename": "webapps-0.50.20261231-win-x64.zip.part01",
-              "url": "https://github.com/neurodesk/webapps/releases/download/webapps-v0.50.20261231/webapps-0.50.20261231-win-x64.zip.part01",
+              "filename": "webapps-0.50.20270102-win-x64.zip.part01",
+              "url": "https://github.com/neurodesk/webapps/releases/download/webapps-v0.50.20270102/webapps-0.50.20270102-win-x64.zip.part01",
               "bytes": 1900000000,
-              "sha256": "662d5b763e718674a402056f1d52efa71a2cccf7d711b37864aca67f6539882a"
+              "sha256": "f367b6838400ec638d5c995f9e7f9e32e5114317cf8916e82aece1cd7da9d09e"
             },
             {
-              "filename": "webapps-0.50.20261231-win-x64.zip.part02",
-              "url": "https://github.com/neurodesk/webapps/releases/download/webapps-v0.50.20261231/webapps-0.50.20261231-win-x64.zip.part02",
-              "bytes": 270070953,
-              "sha256": "622ceedb654d8ff5110de7add45103fb60b0c575c0948986ba7199d0d4add19b"
+              "filename": "webapps-0.50.20270102-win-x64.zip.part02",
+              "url": "https://github.com/neurodesk/webapps/releases/download/webapps-v0.50.20270102/webapps-0.50.20270102-win-x64.zip.part02",
+              "bytes": 333298222,
+              "sha256": "49aaff1982292b720ec7fc278121fcb489a3a0db158c34559af43058294c91ca"
             }
           ],
-          "archiveSha256": "6ef089fc9418009987215abc098abb171b069bdc9aa74e6579b487bdf6d714cb",
-          "archiveFilename": "webapps-0.50.20261231-win-x64.zip",
-          "command": "cmd /c copy /b webapps-0.50.20261231-win-x64.zip.part01+webapps-0.50.20261231-win-x64.zip.part02 webapps-0.50.20261231-win-x64.zip\nExpand-Archive webapps-0.50.20261231-win-x64.zip -DestinationPath NeurodeskWebapps"
+          "archiveSha256": "03b09be9d81b753263c06f0ef8c80a70bccc2eca225c3d18abbe45b760d4f436",
+          "archiveFilename": "webapps-0.50.20270102-win-x64.zip",
+          "command": "cmd /c copy /b webapps-0.50.20270102-win-x64.zip.part01+webapps-0.50.20270102-win-x64.zip.part02 webapps-0.50.20270102-win-x64.zip\nExpand-Archive webapps-0.50.20270102-win-x64.zip -DestinationPath NeurodeskWebapps"
         },
         {
           "kind": "container",
           "platform": "linux-x64-apptainer",
-          "version": "0.50.20261231",
-          "bytes": 2153594880,
-          "url": "https://github.com/neurodesk/webapps/releases/download/webapps-v0.50.20261231/webapps-0.50.20261231-linux-x64.sif.install.txt",
-          "sha256": "6155b2560d31140c99e0c0eb92ad9a08107ec7ff3d037f1555265ace6d2a7e54",
+          "version": "0.50.20270102",
+          "bytes": 2204508160,
+          "url": "https://github.com/neurodesk/webapps/releases/download/webapps-v0.50.20270102/webapps-0.50.20270102-linux-x64.sif.install.txt",
+          "sha256": "f390653317d07925318738a07d06b5e5286894356e60d6c6fdcb3c02f787569d",
           "parts": [
             {
-              "filename": "webapps-0.50.20261231-linux-x64.sif.part01",
-              "url": "https://github.com/neurodesk/webapps/releases/download/webapps-v0.50.20261231/webapps-0.50.20261231-linux-x64.sif.part01",
+              "filename": "webapps-0.50.20270102-linux-x64.sif.part01",
+              "url": "https://github.com/neurodesk/webapps/releases/download/webapps-v0.50.20270102/webapps-0.50.20270102-linux-x64.sif.part01",
               "bytes": 1900000000,
-              "sha256": "29c6d09f929eeee8a7d1892e1137f352cad2dc995194fbaf70c77b24853477b2"
+              "sha256": "a840f728d721d8aa39f4ebea7423b782de568b9fe016e6ac3279e8ba013a5526"
             },
             {
-              "filename": "webapps-0.50.20261231-linux-x64.sif.part02",
-              "url": "https://github.com/neurodesk/webapps/releases/download/webapps-v0.50.20261231/webapps-0.50.20261231-linux-x64.sif.part02",
-              "bytes": 253594880,
-              "sha256": "09a5313b0b080b05ec3ec77b3ff2d440b7ec9a762f0d2ba3c17a1b06b59fb3cf"
+              "filename": "webapps-0.50.20270102-linux-x64.sif.part02",
+              "url": "https://github.com/neurodesk/webapps/releases/download/webapps-v0.50.20270102/webapps-0.50.20270102-linux-x64.sif.part02",
+              "bytes": 304508160,
+              "sha256": "da7f8123b5b3cb4ef73796384a208815026095eec05006abe75ba6898ac92b75"
             }
           ],
-          "archiveSha256": "4c12f0ad1dfe3f1be8a0103d29f8724a87601a06db07b62fde2f4d0f844ee261",
-          "archiveFilename": "webapps-0.50.20261231-linux-x64.sif",
-          "command": "cat webapps-0.50.20261231-linux-x64.sif.part01 webapps-0.50.20261231-linux-x64.sif.part02 > webapps-0.50.20261231-linux-x64.sif\napptainer run webapps-0.50.20261231-linux-x64.sif --verify"
+          "archiveSha256": "b7fe91a70b269da31936bc313aa0229e740a77b836bfcb458b05946561864bd1",
+          "archiveFilename": "webapps-0.50.20270102-linux-x64.sif",
+          "command": "cat webapps-0.50.20270102-linux-x64.sif.part01 webapps-0.50.20270102-linux-x64.sif.part02 > webapps-0.50.20270102-linux-x64.sif\napptainer run webapps-0.50.20270102-linux-x64.sif --verify"
         }
       ],
       "models": {
         "kind": "models",
         "platform": "any",
-        "version": "0.49.20261225",
-        "bytes": 6410351615,
-        "url": "https://github.com/neurodesk/webapps/releases/download/webapps-v0.49.20261225/webapps-0.49.20261225-models.tar.gz.install.txt",
-        "sha256": "e4004680c3b8a63739190b65d6536568e4dfc71c13738d49837c0adc312535bc",
+        "version": "0.50.20270102",
+        "bytes": 6547177486,
+        "url": "https://github.com/neurodesk/webapps/releases/download/webapps-v0.50.20270102/webapps-0.50.20270102-models.tar.gz.install.txt",
+        "sha256": "b56fe61bb72e050e3c649fc6d281ce4db6609b85d4a2797a9c320d8205ecd7d0",
         "parts": [
           {
-            "filename": "webapps-0.49.20261225-models.tar.gz.part01",
-            "url": "https://github.com/neurodesk/webapps/releases/download/webapps-v0.49.20261225/webapps-0.49.20261225-models.tar.gz.part01",
+            "filename": "webapps-0.50.20270102-models.tar.gz.part01",
+            "url": "https://github.com/neurodesk/webapps/releases/download/webapps-v0.50.20270102/webapps-0.50.20270102-models.tar.gz.part01",
             "bytes": 1900000000,
-            "sha256": "3d1a35df337a155bd254493965c152cc61b1d12ccf8ebd5865ddff861af22ac5"
+            "sha256": "ceb68bfad0d3d1662fef93513e00900d45a7fe343ff8d31ee90f90236a72c407"
           },
           {
-            "filename": "webapps-0.49.20261225-models.tar.gz.part02",
-            "url": "https://github.com/neurodesk/webapps/releases/download/webapps-v0.49.20261225/webapps-0.49.20261225-models.tar.gz.part02",
+            "filename": "webapps-0.50.20270102-models.tar.gz.part02",
+            "url": "https://github.com/neurodesk/webapps/releases/download/webapps-v0.50.20270102/webapps-0.50.20270102-models.tar.gz.part02",
             "bytes": 1900000000,
-            "sha256": "2dd0a6d662e394a0615df4e71ecd5ed1cdd9b66e452c8ea53a69e393e23d9848"
+            "sha256": "38b19d39e026e07a22b127427c2e45069b35a30bde390b8e1453a3210fa1046e"
           },
           {
-            "filename": "webapps-0.49.20261225-models.tar.gz.part03",
-            "url": "https://github.com/neurodesk/webapps/releases/download/webapps-v0.49.20261225/webapps-0.49.20261225-models.tar.gz.part03",
+            "filename": "webapps-0.50.20270102-models.tar.gz.part03",
+            "url": "https://github.com/neurodesk/webapps/releases/download/webapps-v0.50.20270102/webapps-0.50.20270102-models.tar.gz.part03",
             "bytes": 1900000000,
-            "sha256": "75fd801b9fbd494c7f797eb3d8e0d4e5657ab52a9be01d3a7bed0723fe49bf85"
+            "sha256": "aba4b56fdc03a9e5c82c3b67c2e63d2a40fd8249febbe2e2e89a0893a899ab24"
           },
           {
-            "filename": "webapps-0.49.20261225-models.tar.gz.part04",
-            "url": "https://github.com/neurodesk/webapps/releases/download/webapps-v0.49.20261225/webapps-0.49.20261225-models.tar.gz.part04",
-            "bytes": 710351615,
-            "sha256": "005f68855d9aedc52b54b29d1ee393a2494583e24092d592de8f92fdce7ec46a"
+            "filename": "webapps-0.50.20270102-models.tar.gz.part04",
+            "url": "https://github.com/neurodesk/webapps/releases/download/webapps-v0.50.20270102/webapps-0.50.20270102-models.tar.gz.part04",
+            "bytes": 847177486,
+            "sha256": "fff6c34c6ca0b279a0944c08d25184eabdbfb2bf044f1ecc6ab5f9180d6a1b5d"
           }
         ],
-        "archiveSha256": "4f8daf277bf725eb66f4ca884a6d7d50971a67d7a658ece925b16f3c24c8b12f",
-        "archiveFilename": "webapps-0.49.20261225-models.tar.gz",
-        "command": "cat webapps-0.49.20261225-models.tar.gz.part01 webapps-0.49.20261225-models.tar.gz.part02 webapps-0.49.20261225-models.tar.gz.part03 webapps-0.49.20261225-models.tar.gz.part04 > webapps-0.49.20261225-models.tar.gz\nmkdir models\ntar -xzf webapps-0.49.20261225-models.tar.gz -C models"
+        "archiveSha256": "466007c5aa2f49e9b5a68c3c5c38dbe14657102f209b46dcd9ab904437ade485",
+        "archiveFilename": "webapps-0.50.20270102-models.tar.gz",
+        "command": "cat webapps-0.50.20270102-models.tar.gz.part01 webapps-0.50.20270102-models.tar.gz.part02 webapps-0.50.20270102-models.tar.gz.part03 webapps-0.50.20270102-models.tar.gz.part04 > webapps-0.50.20270102-models.tar.gz\nmkdir models\ntar -xzf webapps-0.50.20270102-models.tar.gz -C models"
       }
     },
     "microscopy": {
-      "version": "0.50.20261231",
-      "revision": "7807305627f1ff1eb73f224fdb0df2d1f2a0c5d6",
+      "version": "0.50.20270102",
+      "revision": "a17542e0d58cfda39311295f5850343deffbd2cd",
       "apps": [
         {
           "id": "niimath",
@@ -521,7 +545,7 @@
         },
         {
           "id": "mri2vid",
-          "version": "0.6.20261230"
+          "version": "0.6.20270101"
         },
         {
           "id": "zarro",
@@ -628,29 +652,29 @@
         {
           "kind": "desktop",
           "platform": "macos-arm64",
-          "version": "0.50.20261231",
-          "bytes": 461088275,
-          "url": "https://github.com/neurodesk/webapps/releases/download/microscopy-webapps-v0.50.20261231/microscopy-webapps-0.50.20261231-mac-arm64.zip",
-          "sha256": "b68f82ac797aed987c4dd68866c8e51c0dd04c4364bc258268908596112deec5",
-          "command": "unzip microscopy-webapps-0.50.20261231-mac-arm64.zip"
+          "version": "0.50.20270102",
+          "bytes": 467616010,
+          "url": "https://github.com/neurodesk/webapps/releases/download/microscopy-webapps-v0.50.20270102/microscopy-webapps-0.50.20270102-mac-arm64.zip",
+          "sha256": "fe58cac2654135a1a280b1df9b20ef031b1f4efa32a6ab6cf7d274265ba24cb9",
+          "command": "unzip microscopy-webapps-0.50.20270102-mac-arm64.zip"
         },
         {
           "kind": "desktop",
           "platform": "linux-x64",
-          "version": "0.50.20261231",
-          "bytes": 468547925,
-          "url": "https://github.com/neurodesk/webapps/releases/download/microscopy-webapps-v0.50.20261231/microscopy-webapps-0.50.20261231-linux-x64.tar.gz",
-          "sha256": "477ca641fabe368e84ecde8e34bc13bd1a66affd50af13ab87bf1bb3a0666bc4",
-          "command": "tar -xzf microscopy-webapps-0.50.20261231-linux-x64.tar.gz"
+          "version": "0.50.20270102",
+          "bytes": 475729820,
+          "url": "https://github.com/neurodesk/webapps/releases/download/microscopy-webapps-v0.50.20270102/microscopy-webapps-0.50.20270102-linux-x64.tar.gz",
+          "sha256": "e330e91d35bf6cb27c0620fe6ef47dc4fc4ffdc0081a126d4de993f143f42123",
+          "command": "tar -xzf microscopy-webapps-0.50.20270102-linux-x64.tar.gz"
         },
         {
           "kind": "desktop",
           "platform": "windows-x64",
-          "version": "0.50.20261231",
-          "bytes": 492645944,
-          "url": "https://github.com/neurodesk/webapps/releases/download/microscopy-webapps-v0.50.20261231/microscopy-webapps-0.50.20261231-win-x64.zip",
-          "sha256": "b51e7601ca572e58afc856f8eae885d5b459d722871aabdd561c409799e633a8",
-          "command": "Expand-Archive microscopy-webapps-0.50.20261231-win-x64.zip -DestinationPath MicroscopyWebapps"
+          "version": "0.50.20270102",
+          "bytes": 512142396,
+          "url": "https://github.com/neurodesk/webapps/releases/download/microscopy-webapps-v0.50.20270102/microscopy-webapps-0.50.20270102-win-x64.zip",
+          "sha256": "4a7c5ca4fcb80599edf588f716e4970f5cd61e348a37240bddf950317e071b0e",
+          "command": "Expand-Archive microscopy-webapps-0.50.20270102-win-x64.zip -DestinationPath MicroscopyWebapps"
         }
       ],
       "models": {
@@ -664,8 +688,8 @@
       }
     },
     "preclinical": {
-      "version": "0.50.20261231",
-      "revision": "7807305627f1ff1eb73f224fdb0df2d1f2a0c5d6",
+      "version": "0.50.20270102",
+      "revision": "a17542e0d58cfda39311295f5850343deffbd2cd",
       "apps": [
         {
           "id": "qsmbly",
@@ -673,7 +697,7 @@
         },
         {
           "id": "dicompare",
-          "version": "0.15.20261230"
+          "version": "0.15.20270101"
         },
         {
           "id": "niimath",
@@ -681,7 +705,7 @@
         },
         {
           "id": "mri2vid",
-          "version": "0.6.20261230"
+          "version": "0.6.20270101"
         },
         {
           "id": "zarro",
@@ -693,7 +717,7 @@
         },
         {
           "id": "dicomview",
-          "version": "0.5.20261230"
+          "version": "0.5.20270101"
         },
         {
           "id": "degibbs",
@@ -701,7 +725,7 @@
         },
         {
           "id": "dcm2niix",
-          "version": "0.2.20261230"
+          "version": "0.2.20270101"
         },
         {
           "id": "dwidenoise",
@@ -741,7 +765,7 @@
         },
         {
           "id": "brainchomp",
-          "version": "0.3.20261230"
+          "version": "0.3.20270101"
         },
         {
           "id": "brkraw",
@@ -872,29 +896,29 @@
         {
           "kind": "desktop",
           "platform": "macos-arm64",
-          "version": "0.50.20261231",
-          "bytes": 687006640,
-          "url": "https://github.com/neurodesk/webapps/releases/download/preclinical-webapps-v0.50.20261231/preclinical-webapps-0.50.20261231-mac-arm64.zip",
-          "sha256": "8210d385ce36a9925466a3caa54aaa4d539633f62fac6a51837ccd6ead5e1436",
-          "command": "unzip preclinical-webapps-0.50.20261231-mac-arm64.zip"
+          "version": "0.50.20270102",
+          "bytes": 692422672,
+          "url": "https://github.com/neurodesk/webapps/releases/download/preclinical-webapps-v0.50.20270102/preclinical-webapps-0.50.20270102-mac-arm64.zip",
+          "sha256": "97b5f38a03862d9be8e581135dc03b19c215f4f6a07ff5897ba643829e1e9968",
+          "command": "unzip preclinical-webapps-0.50.20270102-mac-arm64.zip"
         },
         {
           "kind": "desktop",
           "platform": "linux-x64",
-          "version": "0.50.20261231",
-          "bytes": 693642365,
-          "url": "https://github.com/neurodesk/webapps/releases/download/preclinical-webapps-v0.50.20261231/preclinical-webapps-0.50.20261231-linux-x64.tar.gz",
-          "sha256": "32b4f391cb6d54c101ea7e61877cab90ca7dff0c6e52b8ca36903406b62c1cf4",
-          "command": "tar -xzf preclinical-webapps-0.50.20261231-linux-x64.tar.gz"
+          "version": "0.50.20270102",
+          "bytes": 699576386,
+          "url": "https://github.com/neurodesk/webapps/releases/download/preclinical-webapps-v0.50.20270102/preclinical-webapps-0.50.20270102-linux-x64.tar.gz",
+          "sha256": "fbc3df680a98fbfaf227023303991567d712e56f9c35af8d6f8dec581affad3d",
+          "command": "tar -xzf preclinical-webapps-0.50.20270102-linux-x64.tar.gz"
         },
         {
           "kind": "desktop",
           "platform": "windows-x64",
-          "version": "0.50.20261231",
-          "bytes": 718276259,
-          "url": "https://github.com/neurodesk/webapps/releases/download/preclinical-webapps-v0.50.20261231/preclinical-webapps-0.50.20261231-win-x64.zip",
-          "sha256": "72f0d2d70d63702ab0b8bbabca702b8a344ab8520f7e67fa9c75244c55904a3d",
-          "command": "Expand-Archive preclinical-webapps-0.50.20261231-win-x64.zip -DestinationPath PreclinicalWebapps"
+          "version": "0.50.20270102",
+          "bytes": 736568507,
+          "url": "https://github.com/neurodesk/webapps/releases/download/preclinical-webapps-v0.50.20270102/preclinical-webapps-0.50.20270102-win-x64.zip",
+          "sha256": "eb4805ddf85f2017d79ec2d602f1ad46c5241e3e76a2df971b446784acc62980",
+          "command": "Expand-Archive preclinical-webapps-0.50.20270102-win-x64.zip -DestinationPath PreclinicalWebapps"
         }
       ],
       "models": {
@@ -908,12 +932,12 @@
       }
     },
     "msk": {
-      "version": "0.50.20261231",
-      "revision": "7807305627f1ff1eb73f224fdb0df2d1f2a0c5d6",
+      "version": "0.50.20270102",
+      "revision": "a17542e0d58cfda39311295f5850343deffbd2cd",
       "apps": [
         {
           "id": "musclemap",
-          "version": "1.5.20261230"
+          "version": "1.5.20270101"
         },
         {
           "id": "seedseg",
@@ -921,7 +945,7 @@
         },
         {
           "id": "dicompare",
-          "version": "0.15.20261230"
+          "version": "0.15.20270101"
         },
         {
           "id": "niimath",
@@ -929,7 +953,7 @@
         },
         {
           "id": "mri2vid",
-          "version": "0.6.20261230"
+          "version": "0.6.20270101"
         },
         {
           "id": "carotid-flow",
@@ -941,11 +965,11 @@
         },
         {
           "id": "dicomview",
-          "version": "0.5.20261230"
+          "version": "0.5.20270101"
         },
         {
           "id": "dcm2niix",
-          "version": "0.2.20261230"
+          "version": "0.2.20270101"
         },
         {
           "id": "ants-denoise",
@@ -953,7 +977,7 @@
         },
         {
           "id": "totalsegmentator",
-          "version": "0.2.20261230"
+          "version": "0.2.20270101"
         },
         {
           "id": "medsam2",
@@ -961,7 +985,7 @@
         },
         {
           "id": "limbstack",
-          "version": "0.2.20261230"
+          "version": "0.2.20270101"
         },
         {
           "id": "tractstudio",
@@ -1056,29 +1080,29 @@
         {
           "kind": "desktop",
           "platform": "macos-arm64",
-          "version": "0.50.20261231",
-          "bytes": 469329067,
-          "url": "https://github.com/neurodesk/webapps/releases/download/msk-webapps-v0.50.20261231/msk-webapps-0.50.20261231-mac-arm64.zip",
-          "sha256": "7d77ed9e9253f5c8a27df4cc0d12bb45b8aca4a515c75b1267e6a0fa5e8d9839",
-          "command": "unzip msk-webapps-0.50.20261231-mac-arm64.zip"
+          "version": "0.50.20270102",
+          "bytes": 475573752,
+          "url": "https://github.com/neurodesk/webapps/releases/download/msk-webapps-v0.50.20270102/msk-webapps-0.50.20270102-mac-arm64.zip",
+          "sha256": "2fca94a404d97782900e82af9859e4fb5db5440f914838f1ddda94160fad158d",
+          "command": "unzip msk-webapps-0.50.20270102-mac-arm64.zip"
         },
         {
           "kind": "desktop",
           "platform": "linux-x64",
-          "version": "0.50.20261231",
-          "bytes": 476669584,
-          "url": "https://github.com/neurodesk/webapps/releases/download/msk-webapps-v0.50.20261231/msk-webapps-0.50.20261231-linux-x64.tar.gz",
-          "sha256": "e54414a316d2c5a7cc9677e794cc289953b38cdd594fe980f4b4e562f1109d7d",
-          "command": "tar -xzf msk-webapps-0.50.20261231-linux-x64.tar.gz"
+          "version": "0.50.20270102",
+          "bytes": 483518178,
+          "url": "https://github.com/neurodesk/webapps/releases/download/msk-webapps-v0.50.20270102/msk-webapps-0.50.20270102-linux-x64.tar.gz",
+          "sha256": "6cdbc164f2e759c0f2cc9b404a40e45058a8595bf75b9d63febc2acaa52a703f",
+          "command": "tar -xzf msk-webapps-0.50.20270102-linux-x64.tar.gz"
         },
         {
           "kind": "desktop",
           "platform": "windows-x64",
-          "version": "0.50.20261231",
-          "bytes": 501139142,
-          "url": "https://github.com/neurodesk/webapps/releases/download/msk-webapps-v0.50.20261231/msk-webapps-0.50.20261231-win-x64.zip",
-          "sha256": "a1192ca07169fdd9835db74d72ad7f88e4b3799779d9a904e24e2778d9e72fa0",
-          "command": "Expand-Archive msk-webapps-0.50.20261231-win-x64.zip -DestinationPath MSKWebapps"
+          "version": "0.50.20270102",
+          "bytes": 520325128,
+          "url": "https://github.com/neurodesk/webapps/releases/download/msk-webapps-v0.50.20270102/msk-webapps-0.50.20270102-win-x64.zip",
+          "sha256": "1645da9b60792d9790910fdb290ac7cb1d2a18c8422b8ff09207f30c1daa0662",
+          "command": "Expand-Archive msk-webapps-0.50.20270102-win-x64.zip -DestinationPath MSKWebapps"
         }
       ],
       "models": {
@@ -1114,8 +1138,8 @@
       }
     },
     "datascience": {
-      "version": "0.50.20261231",
-      "revision": "7807305627f1ff1eb73f224fdb0df2d1f2a0c5d6",
+      "version": "0.50.20270102",
+      "revision": "a17542e0d58cfda39311295f5850343deffbd2cd",
       "apps": [
         {
           "id": "table-profile",
@@ -1326,29 +1350,29 @@
         {
           "kind": "desktop",
           "platform": "macos-arm64",
-          "version": "0.50.20261231",
-          "bytes": 182431384,
-          "url": "https://github.com/neurodesk/webapps/releases/download/datascience-webapps-v0.50.20261231/datascience-webapps-0.50.20261231-mac-arm64.zip",
-          "sha256": "7da5c519795db4e3a4ce87193822786bcef120f0a7db113eabb9307c49a829ff",
-          "command": "unzip datascience-webapps-0.50.20261231-mac-arm64.zip"
+          "version": "0.50.20270102",
+          "bytes": 187549587,
+          "url": "https://github.com/neurodesk/webapps/releases/download/datascience-webapps-v0.50.20270102/datascience-webapps-0.50.20270102-mac-arm64.zip",
+          "sha256": "7a249b8a8b65048f2b94ce06337ca1519e1544a696faa2b1f2314a44b3a0f503",
+          "command": "unzip datascience-webapps-0.50.20270102-mac-arm64.zip"
         },
         {
           "kind": "desktop",
           "platform": "linux-x64",
-          "version": "0.50.20261231",
-          "bytes": 190808571,
-          "url": "https://github.com/neurodesk/webapps/releases/download/datascience-webapps-v0.50.20261231/datascience-webapps-0.50.20261231-linux-x64.tar.gz",
-          "sha256": "2747253ab5eeb95296b5cd3045de1f7c18b13898f86e435066b3f4c8a1c27e24",
-          "command": "tar -xzf datascience-webapps-0.50.20261231-linux-x64.tar.gz"
+          "version": "0.50.20270102",
+          "bytes": 196423781,
+          "url": "https://github.com/neurodesk/webapps/releases/download/datascience-webapps-v0.50.20270102/datascience-webapps-0.50.20270102-linux-x64.tar.gz",
+          "sha256": "8c2157159827629cf31fcbd6e4728f9fdaf89d1871cc67b795b36b385c05fa2c",
+          "command": "tar -xzf datascience-webapps-0.50.20270102-linux-x64.tar.gz"
         },
         {
           "kind": "desktop",
           "platform": "windows-x64",
-          "version": "0.50.20261231",
-          "bytes": 215024727,
-          "url": "https://github.com/neurodesk/webapps/releases/download/datascience-webapps-v0.50.20261231/datascience-webapps-0.50.20261231-win-x64.zip",
-          "sha256": "02ccc92b147c3fe69b6789d32b33f95e9163bd9b18ef929525bfcbfb6e8e90b1",
-          "command": "Expand-Archive datascience-webapps-0.50.20261231-win-x64.zip -DestinationPath DataScienceWebapps"
+          "version": "0.50.20270102",
+          "bytes": 233046906,
+          "url": "https://github.com/neurodesk/webapps/releases/download/datascience-webapps-v0.50.20270102/datascience-webapps-0.50.20270102-win-x64.zip",
+          "sha256": "108abf5cd3b29f7839de4e11bf5a9c14a17bf449cf292d77a4ad2dae7e1e8a64",
+          "command": "Expand-Archive datascience-webapps-0.50.20270102-win-x64.zip -DestinationPath DataScienceWebapps"
         }
       ]
     },
@@ -1577,8 +1601,8 @@
       }
     },
     "dermatology": {
-      "version": "0.50.20261231",
-      "revision": "7807305627f1ff1eb73f224fdb0df2d1f2a0c5d6",
+      "version": "0.50.20270102",
+      "revision": "a17542e0d58cfda39311295f5850343deffbd2cd",
       "apps": [
         {
           "id": "dermoscope",
@@ -1621,29 +1645,29 @@
         {
           "kind": "desktop",
           "platform": "macos-arm64",
-          "version": "0.50.20261231",
-          "bytes": 130264484,
-          "url": "https://github.com/neurodesk/webapps/releases/download/dermatology-webapps-v0.50.20261231/dermatology-webapps-0.50.20261231-mac-arm64.zip",
-          "sha256": "fc63b82561bc7b1d2524bc1c0df4da0c413df71f34f7c4672929dce8c0bee6ea",
-          "command": "unzip dermatology-webapps-0.50.20261231-mac-arm64.zip"
+          "version": "0.50.20270102",
+          "bytes": 137499728,
+          "url": "https://github.com/neurodesk/webapps/releases/download/dermatology-webapps-v0.50.20270102/dermatology-webapps-0.50.20270102-mac-arm64.zip",
+          "sha256": "2cd76483abd4cc841bad67aef8c4d03e4326667ef7f3032ab4cfe3a0a9e7ffb6",
+          "command": "unzip dermatology-webapps-0.50.20270102-mac-arm64.zip"
         },
         {
           "kind": "desktop",
           "platform": "linux-x64",
-          "version": "0.50.20261231",
-          "bytes": 136871974,
-          "url": "https://github.com/neurodesk/webapps/releases/download/dermatology-webapps-v0.50.20261231/dermatology-webapps-0.50.20261231-linux-x64.tar.gz",
-          "sha256": "4e4023035f4ca3ec08d5d9edab3fe6e44543fe2f4232c1fb66875820a6249b51",
-          "command": "tar -xzf dermatology-webapps-0.50.20261231-linux-x64.tar.gz"
+          "version": "0.50.20270102",
+          "bytes": 144813760,
+          "url": "https://github.com/neurodesk/webapps/releases/download/dermatology-webapps-v0.50.20270102/dermatology-webapps-0.50.20270102-linux-x64.tar.gz",
+          "sha256": "b4795c09c5a3bd1f19f7a233a19d5265381ac11c7cd90bb80ffde505586e1d2d",
+          "command": "tar -xzf dermatology-webapps-0.50.20270102-linux-x64.tar.gz"
         },
         {
           "kind": "desktop",
           "platform": "windows-x64",
-          "version": "0.50.20261231",
-          "bytes": 160687349,
-          "url": "https://github.com/neurodesk/webapps/releases/download/dermatology-webapps-v0.50.20261231/dermatology-webapps-0.50.20261231-win-x64.zip",
-          "sha256": "fe9ce660b097e356d9cc310dc77e0f9079bf8f9b55f66a480e32651551e49665",
-          "command": "Expand-Archive dermatology-webapps-0.50.20261231-win-x64.zip -DestinationPath DermatologyWebapps"
+          "version": "0.50.20270102",
+          "bytes": 180951262,
+          "url": "https://github.com/neurodesk/webapps/releases/download/dermatology-webapps-v0.50.20270102/dermatology-webapps-0.50.20270102-win-x64.zip",
+          "sha256": "870badd6e24d9a4f4064131e97c069bb70de0c5c2473bdc999dacc839e413784",
+          "command": "Expand-Archive dermatology-webapps-0.50.20270102-win-x64.zip -DestinationPath DermatologyWebapps"
         }
       ],
       "models": {
@@ -1657,8 +1681,8 @@
       }
     },
     "genomics": {
-      "version": "0.50.20261231",
-      "revision": "7807305627f1ff1eb73f224fdb0df2d1f2a0c5d6",
+      "version": "0.50.20270102",
+      "revision": "a17542e0d58cfda39311295f5850343deffbd2cd",
       "apps": [
         {
           "id": "fastq-qc",
@@ -1745,35 +1769,35 @@
         {
           "kind": "desktop",
           "platform": "macos-arm64",
-          "version": "0.50.20261231",
-          "bytes": 146462500,
-          "url": "https://github.com/neurodesk/webapps/releases/download/genomics-webapps-v0.50.20261231/genomics-webapps-0.50.20261231-mac-arm64.zip",
-          "sha256": "26efd13b24d471c9169c272dc6fccccb9e6d18cdc9b7329eb0fcd78541b61f90",
-          "command": "unzip genomics-webapps-0.50.20261231-mac-arm64.zip"
+          "version": "0.50.20270102",
+          "bytes": 153672394,
+          "url": "https://github.com/neurodesk/webapps/releases/download/genomics-webapps-v0.50.20270102/genomics-webapps-0.50.20270102-mac-arm64.zip",
+          "sha256": "60c51baa17bb222196f7196076cd0f0ec51065614330fa1b44e6f6c90e29c09e",
+          "command": "unzip genomics-webapps-0.50.20270102-mac-arm64.zip"
         },
         {
           "kind": "desktop",
           "platform": "linux-x64",
-          "version": "0.50.20261231",
-          "bytes": 152638830,
-          "url": "https://github.com/neurodesk/webapps/releases/download/genomics-webapps-v0.50.20261231/genomics-webapps-0.50.20261231-linux-x64.tar.gz",
-          "sha256": "53c7ff7a57308636a7142fb2161d2d7f7db871dbc95d9637613546b3314f47cc",
-          "command": "tar -xzf genomics-webapps-0.50.20261231-linux-x64.tar.gz"
+          "version": "0.50.20270102",
+          "bytes": 160282557,
+          "url": "https://github.com/neurodesk/webapps/releases/download/genomics-webapps-v0.50.20270102/genomics-webapps-0.50.20270102-linux-x64.tar.gz",
+          "sha256": "0b66294b90b77398af79d0d67604f4b3b1270b12b5a02d6dd005d1dbc609226d",
+          "command": "tar -xzf genomics-webapps-0.50.20270102-linux-x64.tar.gz"
         },
         {
           "kind": "desktop",
           "platform": "windows-x64",
-          "version": "0.50.20261231",
-          "bytes": 176496112,
-          "url": "https://github.com/neurodesk/webapps/releases/download/genomics-webapps-v0.50.20261231/genomics-webapps-0.50.20261231-win-x64.zip",
-          "sha256": "ccf6ed949e41ebeeae4bd4829ce49b2517fc746f5590c1f6c152fb08829592ca",
-          "command": "Expand-Archive genomics-webapps-0.50.20261231-win-x64.zip -DestinationPath GenomicsWebapps"
+          "version": "0.50.20270102",
+          "bytes": 196661443,
+          "url": "https://github.com/neurodesk/webapps/releases/download/genomics-webapps-v0.50.20270102/genomics-webapps-0.50.20270102-win-x64.zip",
+          "sha256": "305ddbf2bbf36ca0b045700d8204b49a47fa6e45b06ea406abd9a0aedcf14961",
+          "command": "Expand-Archive genomics-webapps-0.50.20270102-win-x64.zip -DestinationPath GenomicsWebapps"
         }
       ]
     },
     "omop": {
-      "version": "0.50.20261231",
-      "revision": "7807305627f1ff1eb73f224fdb0df2d1f2a0c5d6",
+      "version": "0.50.20270102",
+      "revision": "a17542e0d58cfda39311295f5850343deffbd2cd",
       "apps": [
         {
           "id": "table-profile",
@@ -1984,29 +2008,29 @@
         {
           "kind": "desktop",
           "platform": "macos-arm64",
-          "version": "0.50.20261231",
-          "bytes": 203254555,
-          "url": "https://github.com/neurodesk/webapps/releases/download/omop-webapps-v0.50.20261231/omop-webapps-0.50.20261231-mac-arm64.zip",
-          "sha256": "2a971fe7f83e29b0aff64981b7239ee809c23707224a9101065e310cdd816eef",
-          "command": "unzip omop-webapps-0.50.20261231-mac-arm64.zip"
+          "version": "0.50.20270102",
+          "bytes": 208873592,
+          "url": "https://github.com/neurodesk/webapps/releases/download/omop-webapps-v0.50.20270102/omop-webapps-0.50.20270102-mac-arm64.zip",
+          "sha256": "9b0581d8e20f2d6baf3e2f68a186eb0a9169494e0ae030d0d1109e9052ad96b4",
+          "command": "unzip omop-webapps-0.50.20270102-mac-arm64.zip"
         },
         {
           "kind": "desktop",
           "platform": "linux-x64",
-          "version": "0.50.20261231",
-          "bytes": 211708937,
-          "url": "https://github.com/neurodesk/webapps/releases/download/omop-webapps-v0.50.20261231/omop-webapps-0.50.20261231-linux-x64.tar.gz",
-          "sha256": "60f2d58a6c9b0e187cadf8a97c537ddbbfaa3379fa75958596e4321d86fbccec",
-          "command": "tar -xzf omop-webapps-0.50.20261231-linux-x64.tar.gz"
+          "version": "0.50.20270102",
+          "bytes": 217700123,
+          "url": "https://github.com/neurodesk/webapps/releases/download/omop-webapps-v0.50.20270102/omop-webapps-0.50.20270102-linux-x64.tar.gz",
+          "sha256": "0ea8b006439e91b4ff767acd37024a672f19352813516a3ddf2f76918b177421",
+          "command": "tar -xzf omop-webapps-0.50.20270102-linux-x64.tar.gz"
         },
         {
           "kind": "desktop",
           "platform": "windows-x64",
-          "version": "0.50.20261231",
-          "bytes": 235849623,
-          "url": "https://github.com/neurodesk/webapps/releases/download/omop-webapps-v0.50.20261231/omop-webapps-0.50.20261231-win-x64.zip",
-          "sha256": "1c931114d3a904c6531c4858ead0d13b4f5bf9aa3446c0e59e61ab8f2c46cf01",
-          "command": "Expand-Archive omop-webapps-0.50.20261231-win-x64.zip -DestinationPath OMOPWebapps"
+          "version": "0.50.20270102",
+          "bytes": 254387456,
+          "url": "https://github.com/neurodesk/webapps/releases/download/omop-webapps-v0.50.20270102/omop-webapps-0.50.20270102-win-x64.zip",
+          "sha256": "661934fc9a6b814c2d7cdeb1f2bbd090d336204697de4930246fa12600da3016",
+          "command": "Expand-Archive omop-webapps-0.50.20270102-win-x64.zip -DestinationPath OMOPWebapps"
         }
       ]
     }
@@ -6293,42 +6317,42 @@
         {
           "kind": "cli",
           "platform": "linux-x64",
-          "version": "0.2.20261230",
-          "url": "https://github.com/neurodesk/webapps/releases/download/aria-report-v0.2.20261230/aria-report-0.2.20261230-linux-x64.tar.gz",
-          "sha256": "704e8cda65455d0e8a4cfb63e6740026880eb9d7db4fb4fb105b5ecf7b282e40",
-          "bytes": 196840613,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/aria-report-v0.2.20261230/aria-report-0.2.20261230-linux-x64.tar.gz.validation.txt",
+          "version": "0.2.20270101",
+          "url": "https://github.com/neurodesk/webapps/releases/download/aria-report-v0.2.20270101/aria-report-0.2.20270101-linux-x64.tar.gz",
+          "sha256": "07a409b3954d07242ee370a9ddbf514a43ab5520cc93e370d232842dbd681b45",
+          "bytes": 196860195,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/aria-report-v0.2.20270101/aria-report-0.2.20270101-linux-x64.tar.gz.validation.txt",
           "modelsIncluded": true,
-          "command": "tar -xzf aria-report-0.2.20261230-linux-x64.tar.gz\n./aria-report-0.2.20261230-linux-x64/aria-report results --hemo t2star.nii.gz --flair flair.nii.gz",
+          "command": "tar -xzf aria-report-0.2.20270101-linux-x64.tar.gz\n./aria-report-0.2.20270101-linux-x64/aria-report results --hemo t2star.nii.gz --flair flair.nii.gz",
           "scanner": {
             "displayName": "ARIA Report",
-            "descriptorSha256": "69f1454d1aec369f30ce37a4a5342b547e70f7a3c91f6a6dd231be6f588a96fa"
+            "descriptorSha256": "b865dd9b36a04d3673222c836ae8e353adc4b057c9ce6ddaa2293794a7d206dc"
           }
         },
         {
           "kind": "cli",
           "platform": "macos-arm64",
-          "version": "0.2.20261230",
-          "url": "https://github.com/neurodesk/webapps/releases/download/aria-report-v0.2.20261230/aria-report-0.2.20261230-macos-arm64.pkg",
-          "sha256": "c8b6ee4731e443ed0e77e45c836f8d2eab043d55073d51ee273c5c5c57b9ebfe",
-          "bytes": 198971414,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/aria-report-v0.2.20261230/aria-report-0.2.20261230-macos-arm64.pkg.validation.txt",
+          "version": "0.2.20270101",
+          "url": "https://github.com/neurodesk/webapps/releases/download/aria-report-v0.2.20270101/aria-report-0.2.20270101-macos-arm64.pkg",
+          "sha256": "6f80d4f215a3aaf1afd0988cc091dd473726958fce71bd2b4014ef038e99921d",
+          "bytes": 198999706,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/aria-report-v0.2.20270101/aria-report-0.2.20270101-macos-arm64.pkg.validation.txt",
           "modelsIncluded": true,
-          "command": "sudo installer -pkg aria-report-0.2.20261230-macos-arm64.pkg -target /\naria-report self-check\naria-report results --hemo t2star.nii.gz --flair flair.nii.gz"
+          "command": "sudo installer -pkg aria-report-0.2.20270101-macos-arm64.pkg -target /\naria-report self-check\naria-report results --hemo t2star.nii.gz --flair flair.nii.gz"
         },
         {
           "kind": "cli",
           "platform": "windows-x64",
-          "version": "0.2.20261230",
-          "url": "https://github.com/neurodesk/webapps/releases/download/aria-report-v0.2.20261230/aria-report-0.2.20261230-windows-x64.zip",
-          "sha256": "9947bbd93a2cedd5b6279a9b3e654d9e7b5b5799963c2ba78b424faf2ba1321f",
-          "bytes": 199761779,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/aria-report-v0.2.20261230/aria-report-0.2.20261230-windows-x64.zip.validation.txt",
+          "version": "0.2.20270101",
+          "url": "https://github.com/neurodesk/webapps/releases/download/aria-report-v0.2.20270101/aria-report-0.2.20270101-windows-x64.zip",
+          "sha256": "f81c097f8b1b8fc43fba72c5a62eb5207d36f737c04358804f938513239e0639",
+          "bytes": 199788686,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/aria-report-v0.2.20270101/aria-report-0.2.20270101-windows-x64.zip.validation.txt",
           "modelsIncluded": true,
-          "command": "Expand-Archive -Path .\\aria-report-0.2.20261230-windows-x64.zip -DestinationPath .\n.\\aria-report-0.2.20261230-windows-x64\\aria-report.exe results --hemo t2star.nii.gz --flair flair.nii.gz",
+          "command": "Expand-Archive -Path .\\aria-report-0.2.20270101-windows-x64.zip -DestinationPath .\n.\\aria-report-0.2.20270101-windows-x64\\aria-report.exe results --hemo t2star.nii.gz --flair flair.nii.gz",
           "scanner": {
             "displayName": "ARIA Report",
-            "descriptorSha256": "08f473a63fc7ba483d6b2d3cc3a59892f04f3616d6c7cd6b7dc847252c5f6997"
+            "descriptorSha256": "0e24e6ba189eb3ab1c6da0ab814b64dfe057d2897a2c1e69bb76b14b2e6f3973"
           }
         }
       ],
