@@ -55,7 +55,12 @@ pub fn read_nifti(bytes: &[u8]) -> Result<Volume> {
     if !vox_offset_raw.is_finite() || vox_offset_raw < 0.0 || vox_offset_raw > b.len() as f32 {
         bail!("Invalid NIfTI vox_offset");
     }
-    let vox_offset = (vox_offset_raw as usize).max(348);
+    let min_offset = if neurodesk_nifti::has_nifti1_magic(&b) {
+        352
+    } else {
+        348
+    };
+    let vox_offset = (vox_offset_raw as usize).max(min_offset);
     if vox_offset > b.len() {
         bail!("Truncated NIfTI data");
     }

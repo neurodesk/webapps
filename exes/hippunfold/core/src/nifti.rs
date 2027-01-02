@@ -240,11 +240,16 @@ fn checked_dim_pos(val: i16, name: &str) -> Result<usize, String> {
     Ok(val as usize)
 }
 
-fn checked_vox_offset(hdr: &Nifti1Header) -> Result<usize, String> {
+fn checked_vox_offset(hdr: &Nifti1Header, raw: &[u8]) -> Result<usize, String> {
     if !hdr.vox_offset.is_finite() || hdr.vox_offset < 0.0 {
         return Err(format!("Invalid NIfTI vox_offset {}", hdr.vox_offset));
     }
-    Ok((hdr.vox_offset as usize).max(348))
+    let min_offset = if neurodesk_nifti::has_nifti1_magic(raw) {
+        352
+    } else {
+        348
+    };
+    Ok((hdr.vox_offset as usize).max(min_offset))
 }
 
 pub fn gzip_bytes(bytes: &[u8]) -> Result<Vec<u8>, String> {
@@ -266,11 +271,16 @@ pub fn read_volume(bytes: &[u8]) -> Result<Volume, String> {
     if !(2..=7).contains(&ndim) {
         return Err(format!("Invalid NIfTI ndim {ndim}"));
     }
-    for d in 4..=(ndim as usize).min(7) {
-        if hdr.dim[d] > 1 {
+    for (d, &size) in hdr
+        .dim
+        .iter()
+        .enumerate()
+        .take((ndim as usize).min(7) + 1)
+        .skip(4)
+    {
+        if size > 1 {
             return Err(format!(
-                "Expected 3D structural NIfTI volume, got {}D volume with dim[{d}]={}",
-                ndim, hdr.dim[d]
+                "Expected 3D structural NIfTI volume, got {ndim}D volume with dim[{d}]={size}"
             ));
         }
     }
@@ -281,7 +291,7 @@ pub fn read_volume(bytes: &[u8]) -> Result<Volume, String> {
     } else {
         1
     };
-    let vox_offset = checked_vox_offset(&hdr)?;
+    let vox_offset = checked_vox_offset(&hdr, &raw)?;
     let (width, decode) = hdr.scalar_decoder()?;
     let n = nx
         .checked_mul(ny)
@@ -323,7 +333,7 @@ pub fn read_vector_field_3d(bytes: &[u8]) -> Result<VectorField3D, String> {
     let total_elems = n
         .checked_mul(3)
         .ok_or_else(|| "3D vector NIfTI element count overflow".to_string())?;
-    let vox_offset = checked_vox_offset(&hdr)?;
+    let vox_offset = checked_vox_offset(&hdr, &raw)?;
     let (width, decode) = hdr.scalar_decoder()?;
     let end = checked_payload_end(vox_offset, total_elems, width)?;
     if raw.len() < end {
@@ -364,7 +374,7 @@ pub fn read_vector_field_2d(bytes: &[u8]) -> Result<VectorField2D, String> {
     let total_elems = n
         .checked_mul(2)
         .ok_or_else(|| "2D vector NIfTI element count overflow".to_string())?;
-    let vox_offset = checked_vox_offset(&hdr)?;
+    let vox_offset = checked_vox_offset(&hdr, &raw)?;
     let (width, decode) = hdr.scalar_decoder()?;
     let end = checked_payload_end(vox_offset, total_elems, width)?;
     if raw.len() < end {

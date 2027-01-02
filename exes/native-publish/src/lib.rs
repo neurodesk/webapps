@@ -87,44 +87,69 @@ enum StagedTarget {
     DirectRegular { target: PathBuf },
 }
 
-fn is_cross_device_rename(err: &io::Error) -> bool {
-    if err.kind() == ErrorKind::CrossesDevices {
+fn is_rename_fallback_error(err: &io::Error) -> bool {
+    if matches!(
+        err.kind(),
+        ErrorKind::CrossesDevices | ErrorKind::ResourceBusy
+    ) {
         return true;
     }
     #[cfg(unix)]
-    if err.raw_os_error() == Some(18) {
+    if matches!(err.raw_os_error(), Some(16) | Some(18)) {
         return true;
     }
     false
 }
 
+#[cfg_attr(not(test), allow(dead_code))]
 fn publish_with_writer(
     files: &[(&Path, Vec<u8>)],
     force: bool,
+    write: impl FnMut(&mut File, &[u8]) -> io::Result<()>,
+) -> Result<(), String> {
+    publish_with_ops(files, force, write, |from, to| fs::rename(from, to))
+}
+
+fn publish_with_ops(
+    files: &[(&Path, Vec<u8>)],
+    force: bool,
     mut write: impl FnMut(&mut File, &[u8]) -> io::Result<()>,
+    mut rename: impl FnMut(&Path, &Path) -> io::Result<()>,
 ) -> Result<(), String> {
     let mut staged = Vec::with_capacity(files.len());
     let mut published: Vec<PathBuf> = Vec::new();
     let result = (|| {
         for (path, data) in files {
+            // Check special files (pipes, /dev/stdout, /dev/fd/*, /dev/null, FIFOs) BEFORE
+            // resolving symlinks so `/dev/stdout` -> `/proc/self/fd/1` -> `pipe:[N]` is never
+            // followed as a filesystem path.
+            if force {
+                if let Ok(meta) = fs::metadata(path) {
+                    if !meta.is_file() && !meta.is_dir() {
+                        staged.push(StagedTarget::DirectSpecial {
+                            target: (*path).to_path_buf(),
+                        });
+                        continue;
+                    }
+                }
+            }
             let target = if force {
                 resolve_force_target(path)?
             } else {
                 (*path).to_path_buf()
             };
-            if force {
-                if let Ok(meta) = fs::metadata(&target) {
-                    if !meta.is_file() && !meta.is_dir() {
-                        staged.push(StagedTarget::DirectSpecial { target });
-                        continue;
-                    }
-                }
-            }
             ensure_parent_dir(&target)?;
             match Temporary::create(&target) {
                 Ok((temp, mut file)) => {
                     write(&mut file, data)
                         .map_err(|e| format!("Cannot write {}: {e}", temp.path.display()))?;
+                    if force {
+                        if let Ok(meta) = fs::metadata(&target) {
+                            if meta.is_file() && !meta.permissions().readonly() {
+                                let _ = file.set_permissions(meta.permissions());
+                            }
+                        }
+                    }
                     staged.push(StagedTarget::Temp { target, temp });
                 }
                 Err(err)
@@ -149,8 +174,8 @@ fn publish_with_writer(
             match entry {
                 StagedTarget::Temp { target, temp } => {
                     if force {
-                        if let Err(err) = fs::rename(&temp.path, target) {
-                            if is_cross_device_rename(&err)
+                        if let Err(err) = rename(&temp.path, target) {
+                            if is_rename_fallback_error(&err)
                                 && fs::metadata(target).is_ok_and(|m| m.is_file())
                             {
                                 let mut file = OpenOptions::new()

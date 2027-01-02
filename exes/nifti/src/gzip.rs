@@ -112,7 +112,7 @@ pub fn read_prefix(path: &Path, gzipped: bool, max_bytes: usize) -> io::Result<V
     while total < buf.len() {
         let n = if pending_magic {
             pending_magic = false;
-            let mut chained = BufReader::new(Cursor::new([0x1f, 0x8b]).chain(&mut reader));
+            let mut chained = Cursor::new([0x1f, 0x8b]).chain(&mut reader);
             read_up_to(&mut GzDecoder::new(&mut chained), &mut buf[total..])?
         } else {
             read_up_to(&mut GzDecoder::new(&mut reader), &mut buf[total..])?
@@ -241,6 +241,46 @@ mod tests {
         assert_eq!(read_prefix(&gz, true, 352).unwrap(), payload[..352]);
         assert_eq!(read_prefix(&padded, true, 352).unwrap(), payload[..128]);
         assert_eq!(read_prefix(&multi, true, 352).unwrap(), payload[..352]);
+
+        // Ensure a member boundary 1 byte before BufReader's 8192-byte internal buffer edge
+        // does not swallow a subsequent member.
+        let mut big = Vec::new();
+        let mut expected = Vec::new();
+        let chunk_b = b"SECOND_MEMBER_DATA";
+        let chunk_c = b"THIRD_MEMBER_DATA";
+        // Construct member 1 whose compressed length is exactly 8191 bytes using deterministic
+        // pseudo-random (incompressible) bytes trimmed via a small binary search on input length.
+        let mut rng: u64 = 0x1234_5678_9abc_def0;
+        let incompressible: Vec<u8> = (0..12000)
+            .map(|_| {
+                rng = rng.wrapping_mul(6364136223846793005).wrapping_add(1);
+                (rng >> 33) as u8
+            })
+            .collect();
+        let mut m1_plain = Vec::new();
+        let mut m1_gz = Vec::new();
+        for len in 8100..8250 {
+            let candidate = compress_level(&incompressible[..len], 0).unwrap();
+            if candidate.len() == 8191 {
+                m1_plain = incompressible[..len].to_vec();
+                m1_gz = candidate;
+                break;
+            }
+        }
+        assert_eq!(m1_gz.len(), 8191);
+        big.extend_from_slice(&m1_gz);
+        big.extend_from_slice(&compress(chunk_b).unwrap());
+        big.extend_from_slice(&compress(chunk_c).unwrap());
+        expected.extend_from_slice(&m1_plain);
+        expected.extend_from_slice(chunk_b);
+        expected.extend_from_slice(chunk_c);
+        let boundary = dir.join("boundary-8191.nii.gz");
+        std::fs::write(&boundary, &big).unwrap();
+        assert_eq!(
+            read_prefix(&boundary, true, expected.len() + 64).unwrap(),
+            expected
+        );
+
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

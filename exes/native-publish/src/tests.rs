@@ -394,3 +394,64 @@ fn force_updates_writable_file_in_read_only_directory() {
     result.unwrap();
     assert_eq!(fs::read(&file).unwrap(), b"after");
 }
+
+#[cfg(unix)]
+#[test]
+fn force_writes_through_pipe_fd_without_following_proc_pipe_link() {
+    use std::io::Read;
+    use std::os::unix::io::AsRawFd;
+    use std::process::{Command, Stdio};
+
+    let mut child = Command::new("cat")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let stdin = child.stdin.take().unwrap();
+    let fd_path = PathBuf::from(format!("/dev/fd/{}", stdin.as_raw_fd()));
+    if !fd_path.exists() {
+        let _ = child.kill();
+        let _ = child.wait();
+        return;
+    }
+    publish(&[(fd_path.as_path(), b"piped payload".to_vec())], true).unwrap();
+    drop(stdin);
+    let mut got = Vec::new();
+    child.stdout.take().unwrap().read_to_end(&mut got).unwrap();
+    assert!(child.wait().unwrap().success());
+    assert_eq!(got, b"piped payload");
+}
+
+#[test]
+fn force_falls_back_to_direct_write_on_ebusy_and_exdev_rename() {
+    for kind in [ErrorKind::ResourceBusy, ErrorKind::CrossesDevices] {
+        let scratch = Scratch::new();
+        let target = scratch.path("bind-mounted.bin");
+        fs::write(&target, b"old content").unwrap();
+        publish_with_ops(
+            &[(&target, b"new content".to_vec())],
+            true,
+            |file, data| file.write_all(data),
+            |_from, _to| Err(io::Error::new(kind, "simulated mount rename error")),
+        )
+        .unwrap();
+        assert_eq!(fs::read(&target).unwrap(), b"new content");
+        assert!(!temp(&target).exists());
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn force_preserves_existing_file_permissions_on_overwrite() {
+    use std::os::unix::fs::PermissionsExt;
+    let scratch = Scratch::new();
+    let target = scratch.path("private.nii.gz");
+    fs::write(&target, b"secret v1").unwrap();
+    fs::set_permissions(&target, fs::Permissions::from_mode(0o600)).unwrap();
+    publish(&[(&target, b"secret v2".to_vec())], true).unwrap();
+    assert_eq!(fs::read(&target).unwrap(), b"secret v2");
+    assert_eq!(
+        fs::metadata(&target).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+}
