@@ -271,6 +271,7 @@ test('microscopy catalogue groups apps by task without repeating its domain', as
     instanseg: 'segmentation',
     'spot-detection': 'spot-detection',
     'calcium-imaging': 'calcium-imaging',
+    histoqc: 'quality-control',
     zarro: 'visualization',
     elastix: 'registration',
     neuromorph: 'morphometry',

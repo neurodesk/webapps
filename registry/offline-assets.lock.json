@@ -14765,6 +14765,14 @@
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/dicomview/xa60-multiseries-dicom/README.md",
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/dicomview/xa60-multiseries-dicom/LICENSE",
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/dicomview/xa60-multiseries-dicom/NOTICE.txt"
+    ],
+    "histoqc": [
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/histo2mri/nextbrain-nbex919-he-20um/sub-NBEX919_sample-P2306_stain-HE_desc-20um_BF.tif",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/histo2mri/nextbrain-nbex919-he-20um/README.md",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/histo2mri/nextbrain-nbex919-he-20um/LICENSE",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/histo2mri/nextbrain-nbex919-he-20um/NOTICE.txt",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/d92e42ac7515e9089de3c4996f61aa05af3cbee0/instanseg/examples/he_brightfield_512.ome.tif",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/096c23dbc810fb960b5f7d6319195628d40c0b87/stardist/example/skin-he-nuclei-2d.png"
     ]
   }
 }

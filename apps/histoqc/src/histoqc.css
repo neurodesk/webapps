@@ -1,0 +1,4 @@
+/* Pointer inspection over the histology slide canvas. */
+.histoqc-canvas {
+  cursor: crosshair;
+}

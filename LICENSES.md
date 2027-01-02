@@ -84,6 +84,10 @@ canonical source commit and declared licence for each app are recorded in
 - `apps/microscope-qc`: MIT (`apps/microscope-qc/LICENSE`); its PSF and field-illumination code is written
   from the MetroloJ_QC paper, and its Gaussian blur is a port of ImageJ 1's public-domain `GaussianBlur`.
   MetroloJ_QC (no licence file) and Fiji ran only as external validation references
+- `apps/histoqc`: MIT (`apps/histoqc/LICENSE`, `apps/histoqc/NOTICE`); JavaScript implementation of the
+  modular digital pathology QC pipeline from `choosehappy/HistoQC` (BSD-3-Clause-Clear, Janowczyk et al.
+  2019), validated against the Neurodesk `histoqc_2.0.0_20261204` container. Example H&E slides are
+  NextBrain (CC0 1.0), InstanSeg (Apache-2.0), and `skimage.data.skin` (CC0 1.0)
 - `apps/calcium-imaging`: MIT (`apps/calcium-imaging/LICENSE`); its motion correction, ROI, ΔF/F and
   OASIS code is written from the papers. CaImAn (GPL-2.0), OASIS (GPL-3.0) and scikit-image ran only
   as external validation references; their outputs, not their code, are in `apps/calcium-imaging/test/fixtures`

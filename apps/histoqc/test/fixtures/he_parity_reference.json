@@ -1,0 +1,132 @@
+{
+  "container": "histoqc_2.0.0_20261204",
+  "source": "NextBrain NB_EX9-19 P2.3 s06 H&E (CC0-1.0), 256x256 crop [260:516, 1100:1356]",
+  "config": {
+    "tissueMethod": "threshold",
+    "brightThreshold": 0.9,
+    "brightLowerStd": 10,
+    "detectDark": true,
+    "darkThreshold": 0.15,
+    "detectPen": false,
+    "detectFolds": false,
+    "detectSmoothness": true,
+    "smoothThreshold": 0.01,
+    "smoothKernelSize": 10,
+    "smoothMinObjectSize": 200,
+    "removeFatlike": true,
+    "fatCellSize": 64,
+    "fatKernelSize": 6,
+    "fatMaxKeepSize": 500,
+    "fillHolesMinSize": 500,
+    "removeSmallMinSize": 32,
+    "detectBlur": true,
+    "blurRadius": 5,
+    "blurThreshold": 0.025,
+    "spurDiskRadius": 3,
+    "finalAreaThreshold": 500,
+    "stainMatrix": "hed_from_rgb",
+    "limitMetricsToMask": true
+  },
+  "metrics": {
+    "filename": "he_parity_crop.tif",
+    "comments": " ",
+    "image_bounding_box": "(0, 0, 256, 256)",
+    "base_mag": 1.25,
+    "type": "generic-tiff",
+    "levels": 1.0,
+    "height": 256.0,
+    "width": 256.0,
+    "mpp_x": "NA",
+    "mpp_y": "NA",
+    "comment": "{\"shape\": [256, 256, 3]}",
+    "bright": 0.00054931640625,
+    "dark": 0.0,
+    "flat_areas": 0.828824427480916,
+    "fatlike_tissue_removed_num_regions": 0.0,
+    "fatlike_tissue_removed_mean_area": 0.0,
+    "fatlike_tissue_removed_max_area": 0.0,
+    "fatlike_tissue_removed_percent": 0.0,
+    "small_tissue_filled_num_regions": 5.0,
+    "small_tissue_filled_mean_area": 6.2,
+    "small_tissue_filled_max_area": 13.0,
+    "small_tissue_filled_percent": -0.0027648947556189185,
+    "small_tissue_removed_num_regions": 0.0,
+    "small_tissue_removed_mean_area": 0.0,
+    "small_tissue_removed_max_area": 0.0,
+    "small_tissue_removed_percent": 0.0,
+    "blurry_removed_num_regions": 8.0,
+    "blurry_removed_mean_area": 79.875,
+    "blurry_removed_max_area": 389.0,
+    "blurry_removed_percent": 0.056835364226629936,
+    "spur_pixels": 0.18360995850622408,
+    "areaThresh": 0.1349197181471642,
+    "tenenGrad_contrast": 0.0003134393715363877,
+    "michelson_contrast": 0.3650637901925647,
+    "rms_contrast": 0.03888877322952108,
+    "grayscale_brightness": 0.6341997509549955,
+    "grayscale_brightness_std": 0.03888877322952108,
+    "chan1_brightness": 225.2171184403792,
+    "chan1_brightness_std": 5.338294817925006,
+    "chan2_brightness": 138.29950594204834,
+    "chan2_brightness_std": 12.29243318045939,
+    "chan3_brightness": 206.97409533983176,
+    "chan3_brightness_std": 6.461705290750391,
+    "chan1_brightness_YUV": 0.6749677461584179,
+    "chan1_brightness_std_YUV": 0.03496883432420388,
+    "chan2_brightness_YUV": 0.06726929735086491,
+    "chan2_brightness_std_YUV": 0.007426037000877545,
+    "chan3_brightness_YUV": 0.18268246366191454,
+    "chan3_brightness_std_YUV": 0.021979879145246017,
+    "deconv_c0_mean": 0.004792628626166149,
+    "deconv_c0_std": 0.002108659971308606,
+    "deconv_c1_mean": 0.03418564898464784,
+    "deconv_c1_std": 0.004951934850336726,
+    "deconv_c2_mean": 0.012749932708974619,
+    "deconv_c2_std": 0.0021183445211862585,
+    "pixels_to_use": 7489.0
+  },
+  "masks": {
+    "usable": {
+      "count": 7489,
+      "sha256": "34d2bb941d096f41df0697c361272650492ff5e3df3aa65a0d219c7222dc1d82"
+    },
+    "bright": {
+      "count": 36,
+      "sha256": "c1671a674affcfcf2b42a0e69a9cfd31bc15c7670e650bc899345aa3ca4f2a0a"
+    },
+    "dark": {
+      "count": 0,
+      "sha256": "de2f256064a0af797747c2b97505dc0b9f3df0de4f489eac731c23ae9ca9cc31"
+    },
+    "blur": {
+      "count": 639,
+      "sha256": "56004ba031bc1c03369ab41ad746bde1b3dd454c62196c33a9018699a70252ec"
+    },
+    "smooth": {
+      "count": 54288,
+      "sha256": "0f02ef0de75269ce836cb2409b6a23bcc41b4fc6b6ebcf0959da54d2725e1fcc"
+    },
+    "fatlike": {
+      "count": 0,
+      "sha256": "de2f256064a0af797747c2b97505dc0b9f3df0de4f489eac731c23ae9ca9cc31"
+    },
+    "spur": {
+      "count": 1947,
+      "sha256": "cf9c630c95247abb9c25ed9d45d517d670db16fe7f7d1bcabbfd3b736d0a4c3b"
+    }
+  },
+  "hdxStats": [
+    {
+      "mean": 0.027420370252352128,
+      "std": 0.0036066814501829365
+    },
+    {
+      "mean": 0.01766981140068151,
+      "std": 0.0026959007299084104
+    },
+    {
+      "mean": -0.029388009829534382,
+      "std": 1.0408340855860843e-17
+    }
+  ]
+}
