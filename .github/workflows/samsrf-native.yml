@@ -1306,11 +1306,7 @@ jobs:
           docker push "$target"
           docker image inspect "$target" --format '{{json .RepoDigests}}' > "$RUNNER_TEMP/samsrf-cli/container-build/published.json"
           cat "$RUNNER_TEMP/samsrf-cli/container-build/published.json"
-      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
-        with:
-          node-version: 22
-          cache: pnpm
+      - uses: ./.github/actions/setup-pnpm-node
       - name: Install the pinned Playwright and its Chromium
         env:
           ONNXRUNTIME_NODE_INSTALL: skip
@@ -1398,11 +1394,7 @@ jobs:
         run: |
           cli="$RUNNER_TEMP/samsrf-cli"
           "$RUNNER_TEMP/samsrf-cli-venv/bin/python" packages/samsrf/validation/matlab/compare_cli.py "$cli/plan.json" "$cli/source-1" "$cli/runtime-1" "$cli/runtime-vs-pinned-source.json" || echo 'Cross-host differences recorded; the same-host gate is in the build job.'
-      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
-        with:
-          node-version: 22
-          cache: pnpm
+      - uses: ./.github/actions/setup-pnpm-node
       - name: Install the pinned Playwright and its Chromium
         env:
           ONNXRUNTIME_NODE_INSTALL: skip

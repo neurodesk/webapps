@@ -250,11 +250,7 @@ jobs:
         run: bash packages/hmc/scripts/build-wasm.sh --check
       - name: Rebuild and compare SDC field fitting
         run: bash packages/sdc/scripts/build-field-fit.sh --check
-      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
-        with:
-          node-version: 22
-          cache: pnpm
+      - uses: ./.github/actions/setup-pnpm-node
       - name: Install package test dependencies
         run: pnpm install --frozen-lockfile --ignore-scripts --filter @neurodesk/noddi... --filter @neurodesk/degibbs... --filter @neurodesk/dwidenoise... --filter @neurodesk/hmc... --filter @neurodesk/dwi2trx... --filter @neurodesk/sdc... --filter @neurodesk/n4...
       - name: noddi package tests on the committed module

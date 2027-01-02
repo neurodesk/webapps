@@ -718,17 +718,36 @@ test('stageAppLicenses stages exact file trees and bytes for representative apps
     );
   }
 
-  // Spot-check multi-version transitive npm staging preserves distinct copyright texts without colliding.
+  // Spot-check topofit stages unified catalog fflate license cleanly.
   const topofitDir = join(tempRoot, 'topofit');
   await stageAppLicenses({ repoRoot, app: findApp(registry, 'topofit'), distDir: topofitDir });
   assert.deepEqual(
     await readFile(join(topofitDir, 'licenses/fflate/LICENSE')),
     await readFile(join(repoRoot, 'apps/topofit/node_modules/fflate/LICENSE')),
   );
-  assert.deepEqual(
-    await readFile(join(topofitDir, 'licenses/fflate-0.8.3/LICENSE')),
-    await readFile(join(repoRoot, 'packages/components/node_modules/fflate/LICENSE')),
+
+  // Spot-check multi-version transitive npm staging preserves distinct copyright texts without colliding.
+  const multiVerRoot = join(tempRoot, 'multi-ver-repo');
+  const multiVerDist = join(tempRoot, 'multi-ver-dist');
+  await mkdir(join(multiVerRoot, 'apps', 'multi-ver', 'node_modules', 'shared-dep'), { recursive: true });
+  await mkdir(join(multiVerRoot, 'packages', 'ws-multi', 'node_modules', 'shared-dep'), { recursive: true });
+  await writeFile(join(multiVerRoot, 'apps', 'multi-ver', 'LICENSE'), 'MIT License\n');
+  await writeFile(
+    join(multiVerRoot, 'apps', 'multi-ver', 'package.json'),
+    JSON.stringify({
+      name: 'multi-ver',
+      license: 'MIT',
+      dependencies: { 'shared-dep': '1.0.0', '@neurodesk/ws-multi': 'workspace:*' },
+    }),
   );
+  await writeFile(join(multiVerRoot, 'apps', 'multi-ver', 'node_modules', 'shared-dep', 'package.json'), '{"name":"shared-dep","version":"1.0.0"}\n');
+  await writeFile(join(multiVerRoot, 'apps', 'multi-ver', 'node_modules', 'shared-dep', 'LICENSE'), 'Shared Dep 1.0 License\n');
+  await writeFile(join(multiVerRoot, 'packages', 'ws-multi', 'package.json'), '{"name":"@neurodesk/ws-multi","license":"MIT","dependencies":{"shared-dep":"2.0.0"}}\n');
+  await writeFile(join(multiVerRoot, 'packages', 'ws-multi', 'node_modules', 'shared-dep', 'package.json'), '{"name":"shared-dep","version":"2.0.0"}\n');
+  await writeFile(join(multiVerRoot, 'packages', 'ws-multi', 'node_modules', 'shared-dep', 'LICENSE'), 'Shared Dep 2.0 License\n');
+  await stageAppLicenses({ repoRoot: multiVerRoot, app: { id: 'multi-ver', license: 'MIT' }, distDir: multiVerDist });
+  assert.equal(await readFile(join(multiVerDist, 'licenses/shared-dep/LICENSE'), 'utf8'), 'Shared Dep 1.0 License\n');
+  assert.equal(await readFile(join(multiVerDist, 'licenses/shared-dep-2.0.0/LICENSE'), 'utf8'), 'Shared Dep 2.0 License\n');
 });
 
 test('scripts/stage-app-licenses.mjs CLI stages licenses into --out', async (t) => {

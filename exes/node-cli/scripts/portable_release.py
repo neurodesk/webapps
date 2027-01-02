@@ -127,6 +127,55 @@ def _read_json(path: pathlib.Path) -> dict:
     return json.loads(path.read_text(encoding="utf8"))
 
 
+def _strip_yaml_scalar(raw: str) -> str:
+    value = raw.strip()
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in ("'", '"'):
+        return value[1:-1]
+    return value.split("#", 1)[0].strip()
+
+
+def _resolve_catalog_spec(repo: pathlib.Path, name: str, spec: str | None) -> str | None:
+    """Resolve pnpm `catalog:` dependency specs against the repository pnpm-workspace.yaml."""
+    if not isinstance(spec, str) or not spec.startswith("catalog:"):
+        return spec
+    catalog_name = spec.removeprefix("catalog:")
+    workspace_file = repo / "pnpm-workspace.yaml"
+    if not workspace_file.is_file():
+        raise ValueError(f"{name}: cannot resolve {spec!r} without {workspace_file}")
+    in_section = False
+    section_indent = -1
+    for line in workspace_file.read_text(encoding="utf8").splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        indent = len(line) - len(line.lstrip(" "))
+        if not catalog_name:
+            if indent == 0:
+                in_section = stripped == "catalog:"
+                continue
+            if in_section:
+                key, sep, value = stripped.partition(":")
+                if sep and _strip_yaml_scalar(key) == name:
+                    return _strip_yaml_scalar(value)
+        else:
+            if indent == 0:
+                in_section = stripped == "catalogs:"
+                section_indent = -1
+                continue
+            if in_section and section_indent == -1:
+                if stripped == f"{catalog_name}:":
+                    section_indent = indent
+                continue
+            if in_section and section_indent >= 0:
+                if indent <= section_indent:
+                    section_indent = indent if stripped == f"{catalog_name}:" else -1
+                    continue
+                key, sep, value = stripped.partition(":")
+                if sep and _strip_yaml_scalar(key) == name:
+                    return _strip_yaml_scalar(value)
+    raise ValueError(f"{name}: unresolved pnpm catalog spec {spec!r} in {workspace_file}")
+
+
 def load_target(repo: pathlib.Path, package_dir: str, target_id: str) -> ReleaseTarget:
     directory = (repo / package_dir).resolve()
     package = _read_json(directory / "package.json")
@@ -175,7 +224,11 @@ def load_target(repo: pathlib.Path, package_dir: str, target_id: str) -> Release
         readme_run=release["readme"]["run"],
         readme_notes=tuple(release["readme"]["notes"]),
         validation=directory / release["validation"],
-        onnx_runtime=package.get("dependencies", {}).get("onnxruntime-node"),
+        onnx_runtime=_resolve_catalog_spec(
+            repo,
+            "onnxruntime-node",
+            package.get("dependencies", {}).get("onnxruntime-node"),
+        ),
         build="build" in package.get("scripts", {}),
         bundle_models=release.get("bundleModels", True),
         native_executables=native,

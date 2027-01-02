@@ -3,7 +3,9 @@
   "version": "0.1.3",
   "private": true,
   "type": "module",
-  "sideEffects": ["./stage-registration.mjs"],
+  "sideEffects": [
+    "./stage-registration.mjs"
+  ],
   "license": "MIT",
   "exports": {
     ".": "./src/workspace.js",
@@ -24,6 +26,6 @@
     "@neurodesk/registration": "workspace:*"
   },
   "devDependencies": {
-    "jsdom": "24.1.3"
+    "jsdom": "catalog:"
   }
 }

@@ -443,6 +443,7 @@ test('changed native and compute-server workflow run steps execute cleanly again
     'scripts/verify-compute-release.mjs',
     'scripts/compute-release-notes.mjs',
     'scripts/lib/github-release.mjs',
+    'scripts/lib/hash.mjs',
     'scripts/lib/standalone-import.mjs',
     'scripts/lib/portable-command.mjs',
     'scripts/lib/scanner-releases.mjs',

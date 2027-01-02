@@ -21,7 +21,7 @@
   },
   "dependencies": {
     "@neurodesk/webapp-components": "workspace:*",
-    "onnxruntime-node": "1.29.0"
+    "onnxruntime-node": "catalog:"
   },
   "files": [
     "bin",

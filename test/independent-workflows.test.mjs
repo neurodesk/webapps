@@ -461,7 +461,7 @@ test('native and independent test workflows pin actions and discard checkout cre
       if (job.uses) assert.match(job.uses, /^\.\/\.github\/workflows\/[\w-]+\.yml$/, `${name}: ${job.uses}`);
       for (const step of job.steps || []) {
         if (!step.uses) continue;
-        if (['./.github/actions/setup-wasm-opt', './.github/actions/setup-wasm-pack', './.github/actions/setup-playwright', './.github/actions/windows-signing', './.github/actions/restore-pnpm-store'].includes(step.uses)) continue;
+        if (['./.github/actions/setup-pnpm-node', './.github/actions/restore-pnpm-store', './.github/actions/setup-wasm-opt', './.github/actions/setup-wasm-pack', './.github/actions/setup-playwright', './.github/actions/windows-signing'].includes(step.uses)) continue;
         assert.match(step.uses, /^[\w-]+\/[\w-]+@[0-9a-f]{40}$/, `${name}: ${step.uses}`);
         if (step.uses.startsWith('actions/checkout@')) assert.equal(step.with['persist-credentials'], false);
       }

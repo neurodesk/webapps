@@ -3,6 +3,15 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { chromium, expect } from '@playwright/test';
 import { loadAppsRegistry, repoRoot } from './lib/apps-registry.mjs';
+import {
+  CONSOLE_SELECTOR,
+  HINT_MAX_CHARS,
+  PRIMARY_SELECTOR,
+  RENDERED_HINT_SELECTOR,
+  RENDERED_SIDEBAR_SELECTOR,
+  START_PAGE_SELECTOR,
+  UPLOAD_INPUT_KINDS,
+} from './lib/interface-contract.mjs';
 import { verifyUploadPicker } from '../test-utils/upload-only.mjs';
 import { exampleMenuOrder } from '../packages/components/src/elements/example-order.js';
 import { loadAppExamples } from './lib/app-examples.mjs';
@@ -103,7 +112,7 @@ try {
         expect(response.status()).toBe(200);
         await expect(page.locator('.nd-app-bar:visible').first()).toBeVisible();
         // The workspace is the first screen: no start page, landing overlay or welcome modal.
-        const startScreens = await page.locator('.start-page:visible, #startPage:visible, #landingPage:visible, #welcomeLater:visible').count();
+        const startScreens = await page.locator(START_PAGE_SELECTOR).count();
         if (startScreens) result.failures.push('A start page or welcome modal covers the workspace; open straight into the workflow and move its copy to About');
         const enter = page.locator('#enterAppButton:visible, #landingLaunch:visible').first();
         if (await enter.count()) await enter.click();
@@ -157,7 +166,14 @@ try {
             headings: [...document.querySelectorAll('h1, h2, h3, summary')].filter(visible).map(describe),
           };
         }));
-        Object.assign(result, { workspace: await page.evaluate(({ hintMax, desktop }) => {
+        Object.assign(result, { workspace: await page.evaluate(({
+          hintMax,
+          desktop,
+          consoleSelector,
+          sidebarSelector,
+          hintSelector,
+          primarySelector,
+        }) => {
           const visible = node => node.checkVisibility({ opacityProperty: true, visibilityProperty: true });
           // Count a hint's own words; an inline info icon's tooltip is help on demand.
           const text = node => {
@@ -179,28 +195,35 @@ try {
             if (sidebar) failures.push('Status footer sits inside the sidebar; it spans the window');
           }
           if (document.querySelector('.sidebar-status')) failures.push('.sidebar-status is retired; status lives in the footer');
-          const logs = [...document.querySelectorAll('nd-console, .nd-console-container, .console-container')];
+          const logs = [...document.querySelectorAll(consoleSelector)];
           if (!logs.length) failures.push('No technical log; append createConsole() below the viewer');
           for (const log of logs) {
             if (!log.classList.contains('collapsed')) failures.push(`Log "${text(log).slice(0, 40)}" starts open; technical logs start collapsed`);
           }
-          const candidates = [...document.querySelectorAll('.nd-imaging-controls, .app-sidebar, #controls, .control-panel')].filter(visible);
+          const candidates = [...document.querySelectorAll(sidebarSelector)].filter(visible);
           // Count each sidebar once, even when an app nests one container inside another.
           const sidebars = candidates.filter(node => !candidates.some(other => other !== node && other.contains(node)));
           const hints = new Set();
           let primaries = 0;
           for (const sidebar of sidebars) {
-            for (const node of sidebar.querySelectorAll('.nd-hint, .hint, .step-description, p, small')) {
+            for (const node of sidebar.querySelectorAll(hintSelector)) {
               if (!visible(node) || node.closest('.nd-info-tooltip, .info-tooltip, [role="tooltip"], label, dialog')) continue;
               const words = text(node);
               if (words.length > hintMax) hints.add(`${words.length}: ${words.slice(0, 60)}…`);
             }
-            primaries += [...sidebar.querySelectorAll('.nd-btn-primary, .btn-primary')].filter(visible).length;
+            primaries += [...sidebar.querySelectorAll(primarySelector)].filter(visible).length;
           }
           for (const hint of hints) failures.push(`Sidebar help over ${hintMax} characters (${hint}); use an nd-info-icon tooltip or About`);
           if (primaries > 1) failures.push(`${primaries} visible primary buttons in the sidebar; keep one and make the rest secondary`);
           return { failures, logs: logs.length, primaries, longHints: hints.size };
-        }, { hintMax: 90, desktop: viewport.width >= 1024 }) });
+        }, {
+          hintMax: HINT_MAX_CHARS,
+          desktop: viewport.width >= 1024,
+          consoleSelector: CONSOLE_SELECTOR,
+          sidebarSelector: RENDERED_SIDEBAR_SELECTOR,
+          hintSelector: RENDERED_HINT_SELECTOR,
+          primarySelector: PRIMARY_SELECTOR,
+        }) });
         result.failures.push(...result.workspace.failures);
         if (result.bars !== 1) result.failures.push(`Expected one shared app bar, found ${result.bars}`);
         if (result.legacyDisclosureCount > 0) {
@@ -308,7 +331,7 @@ try {
           multiple: input.multiple,
         })));
         for (const input of result.uploads) {
-          if (!['image', 'model', 'surface', 'protocol', 'gradients', 'metadata', 'dataset', 'mask'].includes(input.kind)) {
+          if (!UPLOAD_INPUT_KINDS.includes(input.kind)) {
             result.failures.push(`${input.id}: declare data-neurodesk-input; scan fields must use image`);
           } else if (input.kind === 'image' && (input.accept || !input.multiple)) {
             result.failures.push(`${input.id}: use one multi-file NIfTI/DICOM picker without an accept filter, including extensionless DICOM`);

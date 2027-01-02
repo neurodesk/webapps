@@ -1,16 +1,14 @@
 #!/usr/bin/env node
-import { execFileSync } from 'node:child_process';
 import { readFile, writeFile } from 'node:fs/promises';
 import { realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { compareFindings, dependencyFindings, dependencyGraph, validateRuntimeContracts, workspaceManifests } from '@neurodesk/dependency-quality';
+import { listGitFiles } from './lib/repo-inventory.mjs';
 
 const root = realpathSync(fileURLToPath(new URL('../', import.meta.url)));
 const { values } = parseArgs({ options: { report: { type: 'string' } } });
-const files = execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', '-z'], {
-  cwd: root, encoding: 'utf8',
-}).split('\0').filter(Boolean).filter((file) => /^(apps|packages)\//.test(file));
+const files = listGitFiles(root, { includeUntracked: true, existingOnly: true }).filter((file) => /^(apps|packages)\//.test(file));
 const manifests = await workspaceManifests(root);
 const graph = await dependencyGraph(root, files);
 const runtimeContracts = JSON.parse(await readFile(new URL('../config/dependency-runtime-contracts.json', import.meta.url), 'utf8'));

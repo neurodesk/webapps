@@ -1,7 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { neurodeskViteConfig } from "../../scripts/lib/vite-app-config.mjs";
-import { isolationFallback } from "../../scripts/lib/isolation-fallback-plugin.mjs";
 import { mindgrabAssets, mindgrabFromAssetPath } from "../../scripts/lib/mindgrab-asset-path-plugin.mjs";
 
 const require = createRequire(import.meta.resolve("@neurodesk/brain-extraction/mindgrab"));
@@ -32,15 +31,11 @@ function betAssets() {
 }
 
 export default neurodeskViteConfig({
-  appId: "gliomoda",
   plugins: [
     betAssets(),
     mindgrabAssets({ packageJson: mindgrabPkg, models: ["mindgrab"] }),
-    isolationFallback(),
   ],
   worker: { plugins: () => [mindgrabFromAssetPath()] },
-  build: { target: "esnext", outDir: "dist", assetsInlineLimit: 0 },
+  build: { target: "esnext" },
   optimizeDeps: { exclude: ["onnxruntime-web", "@brainchop/core"] },
-  server: { host: "127.0.0.1" },
-  preview: { host: "127.0.0.1" },
 });

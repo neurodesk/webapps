@@ -13,7 +13,5 @@ const legalFiles = {
 
 // One shared owner supplies the app path, dev shell, theme, and isolation policy.
 export default neurodeskViteConfig({
-  appId: "spot-detection",
-  build: { target: "es2022", outDir: "dist", assetsInlineLimit: 0 },
   plugins: [legalFiles],
 });

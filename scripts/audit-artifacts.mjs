@@ -1,11 +1,11 @@
 #!/usr/bin/env node
-import { createHash } from 'node:crypto';
 import { readFile, readdir, stat } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { catalogApps, loadAppsRegistry, repoRoot } from './lib/apps-registry.mjs';
 import { HUB_SITE, SITES_DIR } from './lib/catalog-sites.mjs';
 import { rankDuplicateGroups } from './lib/duplicate-groups.mjs';
+import { sha256 } from './lib/hash.mjs';
 import { validateAssetManifest } from './lib/scientific-assets.mjs';
 
 // Per-file budget: GitHub Pages refuses files over 100 MB and Workers static assets over 25 MiB.
@@ -42,7 +42,7 @@ async function auditRoot(root, { scope, pagesBudget, apps }) {
         totalBytes += size;
         compressedBytes += gzipSync(bytes).length;
         fileCount += 1;
-        const hash = createHash('sha256').update(bytes).digest('hex');
+        const hash = sha256(bytes);
         walkedFiles.push({ path, hash, size });
         if (!content.has(hash)) content.set(hash, size);
         const app = selectedApp || path.slice(prefix.length).match(/^([^/]+)\//)?.[1];

@@ -93,8 +93,8 @@ test('default invocation (pnpm new-app <name>) scaffolds and validates', async (
   const viteConfig = await readFile(join(root, 'apps', 'demo-app', 'vite.config.js'), 'utf8');
   const main = await readFile(join(root, 'apps', 'demo-app', 'src', 'main.js'), 'utf8');
   const html = await readFile(join(root, 'apps', 'demo-app', 'index.html'), 'utf8');
-  assert.match(viteConfig, /neurodeskViteConfig/);
-  assert.match(viteConfig, /appId:\s*["']demo-app["']/);
+  assert.match(viteConfig, /neurodeskViteConfig\(\)/);
+  assert.doesNotMatch(viteConfig, /APP_NAME/);
   assert.match(main, /controlsContract/);
   const contract = JSON.parse(await readFile(join(root, 'apps', 'demo-app', 'automation.json'), 'utf8'));
   const { parseContract } = await import('../packages/desktop/src/contracts.js');

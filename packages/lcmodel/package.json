@@ -56,13 +56,13 @@
     "directory": "packages/lcmodel"
   },
   "dependencies": {
-    "@brainchop/core": "1.0.0",
+    "@brainchop/core": "catalog:",
     "@neurodesk/node-drivers": "workspace:*",
     "@neurodesk/webapp-components": "workspace:*",
-    "@niivue/dcm2niix": "1.4.20261029",
-    "fflate": "^0.8.2"
+    "@niivue/dcm2niix": "catalog:",
+    "fflate": "catalog:"
   },
   "devDependencies": {
-    "jsdom": "24.1.3"
+    "jsdom": "catalog:"
   }
 }

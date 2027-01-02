@@ -20,8 +20,8 @@
     "predev": "pnpm vendor"
   },
   "devDependencies": {
-    "@playwright/test": "1.64.0",
-    "playwright": "^1.61.1"
+    "@playwright/test": "catalog:",
+    "playwright": "catalog:"
   },
   "dependencies": {
     "@neurodesk/mri2vid": "workspace:*",

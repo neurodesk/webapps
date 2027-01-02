@@ -940,7 +940,7 @@ test('a site key the table does not name selects every app, whatever its depth o
   for (const [key, edit] of Object.entries(cases)) {
     const plan = await registryPlan(edit);
     assert.equal(plan.allApps, true, key);
-    assert.match(plan.reasons.fallback ?? '', new RegExp(`^registry/apps\\.yml: (?:its site section has ${key.replace(/[.[\]]/g, '\\$&')}(?:\\.id)?, and no rule|it is not valid at head)`), key);
+    assert.match(plan.reasons.fallback ?? '', new RegExp(`^registry/apps\\.yml: (?:its site section has ${key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:\\.id)?, and no rule|it is not valid at head)`), key);
   }
   const text = await readFile(join(repoRoot, 'registry/apps.yml'), 'utf8');
   for (const edit of [cases['site.unclassified'], cases['site.hub.unclassified'], cases['site.hub["brand.home"]']]) {
@@ -1523,8 +1523,8 @@ test("the easter egg's input table holds every file its job reads", async () => 
   // The job's commands. A new one needs its inputs in EASTER_EGG_INPUTS before this list changes.
   const steps = ci.jobs[EASTER_EGG_JOB].steps;
   const actions = steps.map(step => step.uses).filter(uses => uses?.startsWith('./'));
-  assert.deepEqual(actions, ['./.github/actions/restore-pnpm-store', './.github/actions/setup-playwright']);
-  for (const action of [...actions, './.github/actions/setup-apt']) {
+  assert.deepEqual(actions, ['./.github/actions/setup-pnpm-node', './.github/actions/setup-playwright']);
+  for (const action of [...actions, './.github/actions/setup-apt', './.github/actions/restore-pnpm-store']) {
     assert.ok(EASTER_EGG_INPUTS.includes(action.slice(2) + '/'), action);
   }
   assert.deepEqual(steps.filter((step) => step.run).map((step) => step.run), [

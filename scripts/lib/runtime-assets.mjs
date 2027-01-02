@@ -1,8 +1,8 @@
-import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { cp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { transform } from 'esbuild';
+import { sha256 as sha256Hex, sha256File as sha256 } from './hash.mjs';
 import { isUrlWithinServiceWorkerScope } from './runtime-support.mjs';
 import { stageOperationParameters } from './operation-parameters-runtime.mjs';
 import { writeCompositeRuntimeCacheManifests } from './runtime-cache.mjs';
@@ -22,10 +22,6 @@ function moduleReference(fromFile, target) {
 function viteMapDepsRanges(source) {
   return [...source.matchAll(/__vite__mapDeps=\(i,m=__vite__mapDeps,d=\(m\.f\|\|\(m\.f=(\[[^\]]*\])/g)]
     .map(match => [match.index + match[0].length - match[1].length, match.index + match[0].length]);
-}
-
-async function sha256(path) {
-  return createHash('sha256').update(await readFile(path)).digest('hex');
 }
 
 async function walk(directory, files = []) {
@@ -373,7 +369,7 @@ async function sharedStylesheets(siteDist, registry) {
         if (css !== source) await writeFile(path, css);
         source = css;
       }
-      const hash = createHash('sha256').update(source).digest('hex');
+      const hash = sha256Hex(source);
       const group = groups.get(hash) ?? [];
       group.push({ app, name });
       groups.set(hash, group);
@@ -402,7 +398,7 @@ async function sharedChunks(siteDist, registry) {
       const path = join(assets, name);
       const source = await readFile(path, 'utf8');
       if (/\b(?:import\.meta|importScripts)\b|\bimport\s*(?:[({'"*])|\bfrom\s*['"]/.test(source)) continue;
-      const hash = createHash('sha256').update(source).digest('hex');
+      const hash = sha256Hex(source);
       const group = groups.get(hash) ?? [];
       group.push({ app, name });
       groups.set(hash, group);

@@ -1,0 +1,16 @@
+name: Set up pnpm and Node.js
+description: Install pnpm from packageManager, configure Node.js, and restore the pnpm store (saving only on main).
+inputs:
+  node-version:
+    description: Node.js version to install.
+    required: false
+    default: '22'
+runs:
+  using: composite
+  steps:
+    - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: ${{ inputs.node-version }}
+        cache: ${{ github.ref == 'refs/heads/main' && 'pnpm' || '' }}
+    - uses: ./.github/actions/restore-pnpm-store

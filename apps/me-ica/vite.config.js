@@ -7,10 +7,8 @@ const mindgrabPackage = require.resolve("@brainchop/core/package.json");
 
 // One shared owner supplies the app path, dev shell, theme, and isolation policy.
 export default neurodeskViteConfig({
-  appId: "me-ica",
   plugins: [mindgrabAssets({ packageJson: mindgrabPackage, models: ["mindgrab"] })],
   worker: { plugins: () => [mindgrabFromAssetPath()] },
-  build: { target: "es2022", outDir: "dist", assetsInlineLimit: 0 },
   // Dev pre-bundling targets es2020; MindGrab's Emscripten glue uses top-level await.
   optimizeDeps: { exclude: ["@brainchop/core"] },
 });

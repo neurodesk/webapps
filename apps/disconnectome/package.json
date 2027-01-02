@@ -16,10 +16,10 @@
     "@neurodesk/nii2tvx": "workspace:*",
     "@neurodesk/runtime-support": "workspace:*",
     "@neurodesk/webapp-components": "workspace:*",
-    "@niivue/niivue": "1.0.0-rc.300"
+    "@niivue/niivue": "catalog:"
   },
   "devDependencies": {
-    "@playwright/test": "^1.44.0",
-    "vite": "^6.3.2"
+    "@playwright/test": "catalog:",
+    "vite": "catalog:"
   }
 }

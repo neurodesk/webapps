@@ -38,8 +38,8 @@
     "@neurodesk/musclemap": "workspace:*"
   },
   "devDependencies": {
-    "@playwright/test": "^1.44.0",
-    "jsdom": "^24.0.0"
+    "@playwright/test": "catalog:",
+    "jsdom": "catalog:"
   },
   "neurodeskWebapp": {
     "static": {

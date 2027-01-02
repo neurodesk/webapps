@@ -18,13 +18,13 @@
     "@neurodesk/deface": "workspace:*",
     "@neurodesk/runtime-support": "workspace:*",
     "@neurodesk/webapp-components": "workspace:*",
-    "@niivue/niivue": "1.0.0-rc.300"
+    "@niivue/niivue": "catalog:"
   },
   "devDependencies": {
-    "@playwright/test": "1.64.0",
-    "@webgpu/types": "^0.1.52",
-    "playwright": "^1.57.0",
-    "typescript": "~5.8.3",
-    "vite": "^6.3.2"
+    "@playwright/test": "catalog:",
+    "@webgpu/types": "catalog:",
+    "playwright": "catalog:",
+    "typescript": "catalog:",
+    "vite": "catalog:"
   }
 }

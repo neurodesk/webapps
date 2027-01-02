@@ -14,14 +14,14 @@
   "dependencies": {
     "@neurodesk/stardist": "workspace:*",
     "@neurodesk/webapp-components": "workspace:*",
-    "@niivue/niivue": "1.0.0-rc.300",
-    "fast-png": "8.0.0",
-    "onnxruntime-web": "1.29.0"
+    "@niivue/niivue": "catalog:",
+    "fast-png": "catalog:",
+    "onnxruntime-web": "catalog:"
   },
   "devDependencies": {
-    "@playwright/test": "^1.44.0",
-    "geotiff": "3.0.5",
-    "vite": "^6.3.2"
+    "@playwright/test": "catalog:",
+    "geotiff": "catalog:",
+    "vite": "catalog:"
   },
   "neurodeskWebapp": {
     "static": {

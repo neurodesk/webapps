@@ -29,6 +29,6 @@
   "devDependencies": {
     "@neurodesk/registration": "workspace:*",
     "@neurodesk/synthsr": "workspace:*",
-    "@playwright/test": "1.64.0"
+    "@playwright/test": "catalog:"
   }
 }

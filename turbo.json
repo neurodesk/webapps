@@ -1,20 +1,26 @@
 {
   "$schema": "https://turbo.build/schema.json",
+  "globalEnv": [
+    "WEBAPPS_COMPOSITE_BUILD",
+    "FORCE_WASM_REBUILD",
+    "RUSTFLAGS",
+    "CARGO_ENCODED_RUSTFLAGS",
+    "CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS",
+    "CARGO_BUILD_RUSTFLAGS"
+  ],
   "globalDependencies": [
-    "packages/runtime-support/src/**",
-    "packages/runtime-support/scripts/**",
+    "packages/runtime-support/src/coi-serviceworker.js",
     "packages/components/src/automation/**",
     "packages/desktop/src/contracts.js",
     "packages/desktop/src/resource-limits.js",
-    "scripts/build-static.mjs",
     "scripts/lib/app-automation.mjs",
     "scripts/lib/operation-parameters-runtime.mjs",
-    "scripts/vendor-components.mjs",
     "scripts/lib/isolation-fallback-plugin.mjs",
     "scripts/lib/runtime-support.mjs",
     "scripts/lib/runtime-cache.mjs",
+    "scripts/lib/hash.mjs",
     "scripts/lib/app-theme-dist.mjs",
-    "scripts/vendor-runtime-support.mjs"
+    "scripts/lib/vite-app-config.mjs"
   ],
   "tasks": {
     "build": {
@@ -76,6 +82,114 @@
         "dist/**"
       ]
     },
+    "calmar#build": {
+      "dependsOn": [
+        "^build"
+      ],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/scripts/build-static.mjs",
+        "$TURBO_ROOT$/scripts/vendor-components.mjs",
+        "$TURBO_ROOT$/scripts/vendor-runtime-support.mjs",
+        "$TURBO_ROOT$/packages/runtime-support/src/**",
+        "$TURBO_ROOT$/packages/runtime-support/scripts/**"
+      ],
+      "outputs": [
+        "dist/**"
+      ]
+    },
+    "easy-mp2rage#build": {
+      "dependsOn": [
+        "^build"
+      ],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/scripts/build-static.mjs",
+        "$TURBO_ROOT$/scripts/vendor-runtime-support.mjs",
+        "$TURBO_ROOT$/packages/runtime-support/src/**",
+        "$TURBO_ROOT$/packages/runtime-support/scripts/**"
+      ],
+      "outputs": [
+        "dist/**"
+      ]
+    },
+    "mri2vid#build": {
+      "dependsOn": [
+        "^build"
+      ],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/scripts/build-static.mjs",
+        "$TURBO_ROOT$/scripts/vendor-components.mjs"
+      ],
+      "outputs": [
+        "dist/**"
+      ]
+    },
+    "musclemap#build": {
+      "dependsOn": [
+        "^build"
+      ],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/scripts/build-static.mjs",
+        "$TURBO_ROOT$/scripts/vendor-components.mjs",
+        "$TURBO_ROOT$/scripts/vendor-runtime-support.mjs",
+        "$TURBO_ROOT$/packages/runtime-support/src/**",
+        "$TURBO_ROOT$/packages/runtime-support/scripts/**"
+      ],
+      "outputs": [
+        "dist/**"
+      ]
+    },
+    "seedseg#build": {
+      "dependsOn": [
+        "^build"
+      ],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/scripts/build-static.mjs",
+        "$TURBO_ROOT$/scripts/vendor-components.mjs",
+        "$TURBO_ROOT$/scripts/vendor-runtime-support.mjs",
+        "$TURBO_ROOT$/packages/runtime-support/src/**",
+        "$TURBO_ROOT$/packages/runtime-support/scripts/**"
+      ],
+      "outputs": [
+        "dist/**"
+      ]
+    },
+    "spinalcordtoolbox#build": {
+      "dependsOn": [
+        "^build"
+      ],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/scripts/build-static.mjs",
+        "$TURBO_ROOT$/scripts/vendor-components.mjs",
+        "$TURBO_ROOT$/scripts/vendor-runtime-support.mjs",
+        "$TURBO_ROOT$/packages/runtime-support/src/**",
+        "$TURBO_ROOT$/packages/runtime-support/scripts/**"
+      ],
+      "outputs": [
+        "dist/**"
+      ]
+    },
+    "vesselboost#build": {
+      "dependsOn": [
+        "^build"
+      ],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/scripts/build-static.mjs",
+        "$TURBO_ROOT$/scripts/vendor-components.mjs",
+        "$TURBO_ROOT$/scripts/vendor-runtime-support.mjs",
+        "$TURBO_ROOT$/packages/runtime-support/src/**",
+        "$TURBO_ROOT$/packages/runtime-support/scripts/**"
+      ],
+      "outputs": [
+        "dist/**"
+      ]
+    },
     "greedy#build": {
       "dependsOn": [
         "^build"
@@ -92,13 +206,6 @@
         "$TURBO_ROOT$/scripts/lib/build-wasm.mjs",
         "$TURBO_ROOT$/scripts/lib/wasm-build-stamp.mjs",
         "$TURBO_ROOT$/scripts/lib/wasm-specs.json"
-      ],
-      "env": [
-        "FORCE_WASM_REBUILD",
-        "RUSTFLAGS",
-        "CARGO_ENCODED_RUSTFLAGS",
-        "CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS",
-        "CARGO_BUILD_RUSTFLAGS"
       ],
       "outputs": [
         "dist/**"
@@ -125,13 +232,6 @@
         "$TURBO_ROOT$/scripts/lib/build-wasm.mjs",
         "$TURBO_ROOT$/scripts/lib/wasm-build-stamp.mjs",
         "$TURBO_ROOT$/scripts/lib/wasm-specs.json"
-      ],
-      "env": [
-        "FORCE_WASM_REBUILD",
-        "RUSTFLAGS",
-        "CARGO_ENCODED_RUSTFLAGS",
-        "CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS",
-        "CARGO_BUILD_RUSTFLAGS"
       ],
       "outputs": [
         "dist/**"
@@ -160,13 +260,6 @@
         "$TURBO_ROOT$/scripts/lib/build-wasm.mjs",
         "$TURBO_ROOT$/scripts/lib/wasm-build-stamp.mjs",
         "$TURBO_ROOT$/scripts/lib/wasm-specs.json"
-      ],
-      "env": [
-        "FORCE_WASM_REBUILD",
-        "RUSTFLAGS",
-        "CARGO_ENCODED_RUSTFLAGS",
-        "CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS",
-        "CARGO_BUILD_RUSTFLAGS"
       ],
       "outputs": [
         "dist/**"
@@ -198,13 +291,6 @@
         "$TURBO_ROOT$/scripts/lib/wasm-build-stamp.mjs",
         "$TURBO_ROOT$/scripts/lib/wasm-specs.json"
       ],
-      "env": [
-        "FORCE_WASM_REBUILD",
-        "RUSTFLAGS",
-        "CARGO_ENCODED_RUSTFLAGS",
-        "CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS",
-        "CARGO_BUILD_RUSTFLAGS"
-      ],
       "outputs": [
         "dist/**"
       ]
@@ -235,13 +321,6 @@
         "$TURBO_ROOT$/scripts/lib/wasm-build-stamp.mjs",
         "$TURBO_ROOT$/scripts/lib/wasm-specs.json"
       ],
-      "env": [
-        "FORCE_WASM_REBUILD",
-        "RUSTFLAGS",
-        "CARGO_ENCODED_RUSTFLAGS",
-        "CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS",
-        "CARGO_BUILD_RUSTFLAGS"
-      ],
       "outputs": [
         "dist/**"
       ]
@@ -268,13 +347,6 @@
         "$TURBO_ROOT$/scripts/lib/wasm-build-stamp.mjs",
         "$TURBO_ROOT$/scripts/lib/wasm-specs.json"
       ],
-      "env": [
-        "FORCE_WASM_REBUILD",
-        "RUSTFLAGS",
-        "CARGO_ENCODED_RUSTFLAGS",
-        "CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS",
-        "CARGO_BUILD_RUSTFLAGS"
-      ],
       "outputs": [
         "dist/**"
       ]
@@ -285,16 +357,16 @@
       ],
       "inputs": [
         "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/scripts/build-static.mjs",
+        "$TURBO_ROOT$/scripts/vendor-components.mjs",
+        "$TURBO_ROOT$/scripts/vendor-runtime-support.mjs",
+        "$TURBO_ROOT$/packages/runtime-support/src/**",
+        "$TURBO_ROOT$/packages/runtime-support/scripts/**",
         "$TURBO_ROOT$/scripts/lib/wasm-build-stamp.mjs",
         "$TURBO_ROOT$/scripts/lib/wasm-specs.json"
       ],
       "env": [
-        "FORCE_WASM_REBUILD",
-        "QSM_WASM_TOOLCHAIN",
-        "RUSTFLAGS",
-        "CARGO_ENCODED_RUSTFLAGS",
-        "CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS",
-        "CARGO_BUILD_RUSTFLAGS"
+        "QSM_WASM_TOOLCHAIN"
       ],
       "outputs": [
         "dist/**"

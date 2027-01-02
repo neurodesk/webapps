@@ -33,10 +33,10 @@
     "@neurodesk/synthsr": "workspace:*",
     "@neurodesk/synthstrip": "workspace:*",
     "@neurodesk/webapp-components": "workspace:*",
-    "onnxruntime-node": "1.29.0"
+    "onnxruntime-node": "catalog:"
   },
   "devDependencies": {
-    "onnxruntime-web": "1.29.0"
+    "onnxruntime-web": "catalog:"
   },
   "repository": {
     "type": "git",

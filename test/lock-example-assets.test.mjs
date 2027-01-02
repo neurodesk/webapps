@@ -26,7 +26,7 @@ async function fixture(t, { model = false, template = false, templateExample = f
   for (const path of ['scripts/lib', 'registry', 'models', 'apps/alpha', 'apps/beta', 'storage', 'packages/components/src/ui']) {
     await mkdir(join(root, path), { recursive: true });
   }
-  for (const path of ['scripts/lock-example-assets.mjs', 'scripts/lib/apps-registry.mjs', 'scripts/lib/model-assets.mjs', 'scripts/lib/templates.mjs', 'packages/components/src/ui/templates.js']) {
+  for (const path of ['scripts/lock-example-assets.mjs', 'scripts/lib/apps-registry.mjs', 'scripts/lib/hash.mjs', 'scripts/lib/model-assets.mjs', 'scripts/lib/templates.mjs', 'packages/components/src/ui/templates.js']) {
     await copyFile(join(repoRoot, path), join(root, path));
   }
   await symlink(join(repoRoot, 'node_modules'), join(root, 'node_modules'), process.platform === 'win32' ? 'junction' : 'dir');

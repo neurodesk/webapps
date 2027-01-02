@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 import { readFile, writeFile, mkdir, copyFile, realpath } from 'node:fs/promises';
-import { createHash } from 'node:crypto';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { sha256 } from './lib/hash.mjs';
 import { validateComputeServer } from './lib/standalone.mjs';
 import { isOutsideDirectory } from './verify-nesvor-real.mjs';
 
@@ -16,7 +16,7 @@ const metadata = JSON.parse(await readFile(metadataPath, 'utf8'));
 if (metadata.platform !== 'linux-x64' || !/^neurodesk-compute-[0-9.]+-linux-x64\.tar\.gz$/.test(metadata.archive)) throw new Error('Expected a Linux compute-server archive.');
 const archive = join(dirname(resolve(metadataPath)), metadata.archive);
 const bytes = await readFile(archive);
-if (bytes.length !== metadata.bytes || createHash('sha256').update(bytes).digest('hex') !== metadata.sha256) throw new Error('Archive does not match its size/checksum metadata.');
+if (bytes.length !== metadata.bytes || sha256(bytes) !== metadata.sha256) throw new Error('Archive does not match its size/checksum metadata.');
 const catalog = JSON.parse(await readFile(join(root, 'registry/standalone.json'), 'utf8'));
 const url = `/nesvor/downloads/${metadata.archive}`;
 catalog.apps.nesvor.computeServer.download = { filename: metadata.archive, version: metadata.version, url, checksumUrl: `${url}.sha256`, bytes: metadata.bytes, sha256: metadata.sha256, preview: true };

@@ -36,7 +36,7 @@
     "lint": "node --check src/*.js && node --check bin/samsrf.js"
   },
   "devDependencies": {
-    "playwright": "1.64.0"
+    "playwright": "catalog:"
   },
   "repository": {
     "type": "git",

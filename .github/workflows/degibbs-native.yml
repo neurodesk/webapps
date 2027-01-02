@@ -65,11 +65,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+      - uses: ./.github/actions/setup-pnpm-node
         with:
-          node-version: 22.22.0
-          cache: pnpm
+          node-version: '22.22.0'
       - name: Install frozen dependencies
         env:
           ONNXRUNTIME_NODE_INSTALL: skip

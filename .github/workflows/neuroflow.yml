@@ -66,11 +66,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
-        with:
-          node-version: 22
-          cache: pnpm
+      - uses: ./.github/actions/setup-pnpm-node
       - run: pnpm install --frozen-lockfile
         env:
           ONNXRUNTIME_NODE_INSTALL: skip
@@ -130,11 +126,7 @@ jobs:
         run: |
           cargo test --locked -p neuroflow-mcp orders_steps_by_dependency
           cargo build --release --locked -p neuroflow-mcp
-      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
-        with:
-          node-version: 22
-          cache: pnpm
+      - uses: ./.github/actions/setup-pnpm-node
       - run: pnpm install --frozen-lockfile
       - run: node packages/desktop/node_modules/electron/install.js
       - name: Verify rapid desktop artifact exports

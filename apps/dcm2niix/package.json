@@ -16,10 +16,10 @@
     "@neurodesk/mri2vid": "workspace:*",
     "@neurodesk/runtime-support": "workspace:*",
     "@neurodesk/webapp-components": "workspace:*",
-    "fflate": "0.8.2"
+    "fflate": "catalog:"
   },
   "devDependencies": {
-    "@playwright/test": "^1.44.0",
-    "vite": "^6.4.6"
+    "@playwright/test": "catalog:",
+    "vite": "catalog:"
   }
 }

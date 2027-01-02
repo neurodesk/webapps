@@ -3,34 +3,48 @@
 // @neurodesk/webapp-components subpaths each app actually imports, plus the
 // current fork ratchet. Run after changing app imports so stalled migrations
 // and dead exports stay visible: `node scripts/report-component-adoption.mjs`.
-import { readFile, readdir, writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 import { loadAppsRegistry, repoRoot } from './lib/apps-registry.mjs';
+import { collectFiles as walkFiles, skipDirectories } from './lib/repo-inventory.mjs';
 
-const SKIP_DIRECTORIES = new Set([
-  '.git', '.tmp_model_env', '.turbo', 'coverage', 'dist', 'dist-sites', 'fixtures',
-  'legacy-ci', 'node_modules', 'test-results', 'vendor',
-]);
-const SOURCE_EXTENSIONS = new Set(['.js', '.mjs', '.ts', '.tsx', '.html']);
+const SKIP_DIRECTORIES = skipDirectories('fixtures', 'legacy-ci');
+const SOURCE_EXTENSIONS = ['.js', '.mjs', '.ts', '.tsx', '.html'];
 const IMPORT_PATTERN = /@neurodesk\/webapp-components(\/[\w./-]*)?/g;
-
-async function collectFiles(directory) {
-  const files = [];
-  for (const entry of await readdir(directory, { withFileTypes: true })) {
-    if (entry.isDirectory()) {
-      if (SKIP_DIRECTORIES.has(entry.name)) continue;
-      files.push(...await collectFiles(join(directory, entry.name)));
-    } else if (SOURCE_EXTENSIONS.has(entry.name.slice(entry.name.lastIndexOf('.')))) {
-      files.push(join(directory, entry.name));
-    }
-  }
-  return files;
-}
+const collectFiles = (directory) => walkFiles(directory, { extensions: SOURCE_EXTENSIONS, skipDirs: SKIP_DIRECTORIES });
 
 function subpathOf(specifier) {
   const suffix = specifier.replace('@neurodesk/webapp-components', '');
   if (!suffix || suffix === '/') return '(root)';
   return suffix.replace(/^\//, '').replace(/\.js$/, '');
+}
+
+function stripImportMapScripts(html) {
+  const lower = html.toLowerCase();
+  const open = '<script type="importmap">';
+  const close = '</script';
+  let out = '';
+  let cursor = 0;
+  while (cursor < html.length) {
+    const start = lower.indexOf(open, cursor);
+    if (start === -1) {
+      out += html.slice(cursor);
+      break;
+    }
+    out += html.slice(cursor, start);
+    const endTag = lower.indexOf(close, start + open.length);
+    if (endTag === -1) {
+      out += html.slice(start);
+      break;
+    }
+    const endGt = lower.indexOf('>', endTag + close.length);
+    if (endGt === -1) {
+      out += html.slice(start);
+      break;
+    }
+    cursor = endGt + 1;
+  }
+  return out;
 }
 
 const registry = await loadAppsRegistry();
@@ -43,7 +57,7 @@ for (const app of registry.apps) {
     let source = await readFile(path, 'utf8');
     // Import-map declarations alias the package; only count real usage.
     if (path.endsWith('.html')) {
-      source = source.replace(/<script type="importmap">[\s\S]*?<\/script>/gi, '');
+      source = stripImportMapScripts(source);
     }
     for (const match of source.matchAll(IMPORT_PATTERN)) {
       const subpath = subpathOf(match[0]);

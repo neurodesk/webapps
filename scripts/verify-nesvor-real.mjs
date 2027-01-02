@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Real scientific smoke gate. Simulator protocol tests cannot satisfy this gate.
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { existsSync, realpathSync } from 'node:fs';
 import { mkdir, readFile, writeFile, rename, realpath, readdir } from 'node:fs/promises';
 import nodePath, { dirname, join, resolve } from 'node:path';
@@ -9,9 +9,9 @@ import { createComputeClient } from '../packages/components/src/compute/index.js
 import examples from '../apps/nesvor/examples.json' with { type: 'json' };
 import { nesvorArgv, presetOptions, validateNesvorSpec } from '../apps/nesvor/src/spec.js';
 import { readVolume } from '../packages/synthsr/src/volume.js';
+import { sha256 as digest } from './lib/hash.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 const arrayBuffer = bytes => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
 
 export function requireScientificBackend(info, expectedImage) {

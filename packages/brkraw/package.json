@@ -16,6 +16,6 @@
     "lint": "node --check src/*.js test/*.test.js"
   },
   "dependencies": {
-    "fflate": "0.8.2"
+    "fflate": "catalog:"
   }
 }

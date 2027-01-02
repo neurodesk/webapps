@@ -1,8 +1,7 @@
-import { createHash } from 'node:crypto';
-import { createReadStream } from 'node:fs';
 import { readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { hashFile, sha256 } from './hash.mjs';
 import { writeCoiServiceWorker } from './runtime-support.mjs';
 
 const repoRoot = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
@@ -129,13 +128,12 @@ export async function runtimeClosure(siteDir, files, dependencies = new Map()) {
 }
 
 async function assetEntry(file, distDir) {
-  const hash = createHash('sha256');
-  for await (const chunk of createReadStream(file)) hash.update(chunk);
+  const { sha256: digest, bytes } = await hashFile(file);
   const path = relative(distDir, file).split(sep).map(encodeURIComponent).join('/');
   return {
     url: path.startsWith('.') ? path : `./${path}`,
-    sha256: hash.digest('hex'),
-    bytes: (await stat(file)).size,
+    sha256: digest,
+    bytes,
     contentType: binaryTypes.get(extname(file).toLowerCase()),
   };
 }
@@ -191,7 +189,7 @@ export async function writeRuntimeCacheManifest({ distDir, files, sharedAssets =
   let manifestName;
   if (assets.length) {
     const serialized = `${JSON.stringify(manifest, null, 2)}\n`;
-    manifestName = `runtime-cache-manifest.${createHash('sha256').update(serialized).digest('hex')}.json`;
+    manifestName = `runtime-cache-manifest.${sha256(serialized)}.json`;
     await writeFile(join(distDir, manifestName), serialized);
     const marker = `<meta name="neurodesk-runtime-manifest" content="./${manifestName}">`;
     html = html.replace(/<head\b[^>]*>\s*/i, match => `${match.trimEnd()}\n${marker}\n`);

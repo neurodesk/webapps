@@ -29,15 +29,15 @@
     "lint": "node --check src/*.js && node --check bin/brain2print.js"
   },
   "dependencies": {
-    "@brainchop/core": "1.0.0",
+    "@brainchop/core": "catalog:",
     "@neurodesk/node-drivers": "workspace:*",
     "@neurodesk/webapp-components": "workspace:*",
     "@niivue/niimath": "1.4.20260909"
   },
   "devDependencies": {
     "@neurodesk/runtime-support": "workspace:*",
-    "@playwright/test": "1.63.0",
-    "vite": "^6.3.2"
+    "@playwright/test": "catalog:",
+    "vite": "catalog:"
   },
   "repository": {
     "type": "git",

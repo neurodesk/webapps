@@ -26,7 +26,7 @@
     "lint": "node --check src/models.js && node --check src/node.js && node --check bin/brainchop.js && node --check validation/cli-check.mjs"
   },
   "dependencies": {
-    "@brainchop/core": "1.0.0",
+    "@brainchop/core": "catalog:",
     "@neurodesk/node-drivers": "workspace:*",
     "@neurodesk/webapp-components": "workspace:*"
   },

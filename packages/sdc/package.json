@@ -47,7 +47,7 @@
     "directory": "packages/sdc"
   },
   "dependencies": {
-    "@brainchop/core": "1.0.0",
+    "@brainchop/core": "catalog:",
     "@neurodesk/ants-denoise": "workspace:*",
     "@neurodesk/greedy": "workspace:*",
     "@neurodesk/hmc": "workspace:*",
@@ -57,12 +57,12 @@
     "@neurodesk/pepolar": "workspace:*",
     "@neurodesk/runtime-support": "workspace:*",
     "@neurodesk/webapp-components": "workspace:*",
-    "onnxruntime-node": "1.29.0",
-    "onnxruntime-web": "1.29.0"
+    "onnxruntime-node": "catalog:",
+    "onnxruntime-web": "catalog:"
   },
   "devDependencies": {
     "@neurodesk/noddi": "workspace:*",
-    "@playwright/test": "1.63.0",
-    "vite": "^6.3.2"
+    "@playwright/test": "catalog:",
+    "vite": "catalog:"
   }
 }

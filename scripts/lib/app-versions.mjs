@@ -1,15 +1,14 @@
 // Changesets owns dependency propagation and changelogs. Apps and their linked
 // packages replace the planned semver patch with the UTC release date.
-import { execFile } from 'node:child_process';
 import { readFile, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { promisify } from 'node:util';
 import getReleasePlan from '@changesets/get-release-plan';
 import applyReleasePlan from '@changesets/apply-release-plan';
 import { read as readConfig } from '@changesets/config';
 import { getPackages } from '@manypkg/get-packages';
 import { repoRoot } from './apps-registry.mjs';
 import { EMBEDDED_VERSION_SITES } from './embedded-version-sites.mjs';
+import { listGitFilesAsync } from './repo-inventory.mjs';
 import { stringLiterals } from './string-literals.mjs';
 
 export const DATE_VERSION = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(\d{8})$/;
@@ -438,8 +437,7 @@ const PACKAGE_KEY = /[@/]/;
  * outside `<script>` is not checked, nor one whose MAJOR.MINOR is stale.
  */
 export async function unsyncedVersionLiterals(root = repoRoot) {
-  const { stdout } = await promisify(execFile)('git', ['-C', root, 'ls-files', '-z', 'apps', 'packages', 'site'], { maxBuffer: 64 * 1024 * 1024 });
-  const files = stdout.split('\0').filter(Boolean);
+  const files = await listGitFilesAsync(root, { paths: ['apps', 'packages', 'site'] });
   const seriesByDir = new Map();
   for (const file of files.filter((item) => /(?:^|\/)package\.json$/.test(item))) {
     const { version } = JSON.parse(await readFile(join(root, file), 'utf8').catch(() => '{}'));
@@ -486,12 +484,42 @@ export async function unsyncedVersionLiterals(root = repoRoot) {
 // The HTML with everything outside `<script>` elements blanked, keeping offsets and lines.
 function scriptsOnly(html) {
   const blank = (text) => text.replace(/[^\n]/g, ' ');
+  const lower = html.toLowerCase();
   let out = '';
   let last = 0;
-  for (const match of html.matchAll(/(<script\b[^>]*>)([\s\S]*?)<\/script>/gi)) {
-    const body = match.index + match[1].length;
-    out += blank(html.slice(last, body)) + match[2];
-    last = body + match[2].length;
+  let cursor = 0;
+  while (cursor < html.length) {
+    const open = lower.indexOf('<script', cursor);
+    if (open === -1) break;
+    const afterName = lower[open + 7];
+    if (afterName && !/[\s/>]/.test(afterName)) {
+      cursor = open + 7;
+      continue;
+    }
+    const openEnd = html.indexOf('>', open + 7);
+    if (openEnd === -1) break;
+    const bodyStart = openEnd + 1;
+    let search = bodyStart;
+    let closeStart = -1;
+    let closeEnd = -1;
+    while (search < html.length) {
+      const candidate = lower.indexOf('</script', search);
+      if (candidate === -1) break;
+      const afterClose = lower[candidate + 8];
+      if (!afterClose || /[\s>]/.test(afterClose)) {
+        const gt = html.indexOf('>', candidate + 8);
+        if (gt !== -1) {
+          closeStart = candidate;
+          closeEnd = gt + 1;
+        }
+        break;
+      }
+      search = candidate + 8;
+    }
+    if (closeStart === -1) break;
+    out += blank(html.slice(last, bodyStart)) + html.slice(bodyStart, closeStart);
+    last = closeStart;
+    cursor = closeEnd;
   }
   return out + blank(html.slice(last));
 }

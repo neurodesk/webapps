@@ -40,6 +40,6 @@
   "dependencies": {
     "@neurodesk/node-drivers": "workspace:*",
     "@neurodesk/webapp-components": "workspace:*",
-    "fflate": "0.8.3"
+    "fflate": "catalog:"
   }
 }

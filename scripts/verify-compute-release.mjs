@@ -1,11 +1,11 @@
 // Verify packaged neurodesk-compute release artifacts before publishing a GitHub release.
 // Uses only Node built-ins so release jobs with a write token never install dependencies.
 // Usage: node scripts/verify-compute-release.mjs <directory> <version>
-import { createHash } from 'node:crypto';
 import { existsSync, realpathSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { sha256 as sha256Hex } from './lib/hash.mjs';
 import { computeServerArchiveName, computeServerMetadataName } from './lib/standalone-import.mjs';
 
 export async function verifyComputeReleaseDir(directory, version) {
@@ -17,7 +17,7 @@ export async function verifyComputeReleaseDir(directory, version) {
   const metadataName = computeServerMetadataName(version);
   const archiveBytes = await readFile(join(directory, archiveName));
   if (!archiveBytes.length) throw new Error(`${archiveName}: archive is empty`);
-  const sha256 = createHash('sha256').update(archiveBytes).digest('hex');
+  const sha256 = sha256Hex(archiveBytes);
 
   const checksumText = (await readFile(join(directory, checksumName), 'utf8')).replace(/\r\n/g, '\n');
   const lines = checksumText.split('\n').map((line) => line.trim()).filter(Boolean);

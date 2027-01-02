@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
-import { access, readFile, readdir } from 'node:fs/promises';
-import { extname, join, relative } from 'node:path';
+import { access, readFile } from 'node:fs/promises';
+import { join, relative } from 'node:path';
 import test from 'node:test';
 import { loadAppsRegistry, repoRoot } from '../scripts/lib/apps-registry.mjs';
+import { collectFiles, skipDirectories } from '../scripts/lib/repo-inventory.mjs';
 
 const MONOREPO = 'https://github.com/neurodesk/webapps';
 
@@ -47,22 +48,9 @@ test('live upstreams are not legacy repositories; imported and renamed ones are'
   assert.equal(repositories.get('neurodesk/calmar-webapp'), 'calmar');
 });
 
-const SOURCE_EXTENSIONS = new Set(['.cff', '.css', '.html', '.js', '.md', '.toml', '.ts', '.tsx']);
-const SKIP_DIRECTORIES = new Set([
-  '.git', '.turbo', 'dist', 'dist-sites', 'legacy-ci', 'node_modules', 'niivue', 'test',
-  'test-results', 'tests', 'vendor',
-]);
-
-async function browserSourceFiles(directory) {
-  const files = [];
-  for (const entry of await readdir(directory, { withFileTypes: true })) {
-    if (entry.isDirectory() && SKIP_DIRECTORIES.has(entry.name)) continue;
-    const path = join(directory, entry.name);
-    if (entry.isDirectory()) files.push(...await browserSourceFiles(path));
-    else if (SOURCE_EXTENSIONS.has(extname(entry.name))) files.push(path);
-  }
-  return files;
-}
+const SOURCE_EXTENSIONS = ['.cff', '.css', '.html', '.js', '.md', '.toml', '.ts', '.tsx'];
+const SKIP_DIRECTORIES = skipDirectories('legacy-ci', 'niivue', 'test', 'tests');
+const browserSourceFiles = (directory) => collectFiles(directory, { extensions: SOURCE_EXTENSIONS, skipDirs: SKIP_DIRECTORIES });
 
 test('app-facing GitHub links use the monorepo as the current source home', async () => {
   const legacyRepositories = await legacyAppRepositories();

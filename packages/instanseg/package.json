@@ -20,10 +20,10 @@
   },
   "dependencies": {
     "@neurodesk/webapp-components": "workspace:*",
-    "fast-png": "^6.4.0"
+    "fast-png": "catalog:"
   },
   "devDependencies": {
-    "onnxruntime-node": "1.29.0"
+    "onnxruntime-node": "catalog:"
   },
   "repository": {
     "type": "git",

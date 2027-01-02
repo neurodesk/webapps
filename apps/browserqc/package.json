@@ -6,8 +6,8 @@
   "license": "BSD-2-Clause",
   "description": "Automated MRI quality control, entirely in the browser. No data leaves your machine.",
   "scripts": {
-    "dev": "node scripts/copy-brainchop.mjs && vite --force",
-    "build": "node scripts/copy-brainchop.mjs && tsc --noEmit && vite build && node ../../scripts/theme-app-dist.mjs --app browserqc",
+    "dev": "node ../../scripts/stage-app-assets.mjs && vite --force",
+    "build": "node ../../scripts/stage-app-assets.mjs && tsc --noEmit && vite build && node ../../scripts/theme-app-dist.mjs --app browserqc",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "lint": "tsc --noEmit",
@@ -15,19 +15,52 @@
     "test:e2e": "node ../../test-utils/run-browser-tests.mjs \"node test/smoke.mjs && playwright test\""
   },
   "dependencies": {
-    "@brainchop/core": "1.0.0",
+    "@brainchop/core": "catalog:",
     "@neurodesk/browserqc": "workspace:*",
     "@neurodesk/runtime-support": "workspace:*",
     "@neurodesk/webapp-components": "workspace:*",
     "@niivue/niimath": "1.4.20260928",
-    "@niivue/niivue": "1.0.0-rc.300"
+    "@niivue/niivue": "catalog:"
   },
   "devDependencies": {
-    "@playwright/test": "1.64.0",
-    "@webgpu/types": "^0.1.52",
-    "jsdom": "24.1.3",
-    "playwright": "^1.57.0",
-    "typescript": "~5.8.3",
-    "vite": "^6.3.2"
+    "@playwright/test": "catalog:",
+    "@webgpu/types": "catalog:",
+    "jsdom": "catalog:",
+    "playwright": "catalog:",
+    "typescript": "catalog:",
+    "vite": "catalog:"
+  },
+  "neurodeskWebapp": {
+    "stageAssets": [
+      {
+        "package": "@brainchop/core",
+        "from": "dist",
+        "to": "public/brainchop",
+        "versioned": true,
+        "files": [
+          "worker.js",
+          "models/mindgrab.bin",
+          "models/mindmap-fast.bin",
+          "models/mindmap.bin",
+          "models/mindsnap.bin",
+          "brainchop-mindgrab-gl.js",
+          "brainchop-mindgrab-gl.wasm",
+          "brainchop-mindgrab.js",
+          "brainchop-mindgrab.wasm",
+          "brainchop-mindmap-fast-gl.js",
+          "brainchop-mindmap-fast-gl.wasm",
+          "brainchop-mindmap-fast.js",
+          "brainchop-mindmap-fast.wasm",
+          "brainchop-mindmap-gl.js",
+          "brainchop-mindmap-gl.wasm",
+          "brainchop-mindmap.js",
+          "brainchop-mindmap.wasm",
+          "brainchop-mindsnap-gl.js",
+          "brainchop-mindsnap-gl.wasm",
+          "brainchop-mindsnap.js",
+          "brainchop-mindsnap.wasm"
+        ]
+      }
+    ]
   }
 }

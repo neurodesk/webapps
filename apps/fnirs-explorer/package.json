@@ -19,7 +19,7 @@
     "h5wasm": "0.11.1"
   },
   "devDependencies": {
-    "@playwright/test": "^1.59.1",
-    "vite": "^6.0.0"
+    "@playwright/test": "catalog:",
+    "vite": "catalog:"
   }
 }

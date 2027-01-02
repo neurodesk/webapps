@@ -18,13 +18,13 @@
     "@niivue/niivue": "0.69.0"
   },
   "devDependencies": {
-    "@playwright/test": "1.64.0",
-    "vite": "^6.4.6",
+    "@playwright/test": "catalog:",
+    "vite": "catalog:",
     "vitest": "3.2.7",
     "jsdom": "26.1.0",
-    "typescript": "5.9.3",
-    "@webgpu/types": "0.1.71",
-    "@types/node": "24.13.3"
+    "typescript": "catalog:",
+    "@webgpu/types": "catalog:",
+    "@types/node": "catalog:"
   },
   "license": "Apache-2.0"
 }

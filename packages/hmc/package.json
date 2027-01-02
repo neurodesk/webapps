@@ -35,7 +35,7 @@
   "dependencies": {
     "@neurodesk/hmc-registration": "workspace:*",
     "@neurodesk/webapp-components": "workspace:*",
-    "@brainchop/core": "1.0.0",
+    "@brainchop/core": "catalog:",
     "@neurodesk/dwi2trx": "workspace:*",
     "@neurodesk/node-drivers": "workspace:*"
   },
@@ -45,7 +45,7 @@
     "directory": "packages/hmc"
   },
   "devDependencies": {
-    "@playwright/test": "1.64.0"
+    "@playwright/test": "catalog:"
   },
   "bin": {
     "hmc": "./bin/hmc.js"

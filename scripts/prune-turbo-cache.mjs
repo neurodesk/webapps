@@ -34,11 +34,14 @@ export function pruneTurboCacheDirectory(cacheDir, activeHashes) {
   return { kept, removed, keptBytes, removedBytes };
 }
 
-export function activeBuildHashes(root = repoRoot) {
+export function activeBuildHashes(root = repoRoot, { composite = true } = {}) {
+  const env = { ...process.env };
+  if (composite) env.WEBAPPS_COMPOSITE_BUILD = '1';
+  else delete env.WEBAPPS_COMPOSITE_BUILD;
   const stdout = execFileSync(
     'pnpm',
     ['exec', 'turbo', 'run', 'build', '--filter=./apps/*', '--filter=./site/easter-eggs/*', '--dry=json'],
-    { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] },
+    { cwd: root, env, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] },
   );
   const parsed = JSON.parse(stdout);
   const tasks = Array.isArray(parsed?.tasks) ? parsed.tasks : [];

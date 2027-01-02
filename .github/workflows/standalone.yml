@@ -99,13 +99,8 @@ jobs:
             echo "Only docs/catalog/CI-reporting files changed since $last_tag; skipping nightly standalone build."
             echo "run=false" >> "$GITHUB_OUTPUT"
           fi
-      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6
+      - uses: ./.github/actions/setup-pnpm-node
         if: steps.check-changes.outputs.run == 'true'
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
-        if: steps.check-changes.outputs.run == 'true'
-        with:
-          node-version: 22
-          cache: pnpm
       - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87
         if: steps.check-changes.outputs.run == 'true'
         with:

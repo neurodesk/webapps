@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
-import { createHash } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { join } from 'node:path';
@@ -8,6 +7,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { fileHash } from '../../packages/desktop/src/bundle.js';
 import { makeRequest } from '../../packages/desktop/neuroflow/runtime/contract.mjs';
 import { openDesktop } from '../../packages/desktop/neuroflow/runtime/stdio.mjs';
+import { sha256 } from './hash.mjs';
 
 const execute = promisify(execFile);
 
@@ -20,7 +20,7 @@ export async function zipEvidence(path) {
     const { stdout } = await execute('unzip', ['-p', path, name], { encoding: 'buffer', maxBuffer: 512 * 1024 * 1024 });
     members[name] = {
       bytes: stdout.length,
-      sha256: createHash('sha256').update(stdout).digest('hex'),
+      sha256: sha256(stdout),
       ...(name === 'header.json' ? { header: JSON.parse(stdout.toString('utf8')) } : {}),
     };
   }

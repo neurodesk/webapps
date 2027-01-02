@@ -13,17 +13,30 @@
     "lint": "node ../../scripts/lint.mjs --workspace"
   },
   "dependencies": {
-    "@brainchop/core": "1.0.0",
+    "@brainchop/core": "catalog:",
     "@dipy/gpu-streamlines": "file:./vendor/gpu-streamlines",
     "@neurodesk/dwi2trx": "workspace:*",
     "@neurodesk/runtime-support": "workspace:*",
     "@neurodesk/webapp-components": "workspace:*",
     "@niivue/niimath": "1.4.20261114",
-    "@niivue/niivue": "1.0.0-rc.300",
-    "fflate": "0.8.3"
+    "@niivue/niivue": "catalog:",
+    "fflate": "catalog:"
   },
   "devDependencies": {
-    "@playwright/test": "^1.44.0",
-    "vite": "^6.3.2"
+    "@playwright/test": "catalog:",
+    "vite": "catalog:"
+  },
+  "neurodeskWebapp": {
+    "stageAssets": [
+      {
+        "package": "@brainchop/core",
+        "from": "dist",
+        "to": "public/brainchop",
+        "files": [
+          "worker.js",
+          "models/mindgrab.bin"
+        ]
+      }
+    ]
   }
 }

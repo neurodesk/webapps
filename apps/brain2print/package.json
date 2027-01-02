@@ -5,22 +5,50 @@
   "type": "module",
   "license": "MIT",
   "scripts": {
-    "dev": "node scripts/copy-brainchop.mjs && vite",
-    "build": "node scripts/copy-brainchop.mjs && vite build && node ../../scripts/theme-app-dist.mjs --app brain2print",
+    "dev": "node ../../scripts/stage-app-assets.mjs && vite",
+    "build": "node ../../scripts/stage-app-assets.mjs && vite build && node ../../scripts/theme-app-dist.mjs --app brain2print",
     "preview": "vite preview",
     "test": "pnpm --filter @neurodesk/brain2print test",
     "test:e2e": "playwright test",
     "lint": "node ../../scripts/lint.mjs --workspace"
   },
   "dependencies": {
-    "@brainchop/core": "1.0.0",
+    "@brainchop/core": "catalog:",
     "@neurodesk/brain2print": "workspace:*",
     "@neurodesk/runtime-support": "workspace:*",
     "@neurodesk/webapp-components": "workspace:*",
-    "@niivue/niivue": "1.0.0-rc.300"
+    "@niivue/niivue": "catalog:"
   },
   "devDependencies": {
-    "@playwright/test": "^1.44.0",
-    "vite": "^6.3.2"
+    "@playwright/test": "catalog:",
+    "vite": "catalog:"
+  },
+  "neurodeskWebapp": {
+    "stageAssets": [
+      {
+        "package": "@brainchop/core",
+        "from": "dist",
+        "to": "public/brainchop",
+        "versioned": true,
+        "files": [
+          "worker.js",
+          "models/mindmap-fast.bin",
+          "models/mindmap.bin",
+          "models/mindsnap.bin",
+          "brainchop-mindmap-fast-gl.js",
+          "brainchop-mindmap-fast-gl.wasm",
+          "brainchop-mindmap-fast.js",
+          "brainchop-mindmap-fast.wasm",
+          "brainchop-mindmap-gl.js",
+          "brainchop-mindmap-gl.wasm",
+          "brainchop-mindmap.js",
+          "brainchop-mindmap.wasm",
+          "brainchop-mindsnap-gl.js",
+          "brainchop-mindsnap-gl.wasm",
+          "brainchop-mindsnap.js",
+          "brainchop-mindsnap.wasm"
+        ]
+      }
+    ]
   }
 }

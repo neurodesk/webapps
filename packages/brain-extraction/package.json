@@ -33,14 +33,14 @@
     "lint": "node --check src/*.js && node --check bin/brain-extraction.js"
   },
   "dependencies": {
-    "@brainchop/core": "1.0.0",
+    "@brainchop/core": "catalog:",
     "@neurodesk/node-drivers": "workspace:*",
     "@neurodesk/synthsr": "workspace:*",
     "@neurodesk/synthstrip": "workspace:*",
-    "onnxruntime-node": "1.29.0"
+    "onnxruntime-node": "catalog:"
   },
   "devDependencies": {
-    "onnxruntime-web": "1.29.0"
+    "onnxruntime-web": "catalog:"
   },
   "repository": {
     "type": "git",

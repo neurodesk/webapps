@@ -24,7 +24,7 @@
     "lint": "node --check src/*.js scripts/*.mjs validation/*.mjs"
   },
   "devDependencies": {
-    "@brainchop/core": "1.0.0",
+    "@brainchop/core": "catalog:",
     "@neurodesk/node-drivers": "workspace:*",
     "@niivue/niimath": "1.4.20261016"
   },

@@ -1,8 +1,19 @@
 import assert from 'node:assert/strict';
-import { readFile, readdir, stat } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 import test from 'node:test';
 import { loadAppsRegistry, repoRoot } from '../scripts/lib/apps-registry.mjs';
+import {
+  HINT_MAX_CHARS,
+  HINT_SELECTOR,
+  IDLE_STATUS,
+  PRIMARY_SELECTOR,
+  SIDEBAR_SELECTOR,
+  START_PAGE_MARKERS,
+} from '../scripts/lib/interface-contract.mjs';
+import { collectFiles, skipDirectories } from '../scripts/lib/repo-inventory.mjs';
+
+export { HINT_MAX_CHARS };
 
 // Design-system enforcement. The shared stylesheet in
 // packages/components/src/styles/imaging-workspace.css is the only owner of
@@ -43,19 +54,8 @@ const RESERVED_SELECTORS = [
 
 const COLOUR_LITERAL = /#[0-9a-f]{3,8}\b|\brgba?\(|\bhsla?\(/gi;
 
-const SKIP_DIRECTORIES = new Set(['.git', '.turbo', 'coverage', 'dist', 'dist-sites', 'node_modules', 'test-results', 'vendor', 'public', 'e2e', 'test']);
-
-async function collect(directory, extensions) {
-  const files = [];
-  for (const entry of await readdir(directory, { withFileTypes: true })) {
-    if (entry.isDirectory()) {
-      if (!SKIP_DIRECTORIES.has(entry.name)) files.push(...await collect(join(directory, entry.name), extensions));
-    } else if (extensions.some((extension) => entry.name.endsWith(extension))) {
-      files.push(join(directory, entry.name));
-    }
-  }
-  return files;
-}
+const SKIP_DIRECTORIES = skipDirectories('public', 'e2e', 'test');
+const collect = (directory, extensions) => collectFiles(directory, { extensions, skipDirs: SKIP_DIRECTORIES });
 
 async function appCss(app) {
   const root = join(repoRoot, 'apps', app.id);
@@ -212,12 +212,6 @@ test('an Edit button is styled in any result row, not only the shared result lis
 
 import { JSDOM } from 'jsdom';
 
-export const HINT_MAX_CHARS = 90;
-const HINT_SELECTOR = '.nd-hint, .hint, .step-description, .option-description, .panel-heading p, p, small';
-const SIDEBAR_SELECTOR = '#controls, .nd-imaging-controls, .app-sidebar, .sidebar, .control-panel, aside';
-const PRIMARY_SELECTOR = '.nd-btn-primary, .btn-primary';
-const START_PAGE_MARKERS = [/class="[^"]*\bstart-page\b/, /id="startPage"/, /id="landingPage"/, /class="[^"]*\blanding-overlay\b/, /id="enterAppButton"/, /id="landingLaunch"/, /id="welcomeLater"/];
-
 async function appEntryHtml(app) {
   const candidates = ['index.html', 'src/index.html', 'web/index.html', 'public/index.html'];
   for (const candidate of candidates) {
@@ -361,7 +355,6 @@ test('no app defines its own Cite control or citation dialog', async () => {
 
 // Before any input the status bar invites a drop: the whole window is a drop target
 // (ui/pageDrop.js). Zarro opens remote OME-Zarr by URL; DICOMpare and VIDEPE set their status in React.
-const IDLE_STATUS = 'Drag and drop files';
 const IDLE_STATUS_EXEMPT = new Set(['zarro', 'dicompare', 'videpe', 'browserqc', 'deface']);
 
 test(`the status bar starts with "${IDLE_STATUS}"`, async () => {

@@ -52,14 +52,10 @@ function fixRolldownNamespaceDynamicImports() {
 }
 
 export default neurodeskViteConfig({
-  appId: "zarro",
   // Production gets this palette from theme-app-dist.mjs. Inject the same
   // shared tokens in Vite so the live-development entrypoint is not blue.
   plugins: [fixRolldownNamespaceDynamicImports(), neurodeskDevTheme(), openingAssets()],
   build: {
-    target: "es2022",
-    outDir: "dist",
-    assetsInlineLimit: 0,
     // Download both scripts in parallel. The small share-link reader can
     // start the active layer's metadata before the viewer finishes loading.
     rollupOptions: {

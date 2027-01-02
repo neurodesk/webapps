@@ -13,10 +13,11 @@ function option(name) {
 const appId = option('--app');
 if (!appId) throw new Error('Usage: node scripts/theme-app-dist.mjs --app <app-id>');
 
+const composite = process.env.WEBAPPS_COMPOSITE_BUILD === '1';
 const registry = await loadAppsRegistry();
-const information = appInformationPayload(await loadAppInformation(registry), appId);
 const app = findApp(registry, appId);
 const appPackage = JSON.parse(await readFile(join(repoRoot, 'apps', appId, 'package.json'), 'utf8'));
+const information = composite ? undefined : appInformationPayload(await loadAppInformation(registry), appId);
 
 await applyAppTheme({
   app,
@@ -29,6 +30,11 @@ await applyAppTheme({
   shellFile: join(repoRoot, 'site', 'app-shell.js'),
   analyticsFile: join(repoRoot, 'packages', 'analytics', 'src', 'index.js'),
   iconFile: join(repoRoot, 'site', 'neurodesk-logo.svg'),
+  composite,
 });
 
-console.log(`Applied the Neurodesk theme to the ${appId} standalone bundle`);
+console.log(
+  composite
+    ? `Prepared ${appId} bundle metadata for composite site assembly`
+    : `Applied the Neurodesk theme to the ${appId} standalone bundle`,
+);

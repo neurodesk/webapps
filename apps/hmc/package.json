@@ -18,12 +18,12 @@
     "@neurodesk/hmc-registration": "workspace:*",
     "@neurodesk/dwi2trx": "workspace:*",
     "@neurodesk/runtime-support": "workspace:*",
-    "@niivue/niivue": "1.0.0-rc.300",
-    "fflate": "0.8.2"
+    "@niivue/niivue": "catalog:",
+    "fflate": "catalog:"
   },
   "devDependencies": {
-    "@niivue/dcm2niix": "1.4.20261029",
-    "@playwright/test": "^1.44.0",
-    "vite": "^6.4.6"
+    "@niivue/dcm2niix": "catalog:",
+    "@playwright/test": "catalog:",
+    "vite": "catalog:"
   }
 }

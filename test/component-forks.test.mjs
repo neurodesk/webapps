@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
-import { readFile, readdir } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 import test from 'node:test';
 import { repoRoot } from '../scripts/lib/apps-registry.mjs';
+import { collectFiles as walkFiles, skipDirectories } from '../scripts/lib/repo-inventory.mjs';
 
 // Ratchet for app-local copies of shared browser-imaging modules. Every file
 // listed here shadows a module that already exists in packages/components (or
@@ -22,23 +23,8 @@ const FORK_ALIASES = new Map(Object.entries({
   'ThresholdUtils.js': 'volume/normalization.js',
 }));
 
-const SKIP_DIRECTORIES = new Set([
-  '.git', '.tmp_model_env', '.turbo', 'coverage', 'dist', 'dist-sites', 'fixtures',
-  'legacy-ci', 'node_modules', 'test-results', 'vendor',
-]);
-
-async function collectFiles(directory) {
-  const files = [];
-  for (const entry of await readdir(directory, { withFileTypes: true })) {
-    if (entry.isDirectory()) {
-      if (SKIP_DIRECTORIES.has(entry.name)) continue;
-      files.push(...await collectFiles(join(directory, entry.name)));
-    } else if (entry.name.endsWith('.js')) {
-      files.push(join(directory, entry.name));
-    }
-  }
-  return files;
-}
+const SKIP_DIRECTORIES = skipDirectories('fixtures', 'legacy-ci');
+const collectFiles = (directory) => walkFiles(directory, { extensions: ['.js'], skipDirs: SKIP_DIRECTORIES });
 
 async function sharedModuleBasenames() {
   const basenames = new Set(FORK_ALIASES.keys());

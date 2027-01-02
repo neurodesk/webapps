@@ -42,7 +42,7 @@
     "@neurodesk/tumour-report": "workspace:*",
     "@neurodesk/webapp-components": "workspace:*",
     "@neurodesk/white-matter-lesions": "workspace:*",
-    "onnxruntime-node": "1.29.0"
+    "onnxruntime-node": "catalog:"
   },
   "repository": {
     "type": "git",

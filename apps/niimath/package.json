@@ -13,8 +13,8 @@
     "test:e2e": "node ../../test-utils/run-browser-tests.mjs \"node ../../test/examples.smoke.mjs --app niimath && playwright test\""
   },
   "devDependencies": {
-    "@playwright/test": "1.64.0",
-    "vite": "^6.4.6"
+    "@playwright/test": "catalog:",
+    "vite": "catalog:"
   },
   "dependencies": {
     "@neurodesk/webapp-components": "workspace:*",

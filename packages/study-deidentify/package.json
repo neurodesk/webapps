@@ -20,7 +20,7 @@
     "@neurodesk/deface": "workspace:*",
     "@neurodesk/mri2vid": "workspace:*",
     "@neurodesk/webapp-components": "workspace:*",
-    "fflate": "0.8.3"
+    "fflate": "catalog:"
   },
   "repository": {
     "type": "git",

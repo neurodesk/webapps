@@ -10,7 +10,6 @@ const mindgrabPackage = runtimeRequire.resolve('@brainchop/core/package.json')
 // Base path, worker format, COOP/COEP dev headers and the production _headers
 // file come from the shared helper (registry path: /deface/).
 export default neurodeskViteConfig({
-  appId: 'deface',
   plugins: [mindgrabAssets({ packageJson: mindgrabPackage, models: ['mindgrab'] })],
   // The MindGrab worker always passes assetPath, so its modules load from the mindgrab/ copies.
   worker: { plugins: () => [mindgrabFromAssetPath()] },
