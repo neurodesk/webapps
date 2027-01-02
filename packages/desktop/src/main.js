@@ -371,7 +371,9 @@ try {
   }
 } catch (error) {
   console.error(error);
-  if (!argument('--job') && !mcpMode) dialog.showErrorBox('Neurodesk offline installation', error.message);
+  if (!argument('--job') && !mcpMode && process.env.NEURODESK_NO_ERROR_DIALOG !== '1') {
+    dialog.showErrorBox('Neurodesk offline installation', error.message);
+  }
   app.exit(1);
 }
 });

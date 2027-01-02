@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createRequire } from 'node:module';
 import { prepareWorkflow, verifyWorkflow } from './workflows.mjs';
-import { diagnosticLines, failureSnapshot } from './smoke-diagnostics.mjs';
+import { diagnosticLines, failureSnapshot, terminateProcessTree } from './smoke-diagnostics.mjs';
 import { isTransientDesktopFailure, resolveAppTimeoutMs } from './smoke-timeouts.mjs';
 import { failedResponse, observePageDiagnostics } from './page-diagnostics.mjs';
 import { verifyBundle } from '../../packages/desktop/src/bundle.js';
@@ -45,7 +45,7 @@ async function runSingleApp(app) {
     const deadline = new Promise((_, reject) => {
       deadlineTimer = setTimeout(() => {
         timedOut = true;
-        try { desktop?.process()?.kill('SIGKILL'); } catch { /* ignore */ }
+        terminateProcessTree(desktop?.process());
         reject(new Error(`${app.id} timed out after ${Math.round(appTimeoutMs / 1000)}s`));
       }, appTimeoutMs);
     });
@@ -59,12 +59,16 @@ async function runSingleApp(app) {
       const launched = await electron.launch({
         executablePath,
         args: [...(process.env.NEURODESK_CONTAINER === '1' ? ['--no-sandbox'] : []), ...(process.env.NEURODESK_EXECUTABLE ? [] : [join(root, 'packages/desktop')])],
-        env: { ...environment, ...(prepared?.env ?? {}), NEURODESK_BUNDLE: resources, NEURODESK_APP: app.id, NEURODESK_USER_DATA: userData, NEURODESK_DOWNLOADS: join(report, app.id, 'downloads') },
+        env: { ...environment, ...(prepared?.env ?? {}), NEURODESK_BUNDLE: resources, NEURODESK_APP: app.id, NEURODESK_USER_DATA: userData, NEURODESK_DOWNLOADS: join(report, app.id, 'downloads'), NEURODESK_NO_ERROR_DIALOG: '1' },
         timeout: 60000,
       });
       if (timedOut) {
-        try { launched.process()?.kill('SIGKILL'); } catch { /* ignore */ }
-        await Promise.race([launched.close().catch(() => {}), new Promise(resolve => setTimeout(resolve, 5000))]);
+        terminateProcessTree(launched.process());
+        let lateCloseTimer;
+        await Promise.race([
+          launched.close().catch(() => {}),
+          new Promise(resolve => { lateCloseTimer = setTimeout(resolve, 2000); }),
+        ]).finally(() => clearTimeout(lateCloseTimer));
         return null;
       }
       desktop = launched;
@@ -99,6 +103,9 @@ async function runSingleApp(app) {
         if (failure) missing.push(failure);
       });
       await page.waitForLoadState('domcontentloaded');
+      if (page.url().startsWith('chrome-error://')) {
+        throw new Error(`net::ERR_FAILED: renderer loaded error page (${page.url()})`);
+      }
       if (bundle.modelsIncluded === false && !modelDownloadTested && process.env.NEURODESK_CONTAINER !== '1') {
         const candidate = Object.entries(bundle.assets).filter(([url, asset]) => asset.remote && url.endsWith('.onnx')).sort((a, b) => a[1].bytes - b[1].bytes)[0];
         if (candidate) {
@@ -148,8 +155,14 @@ async function runSingleApp(app) {
       try { await (await desktop.firstWindow()).screenshot({ path: join(report, `${app.id}-failure.png`) }); } catch { /* A closed or crashed window cannot provide a screenshot; retain the recorded workflow error. */ }
     }
     if (desktop) {
-      await Promise.race([desktop.close().catch(() => {}), new Promise(resolve => setTimeout(resolve, 15000))]);
-      try { desktop.process()?.kill('SIGKILL'); } catch { /* ignore */ }
+      const child = desktop.process();
+      if (timedOut) terminateProcessTree(child);
+      let closeTimer;
+      await Promise.race([
+        desktop.close().catch(() => {}),
+        new Promise(resolve => { closeTimer = setTimeout(resolve, timedOut ? 2000 : 15000); }),
+      ]).finally(() => clearTimeout(closeTimer));
+      if (timedOut || child?.exitCode === null) terminateProcessTree(child);
     }
     await prepared?.close?.();
   }
@@ -172,5 +185,6 @@ for (const app of selected) {
   console.log(JSON.stringify(recorded));
 }
 await writeFile(join(report, 'startup.json'), `${JSON.stringify(results, null, 2)}\n`);
-console.log(`Desktop test report: ${report}`);
-if (results.some(result => !result.passed)) process.exitCode = 1;
+const exitCode = results.some(result => !result.passed) ? 1 : 0;
+await new Promise(resolve => process.stdout.write(`Desktop test report: ${report}\n`, () => resolve()));
+process.exit(exitCode);

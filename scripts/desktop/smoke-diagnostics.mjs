@@ -1,3 +1,5 @@
+import { execFileSync } from 'node:child_process';
+
 const events = new Set(['listening', 'close', 'error', 'clientError', 'socket-close', 'socket-error', 'request', 'response-finish', 'response-close', 'stream-error']);
 
 export function diagnosticLines(write, limit = 8192) {
@@ -36,4 +38,28 @@ export async function failureSnapshot(evaluate, timeout = 2000) {
     ]);
   } catch { return undefined; }
   finally { clearTimeout(timer); }
+}
+
+/**
+ * Forcefully terminates a launched Electron process and any descendant renderer/GPU
+ * processes. On Windows, `taskkill /T /F` must run before `child.kill('SIGKILL')`
+ * while the parent PID is still present in the process tree; otherwise orphaned
+ * child processes keep inherited step stdio pipes open until CI times out.
+ */
+export function terminateProcessTree(child, { platform = process.platform, execFileSyncImpl = execFileSync, killImpl = process.kill } = {}) {
+  if (!child) return;
+  const pid = child.pid;
+  if (platform === 'win32') {
+    if (Number.isInteger(pid) && pid > 0) {
+      try {
+        execFileSyncImpl('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true, timeout: 10000 });
+      } catch { /* Process tree may have already exited. */ }
+    }
+    try { child.kill?.('SIGKILL'); } catch { /* ignore */ }
+    return;
+  }
+  if (Number.isInteger(pid) && pid > 0) {
+    try { killImpl(-pid, 'SIGKILL'); } catch { /* Not a process group leader or already exited. */ }
+  }
+  try { child.kill?.('SIGKILL'); } catch { /* ignore */ }
 }
