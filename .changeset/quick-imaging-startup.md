@@ -1,8 +1,6 @@
 ---
 "@neurodesk/runtime-support": patch
-"brain-extraction": patch
 "calmar": patch
-"musclemap": patch
 "spinalcordtoolbox": patch
 "vesselboost": patch
 ---

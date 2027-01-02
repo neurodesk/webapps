@@ -1,5 +1,12 @@
 # synthsr
 
+## 0.7.20270101
+
+### Patch Changes
+
+- 47afc0c: Update the model converter to Keras 3.15.0 and ONNX 1.22.0. Use Python 3.11 and TensorFlow CPU 2.20.0 for compatible numeric dependencies.
+  - @neurodesk/synthsr@0.7.20270101
+
 ## 0.7.20261230
 
 ### Patch Changes

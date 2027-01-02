@@ -1,5 +1,11 @@
 # @neurodesk/study-deidentify
 
+## 0.3.20270101
+
+### Patch Changes
+
+- @neurodesk/mri2vid@0.6.20270101
+
 ## 0.3.20261230
 
 ### Patch Changes

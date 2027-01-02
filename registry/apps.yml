@@ -564,7 +564,7 @@ apps:
       toolchains: [node]
       shared_runtime: false
       browser_test: true
-      release: false
+      release: true
   - id: easy-mp2rage
     path: easy-mp2rage
     catalog: neuro
@@ -1225,7 +1225,7 @@ apps:
       shared_runtime: false
       browser_test: true
       hardware_gpu: true
-      release: false
+      release: true
   - id: noddi
     path: noddi
     catalog: neuro
@@ -1335,7 +1335,7 @@ apps:
       toolchains: [node]
       shared_runtime: false
       browser_test: true
-      release: false
+      release: true
   - id: dwidenoise
     path: dwidenoise
     catalog: neuro
@@ -7513,6 +7513,31 @@ apps:
     support_status: experimental
     shell: imaging-workspace
     app_scoped_runtime_families: []
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
+  - id: glmsingle
+    path: glmsingle
+    catalog: neuro
+    title: GLMsingle
+    description: Single-trial fMRI betas with HRF, GLMdenoise and ridge.
+    categories: [functional-imaging]
+    keywords: [glmsingle, fmri, bold, glm, single-trial, hrf, glmdenoise, fracridge, mvpa, functional]
+    anatomy: [brain]
+    modalities: [mri]
+    inputs: [dicom, nifti, tsv, csv]
+    hardware: cpu
+    legacy_domain: null
+    runtime: react-vite
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: BSD-2-Clause AND BSD-3-Clause
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
     ci:
       toolchains: [node]
       shared_runtime: false

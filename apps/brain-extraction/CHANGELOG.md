@@ -1,5 +1,14 @@
 # brain-extraction
 
+## 0.7.20270101
+
+### Patch Changes
+
+- Add PACS archive setup instructions to the Standalone dialog. The archive panel can copy the Owner ID and open the gateway setup guide until a node grants search and retrieval access.
+- Load the DICOM converter, NiiVue, NIfTI reader, mask editor and PACS archive when they are first needed to reduce startup time.
+  - @neurodesk/brain-extraction@0.7.20270101
+  - @neurodesk/synthsr@0.7.20270101
+
 ## 0.7.20261230
 
 ### Patch Changes

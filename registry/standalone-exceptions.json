@@ -169,5 +169,6 @@
   "rapidtide": "Rapidtide runs through the browser imaging workspace and its automation contract",
   "pypet2bids": "interactive PET-BIDS curation and radiotracer metadata override workflow; upstream pypet2bids (OpenNeuroPET/PET2BIDS) supplies the dcm2niix4pet and ecatpet2bids command lines",
   "tractseg": "TractSeg ships as the Neurodesk tractseg 2.10.0 container (supporting bundle segmentation, bundle endings, TOMs, tracking, and tractometry in Python/MRtrix3): the Standalone dialog lists it, and packages/tractseg/test/reference-parity.mjs holds the browser ONNX model and JS pipeline to upstream TractSeg 2.10.0 output",
+  "glmsingle": "GLMsingle ships as the official Neurodesk glmsingle 1.2.0 container (supporting whole-brain batch Python/MATLAB execution): the Standalone dialog lists it, and the browser engine is validated quantitatively against the container across Type A/B/C/D stages on real human event-related fMRI",
   "dicom-validator": "browser-native TypeScript port of pydicom/dicom-validator 0.9.1 with exact finding parity against the Neurodesk dicom-validator 0.9.1 container (validate_iods / dump_dcm_info)"
 }

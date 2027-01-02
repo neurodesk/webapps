@@ -1,5 +1,12 @@
 # tumour-report
 
+## 0.2.20270101
+
+### Patch Changes
+
+- @neurodesk/synthsr@0.7.20270101
+- @neurodesk/tumour-report@0.2.20270101
+
 ## 0.2.20261230
 
 ### Patch Changes

@@ -161,8 +161,11 @@ test('the desktop build reuses main CI cache entries without saving duplicates',
   ]);
   const prune = flow.jobs.bundle.steps.find(step => step.id === 'prune-turbo');
   const save = flow.jobs.bundle.steps.find(step => step.uses?.startsWith('actions/cache/save@'));
-  const shouldSave = (key, hit = false, ref = 'refs/heads/main') => {
-    const steps = { 'turbo-cache': { outputs: { 'cache-matched-key': key, 'cache-hit': String(hit) } } };
+  const shouldSave = (key, hit = false, ref = 'refs/heads/main', run = 'true') => {
+    const steps = {
+      'check-changes': { outputs: { run } },
+      'turbo-cache': { outputs: { 'cache-matched-key': key, 'cache-hit': String(hit) } },
+    };
     const evaluate = expr => runInNewContext(expr.replace(/\.(\w+-[\w-]+)/g, '["$1"]'), {
       github: { ref }, steps, startsWith: (value, prefix) => value.startsWith(prefix),
     });
@@ -174,6 +177,7 @@ test('the desktop build reuses main CI cache entries without saving duplicates',
   assert.equal(shouldSave('standalone-turbo-Linux-old'), true);
   assert.equal(shouldSave(''), true);
   assert.equal(shouldSave('', false, 'refs/heads/test'), false);
+  assert.equal(shouldSave('', false, 'refs/heads/main', 'false'), false);
 });
 
 test('the desktop workflow builds, tests and publishes one suite per catalogue independently from one build', async () => {
@@ -457,7 +461,7 @@ test('native and independent test workflows pin actions and discard checkout cre
       if (job.uses) assert.match(job.uses, /^\.\/\.github\/workflows\/[\w-]+\.yml$/, `${name}: ${job.uses}`);
       for (const step of job.steps || []) {
         if (!step.uses) continue;
-        if (['./.github/actions/setup-wasm-opt', './.github/actions/setup-wasm-pack', './.github/actions/setup-playwright', './.github/actions/windows-signing'].includes(step.uses)) continue;
+        if (['./.github/actions/setup-wasm-opt', './.github/actions/setup-wasm-pack', './.github/actions/setup-playwright', './.github/actions/windows-signing', './.github/actions/restore-pnpm-store'].includes(step.uses)) continue;
         assert.match(step.uses, /^[\w-]+\/[\w-]+@[0-9a-f]{40}$/, `${name}: ${step.uses}`);
         if (step.uses.startsWith('actions/checkout@')) assert.equal(step.with['persist-credentials'], false);
       }
@@ -486,11 +490,17 @@ test('desktop source approval runs on Windows without an offline bundle or depen
     for (const ref of ['refs/heads/main', 'refs/heads/feature']) {
       for (const only of [false, true]) {
         for (const publish of [false, true]) {
-          const context = { github: { event_name: event, ref }, inputs: { source_approval_only: only, publish } };
-          assert.equal(runInNewContext(standalone.jobs['source-approval'].if, context), event === 'workflow_dispatch' && only);
-          assert.equal(runInNewContext(standalone.jobs.bundle.if, context), event !== 'workflow_dispatch' || !only);
-          assert.equal(runInNewContext(standalone.jobs.suite.if, context), !only);
-          assert.equal(runInNewContext(standalone.jobs.suite.with.publish.replace(/^\$\{\{\s*|\s*\}\}$/g, ''), context), ref === 'refs/heads/main' && (event === 'schedule' || publish));
+          for (const run of ['true', 'false']) {
+            const context = {
+              github: { event_name: event, ref },
+              inputs: { source_approval_only: only, publish },
+              needs: { bundle: { outputs: { run } } },
+            };
+            assert.equal(runInNewContext(standalone.jobs['source-approval'].if, context), event === 'workflow_dispatch' && only);
+            assert.equal(runInNewContext(standalone.jobs.bundle.if, context), event !== 'workflow_dispatch' || !only);
+            assert.equal(runInNewContext(standalone.jobs.suite.if, context), !only && run === 'true');
+            assert.equal(runInNewContext(standalone.jobs.suite.with.publish.replace(/^\$\{\{\s*|\s*\}\}$/g, ''), context), ref === 'refs/heads/main' && (event === 'schedule' || publish));
+          }
         }
       }
     }

@@ -1,5 +1,7 @@
 # @neurodesk/mri2vid
 
+## 0.6.20270101
+
 ## 0.6.20261230
 
 ### Patch Changes

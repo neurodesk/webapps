@@ -9168,6 +9168,22 @@
         }
       ]
     },
+    "glmsingle": {
+      "desktop": true,
+      "profile": "interactive",
+      "assets": [],
+      "downloads": [],
+      "containers": [
+        {
+          "id": "glmsingle",
+          "label": "GLMsingle 1.2.0 (20261112)",
+          "url": "https://hub.docker.com/r/vnmd/glmsingle_1.2.0",
+          "dockerImage": "vnmd/glmsingle_1.2.0:20261112",
+          "apptainerUrl": "https://neurocontainers.neurodesk.workers.dev/glmsingle_1.2.0_20261112.simg",
+          "apptainerName": "glmsingle_1.2.0_20261112"
+        }
+      ]
+    },
     "dicom-validator": {
       "desktop": true,
       "profile": "interactive",

@@ -9,7 +9,8 @@ import { zScoreNormalize } from '../../../packages/components/src/volume/normali
 import '../web/js/monai-compat.js';
 import '../web/js/sliding-window-policy.js';
 
-const workerSource = readFileSync(new URL('../../../packages/musclemap/src/pipeline.js', import.meta.url), 'utf8');
+const workerSource = readFileSync(new URL('../../../packages/musclemap/src/pipeline.js', import.meta.url), 'utf8')
+  .replaceAll('\r\n', '\n');
 const context = vm.createContext({
   Float32Array,
   Uint8Array,

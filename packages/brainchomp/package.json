@@ -1,6 +1,6 @@
 {
   "name": "@neurodesk/brainchomp",
-  "version": "0.3.20261230",
+  "version": "0.3.20270101",
   "description": "Rodent MRI brain extraction (brainchomp-lib) for browsers and portable command lines",
   "type": "module",
   "license": "MIT",

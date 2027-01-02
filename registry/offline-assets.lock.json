@@ -11751,6 +11751,34 @@
       "kind": "model",
       "license": "Apache-2.0",
       "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f10b201f346a87fdd76ec91b4976e128fc8add7a/glmsingle/ds000102-flanker-slab/sub-01_task-flanker_run-1_events.tsv": {
+      "sha256": "9991b967ff34c76e8db6faa5f85756f080607b9b6e6122d5e4300db5a0e49b8c",
+      "bytes": 1653,
+      "contentType": "text/plain; charset=utf-8",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f10b201f346a87fdd76ec91b4976e128fc8add7a/glmsingle/ds000102-flanker-slab/sub-01_task-flanker_run-2_events.tsv": {
+      "sha256": "cafba698a188c98906250d6eb164e09b488cfead38280fda042ad842e491dec2",
+      "bytes": 1655,
+      "contentType": "text/plain; charset=utf-8",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f10b201f346a87fdd76ec91b4976e128fc8add7a/glmsingle/ds000102-flanker-slab/sub-01_task-flanker_run-2_bold.nii.gz": {
+      "sha256": "12b33c745aef858ed891490e2ea5da135f2908fd04bfaeb981f82ca48ae8f0f5",
+      "bytes": 3877847,
+      "contentType": "application/gzip",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f10b201f346a87fdd76ec91b4976e128fc8add7a/glmsingle/ds000102-flanker-slab/sub-01_task-flanker_run-1_bold.nii.gz": {
+      "sha256": "f3cd85c7047f9513e78a376a258e7e37c7a9de203609e199d298a2fc4b45114f",
+      "bytes": 3869593,
+      "contentType": "application/gzip",
+      "kind": "example",
+      "dependencies": []
     }
   },
   "apps": {
@@ -14720,6 +14748,12 @@
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/dwicorrect/ds006676-s3p1-compact/README.md",
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/dwicorrect/ds006676-s3p1-compact/LICENSE",
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/dwicorrect/ds006676-s3p1-compact/NOTICE.txt"
+    ],
+    "glmsingle": [
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f10b201f346a87fdd76ec91b4976e128fc8add7a/glmsingle/ds000102-flanker-slab/sub-01_task-flanker_run-1_bold.nii.gz",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f10b201f346a87fdd76ec91b4976e128fc8add7a/glmsingle/ds000102-flanker-slab/sub-01_task-flanker_run-2_bold.nii.gz",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f10b201f346a87fdd76ec91b4976e128fc8add7a/glmsingle/ds000102-flanker-slab/sub-01_task-flanker_run-1_events.tsv",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f10b201f346a87fdd76ec91b4976e128fc8add7a/glmsingle/ds000102-flanker-slab/sub-01_task-flanker_run-2_events.tsv"
     ],
     "dicom-validator": [
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/dicomview/xa60-multiseries-dicom/s02_scout_0001.dcm",

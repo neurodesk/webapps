@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>GLMsingle — Neurodesk</title>
+  </head>
+  <body>
+    <header id="controls">
+      <details class="nd-sidebar-section" id="inputSection" open>
+        <summary class="nd-section-title">Input</summary>
+        <div class="nd-section-content">
+          <div id="exampleControl"></div>
+          <label class="nd-file" id="dropZone">
+            <input id="imageInput" type="file" data-neurodesk-input="image" multiple aria-label="Choose 4D BOLD NIfTI, DICOM, or ROI matrix files" />
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            <span>Drop 4D BOLD runs (.nii/.nii.gz, DICOM) or ROI TSV</span>
+          </label>
+          <p id="fileInfo" class="nd-file-info" hidden></p>
+
+          <div class="nd-field">
+            <label for="eventsInput">Events / design
+              <span class="nd-info-icon" tabindex="0" aria-label="About events and design files">i<span class="nd-info-tooltip">One BIDS events.tsv (onset, duration, trial_type) or binary design matrix per BOLD run. Multi-run repeats enable cross-validated GLMdenoise and FracRidge.</span></span>
+            </label>
+            <label class="nd-file" id="eventsDrop">
+              <input id="eventsInput" type="file" data-neurodesk-input="metadata" multiple aria-label="Choose BIDS events.tsv or design matrix files" />
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+              <span>Choose BIDS events.tsv or design matrix</span>
+            </label>
+            <p id="eventsInfo" class="nd-file-info" hidden></p>
+          </div>
+
+          <div class="nd-field">
+            <label for="maskInput">Brain mask <small>optional</small>
+              <span class="nd-info-icon" tabindex="0" aria-label="About the brain mask">i<span class="nd-info-tooltip">Optional 3D NIfTI brain mask matching the BOLD grid. When omitted, GLMsingle runs across all non-zero voxels and selects the noise pool automatically.</span></span>
+            </label>
+            <label class="nd-file" id="maskDrop">
+              <input id="maskInput" type="file" data-neurodesk-input="mask" aria-label="Choose an optional 3D brain mask NIfTI file" />
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+              <span>Choose a 3D brain mask (.nii / .nii.gz)</span>
+            </label>
+            <p id="maskInfo" class="nd-file-info" hidden></p>
+            <button id="clearMaskButton" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" hidden>Clear mask</button>
+          </div>
+
+          <div class="nd-row">
+            <div class="nd-field">
+              <label for="trInput">TR <small>s</small>
+                <span class="nd-info-icon" tabindex="0" aria-label="About repetition time">i<span class="nd-info-tooltip">Repetition time in seconds. Auto-filled from the NIfTI header or BIDS JSON sidecar when present.</span></span>
+              </label>
+              <input id="trInput" type="number" min="0.05" max="30" step="0.01" value="2" placeholder="e.g. 2" />
+            </div>
+            <div class="nd-field">
+              <label for="stimdurInput">Stimdur <small>s</small>
+                <span class="nd-info-icon" tabindex="0" aria-label="About stimulus duration">i<span class="nd-info-tooltip">Duration of each trial event in seconds. Auto-filled from the median duration in events.tsv when present.</span></span>
+              </label>
+              <input id="stimdurInput" type="number" min="0" max="60" step="0.1" value="2" placeholder="e.g. 2" />
+            </div>
+          </div>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="taskSection" open>
+        <summary class="nd-section-title">Single-trial GLM</summary>
+        <div class="nd-section-content">
+          <label class="nd-check">
+            <input id="wantLibrary" type="checkbox" checked />
+            20-HRF library (Type B)
+            <span class="nd-info-icon" tabindex="0" aria-label="About the 20-HRF library">i<span class="nd-info-tooltip">Fits the optimal hemodynamic response function per voxel from the official GLMsingle 20-HRF library. Uncheck to assume a single canonical HRF.</span></span>
+          </label>
+          <label class="nd-check">
+            <input id="wantGlmDenoise" type="checkbox" checked />
+            GLMdenoise nuisance PCs (Type C)
+            <span class="nd-info-icon" tabindex="0" aria-label="About GLMdenoise">i<span class="nd-info-tooltip">Extracts data-driven nuisance principal components from low-R² brain voxels and selects the optimal count via cross-validation across repeated conditions.</span></span>
+          </label>
+          <label class="nd-check">
+            <input id="wantFracRidge" type="checkbox" checked />
+            Fractional ridge regression (Type D)
+            <span class="nd-info-icon" tabindex="0" aria-label="About fractional ridge regression">i<span class="nd-info-tooltip">Regularizes single-trial beta estimates per voxel via cross-validated fractional ridge regression (0.05–1.00) with OLS amplitude autoscaling.</span></span>
+          </label>
+
+          <details class="nd-sidebar-section" id="advancedSettings">
+            <summary class="nd-section-title">Advanced settings</summary>
+            <div class="nd-section-content">
+              <div class="nd-row">
+                <div class="nd-field">
+                  <label for="nPcsInput">Max PCs</label>
+                  <input id="nPcsInput" type="number" min="0" max="30" step="1" value="10" />
+                </div>
+                <div class="nd-field">
+                  <label for="pcStopInput">PC stop</label>
+                  <input id="pcStopInput" type="number" min="-30" max="5" step="0.05" value="1.05" />
+                </div>
+              </div>
+              <div class="nd-field">
+                <label for="maxPolyDegInput">Polynomial degree
+                  <span class="nd-info-icon" tabindex="0" aria-label="About polynomial drift degree">i<span class="nd-info-tooltip">Leave blank for GLMsingle's automatic rule round(run_minutes / 2) per run.</span></span>
+                </label>
+                <input id="maxPolyDegInput" type="number" min="0" max="10" step="1" placeholder="Auto" />
+              </div>
+              <label class="nd-check">
+                <input id="wantLss" type="checkbox" />
+                Least-Squares-Separate (LSS) for Type B
+              </label>
+              <label class="nd-check">
+                <input id="wantPercentBold" type="checkbox" checked />
+                Express betas as % BOLD change
+              </label>
+              <label class="nd-check">
+                <input id="wantAutoScale" type="checkbox" checked />
+                Autoscale Type D betas to OLS amplitude
+              </label>
+            </div>
+          </details>
+
+          <button id="runButton" class="nd-btn nd-btn-primary" type="button" disabled>Estimate betas</button>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="outputSection">
+        <summary class="nd-section-title">Output</summary>
+        <div class="nd-section-content">
+          <p id="summary" class="nd-file-info" hidden></p>
+          <div id="resultList"></div>
+        </div>
+      </details>
+
+      <button id="aboutBtn" type="button" hidden>About</button>
+      <button id="privacyBtn" type="button" hidden>Privacy</button>
+    </header>
+
+    <main id="viewer">
+      <div class="nd-viewer-canvas-wrapper">
+        <canvas id="gl1" aria-label="Image viewer"></canvas>
+        <p id="emptyState" class="nd-viewer-empty">Drop 4D BOLD runs and events.tsv, or choose an example.</p>
+        <section id="diagnosticsReport" class="nd-viewer-report" aria-label="GLMsingle diagnostics and curves" hidden></section>
+      </div>
+      <div class="nd-viewer-info">
+        <span id="imageLabel" class="nd-viewer-info-label"></span>
+        <span id="location" class="nd-viewer-info-primary"></span>
+      </div>
+    </main>
+
+    <footer id="status">
+      <span class="nd-status-label">Status</span>
+      <span id="statusText" class="nd-status-text" role="status" aria-live="polite">Drag and drop files</span>
+      <span id="elapsed" class="nd-status-elapsed"></span>
+      <progress id="progress" max="1" value="0" aria-label="Processing progress"></progress>
+      <button id="cancelButton" class="nd-btn-cancel" type="button" title="Cancel processing" aria-label="Cancel processing" hidden>×</button>
+    </footer>
+
+    <template id="aboutContent">
+      <p>GLMsingle estimates accurate single-trial fMRI beta weights across event-related and rapid-design experiments locally in your browser. This implementation reproduces cvnlab/GLMsingle v1.2.0 (Prince et al., eLife 2022) across all four modeling stages: Type A (ON-OFF assumed canonical HRF with automatic 2-component GMM noise-pool threshold), Type B (voxel-wise HRF selection from the official 20-HRF library, plus optional LSS), Type C (data-driven GLMdenoise nuisance PCs selected via cross-validation), and Type D (voxel-wise cross-validated fractional ridge regression with OLS amplitude autoscaling).</p>
+      <p>Load one or more 4D BOLD NIfTI runs (or DICOM series) or ROI time-series matrices paired with BIDS events.tsv (onset, duration, trial_type) or binary design matrices. Browser processing supports up to 40 million active time-series samples (in-mask voxels × total volumes across runs); supply an optional 3D brain mask to restrict GLM computation and the active-sample limit to in-mask voxels (exported 4D beta maps are written back onto the full NIfTI grid). Inspect R², HRF index (1–20), fractional ridge, noise pool, and 4D single-trial beta maps in the 3D viewer, explore cross-validation and per-voxel trial profiles in Diagnostics, and download all NIfTI and TSV/JSON outputs.</p>
+    </template>
+    <template id="privacyContent">
+      <p>All 4D BOLD scans, events files, masks, and ROI tables are processed locally in this browser and are never uploaded.</p>
+    </template>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
