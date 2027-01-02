@@ -9167,6 +9167,13 @@
           "apptainerName": "tractseg_2.10.0_20261016"
         }
       ]
+    },
+    "dicom-validator": {
+      "desktop": true,
+      "profile": "interactive",
+      "assets": [],
+      "downloads": [],
+      "containers": []
     }
   },
   "scanners": {

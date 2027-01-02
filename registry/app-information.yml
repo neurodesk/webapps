@@ -8381,3 +8381,21 @@ apps:
         title: NiiVue
         reference: "NiiVue Contributors. NiiVue: a WebGL2 medical image viewer [Computer software]."
         url: https://github.com/niivue/niivue
+
+  dicom-validator:
+    packages:
+      - { name: dicom-validator, url: https://github.com/pydicom/dicom-validator, role: DICOM PS3.3/PS3.4/PS3.6 IOD validation reference (v0.9.1) ported to TypeScript }
+      - { name: DICOM Standard 2026e, url: https://dicom.nema.org/medical/dicom/2026e/, role: "NEMA PS3.3 IOD/module tables, PS3.4 SOP classes, and PS3.6 data dictionary" }
+      - { name: pydicom, url: https://github.com/pydicom/pydicom, role: Value Representation (VR) validation regexes and length rules reference (v3.0.2) }
+      - { name: Canvas 2D, url: https://html.spec.whatwg.org/multipage/canvas.html, role: in-browser DICOM image and multi-frame preview }
+    citations:
+      - group: DICOM standard
+        title: Introduction to the DICOM Standard
+        reference: "Mildenberger P, Eichelberg M, Martin E. Introduction to the DICOM standard. European Radiology. 2002;12(4):920–927."
+        doi: 10.1007/s003300101100
+        code: https://dicom.nema.org/medical/dicom/2026e/
+      - group: DICOM validation
+        title: pydicom
+        reference: "Mason D. SU-E-T-33: pydicom: An Open Source DICOM Library. Medical Physics. 2011;38(6Part10):3493."
+        doi: 10.1118/1.3611983
+        code: https://github.com/pydicom/dicom-validator

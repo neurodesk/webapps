@@ -1,0 +1,59 @@
+{
+  "schemaVersion": 2,
+  "app": "dicom-validator",
+  "title": "DICOM Validator",
+  "description": "Validate DICOM files locally against PS3.3/PS3.4/PS3.6 IOD, module, attribute, condition, enum, and VR rules.",
+  "defaultOperation": "validate-dicom",
+  "operations": {
+    "validate-dicom": {
+      "title": "Validate DICOM IOD conformance",
+      "description": "Parse DICOM files and validate each instance against its SOP Class IOD definition (DICOM Standard 2026e), returning structured JSON and CSV compliance reports.",
+      "mode": "batch",
+      "inputs": {
+        "dicom": {
+          "source": "files",
+          "type": "neuro:dicom-series",
+          "formats": [
+            "dicom"
+          ],
+          "description": "One or more DICOM files to validate against DICOM PS3.3/PS3.4/PS3.6 IOD definitions.",
+          "minimum": 1
+        }
+      },
+      "parameters": {
+        "suppressVrWarnings": {
+          "type": "boolean",
+          "default": false,
+          "description": "Skip per-element VR value syntax and length validation."
+        },
+        "forceRead": {
+          "type": "boolean",
+          "default": false,
+          "description": "Force-read DICOM files that omit the Part 10 DICM preamble."
+        },
+        "checkAdvisories": {
+          "type": "boolean",
+          "default": true,
+          "description": "Include non-error PS3.6 value multiplicity (VM) and retired-tag warnings."
+        }
+      },
+      "artifacts": {
+        "validation-report": {
+          "type": "neuro:metadata",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "findings": {
+          "type": "neuro:table",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

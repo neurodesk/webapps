@@ -30,6 +30,7 @@ Paths in this table are relative to the repository root. Existing implementation
 
 | App | Useful batch operation | Existing code and next work |
 | --- | --- | --- |
+| `dicom-validator` | Browser TypeScript port of `dicom-validator 0.9.1` | Exact parity with `validate_iods` in the Neurodesk `dicom-validator` container; interactive web and desktop bundle. |
 | `rshrf` | BIDS-Apps rsHRF container | Browser engine reproduces rsHRF v1.8.0 locally; Standalone dialog lists the Neurodesk `rshrf 1.8.0` container. |
 | `radtract` | Browser tract parcellation and 105-feature IBSI radiomics | Offline browser workflow verified via `apps/radtract/test/offline.mjs` on pinned human FA + tract data. |
 | `shim-toolbox` | No separate command line | Shimming Toolbox runs locally in the browser workspace and its automation contract (`@neurodesk/shim-toolbox`); the upstream Python CLI (`st_b0shim`) is distributed via Neurocontainers. |

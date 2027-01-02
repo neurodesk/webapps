@@ -22,6 +22,7 @@ const information = await loadAppInformation(registry);
 // Methods each app implements, by DOI or URL. Add a line when an app gains a
 // method; the entry must then be cited in registry/app-information.yml.
 const REQUIRED_METHODS = {
+  'dicom-validator': ['10.1007/s003300101100', '10.1118/1.3611983'],
   'omop-inspector': ['10.3233/978-1-61499-564-7-574', '10.1136/amiajnl-2011-000376', '10.1145/3299869.3320212'],
   'omop-dqd': ['10.13063/2327-9214.1244', '10.1093/jamia/ocab132'],
   'omop-vocab': ['10.1093/jamia/ocad247', '10.3233/978-1-61499-564-7-574'],

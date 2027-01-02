@@ -15465,6 +15465,62 @@
         "bytes": 3235,
         "kind": "attribution"
       }
+    ],
+    "dicom-validator": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/dicomview/xa60-multiseries-dicom/s02_scout_0001.dcm",
+        "sha256": "9f49218576ab1349722fb679406b7f020328dc14454c95e16184fd96f4ac460b",
+        "bytes": 284874,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/dicomview/xa60-multiseries-dicom/s05_t1w_0001.dcm",
+        "sha256": "9141c94b4a889a9e9e2d500cba965810f207ef072e2a05df66973eeef49973fd",
+        "bytes": 9385032,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/dicomview/xa60-multiseries-dicom/s09_fmap_ap_0001.dcm",
+        "sha256": "1051ccf0153c0b5107348cbb19d819343baebd74a7120fca2d63e8153cb3386a",
+        "bytes": 817214,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/dicomview/xa60-multiseries-dicom/s10_fmap_pa_0001.dcm",
+        "sha256": "eba866e37f99a63c79c7560de0015d21f2de6b11a942c7eb3962939d21975bc3",
+        "bytes": 820542,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/dicomview/xa60-multiseries-dicom/s12_bold_0001.dcm",
+        "sha256": "d3636af80f6c6e6a36015bd253862a0dc827b6f7e5555e8aa4fb8ea911dbfa66",
+        "bytes": 562518,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/dicomview/xa60-multiseries-dicom/s12_bold_0002.dcm",
+        "sha256": "a7fc4ec38d94b971109817c029098b47732b2209862fa5cadb594c9942aa5841",
+        "bytes": 562398,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/dicomview/xa60-multiseries-dicom/README.md",
+        "sha256": "9387d0e8bb5ebc5ae76db1bc3610dfa6b3a24c50fd63a6cf4e8a7fa79cf38ad0",
+        "bytes": 3281,
+        "kind": "attribution"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/dicomview/xa60-multiseries-dicom/LICENSE",
+        "sha256": "5b4deb2b6504f0bb82dcfb7cb406fe4ec4ccef669aea875480bb3221d7050ebd",
+        "bytes": 130,
+        "kind": "attribution"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/dicomview/xa60-multiseries-dicom/NOTICE.txt",
+        "sha256": "a2edb8de165475d4be38ac260c4655165fc0280c979ed85d89406bb1f701b72d",
+        "bytes": 2419,
+        "kind": "attribution"
+      }
     ]
   },
   "exclusions": [],

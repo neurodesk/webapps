@@ -7518,3 +7518,30 @@ apps:
       shared_runtime: false
       browser_test: true
       release: false
+  - id: dicom-validator
+    path: dicom-validator
+    catalog: neuro
+    also_in: [dermatology]
+    title: DICOM Validator
+    description: Validate DICOM files against PS3.3/PS3.4/PS3.6 IODs.
+    categories: [quality-control]
+    keywords: [DICOM, validator, IOD, conformance, PS3.3, PS3.4, PS3.6, metadata, quality control, dermoscopy]
+    anatomy: [any]
+    modalities: [mri, ct, pet, dermoscopy]
+    inputs: [dicom]
+    hardware: cpu
+    legacy_domain: null
+    runtime: vite-wasm
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: MIT
+    maintainers: [neurodesk]
+    support_status: experimental
+    handoff: dicom
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false
