@@ -1130,9 +1130,11 @@ fn run_register(args: &[String], jitter: f64) {
             report_body.into_bytes(),
         ));
     }
-    let publish_refs: Vec<(&Path, Vec<u8>)> = staged
+    let paths: Vec<PathBuf> = staged.iter().map(|(p, _)| p.clone()).collect();
+    let publish_refs: Vec<(&Path, Vec<u8>)> = paths
         .iter()
-        .map(|(p, b)| (p.as_path(), b.clone()))
+        .zip(staged.into_iter().map(|(_, b)| b))
+        .map(|(p, b)| (p.as_path(), b))
         .collect();
     neurodesk_native_publish::publish(&publish_refs, true).unwrap_or_else(|e| fail(e));
     println!("{reg_abs}");

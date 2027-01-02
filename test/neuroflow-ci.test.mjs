@@ -85,8 +85,12 @@ test('the DWI job verifies rapid desktop exports before starting expensive scien
 
 
 test('the DWI job installs the toolchain that the real shoreline build requires', async () => {
+  const specs = JSON.parse(await readFile(new URL('scripts/lib/wasm-specs.json', root), 'utf8'));
   const build = await readFile(new URL('packages/shoreline/scripts/build-wasm.mjs', root), 'utf8');
-  const toolchain = build.match(/const toolchain\s*=\s*["']([^"']+)["']/)[1];
+  const toolchain = specs.shoreline.toolchain;
+  assert.ok(toolchain, 'shoreline spec declares a pinned Rust toolchain');
+  assert.match(build, /loadWasmSpec\(\s*['"]shoreline['"]\s*\)/);
+  assert.match(build, new RegExp(`toolchain\\s*:\\s*['"]${toolchain.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}['"]`));
   const steps = flow.jobs['exported-template'].steps;
   const install = steps.findIndex(step => step.run?.includes(`rustup toolchain install ${toolchain}`));
   const wasmPack = steps.findIndex(step => step.uses === './.github/actions/setup-wasm-pack');

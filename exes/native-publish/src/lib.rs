@@ -1,13 +1,16 @@
 use std::{
     fs::{self, File, OpenOptions},
-    io::{self, Write},
+    io::{self, ErrorKind, Write},
     path::{Path, PathBuf},
 };
 
 /// Stage every buffer before publishing destinations in caller order.
-/// Without force, refuse existing destinations and roll back destinations created
-/// by this call on failure. With force, use native rename semantics and retain
-/// earlier replacements on later failure. Created directories remain.
+/// Without force, refuse existing destinations (including symlinks) and roll back
+/// destinations created by this call on failure. With force, resolve symlinks,
+/// write directly to existing non-regular special files (e.g. `/dev/null`, FIFOs)
+/// or existing writable files in read-only directories / single-file bind mounts,
+/// and use native rename semantics for regular files (retaining earlier
+/// replacements on later failure). Created directories remain.
 /// Temporary cleanup is best effort and never replaces an operation error.
 pub fn publish(files: &[(&Path, Vec<u8>)], force: bool) -> Result<(), String> {
     publish_with_writer(files, force, |file, data| file.write_all(data))
@@ -18,16 +21,21 @@ struct Temporary {
 }
 
 impl Temporary {
-    fn create(destination: &Path) -> Result<(Self, File), String> {
+    fn create(destination: &Path) -> Result<(Self, File), io::Error> {
         let mut name = destination.as_os_str().to_owned();
         name.push(format!(".{}.partial", std::process::id()));
         let path = PathBuf::from(name);
         let file = OpenOptions::new()
             .write(true)
             .create_new(true)
-            .open(&path)
-            .map_err(|e| format!("Cannot write {}: {e}", path.display()))?;
+            .open(&path)?;
         Ok((Self { path }, file))
+    }
+
+    fn temp_path(destination: &Path) -> PathBuf {
+        let mut name = destination.as_os_str().to_owned();
+        name.push(format!(".{}.partial", std::process::id()));
+        PathBuf::from(name)
     }
 }
 
@@ -46,33 +54,143 @@ fn ensure_parent_dir(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// Resolves symlinks for `force` writes without failing when the final link target does not
+/// exist yet, so symlinked output paths update the target and keep the symlink intact.
+fn resolve_force_target(path: &Path) -> Result<PathBuf, String> {
+    let mut current = path.to_path_buf();
+    for _ in 0..40 {
+        match fs::symlink_metadata(&current) {
+            Ok(meta) if meta.file_type().is_symlink() => {
+                let target = fs::read_link(&current)
+                    .map_err(|e| format!("Cannot write {}: {e}", current.display()))?;
+                current = if target.is_absolute() {
+                    target
+                } else {
+                    match current.parent() {
+                        Some(parent) if !parent.as_os_str().is_empty() => parent.join(target),
+                        _ => target,
+                    }
+                };
+            }
+            _ => return Ok(current),
+        }
+    }
+    Err(format!(
+        "Cannot write {}: too many levels of symbolic links",
+        path.display()
+    ))
+}
+
+enum StagedTarget {
+    Temp { target: PathBuf, temp: Temporary },
+    DirectSpecial { target: PathBuf },
+    DirectRegular { target: PathBuf },
+}
+
+fn is_cross_device_rename(err: &io::Error) -> bool {
+    if err.kind() == ErrorKind::CrossesDevices {
+        return true;
+    }
+    #[cfg(unix)]
+    if err.raw_os_error() == Some(18) {
+        return true;
+    }
+    false
+}
+
 fn publish_with_writer(
     files: &[(&Path, Vec<u8>)],
     force: bool,
     mut write: impl FnMut(&mut File, &[u8]) -> io::Result<()>,
 ) -> Result<(), String> {
-    let mut temps = Vec::new();
-    let mut published = Vec::new();
+    let mut staged = Vec::with_capacity(files.len());
+    let mut published: Vec<PathBuf> = Vec::new();
     let result = (|| {
         for (path, data) in files {
-            ensure_parent_dir(path)?;
-            let (temp, file) = Temporary::create(path)?;
-            let stage = || {
-                let mut file = file;
-                write(&mut file, data)
-            };
-            let result = stage();
-            result.map_err(|e| format!("Cannot write {}: {e}", temp.path.display()))?;
-            temps.push(temp);
-        }
-        for ((path, _), temp) in files.iter().zip(&temps) {
-            if force {
-                fs::rename(&temp.path, path)
+            let target = if force {
+                resolve_force_target(path)?
             } else {
-                fs::hard_link(&temp.path, path)
+                (*path).to_path_buf()
+            };
+            if force {
+                if let Ok(meta) = fs::metadata(&target) {
+                    if !meta.is_file() && !meta.is_dir() {
+                        staged.push(StagedTarget::DirectSpecial { target });
+                        continue;
+                    }
+                }
             }
-            .map_err(|e| format!("Cannot write {}: {e}", path.display()))?;
-            published.push(path);
+            ensure_parent_dir(&target)?;
+            match Temporary::create(&target) {
+                Ok((temp, mut file)) => {
+                    write(&mut file, data)
+                        .map_err(|e| format!("Cannot write {}: {e}", temp.path.display()))?;
+                    staged.push(StagedTarget::Temp { target, temp });
+                }
+                Err(err)
+                    if force
+                        && matches!(
+                            err.kind(),
+                            ErrorKind::PermissionDenied | ErrorKind::ReadOnlyFilesystem
+                        )
+                        && fs::metadata(&target).is_ok_and(|m| m.is_file()) =>
+                {
+                    staged.push(StagedTarget::DirectRegular { target });
+                }
+                Err(err) => {
+                    return Err(format!(
+                        "Cannot write {}: {err}",
+                        Temporary::temp_path(&target).display()
+                    ));
+                }
+            }
+        }
+        for ((_, data), entry) in files.iter().zip(&staged) {
+            match entry {
+                StagedTarget::Temp { target, temp } => {
+                    if force {
+                        if let Err(err) = fs::rename(&temp.path, target) {
+                            if is_cross_device_rename(&err)
+                                && fs::metadata(target).is_ok_and(|m| m.is_file())
+                            {
+                                let mut file = OpenOptions::new()
+                                    .write(true)
+                                    .truncate(true)
+                                    .open(target)
+                                    .map_err(|e| {
+                                        format!("Cannot write {}: {e}", target.display())
+                                    })?;
+                                write(&mut file, data).map_err(|e| {
+                                    format!("Cannot write {}: {e}", target.display())
+                                })?;
+                            } else {
+                                return Err(format!("Cannot write {}: {err}", target.display()));
+                            }
+                        }
+                    } else {
+                        fs::hard_link(&temp.path, target)
+                            .map_err(|e| format!("Cannot write {}: {e}", target.display()))?;
+                    }
+                    published.push(target.clone());
+                }
+                StagedTarget::DirectSpecial { target } => {
+                    let mut file = OpenOptions::new()
+                        .write(true)
+                        .open(target)
+                        .map_err(|e| format!("Cannot write {}: {e}", target.display()))?;
+                    write(&mut file, data)
+                        .map_err(|e| format!("Cannot write {}: {e}", target.display()))?;
+                }
+                StagedTarget::DirectRegular { target } => {
+                    let mut file = OpenOptions::new()
+                        .write(true)
+                        .truncate(true)
+                        .open(target)
+                        .map_err(|e| format!("Cannot write {}: {e}", target.display()))?;
+                    write(&mut file, data)
+                        .map_err(|e| format!("Cannot write {}: {e}", target.display()))?;
+                }
+            }
         }
         Ok(())
     })();

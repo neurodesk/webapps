@@ -339,3 +339,58 @@ fn bare_relative_filename_has_empty_parent_and_succeeds() {
     assert_eq!(Path::new("output.nii.gz").parent(), Some(Path::new("")));
     assert!(ensure_parent_dir(Path::new("output.nii.gz")).is_ok());
 }
+
+#[cfg(unix)]
+#[test]
+fn force_writes_to_dev_null_without_replacing_device() {
+    let dev_null = Path::new("/dev/null");
+    publish(&[(dev_null, b"discarded".to_vec())], true).unwrap();
+    let meta = fs::metadata(dev_null).unwrap();
+    assert!(!meta.is_file() && !meta.is_dir());
+}
+
+#[cfg(unix)]
+#[test]
+fn force_follows_symlink_and_preserves_link_while_no_force_refuses() {
+    use std::os::unix::fs::symlink;
+    let scratch = Scratch::new();
+    let target = scratch.path("target.nii.gz");
+    let link = scratch.path("link.nii.gz");
+    fs::write(&target, b"original").unwrap();
+    symlink(&target, &link).unwrap();
+
+    // Without force, refuses to overwrite through an existing symlink.
+    assert!(publish(&[(&link, b"blocked".to_vec())], false).is_err());
+    assert_eq!(fs::read(&target).unwrap(), b"original");
+    assert!(fs::symlink_metadata(&link)
+        .unwrap()
+        .file_type()
+        .is_symlink());
+
+    // With force, updates target contents and keeps the symlink intact.
+    publish(&[(&link, b"updated".to_vec())], true).unwrap();
+    assert!(fs::symlink_metadata(&link)
+        .unwrap()
+        .file_type()
+        .is_symlink());
+    assert_eq!(fs::read(&target).unwrap(), b"updated");
+    assert!(!temp(&target).exists());
+    assert!(!temp(&link).exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn force_updates_writable_file_in_read_only_directory() {
+    use std::os::unix::fs::PermissionsExt;
+    let scratch = Scratch::new();
+    let ro_dir = scratch.path("readonly");
+    fs::create_dir(&ro_dir).unwrap();
+    let file = ro_dir.join("out.bin");
+    fs::write(&file, b"before").unwrap();
+    fs::set_permissions(&ro_dir, fs::Permissions::from_mode(0o555)).unwrap();
+    let result = publish(&[(&file, b"after".to_vec())], true);
+    // Restore permissions before asserting so Scratch Drop always cleans up.
+    fs::set_permissions(&ro_dir, fs::Permissions::from_mode(0o755)).unwrap();
+    result.unwrap();
+    assert_eq!(fs::read(&file).unwrap(), b"after");
+}

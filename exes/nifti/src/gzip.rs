@@ -1,18 +1,22 @@
 //! Gzip framing helpers for NIfTI-1 and companion imaging payloads.
-//! Uses `MultiGzDecoder` everywhere so concatenated gzip members always inflate completely.
+//!
+//! Inflates concatenated multi-member gzip streams (`.nii.gz`, bgzip) while stopping cleanly at
+//! trailing non-gzip padding or junk bytes after a valid member, and validating member CRC32.
 
 use std::borrow::Cow;
-use std::io::{self, Read, Write};
+use std::io::{self, BufRead, BufReader, Cursor, Read, Write};
 use std::path::Path;
 
-use flate2::read::MultiGzDecoder;
+use flate2::bufread::GzDecoder;
 use flate2::write::GzEncoder;
 use flate2::Compression;
 
 use crate::is_gzip;
 
 /// Decompresses a gzip-encoded buffer, or borrows an uncompressed slice without copying.
-/// When `max_bytes` is `Some(cap)`, refuses payloads that expand past `cap`.
+/// Inflates all concatenated gzip members and stops cleanly if non-gzip trailing padding or
+/// junk follows a completed member. When `max_bytes` is `Some(cap)`, refuses payloads that
+/// expand past `cap`.
 pub fn decompress<'a>(
     bytes: &'a [u8],
     max_bytes: Option<u64>,
@@ -21,20 +25,28 @@ pub fn decompress<'a>(
     if !is_gzip(bytes) {
         return Ok(Cow::Borrowed(bytes));
     }
+    let mut cursor = Cursor::new(bytes);
     let mut out = Vec::new();
-    match max_bytes {
-        Some(cap) => {
-            Read::take(MultiGzDecoder::new(bytes), cap.saturating_add(1))
-                .read_to_end(&mut out)
-                .map_err(|e| format!("Cannot decompress NIfTI: {e}"))?;
-            if out.len() as u64 > cap {
-                return Err(limit_err.into());
+    loop {
+        match max_bytes {
+            Some(cap) => {
+                let remaining = cap.saturating_sub(out.len() as u64).saturating_add(1);
+                Read::take(GzDecoder::new(&mut cursor), remaining)
+                    .read_to_end(&mut out)
+                    .map_err(|e| format!("Cannot decompress NIfTI: {e}"))?;
+                if out.len() as u64 > cap {
+                    return Err(limit_err.into());
+                }
+            }
+            None => {
+                GzDecoder::new(&mut cursor)
+                    .read_to_end(&mut out)
+                    .map_err(|e| format!("Cannot decompress NIfTI: {e}"))?;
             }
         }
-        None => {
-            MultiGzDecoder::new(bytes)
-                .read_to_end(&mut out)
-                .map_err(|e| format!("Cannot decompress NIfTI: {e}"))?;
+        let rest = &bytes[cursor.position() as usize..];
+        if !is_gzip(rest) {
+            break;
         }
     }
     Ok(Cow::Owned(out))
@@ -64,24 +76,70 @@ pub fn decompress_prefix(bytes: &[u8], max_bytes: usize) -> Result<Cow<'_, [u8]>
     if !is_gzip(bytes) {
         return Ok(Cow::Borrowed(&bytes[..bytes.len().min(max_bytes)]));
     }
+    let mut cursor = Cursor::new(bytes);
     let mut out = vec![0u8; max_bytes];
-    let read = read_up_to(&mut MultiGzDecoder::new(bytes), &mut out)
-        .map_err(|e| format!("Cannot decompress NIfTI: {e}"))?;
-    out.truncate(read);
+    let mut total = 0;
+    while total < out.len() {
+        let n = read_up_to(&mut GzDecoder::new(&mut cursor), &mut out[total..])
+            .map_err(|e| format!("Cannot decompress NIfTI: {e}"))?;
+        total += n;
+        if total >= out.len() {
+            break;
+        }
+        let rest = &bytes[cursor.position() as usize..];
+        if !is_gzip(rest) {
+            break;
+        }
+    }
+    out.truncate(total);
     Ok(Cow::Owned(out))
 }
 
 /// Reads up to `max_bytes` decompressed bytes from the beginning of a file on disk.
-/// When `gzipped` is true, inflates on the fly with `MultiGzDecoder` without reading the whole file.
+/// When `gzipped` is true, inflates member-by-member without reading the whole file and stops
+/// cleanly at non-gzip trailing bytes.
 pub fn read_prefix(path: &Path, gzipped: bool, max_bytes: usize) -> io::Result<Vec<u8>> {
     let file = std::fs::File::open(path)?;
     let mut buf = vec![0u8; max_bytes];
-    let read = if gzipped {
-        read_up_to(&mut MultiGzDecoder::new(file), &mut buf)?
-    } else {
-        read_up_to(&mut file.take(max_bytes as u64), &mut buf)?
-    };
-    buf.truncate(read);
+    if !gzipped {
+        let read = read_up_to(&mut file.take(max_bytes as u64), &mut buf)?;
+        buf.truncate(read);
+        return Ok(buf);
+    }
+    let mut reader = BufReader::new(file);
+    let mut total = 0;
+    let mut pending_magic = false;
+    while total < buf.len() {
+        let n = if pending_magic {
+            pending_magic = false;
+            let mut chained = BufReader::new(Cursor::new([0x1f, 0x8b]).chain(&mut reader));
+            read_up_to(&mut GzDecoder::new(&mut chained), &mut buf[total..])?
+        } else {
+            read_up_to(&mut GzDecoder::new(&mut reader), &mut buf[total..])?
+        };
+        total += n;
+        if total >= buf.len() {
+            break;
+        }
+        let peek = reader.fill_buf()?;
+        if peek.is_empty() || peek[0] != 0x1f {
+            break;
+        }
+        if peek.len() >= 2 {
+            if peek[1] != 0x8b {
+                break;
+            }
+        } else {
+            reader.consume(1);
+            let next = reader.fill_buf()?;
+            if next.first() != Some(&0x8b) {
+                break;
+            }
+            reader.consume(1);
+            pending_magic = true;
+        }
+    }
+    buf.truncate(total);
     Ok(buf)
 }
 
@@ -126,19 +184,63 @@ mod tests {
         let mut multi = compress_level(&part_a, 1).unwrap();
         multi.extend_from_slice(&compress_level(&part_b, 6).unwrap());
         assert_eq!(decompress_owned(&multi).unwrap(), plain);
+        assert_eq!(
+            decompress_prefix(&multi, 55).unwrap().as_ref(),
+            &plain[..55]
+        );
     }
 
     #[test]
-    fn read_prefix_reads_bounded_plain_and_gzipped_headers() {
+    fn decompress_ignores_trailing_zero_padding_and_non_gzip_junk() {
+        let payload: Vec<u8> = (0..512).map(|i| (i % 251) as u8).collect();
+        let gz = compress(&payload).unwrap();
+
+        let mut zero_padded = gz.clone();
+        zero_padded.extend_from_slice(&[0u8; 64]);
+        assert_eq!(decompress_owned(&zero_padded).unwrap(), payload);
+        assert_eq!(
+            decompress_prefix(&zero_padded, 1024).unwrap().as_ref(),
+            payload.as_slice()
+        );
+
+        let mut junk_padded = gz.clone();
+        junk_padded.extend_from_slice(b"TRAILING_JUNK_BYTES");
+        assert_eq!(decompress_owned(&junk_padded).unwrap(), payload);
+        assert_eq!(
+            decompress_prefix(&junk_padded, 1024).unwrap().as_ref(),
+            payload.as_slice()
+        );
+
+        // Corrupt CRC32 trailer inside the gzip member itself must still be rejected.
+        let mut bad_crc = gz;
+        let crc_idx = bad_crc.len() - 8;
+        bad_crc[crc_idx] ^= 0xff;
+        assert!(decompress_owned(&bad_crc).is_err());
+    }
+
+    #[test]
+    fn read_prefix_reads_bounded_plain_gzipped_multi_member_and_padded_headers() {
         let dir = std::env::temp_dir().join(format!("neurodesk-nifti-gz-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let payload: Vec<u8> = (0..1024).map(|i| (i % 251) as u8).collect();
         let plain = dir.join("plain.nii");
         let gz = dir.join("plain.nii.gz");
+        let padded = dir.join("padded.nii.gz");
+        let multi = dir.join("multi.nii.gz");
         std::fs::write(&plain, &payload).unwrap();
-        std::fs::write(&gz, compress(&payload).unwrap()).unwrap();
+        let compressed = compress(&payload).unwrap();
+        std::fs::write(&gz, &compressed).unwrap();
+        let mut with_padding = compress(&payload[..128]).unwrap();
+        with_padding.extend_from_slice(&[0u8; 32]);
+        std::fs::write(&padded, &with_padding).unwrap();
+        let mut concatenated = compress(&payload[..200]).unwrap();
+        concatenated.extend_from_slice(&compress(&payload[200..400]).unwrap());
+        std::fs::write(&multi, &concatenated).unwrap();
+
         assert_eq!(read_prefix(&plain, false, 352).unwrap(), payload[..352]);
         assert_eq!(read_prefix(&gz, true, 352).unwrap(), payload[..352]);
+        assert_eq!(read_prefix(&padded, true, 352).unwrap(), payload[..128]);
+        assert_eq!(read_prefix(&multi, true, 352).unwrap(), payload[..352]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

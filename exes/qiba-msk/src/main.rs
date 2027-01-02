@@ -350,9 +350,11 @@ fn main() -> Result<()> {
                     format!("{}\n", serde_json::to_string_pretty(&report_doc)?).into_bytes(),
                 ));
             }
-            let publish_refs: Vec<(&std::path::Path, Vec<u8>)> = staged
+            let paths: Vec<PathBuf> = staged.iter().map(|(p, _)| p.clone()).collect();
+            let publish_refs: Vec<(&std::path::Path, Vec<u8>)> = paths
                 .iter()
-                .map(|(p, b)| (p.as_path(), b.clone()))
+                .zip(staged.into_iter().map(|(_, b)| b))
+                .map(|(p, b)| (p.as_path(), b))
                 .collect();
             neurodesk_native_publish::publish(&publish_refs, true)
                 .map_err(|e| anyhow::anyhow!("{e}"))?;

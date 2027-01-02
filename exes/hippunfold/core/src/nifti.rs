@@ -401,14 +401,14 @@ fn build_header(
     affine: &Mat4,
     datatype: ScalarType,
     intent_code: i16,
-) -> [u8; 352] {
+) -> Result<[u8; 352], String> {
     let mut spec = HeaderSpec::new(dims, datatype, affine_from_mat4(affine));
     spec.trailing_pixdim = 0.0;
     spec.xyzt_units = 2;
     spec.qform = QformMode::Always { qform_code: 1 };
     spec.sform_code = 1;
     spec.intent_code = intent_code;
-    spec.encode().expect("valid hippunfold NIfTI header")
+    spec.encode()
 }
 
 pub fn write_volume(vol: &Volume, dtype: NiftiDtype, compress: bool) -> Result<Vec<u8>, String> {
@@ -417,7 +417,7 @@ pub fn write_volume(vol: &Volume, dtype: NiftiDtype, compress: bool) -> Result<V
         NiftiDtype::I16 => ScalarType::I16,
         NiftiDtype::F32 => ScalarType::F32,
     };
-    let hdr = build_header(&vol.dims, &vol.affine, scalar, 0);
+    let hdr = build_header(&vol.dims, &vol.affine, scalar, 0)?;
     let mut out = Vec::with_capacity(352 + vol.data.len() * scalar.bytes());
     out.extend_from_slice(&hdr);
     match dtype {
@@ -452,7 +452,7 @@ pub fn write_volume_2d(
     data: &[f32],
     compress: bool,
 ) -> Result<Vec<u8>, String> {
-    let hdr = build_header(&dims, affine, ScalarType::F32, 0);
+    let hdr = build_header(&dims, affine, ScalarType::F32, 0)?;
     let mut out = Vec::with_capacity(352 + data.len() * 4);
     out.extend_from_slice(&hdr);
     for &v in data {
@@ -469,7 +469,7 @@ pub fn write_volume_2d(
 pub fn write_vector_field_3d(field: &VectorField3D, compress: bool) -> Result<Vec<u8>, String> {
     let [nx, ny, nz] = field.dims;
     let n = nx * ny * nz;
-    let hdr = build_header(&[nx, ny, nz, 1, 3], &field.affine, ScalarType::F32, 1007);
+    let hdr = build_header(&[nx, ny, nz, 1, 3], &field.affine, ScalarType::F32, 1007)?;
     let mut out = Vec::with_capacity(352 + 3 * n * 4);
     out.extend_from_slice(&hdr);
     for comp in 0..3 {

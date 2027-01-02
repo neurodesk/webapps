@@ -3,13 +3,13 @@
 // build's pinned nightly, wasm-pack 0.13.1 and binaryen version_117, and committed: every platform then
 // runs the same bytes. --check rebuilds and fails when the committed files differ.
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("../../../", import.meta.url)).replace(/\/$/, "");
-const crate = fileURLToPath(new URL("../../../exes/greedy/wasm", import.meta.url));
+const greedyDir = join(root, "exes/greedy");
 const committed = fileURLToPath(new URL("../wasm-single", import.meta.url));
 const target = fileURLToPath(new URL("../../../exes/greedy/target/wasm-single", import.meta.url));
 const FILES = ["greedy_rs_wasm.js", "greedy_rs_wasm_bg.wasm"];
@@ -19,16 +19,36 @@ const check = process.argv.includes("--check");
 const wasmOpt = execFileSync("wasm-opt", ["--version"], { encoding: "utf8" });
 if (!wasmOpt.includes("version_117")) throw new Error(`Need binaryen version_117 wasm-opt on PATH, found: ${wasmOpt.trim()}`);
 
-// Panic messages embed source paths. Map this checkout, the Cargo registry and the toolchain's std
-// sources (rustc reads them from rust-src when that is installed) to fixed names, so the bytes do not
-// depend on the host.
+// Because exes/nifti and exes/native-publish live outside exes/greedy, Cargo would otherwise hash
+// their absolute checkout paths into symbol metadata. Stage a temporary workspace root containing
+// both shared crates and exes/greedy so Cargo hashes workspace-relative paths, then remap the
+// staging root, Cargo home and toolchain std sources to fixed names for panic messages.
 const rustc = (...args) => execFileSync("rustup", ["run", "nightly-2025-11-15", "rustc", ...args], { encoding: "utf8" }).trim();
 const commit = rustc("-vV").match(/^commit-hash: (\S+)$/m)[1];
-const remap = [
-  [root, "/webapps"],
-  [process.env.CARGO_HOME ?? join(homedir(), ".cargo"), "/cargo"],
-  [join(rustc("--print", "sysroot"), "lib/rustlib/src/rust"), `/rustc/${commit}`],
-].map(([from, to]) => `--remap-path-prefix=${from}=${to}`);
+
+function stageWorkspace() {
+  const stage = mkdtempSync(join(tmpdir(), "greedy-wasm-single-stage-"));
+  const skipTarget = (src) => basename(src) !== "target";
+  const rootManifest = readFileSync(join(greedyDir, "Cargo.toml"), "utf8").replace(
+    /members\s*=\s*\[[^\]]*\]/,
+    'members = ["exes/greedy/core", "exes/greedy/cli", "exes/greedy/wasm"]',
+  );
+  writeFileSync(join(stage, "Cargo.toml"), rootManifest);
+  copyFileSync(join(greedyDir, "Cargo.lock"), join(stage, "Cargo.lock"));
+  for (const member of ["core", "cli", "wasm"]) {
+    cpSync(join(greedyDir, member), join(stage, "exes/greedy", member), { recursive: true, filter: skipTarget });
+  }
+  for (const shared of ["nifti", "native-publish"]) {
+    const dest = join(stage, "exes", shared);
+    cpSync(join(root, "exes", shared), dest, { recursive: true, filter: skipTarget });
+    const manifestPath = join(dest, "Cargo.toml");
+    const manifest = readFileSync(manifestPath, "utf8")
+      .replace(/\n?\[workspace\]\s*$/m, "\n")
+      .replace(/^gzip-zlib-rs\s*=.*$/m, "gzip-zlib-rs = []");
+    writeFileSync(manifestPath, manifest);
+  }
+  return stage;
+}
 
 // The producers section names the wasm-bindgen build ("0.2.128" from cargo install, "0.2.128 (246946fdd)"
 // from the release binary wasm-pack downloads). It is metadata only, so drop it.
@@ -59,13 +79,19 @@ function withoutProducers(wasm) {
 }
 
 const output = mkdtempSync(join(tmpdir(), "greedy-wasm-single-"));
+const stage = stageWorkspace();
 try {
+  const remap = [
+    [stage, "/webapps"],
+    [process.env.CARGO_HOME ?? join(homedir(), ".cargo"), "/cargo"],
+    [join(rustc("--print", "sysroot"), "lib/rustlib/src/rust"), `/rustc/${commit}`],
+  ].map(([from, to]) => `--remap-path-prefix=${from}=${to}`);
   execFileSync("rustup", [
     "run",
     "nightly-2025-11-15",
     "wasm-pack",
     "build",
-    crate,
+    join(stage, "exes/greedy/wasm"),
     "--target",
     "web",
     "--release",
@@ -75,6 +101,7 @@ try {
     "greedy_rs_wasm",
     "--no-pack",
     "--",
+    "--locked",
     "--no-default-features",
   ], { stdio: "inherit", env: { ...process.env, CARGO_TARGET_DIR: target, RUSTFLAGS: remap.join(" ") } });
   const stale = [];
@@ -98,4 +125,5 @@ try {
   }
 } finally {
   rmSync(output, { recursive: true, force: true });
+  rmSync(stage, { recursive: true, force: true });
 }

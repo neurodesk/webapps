@@ -355,11 +355,16 @@ pub fn read_3d_f32(bytes: &[u8]) -> Result<Volume3D<f32>, String> {
     if !(2..=7).contains(&ndim) {
         return Err(format!("Invalid NIfTI ndim {ndim}"));
     }
-    for d in 4..=(ndim as usize).min(7) {
-        if hdr.dim[d] > 1 {
+    for (d, &size) in hdr
+        .dim
+        .iter()
+        .enumerate()
+        .take((ndim as usize).min(7) + 1)
+        .skip(4)
+    {
+        if size > 1 {
             return Err(format!(
-                "Expected 3D NIfTI volume, got {ndim}D volume with dim[{d}]={}",
-                hdr.dim[d]
+                "Expected 3D NIfTI volume, got {ndim}D volume with dim[{d}]={size}"
             ));
         }
     }
@@ -391,11 +396,16 @@ pub fn read_4d_f32(bytes: &[u8]) -> Result<Volume4D<f32>, String> {
     if !(4..=7).contains(&ndim) {
         return Err(format!("Expected 4D NIfTI volume, got {ndim}D"));
     }
-    for d in 5..=(ndim as usize).min(7) {
-        if hdr.dim[d] > 1 {
+    for (d, &size) in hdr
+        .dim
+        .iter()
+        .enumerate()
+        .take((ndim as usize).min(7) + 1)
+        .skip(5)
+    {
+        if size > 1 {
             return Err(format!(
-                "Expected 4D NIfTI volume, got {ndim}D volume with dim[{d}]={}",
-                hdr.dim[d]
+                "Expected 4D NIfTI volume, got {ndim}D volume with dim[{d}]={size}"
             ));
         }
     }
@@ -579,7 +589,14 @@ fn decode_payload_f32(buf: &[u8], hdr: &Nifti1Header, count: usize) -> Result<Ve
     if !hdr.vox_offset.is_finite() || hdr.vox_offset < 0.0 {
         return Err(format!("Invalid NIfTI vox_offset {}", hdr.vox_offset));
     }
-    let vox_offset = (hdr.vox_offset as usize).max(348);
+    // Single-file NIfTI-1 (`n+1\0`) always reserves 4 extension bytes after the 348-byte header,
+    // so an unset (`0`) or `348` vox_offset still starts voxel data at byte 352.
+    let min_offset = if crate::has_nifti1_magic(buf) {
+        352
+    } else {
+        348
+    };
+    let vox_offset = (hdr.vox_offset as usize).max(min_offset);
     let scalar = ScalarType::from_code(hdr.datatype())?;
     let width = scalar.bytes();
     let payload_bytes = count
@@ -696,5 +713,30 @@ mod tests {
         let back = read_3d_f32(&gz).unwrap();
         let expected: Vec<f32> = u16_vol.data.iter().map(|&v| v as f32).collect();
         assert_eq!(back.data, expected);
+    }
+
+    #[test]
+    fn nifti1_single_file_clamps_short_vox_offset_to_352() {
+        let affine: Affine = [
+            [1.0, 0.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0, 0.0],
+            [0.0, 0.0, 1.0, 0.0],
+        ];
+        let vol = Volume3D {
+            dims: [3, 1, 1],
+            affine,
+            data: vec![1.0, 2.0, 3.0],
+        };
+        let base = write_3d_f32(&vol, b"vox_offset test", false).unwrap();
+        for short_offset in [0.0f32, 348.0f32] {
+            let mut raw = base.clone();
+            put32(&mut raw, 108, short_offset);
+            let decoded = read_3d_f32(&raw).unwrap();
+            assert_eq!(
+                decoded.data,
+                vec![1.0, 2.0, 3.0],
+                "vox_offset={short_offset} on n+1 must start at byte 352"
+            );
+        }
     }
 }
