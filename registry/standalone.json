@@ -2230,12 +2230,12 @@
         "connect": "In **SCT analysis**, set **Run on** to **Compute server**.",
         "run": "Choose your masks and select **Run analysis**. After a reload, connect again and open the job under **Previous analysis jobs**.",
         "download": {
-          "filename": "neurodesk-compute-0.8.20261229-linux-x64.tar.gz",
-          "version": "0.8.20261229",
-          "url": "https://github.com/neurodesk/webapps/releases/download/neurodesk-compute-v0.8.20261229/neurodesk-compute-0.8.20261229-linux-x64.tar.gz",
-          "checksumUrl": "https://github.com/neurodesk/webapps/releases/download/neurodesk-compute-v0.8.20261229/neurodesk-compute-0.8.20261229-linux-x64.tar.gz.sha256",
-          "bytes": 15226857,
-          "sha256": "4ad4063b65a9d33d240bfc31970b6efb1485c6849552106ce98c2e47b193ce19"
+          "filename": "neurodesk-compute-0.9.20270102-linux-x64.tar.gz",
+          "version": "0.9.20270102",
+          "url": "https://github.com/neurodesk/webapps/releases/download/neurodesk-compute-v0.9.20270102/neurodesk-compute-0.9.20270102-linux-x64.tar.gz",
+          "checksumUrl": "https://github.com/neurodesk/webapps/releases/download/neurodesk-compute-v0.9.20270102/neurodesk-compute-0.9.20270102-linux-x64.tar.gz.sha256",
+          "bytes": 15120643,
+          "sha256": "16ca72e58bd7e1806dfa603841cf3ac31db9ef269719306cc008159801497095"
         }
       },
       "scanners": {
@@ -2673,12 +2673,12 @@
           "derivedMR"
         ],
         "download": {
-          "filename": "neurodesk-compute-0.8.20261229-linux-x64.tar.gz",
-          "version": "0.8.20261229",
-          "url": "https://github.com/neurodesk/webapps/releases/download/neurodesk-compute-v0.8.20261229/neurodesk-compute-0.8.20261229-linux-x64.tar.gz",
-          "checksumUrl": "https://github.com/neurodesk/webapps/releases/download/neurodesk-compute-v0.8.20261229/neurodesk-compute-0.8.20261229-linux-x64.tar.gz.sha256",
-          "bytes": 15226857,
-          "sha256": "4ad4063b65a9d33d240bfc31970b6efb1485c6849552106ce98c2e47b193ce19"
+          "filename": "neurodesk-compute-0.9.20270102-linux-x64.tar.gz",
+          "version": "0.9.20270102",
+          "url": "https://github.com/neurodesk/webapps/releases/download/neurodesk-compute-v0.9.20270102/neurodesk-compute-0.9.20270102-linux-x64.tar.gz",
+          "checksumUrl": "https://github.com/neurodesk/webapps/releases/download/neurodesk-compute-v0.9.20270102/neurodesk-compute-0.9.20270102-linux-x64.tar.gz.sha256",
+          "bytes": 15120643,
+          "sha256": "16ca72e58bd7e1806dfa603841cf3ac31db9ef269719306cc008159801497095"
         }
       }
     },
@@ -3670,12 +3670,12 @@
           "sr"
         ],
         "download": {
-          "filename": "neurodesk-compute-0.8.20261229-linux-x64.tar.gz",
-          "version": "0.8.20261229",
-          "url": "https://github.com/neurodesk/webapps/releases/download/neurodesk-compute-v0.8.20261229/neurodesk-compute-0.8.20261229-linux-x64.tar.gz",
-          "checksumUrl": "https://github.com/neurodesk/webapps/releases/download/neurodesk-compute-v0.8.20261229/neurodesk-compute-0.8.20261229-linux-x64.tar.gz.sha256",
-          "bytes": 15226857,
-          "sha256": "4ad4063b65a9d33d240bfc31970b6efb1485c6849552106ce98c2e47b193ce19"
+          "filename": "neurodesk-compute-0.9.20270102-linux-x64.tar.gz",
+          "version": "0.9.20270102",
+          "url": "https://github.com/neurodesk/webapps/releases/download/neurodesk-compute-v0.9.20270102/neurodesk-compute-0.9.20270102-linux-x64.tar.gz",
+          "checksumUrl": "https://github.com/neurodesk/webapps/releases/download/neurodesk-compute-v0.9.20270102/neurodesk-compute-0.9.20270102-linux-x64.tar.gz.sha256",
+          "bytes": 15120643,
+          "sha256": "16ca72e58bd7e1806dfa603841cf3ac31db9ef269719306cc008159801497095"
         }
       }
     },
@@ -3877,12 +3877,12 @@
         "connect": "In **Processing**, set **Process with** to **Remote compute server**.",
         "run": "Load your stacks and select **Reconstruct volume**. A job can stay at “Loading stacks” for about two minutes. After a reload, connect again and open the job under **Previous jobs**.",
         "download": {
-          "filename": "neurodesk-compute-0.8.20261229-linux-x64.tar.gz",
-          "version": "0.8.20261229",
-          "url": "https://github.com/neurodesk/webapps/releases/download/neurodesk-compute-v0.8.20261229/neurodesk-compute-0.8.20261229-linux-x64.tar.gz",
-          "checksumUrl": "https://github.com/neurodesk/webapps/releases/download/neurodesk-compute-v0.8.20261229/neurodesk-compute-0.8.20261229-linux-x64.tar.gz.sha256",
-          "bytes": 15226857,
-          "sha256": "4ad4063b65a9d33d240bfc31970b6efb1485c6849552106ce98c2e47b193ce19"
+          "filename": "neurodesk-compute-0.9.20270102-linux-x64.tar.gz",
+          "version": "0.9.20270102",
+          "url": "https://github.com/neurodesk/webapps/releases/download/neurodesk-compute-v0.9.20270102/neurodesk-compute-0.9.20270102-linux-x64.tar.gz",
+          "checksumUrl": "https://github.com/neurodesk/webapps/releases/download/neurodesk-compute-v0.9.20270102/neurodesk-compute-0.9.20270102-linux-x64.tar.gz.sha256",
+          "bytes": 15120643,
+          "sha256": "16ca72e58bd7e1806dfa603841cf3ac31db9ef269719306cc008159801497095"
         }
       }
     },
@@ -5250,12 +5250,12 @@
         "runner": "slurm",
         "documentation": "https://github.com/neurodesk/webapps/tree/main/exes/compute-server#hpc-single-owner-mode-and-slurm",
         "download": {
-          "filename": "neurodesk-compute-0.8.20261229-linux-x64.tar.gz",
-          "version": "0.8.20261229",
-          "url": "https://github.com/neurodesk/webapps/releases/download/neurodesk-compute-v0.8.20261229/neurodesk-compute-0.8.20261229-linux-x64.tar.gz",
-          "checksumUrl": "https://github.com/neurodesk/webapps/releases/download/neurodesk-compute-v0.8.20261229/neurodesk-compute-0.8.20261229-linux-x64.tar.gz.sha256",
-          "bytes": 15226857,
-          "sha256": "4ad4063b65a9d33d240bfc31970b6efb1485c6849552106ce98c2e47b193ce19"
+          "filename": "neurodesk-compute-0.9.20270102-linux-x64.tar.gz",
+          "version": "0.9.20270102",
+          "url": "https://github.com/neurodesk/webapps/releases/download/neurodesk-compute-v0.9.20270102/neurodesk-compute-0.9.20270102-linux-x64.tar.gz",
+          "checksumUrl": "https://github.com/neurodesk/webapps/releases/download/neurodesk-compute-v0.9.20270102/neurodesk-compute-0.9.20270102-linux-x64.tar.gz.sha256",
+          "bytes": 15120643,
+          "sha256": "16ca72e58bd7e1806dfa603841cf3ac31db9ef269719306cc008159801497095"
         }
       }
     },
@@ -5361,12 +5361,12 @@
         "connect": "Under **histo2mri run**, find **Compute server**.",
         "run": "For a first run, choose an example under **Input**, then select **Run on compute server**. For your own images, load the MRI, a TIFF slide, a brain mask and a tissue mask, and fill in **Section mounting**. Without a brain mask, turn on **Preprocess raw MRI**; without a tissue mask, turn on cleaning of the raw slide. Do not reload the page during a job.",
         "download": {
-          "filename": "neurodesk-compute-0.8.20261229-linux-x64.tar.gz",
-          "version": "0.8.20261229",
-          "url": "https://github.com/neurodesk/webapps/releases/download/neurodesk-compute-v0.8.20261229/neurodesk-compute-0.8.20261229-linux-x64.tar.gz",
-          "checksumUrl": "https://github.com/neurodesk/webapps/releases/download/neurodesk-compute-v0.8.20261229/neurodesk-compute-0.8.20261229-linux-x64.tar.gz.sha256",
-          "bytes": 15226857,
-          "sha256": "4ad4063b65a9d33d240bfc31970b6efb1485c6849552106ce98c2e47b193ce19"
+          "filename": "neurodesk-compute-0.9.20270102-linux-x64.tar.gz",
+          "version": "0.9.20270102",
+          "url": "https://github.com/neurodesk/webapps/releases/download/neurodesk-compute-v0.9.20270102/neurodesk-compute-0.9.20270102-linux-x64.tar.gz",
+          "checksumUrl": "https://github.com/neurodesk/webapps/releases/download/neurodesk-compute-v0.9.20270102/neurodesk-compute-0.9.20270102-linux-x64.tar.gz.sha256",
+          "bytes": 15120643,
+          "sha256": "16ca72e58bd7e1806dfa603841cf3ac31db9ef269719306cc008159801497095"
         }
       }
     },
