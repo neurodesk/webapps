@@ -38,6 +38,7 @@
     "directory": "packages/ants-denoise"
   },
   "dependencies": {
+    "@neurodesk/node-drivers": "workspace:*",
     "@neurodesk/webapp-components": "workspace:*"
   }
 }

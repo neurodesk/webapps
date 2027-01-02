@@ -1,6 +1,7 @@
-import { randomUUID } from 'node:crypto';
-import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
 import { basename, join, resolve } from 'node:path';
+import { optionName } from '@neurodesk/node-drivers/cli';
+import { assertNewOutput, writeAtomically } from '@neurodesk/node-drivers/output-dir';
 import { operationParametersSchema } from '@neurodesk/webapp-components/automation/parameters';
 import packageJson from '../package.json' with { type: 'json' };
 import { detectCarotids, phaseEncoding } from './carotid.js';
@@ -9,12 +10,9 @@ import PARAMETERS from './parameters.json' with { type: 'json' };
 import { tiltedPhantom } from './phantom.js';
 import { readSeries } from './series.js';
 
-export { PARAMETERS };
+export { PARAMETERS, optionName };
 
 const SCHEMA = operationParametersSchema(PARAMETERS);
-
-/** `minSeparation` is `--min-separation` on the command line. */
-export const optionName = (parameter) => parameter.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
 
 /**
  * Detection settings from command-line strings or numbers, checked against the same schema as
@@ -35,28 +33,6 @@ export function parseParameters(values = {}) {
   const field = PARAMETERS[issue.path[0]];
   const range = field ? ` (${field.minimum} to ${field.maximum}${field.multipleOf ? `, in steps of ${field.multipleOf}` : ''})` : '';
   throw new Error(`--${optionName(String(issue.path[0]))}: ${issue.message}${range}.`);
-}
-
-async function assertNewOutput(directory) {
-  let entries;
-  try {
-    entries = await readdir(directory);
-  } catch (error) {
-    if (error.code === 'ENOENT') return;
-    throw error;
-  }
-  if (entries.length) throw new Error(`Output directory ${directory} is not empty. Choose a new or empty directory.`);
-}
-
-async function writeAtomically(path, bytes) {
-  const partial = `${path}.${randomUUID()}.partial`;
-  try {
-    await writeFile(partial, bytes, { flag: 'wx' });
-    await rename(partial, path);
-  } catch (error) {
-    await rm(partial, { force: true });
-    throw error;
-  }
 }
 
 const inputFile = async (path) => new File([await readFile(path)], basename(path));

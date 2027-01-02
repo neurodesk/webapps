@@ -29,6 +29,7 @@
     "lint": "node --check src/node.js && node --check src/python.js && node --check bin/dicompare.js"
   },
   "dependencies": {
+    "@neurodesk/node-drivers": "workspace:*",
     "pyodide": "0.27.0"
   },
   "devDependencies": {

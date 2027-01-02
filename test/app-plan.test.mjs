@@ -3040,8 +3040,13 @@ test('removing lint reason edges preserves the diffusion, N4 and Node driver con
     ['packages/ants-denoise/src/index.js', ['ants-denoise', ...diffusionAndN4]],
     ['packages/node-drivers/src/niimath.js', [
       ...diffusionAndN4,
-      'aria-report', 'aurora', 'brain-extraction', 'brain2print', 'brainchomp', 'brainchop', 'browserqc', 'dcm2niix', 'deface',
-      'dicomview', 'edgereg', 'gliomoda', 'lcmodel', 'mri2vid', 'niimath', 'openads', 'study-deidentify', 'syncro', 'tumour-report',
+      'ants', 'ants-denoise', 'aria-report', 'aurora', 'brain-extraction', 'brain2print', 'brainchomp', 'brainchop', 'brainqcnet', 'browserqc',
+      'calcium-imaging', 'calmar', 'carotid-flow', 'cellpose', 'dcm2niix', 'deconvolution', 'deface', 'derm-compare', 'dermoscope', 'dermvit',
+      'dicompare', 'dicomview', 'disconnectome', 'easy-mp2rage', 'edgereg', 'elastix', 'fireants', 'gliomoda', 'greedy', 'laynii', 'lcmodel',
+      'lightsheet-atlas', 'lst-ai', 'me-ica', 'microscope-qc', 'mri2vid', 'musclemap', 'neuromorph', 'niimath', 'omezarr-convert', 'openads',
+      'pipeline-builder', 'seedseg', 'skin-chromophore', 'spinalcordtoolbox', 'spot-detection', 'stardist', 'stitching', 'structure-tensor',
+      'study-deidentify', 'syncro', 'synthseg', 'topofit', 'totalsegmentator', 'tumour-report', 'vesselboost', 'vesselcharter',
+      'white-matter-lesions', 'wound-planimetry',
     ]],
   ];
   for (const [path, consumers] of cases) {

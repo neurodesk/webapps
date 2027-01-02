@@ -3,15 +3,17 @@ import { linkSync } from "node:fs";
 import {
   assertOutputDirNotInputFile,
   assertPlainOptions,
-  claimOutputDirectory,
   logWarnings,
   parseBooleanOption,
   parseStringOption,
+  validateCacheDir,
+} from "@neurodesk/node-drivers/cli";
+import {
+  claimOutputDirectory,
   readInputAsFile,
   safeOutputStem,
-  validateCacheDir,
   writeStagedOutputs,
-} from "@neurodesk/genomics-core/cli-io";
+} from "@neurodesk/node-drivers/output-dir";
 import { generateSyntheticVariantEffects } from "@neurodesk/genomics-core/fixtures-wave3";
 import { buildProvenanceReport } from "@neurodesk/genomics-core/report";
 import { serializeDelimited } from "@neurodesk/genomics-core/tables";
@@ -22,7 +24,7 @@ const ALLOWED_OPTION_KEYS = new Set(["impact", "gene", "all-transcripts", "pass-
 const IMPACTS = ["ALL", "HIGH_MODERATE", "HIGH", "MODERATE", "LOW", "MODIFIER"];
 
 export function parseCliOptions(values = {}) {
-  const opts = assertPlainOptions(values, ALLOWED_OPTION_KEYS);
+  const opts = assertPlainOptions(values, ALLOWED_OPTION_KEYS, { prefixFlag: true, typeError: true });
   const impactFilter = parseStringOption(opts, "impact", {
     defaultValue: "ALL",
     allowed: IMPACTS,

@@ -1,10 +1,10 @@
 // BISON in Node: the pinned WebAssembly builds the web app runs (antsRegistration, DenoiseImage,
 // Greedy, niimath) and onnxruntime-node for the forest.
-import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
-import { randomUUID } from 'node:crypto';
-import { availableParallelism } from 'node:os';
+import { mkdir, readFile } from 'node:fs/promises';
 import { basename, join, resolve } from 'node:path';
+import { probeOnnxRuntime, resolveThreads } from '@neurodesk/node-drivers/models';
 import { runNiimath } from '@neurodesk/node-drivers/niimath';
+import { assertNewOutput, writeAtomically } from '@neurodesk/node-drivers/output-dir';
 import createNiimath from '@niivue/niimath/niimath.js';
 import { createFloat32Nifti, createNiftiHeaderFromVolume } from '@neurodesk/webapp-components/file-io/nifti';
 import { MODES } from './features.js';
@@ -16,14 +16,7 @@ import { modeFor, runBison } from './pipeline.js';
 process.env.ORT_DISABLE_TELEMETRY ??= '1';
 const ort = await import('onnxruntime-node');
 
-// A one-node ONNX graph (Identity, float32[1], opset 13) proves the native CPU runtime executes.
-const IDENTITY_MODEL = Buffer.from('CAc6NwoQCgF4EgF5IghJZGVudGl0eRIBZ1oPCgF4EgoKCAgBEgQKAggBYg8KAXkSCgoICAESBAoCCAFCAhAN', 'base64');
-
-export function resolveThreads(value = process.env.SLURM_CPUS_PER_TASK || availableParallelism()) {
-  const threads = typeof value === 'string' && /^[1-9]\d*$/.test(value) ? Number(value) : value;
-  if (!Number.isSafeInteger(threads) || threads < 1) throw new Error(`Threads must be a positive integer, not "${value}".`);
-  return threads;
-}
+export { resolveThreads };
 
 export function nodeDrivers({ onLog, threads } = {}) {
   return {
@@ -36,28 +29,6 @@ export function nodeDrivers({ onLog, threads } = {}) {
     ort,
     sessionOptions: { executionProviders: ['cpu'], intraOpNumThreads: resolveThreads(threads), interOpNumThreads: 1 },
   };
-}
-
-async function assertNewOutput(directory) {
-  let entries;
-  try {
-    entries = await readdir(directory);
-  } catch (error) {
-    if (error.code === 'ENOENT') return;
-    throw error;
-  }
-  if (entries.length) throw new Error(`Output directory ${directory} is not empty. Choose a new or empty directory.`);
-}
-
-async function writeAtomically(path, bytes) {
-  const partial = `${path}.${randomUUID()}.partial`;
-  try {
-    await writeFile(partial, bytes, { flag: 'wx' });
-    await rename(partial, path);
-  } catch (error) {
-    await rm(partial, { force: true });
-    throw error;
-  }
 }
 
 /**
@@ -97,16 +68,13 @@ export async function checkInstallation() {
   const image = new Uint8Array(createFloat32Nifti(Float32Array.from({ length: 8 }, (_, k) => k), header));
   const { outputs } = await runNiimath(createNiimath, ['in.nii', '-add', '1', 'out.nii.gz', '-odt', 'float'], { inputs: { 'in.nii': image }, outputs: ['out.nii.gz'] });
   if (!outputs['out.nii.gz']?.length) throw new Error('niimath check failed.');
-  const session = await ort.InferenceSession.create(IDENTITY_MODEL, { executionProviders: ['cpu'] });
-  const { y } = await session.run({ x: new ort.Tensor('float32', Float32Array.of(42), [1]) });
-  await session.release();
-  if (y.data[0] !== 42) throw new Error('ONNX Runtime CPU check failed.');
+  const { onnxRuntime, executionProvider } = await probeOnnxRuntime(ort);
   return {
     platform: process.platform,
     arch: process.arch,
     node: process.version,
     executable: process.execPath,
-    onnxRuntime: ort.env.versions.node,
-    executionProvider: 'cpu',
+    onnxRuntime,
+    executionProvider,
   };
 }

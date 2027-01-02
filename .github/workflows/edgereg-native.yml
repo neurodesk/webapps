@@ -52,7 +52,10 @@ jobs:
       shared_paths: |
         packages/components/**
         packages/node-drivers/package.json
+        packages/node-drivers/src/cli.js
+        packages/node-drivers/src/emscripten.js
         packages/node-drivers/src/niimath.js
+        packages/node-drivers/src/output-dir.js
 
   # Registers the pinned example through the built web app and compares its download with
   # packages/edgereg/validation/t1-mni-reference.json, the reference the archives are held to.

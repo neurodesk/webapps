@@ -3,16 +3,18 @@ import { linkSync } from "node:fs";
 import {
   assertOutputDirNotInputFile,
   assertPlainOptions,
-  claimOutputDirectory,
   logWarnings,
   parseBooleanOption,
   parseNumericOption,
   parseStringOption,
+  validateCacheDir,
+} from "@neurodesk/node-drivers/cli";
+import {
+  claimOutputDirectory,
   readInputAsFile,
   safeOutputStem,
-  validateCacheDir,
   writeStagedOutputs,
-} from "@neurodesk/genomics-core/cli-io";
+} from "@neurodesk/node-drivers/output-dir";
 import { analyzeFastq } from "@neurodesk/genomics-core/fastq";
 import { generateSyntheticFastq } from "@neurodesk/genomics-core/fixtures";
 import { buildProvenanceReport } from "@neurodesk/genomics-core/report";
@@ -22,7 +24,7 @@ import packageJson from "../package.json" with { type: "json" };
 const ALLOWED_OPTION_KEYS = new Set(["max-reads", "phred", "offline"]);
 
 export function parseCliOptions(values = {}) {
-  const opts = assertPlainOptions(values, ALLOWED_OPTION_KEYS);
+  const opts = assertPlainOptions(values, ALLOWED_OPTION_KEYS, { prefixFlag: true, typeError: true });
   const maxReads = parseNumericOption(opts, "max-reads", {
     defaultValue: 250_000,
     min: 1,

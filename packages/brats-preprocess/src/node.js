@@ -2,13 +2,9 @@
 // SynthStrip, single-threaded Greedy WASM registration/reslicing, and CPU skull stripping
 // (SynthStrip, BET, MindGrab).
 import { execFile } from 'node:child_process';
-import { createHash, randomUUID } from 'node:crypto';
-import { createReadStream, createWriteStream } from 'node:fs';
-import { mkdir, readFile, rename, rm } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { availableParallelism } from 'node:os';
 import { join, resolve } from 'node:path';
-import { Readable } from 'node:stream';
-import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { Worker } from 'node:worker_threads';
@@ -22,6 +18,7 @@ import { runBet } from '@neurodesk/brain-extraction/bet';
 import { betRuntime } from '@neurodesk/brain-extraction/bet-runtime';
 import { runMindgrab } from '@neurodesk/brain-extraction/mindgrab';
 import { loadMindgrabCpu } from '@neurodesk/node-drivers/mindgrab';
+import { ensureModelAsset, verifyCachedAsset } from '@neurodesk/node-drivers/models';
 import mindgrabPackage from '@brainchop/core/package.json' with { type: 'json' };
 import { SRI24_TEMPLATE } from './template.js';
 import { readNativeNifti } from './nifti.js';
@@ -58,50 +55,23 @@ async function getMindgrab() {
   return cachedMindgrab;
 }
 
-export async function verifyAssetFile(filePath, asset) {
-  const hash = createHash('sha256');
-  let size = 0;
-  try {
-    for await (const chunk of createReadStream(filePath)) {
-      size += chunk.length;
-      hash.update(chunk);
-    }
-  } catch (error) {
-    if (error.code === 'ENOENT') return false;
-    throw error;
-  }
-  if (size !== asset.bytes || hash.digest('hex') !== asset.sha256) {
-    throw new Error(`${asset.filename} failed checksum verification: ${filePath}`);
-  }
-  return true;
+export function verifyAssetFile(filePath, asset) {
+  return verifyCachedAsset(filePath, asset, {
+    stream: true,
+    errorMessage: (a, p) => `${a.filename} failed checksum verification: ${p}`,
+  });
 }
 
-export async function ensurePreprocessAsset(asset, { cacheDir, offline = false, onProgress = () => {}, signal } = {}) {
-  signal?.throwIfAborted();
-  const dir = resolve(cacheDir);
-  const dest = join(dir, asset.filename);
-  if (await verifyAssetFile(dest, asset)) return dest;
-  if (offline) {
-    throw new Error(
-      `${asset.filename} is missing from offline model directory ${dir}. Run "download-models" while online.`,
-    );
-  }
-  await mkdir(dir, { recursive: true });
-  onProgress(`Downloading ${asset.filename} (${(asset.bytes / 1e6).toFixed(1)} MB)`);
-  const response = await fetch(asset.url, { signal });
-  if (!response.ok || !response.body) {
-    throw new Error(`Download ${asset.filename}: HTTP ${response.status}`);
-  }
-  const tmp = join(dir, `.${asset.filename}.${randomUUID()}.part`);
-  try {
-    await pipeline(Readable.fromWeb(response.body), createWriteStream(tmp));
-    await verifyAssetFile(tmp, asset);
-    await rename(tmp, dest);
-    return dest;
-  } catch (error) {
-    await rm(tmp, { force: true }).catch(() => {});
-    throw error;
-  }
+export function ensurePreprocessAsset(asset, { cacheDir, offline = false, onProgress = () => {}, signal } = {}) {
+  return ensureModelAsset(asset, {
+    cacheDir,
+    offline,
+    onProgress,
+    signal,
+    streamDownload: true,
+    checksumErrorMessage: (a, p) => `${a.filename} failed checksum verification: ${p}`,
+    offlineErrorMessage: (a, _c, dir) => `${a.filename} is missing from offline model directory ${dir}. Run "download-models" while online.`,
+  });
 }
 
 export async function downloadPreprocessAssets({ cacheDir, onProgress = () => {}, signal } = {}) {

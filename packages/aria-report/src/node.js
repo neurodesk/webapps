@@ -1,16 +1,13 @@
 // Node.js execution and verified ONNX model cache driver for @neurodesk/aria-report.
 // Shares the exact ARIA-E, SHIVA-CMB, superficial siderosis, Greedy registration,
 // MNI152 localization and FDA/Barkhof grading code with the web application.
-import { createHash, randomUUID } from 'node:crypto';
-import { createReadStream, createWriteStream } from 'node:fs';
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
-import { availableParallelism, homedir } from 'node:os';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { availableParallelism } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
-import { Readable } from 'node:stream';
-import { pipeline } from 'node:stream/promises';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { registerAffineGreedy, registerRigidGreedy, resliceAffineGreedy } from '@neurodesk/greedy';
 import { loadGreedySingleThread } from '@neurodesk/greedy/single';
+import { createModelCache, offlineByDefault as offlineDefault, probeOnnxRuntime } from '@neurodesk/node-drivers/models';
 import { readVolume, writeVolume } from '@neurodesk/synthsr';
 import { runSynthstrip } from '@neurodesk/synthstrip';
 import { invertAffine4, multiplyAffine4, resampleFromTo, validateVolume, voxelSpacingMm } from '@neurodesk/tumour-report/preprocess';
@@ -40,7 +37,6 @@ const ort = await import('onnxruntime-node');
 export { manifest, SHIVA_CMB_FOLDS, SYNTHSTRIP, FLAMES_FOLDS };
 
 const MAX_DECOMPRESSED_NIFTI_BYTES = 512 * 1024 * 1024;
-const IDENTITY_MODEL = Buffer.from('CAc6NwoQCgF4EgF5IghJZGVudGl0eRIBZ1oPCgF4EgoKCAgBEgQKAggBYg8KAXkSCgoICAESBAoCCAFCAhAN', 'base64');
 
 const MNI_ASSETS = mniAtlasAssets();
 export const MODEL_ASSETS = Object.freeze([
@@ -52,78 +48,19 @@ export const MODEL_ASSETS = Object.freeze([
   MNI_ASSETS.lobes,
 ]);
 
-const offlineDefault = () => process.env.NEURODESK_OFFLINE === '1';
+const MODEL_CACHE = createModelCache({
+  app: 'aria-report',
+  envVar: 'NEURODESK_ARIA_REPORT_MODEL_DIR',
+  assets: MODEL_ASSETS,
+  trimEnv: true,
+  streamDownload: true,
+  checksumErrorMessage: (asset, filePath) => `${asset.filename} failed checksum verification: ${filePath}`,
+  offlineErrorMessage: (asset, _cacheDir, dir) => `${asset.filename} is missing from offline model directory ${dir}. Run "aria-report download-models" while online.`,
+});
 
-function sha256(bytes) {
-  return createHash('sha256').update(bytes).digest('hex');
-}
+export const defaultCacheDir = () => MODEL_CACHE.defaultCacheDir();
 
-function installedDigest(assets) {
-  const entries = assets.map(({ filename, sha256: digest }) => [filename, digest]).sort(([a], [b]) => (a < b ? -1 : 1));
-  return sha256(JSON.stringify(Object.fromEntries(entries)));
-}
-
-export function defaultCacheDir() {
-  const envDir = process.env.NEURODESK_ARIA_REPORT_MODEL_DIR;
-  if (envDir !== undefined && envDir.trim()) {
-    return envDir.trim();
-  }
-  return join(
-    process.env.XDG_CACHE_HOME || join(homedir(), '.cache'),
-    'neurodesk',
-    'aria-report',
-    installedDigest(MODEL_ASSETS).slice(0, 16),
-  );
-}
-
-async function verifiedFile(filePath, asset) {
-  const hash = createHash('sha256');
-  let size = 0;
-  try {
-    for await (const chunk of createReadStream(filePath)) {
-      size += chunk.length;
-      hash.update(chunk);
-    }
-  } catch (error) {
-    if (error.code === 'ENOENT') return false;
-    throw error;
-  }
-  if (size !== asset.bytes || hash.digest('hex') !== asset.sha256) {
-    throw new Error(`${asset.filename} failed checksum verification: ${filePath}`);
-  }
-  return true;
-}
-
-async function ensureAsset(asset, { cacheDir, offline, onProgress = () => {}, signal }) {
-  signal?.throwIfAborted();
-  const dir = resolve(cacheDir);
-  const dest = join(dir, asset.filename);
-  if (await verifiedFile(dest, asset)) return dest;
-  if (offline) {
-    throw new Error(
-      `${asset.filename} is missing from offline model directory ${dir}. Run "aria-report download-models" while online.`,
-    );
-  }
-  if (!asset.url) {
-    throw new Error(`${asset.filename} has no download URL configured.`);
-  }
-  await mkdir(dir, { recursive: true });
-  onProgress(`Downloading ${asset.filename} (${(asset.bytes / 1e6).toFixed(1)} MB)`);
-  const response = await fetch(asset.url, { signal });
-  if (!response.ok || !response.body) {
-    throw new Error(`Download ${asset.filename}: HTTP ${response.status}`);
-  }
-  const tmp = join(dir, `.${asset.filename}.${randomUUID()}.part`);
-  try {
-    await pipeline(Readable.fromWeb(response.body), createWriteStream(tmp));
-    await verifiedFile(tmp, asset);
-    await rename(tmp, dest);
-    return dest;
-  } catch (error) {
-    await rm(tmp, { force: true });
-    throw error;
-  }
-}
+const ensureAsset = (asset, opts) => MODEL_CACHE.ensureAsset(asset, opts);
 
 export async function downloadModels({
   cacheDir = defaultCacheDir(),
@@ -145,22 +82,9 @@ export async function downloadModels({
 }
 
 export async function checkInstallation({ cacheDir } = {}) {
-  const session = await ort.InferenceSession.create(IDENTITY_MODEL, {
-    executionProviders: ['cpu'],
-    intraOpNumThreads: 1,
+  const { onnxRuntime, executionProvider } = await probeOnnxRuntime(ort, {
+    sessionOptions: { intraOpNumThreads: 1 },
   });
-  const input = new ort.Tensor('float32', Float32Array.of(42), [1]);
-  let result;
-  try {
-    result = await session.run({ x: input });
-    if (result.y.data[0] !== 42) {
-      throw new Error('ONNX Runtime CPU self-check failed.');
-    }
-  } finally {
-    input.dispose();
-    result?.y?.dispose();
-    await session.release();
-  }
 
   const greedy = await loadGreedySingleThread();
   if (!greedy || typeof greedy !== 'object') {
@@ -172,7 +96,7 @@ export async function checkInstallation({ cacheDir } = {}) {
   if (dirToVerify !== undefined && dirToVerify.trim()) {
     const resolvedDir = resolve(dirToVerify.trim());
     for (const asset of MODEL_ASSETS) {
-      const present = await verifiedFile(join(resolvedDir, asset.filename), asset);
+      const present = await MODEL_CACHE.verifyAsset(join(resolvedDir, asset.filename), asset);
       if (!present) {
         throw new Error(`${asset.filename} is missing from model directory ${resolvedDir}`);
       }
@@ -187,8 +111,8 @@ export async function checkInstallation({ cacheDir } = {}) {
     arch: process.arch,
     node: process.version,
     version: packageJson.version,
-    onnxRuntime: ort.env.versions.node,
-    executionProvider: 'cpu',
+    onnxRuntime,
+    executionProvider,
     greedy: 'wasm-single',
     assets: MODEL_ASSETS.length,
     modelsVerified,

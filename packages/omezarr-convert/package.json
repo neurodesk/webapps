@@ -30,6 +30,7 @@
   "dependencies": {
     "@fideus-labs/fiff": "0.8.2",
     "@fideus-labs/ngff-zarr": "0.38.0",
+    "@neurodesk/node-drivers": "workspace:*",
     "@neurodesk/webapp-components": "workspace:*",
     "fast-png": "8.0.0",
     "fflate": "0.8.3",

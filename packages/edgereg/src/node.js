@@ -1,9 +1,8 @@
-import { randomUUID } from 'node:crypto';
-import { constants } from 'node:fs';
-import { copyFile, link, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
-import { basename, dirname, join, resolve } from 'node:path';
+import { link, mkdir, readFile } from 'node:fs/promises';
+import { basename, join, resolve } from 'node:path';
 import { createNiftiFromVolume, decodeNiftiBuffer, readNiftiImageData } from '@neurodesk/webapp-components/file-io/nifti';
 import { runNiimath } from '@neurodesk/node-drivers/niimath';
+import { assertNewOutput, writeAtomically } from '@neurodesk/node-drivers/output-dir';
 import { Niimath } from '@niivue/niimath';
 import createNiimath from '@niivue/niimath/niimath.js';
 import packageJson from '../package.json' with { type: 'json' };
@@ -36,36 +35,11 @@ async function readNiftiFile(path, role) {
   return new File([bytes], basename(path));
 }
 
-async function assertNewOutput(directory) {
-  let entries;
-  try {
-    entries = await readdir(directory);
-  } catch (error) {
-    if (error.code === 'ENOENT') return;
-    throw error;
-  }
-  if (entries.length) throw new Error(`Output directory ${directory} is not empty. Choose a new or empty directory.`);
-}
-
-// Filesystems without hard links (FAT and exFAT removable drives) refuse link() with one of these.
-const NO_HARD_LINKS = new Set(['EPERM', 'ENOTSUP', 'EOPNOTSUPP', 'ENOSYS', 'EXDEV', 'EINVAL']);
-
 // The complete file appears under its name at once, and never replaces a file a concurrent run
 // wrote there: link() fails when the name exists. Where hard links are unsupported an exclusive
 // copy keeps the no-replace guarantee, though a reader may see the copy grow.
-export async function publish(path, bytes, { linkFile = link } = {}) {
-  const partial = join(dirname(path), `.${randomUUID().slice(0, 8)}.partial`);
-  try {
-    await writeFile(partial, bytes, { flag: 'wx' });
-    try {
-      await linkFile(partial, path);
-    } catch (error) {
-      if (!NO_HARD_LINKS.has(error.code)) throw error;
-      await copyFile(partial, path, constants.COPYFILE_EXCL);
-    }
-  } finally {
-    await rm(partial, { force: true });
-  }
+export function publish(path, bytes, { linkFile = link } = {}) {
+  return writeAtomically(path, bytes, { noOverwrite: true, allowCopyFallback: true, linkFile });
 }
 
 // Most filesystems cap one path component at 255 bytes.

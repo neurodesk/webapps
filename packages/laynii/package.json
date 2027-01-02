@@ -37,6 +37,7 @@
     "directory": "packages/laynii"
   },
   "dependencies": {
+    "@neurodesk/node-drivers": "workspace:*",
     "@neurodesk/webapp-components": "workspace:*"
   }
 }

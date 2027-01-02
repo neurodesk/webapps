@@ -54,9 +54,12 @@ jobs:
       shared_paths: |
         packages/components/**
         packages/node-drivers/package.json
+        packages/node-drivers/src/cli.js
+        packages/node-drivers/src/emscripten.js
         packages/node-drivers/src/mindgrab-worker.js
         packages/node-drivers/src/mindgrab.js
         packages/node-drivers/src/niimath.js
+        packages/node-drivers/src/output-dir.js
 
   # Fits the pinned example and the two-shell phantom through the built web app, the example given
   # the command line's MindGrab mask, and compares every download with

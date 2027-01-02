@@ -179,73 +179,9 @@ export async function createGreedy({ runtime, WorkerClass } = {}) {
   return { affine: register('affine'), rigid: register('rigid'), svf: register('svf'), memoryBytes: worker.memoryBytes, dispose: worker.dispose };
 }
 
-export class NiimathError extends Error {
-  constructor(message, { code, log }) {
-    super(message);
-    this.name = 'NiimathError';
-    this.code = code;
-    this.log = log;
-  }
-}
+import { NiimathError, runNiimath } from '@neurodesk/node-drivers/niimath';
 
-function exists(module, name) {
-  try {
-    module.FS_readFile(name);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-/**
- * Runs one niimath command line over in-memory files, with the file contract of
- * @neurodesk/node-drivers/niimath: a new module for each call, so no file or heap state stays from
- * one command to the next. argv is passed as given (callMain adds the program name).
- * @param {(config: object) => Promise<object>} createModule default export of niimath.js
- * @param {string[]} args niimath argv without the program name; file names are relative to `/`
- * @param {{ inputs?: Record<string, Uint8Array>, outputs?: string[] }} files
- * @param {{ wasm?: string }} [options] the URL of niimath.wasm, when it was moved
- * @returns {Promise<{ outputs: Record<string, Uint8Array>, log: string[] }>}
- */
-export async function runNiimath(createModule, args, { inputs = {}, outputs = [] } = {}, { wasm } = {}) {
-  const log = [];
-  const module = await createModule({
-    noInitialRun: true,
-    thisProgram: 'niimath',
-    print: (line) => log.push(line),
-    printErr: (line) => log.push(line),
-    ...(wasm ? { locateFile: (path, directory) => (path.endsWith('.wasm') ? String(wasm) : directory + path) } : {}),
-  });
-  for (const [name, bytes] of Object.entries(inputs)) {
-    module.FS_createDataFile('/', name, bytes, true, true);
-  }
-  // Under Node (the tests), Emscripten records exit() in process.exitCode; keep the host's.
-  const host = globalThis.process;
-  const hostExitCode = host?.exitCode;
-  let code;
-  try {
-    code = module.callMain([...args]);
-  } catch (error) {
-    if (typeof error?.status !== 'number') throw error;
-    code = error.status;
-  } finally {
-    if (host) host.exitCode = hostExitCode;
-  }
-  if (code !== 0) {
-    throw new NiimathError(`niimath ${args.join(' ')} exited with ${code}. ${log.join(' ')}`.trim(), { code, log });
-  }
-  const read = {};
-  for (const name of outputs) {
-    try {
-      read[name] = module.FS_readFile(name);
-    } catch {
-      // niimath gzips NIfTI output unless told otherwise, so out.nii arrives as out.nii.gz.
-      const hint = exists(module, `${name}.gz`) ? ` It wrote ${name}.gz; ask for that name.` : '';
-      throw new NiimathError(`niimath ${args.join(' ')} wrote no ${name}.${hint} ${log.join(' ')}`.trim(), { code, log });
-    }
-  }
-  return { outputs: read, log };
-}
+export { NiimathError, runNiimath };
 
 async function niimathFactory(entry) {
   if (!entry?.module) return createBundledNiimath;

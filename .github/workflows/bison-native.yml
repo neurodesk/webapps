@@ -65,7 +65,11 @@ jobs:
         pnpm-lock.yaml
         pnpm-workspace.yaml
         packages/node-drivers/package.json
+        packages/node-drivers/src/cli.js
+        packages/node-drivers/src/emscripten.js
+        packages/node-drivers/src/models.js
         packages/node-drivers/src/niimath.js
+        packages/node-drivers/src/output-dir.js
 
   # Segments both pinned examples in the built web app and compares every download with
   # packages/bison/validation/browser-reference.json, the reference the archives are held to.

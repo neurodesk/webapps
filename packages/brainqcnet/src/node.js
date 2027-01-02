@@ -1,12 +1,9 @@
 // Node.js execution and verified ONNX model cache driver for @neurodesk/brainqcnet.
-import { createHash, randomUUID } from 'node:crypto';
-import { createReadStream, createWriteStream } from 'node:fs';
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
-import { availableParallelism, homedir } from 'node:os';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { availableParallelism } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
-import { Readable } from 'node:stream';
-import { pipeline } from 'node:stream/promises';
 import { gzipSync } from 'node:zlib';
+import { createModelCache, offlineByDefault as offlineDefault } from '@neurodesk/node-drivers/models';
 import { decodeNiftiBuffer } from '@neurodesk/webapp-components/file-io/nifti';
 import { IMG_SIZE } from './slices.js';
 import {
@@ -30,65 +27,20 @@ const ort = await import('onnxruntime-node');
 
 export { MODEL, manifest };
 
-const offlineDefault = () => process.env.NEURODESK_OFFLINE === '1';
+const MODEL_CACHE = createModelCache({
+  app: 'brainqcnet',
+  envVar: 'NEURODESK_BRAINQCNET_MODEL_DIR',
+  revision: MODEL.sha256.slice(0, 16),
+  trimEnv: true,
+  streamDownload: true,
+  checksumErrorMessage: (asset, filePath) => `${asset.filename} failed checksum verification: ${filePath}`,
+  offlineErrorMessage: (asset, _cacheDir, dir) => `${asset.filename} is missing from offline model directory ${dir}. Run "brainqcnet download-models" while online.`,
+});
 
-export function defaultCacheDir() {
-  const envDir = process.env.NEURODESK_BRAINQCNET_MODEL_DIR;
-  if (envDir !== undefined && envDir.trim()) {
-    return envDir.trim();
-  }
-  return join(
-    process.env.XDG_CACHE_HOME || join(homedir(), '.cache'),
-    'neurodesk',
-    'brainqcnet',
-    MODEL.sha256.slice(0, 16),
-  );
-}
+export const defaultCacheDir = () => MODEL_CACHE.defaultCacheDir();
 
-async function verifiedFile(filePath, asset) {
-  const hash = createHash('sha256');
-  let size = 0;
-  try {
-    for await (const chunk of createReadStream(filePath)) {
-      size += chunk.length;
-      hash.update(chunk);
-    }
-  } catch (error) {
-    if (error.code === 'ENOENT') return false;
-    throw error;
-  }
-  if (size !== asset.bytes || hash.digest('hex') !== asset.sha256) {
-    throw new Error(`${asset.filename} failed checksum verification: ${filePath}`);
-  }
-  return true;
-}
-
-export async function ensureModel({ cacheDir = defaultCacheDir(), offline = offlineDefault(), onProgress = () => {}, signal } = {}) {
-  signal?.throwIfAborted();
-  const dir = resolve(cacheDir);
-  const dest = join(dir, MODEL.filename);
-  if (await verifiedFile(dest, MODEL)) return dest;
-  if (offline) {
-    throw new Error(
-      `${MODEL.filename} is missing from offline model directory ${dir}. Run "brainqcnet download-models" while online.`,
-    );
-  }
-  await mkdir(dir, { recursive: true });
-  onProgress(`Downloading ${MODEL.filename} (${(MODEL.bytes / 1e6).toFixed(1)} MB)`);
-  const response = await fetch(MODEL.url, { signal });
-  if (!response.ok || !response.body) {
-    throw new Error(`Download ${MODEL.filename}: HTTP ${response.status}`);
-  }
-  const tmp = join(dir, `.${MODEL.filename}.${randomUUID()}.part`);
-  try {
-    await pipeline(Readable.fromWeb(response.body), createWriteStream(tmp));
-    await verifiedFile(tmp, MODEL);
-    await rename(tmp, dest);
-    return dest;
-  } catch (error) {
-    await rm(tmp, { force: true });
-    throw error;
-  }
+export function ensureModel({ cacheDir = defaultCacheDir(), offline = offlineDefault(), onProgress = () => {}, signal } = {}) {
+  return MODEL_CACHE.ensureAsset(MODEL, { cacheDir, offline, onProgress, signal });
 }
 
 export async function downloadModels({ cacheDir = defaultCacheDir(), offline = offlineDefault(), onProgress = () => {}, signal } = {}) {
@@ -103,7 +55,7 @@ export async function downloadModels({ cacheDir = defaultCacheDir(), offline = o
 export async function checkInstallation({ cacheDir = defaultCacheDir() } = {}) {
   const dir = resolve(cacheDir);
   const dest = join(dir, MODEL.filename);
-  const modelPresent = await verifiedFile(dest, MODEL);
+  const modelPresent = await MODEL_CACHE.verifyAsset(dest, MODEL);
   if (offlineDefault() && !modelPresent) {
     throw new Error(`Offline BrainQCNet installation is missing verified model ${dest}.`);
   }

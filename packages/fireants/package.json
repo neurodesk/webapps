@@ -28,6 +28,7 @@
   },
   "dependencies": {
     "@fireants/fireants": "0.1.20260913",
+    "@neurodesk/node-drivers": "workspace:*",
     "@neurodesk/webapp-components": "workspace:*",
     "ml-matrix": "6.15.1"
   },

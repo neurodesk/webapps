@@ -31,6 +31,7 @@
     "lint": "node --check src/*.js && node --check bin/disconnectome.js"
   },
   "dependencies": {
+    "@neurodesk/node-drivers": "workspace:*",
     "@neurodesk/webapp-components": "workspace:*"
   }
 }

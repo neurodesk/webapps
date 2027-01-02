@@ -53,9 +53,13 @@ jobs:
       shared_paths: |
         packages/components/**
         packages/node-drivers/package.json
+        packages/node-drivers/src/cli.js
+        packages/node-drivers/src/emscripten.js
         packages/node-drivers/src/mindgrab-worker.js
         packages/node-drivers/src/mindgrab.js
+        packages/node-drivers/src/models.js
         packages/node-drivers/src/niimath.js
+        packages/node-drivers/src/output-dir.js
 
   # Runs quality control of the pinned example through the built web app on its CPU backend and
   # compares its downloads with packages/browserqc/validation/reference.json, the reference the

@@ -1,12 +1,13 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
-import { availableParallelism, homedir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import * as ort from 'onnxruntime-node';
 import { readVolume } from '@neurodesk/synthsr';
 import { runSynthstrip } from '@neurodesk/synthstrip';
 import { SYNTHSTRIP_MODEL, SYNTHSTRIP_NOCSF_MODEL } from '@neurodesk/synthstrip/model';
 import { loadMindgrabCpu } from '@neurodesk/node-drivers/mindgrab';
+import { createModelCache, offlineByDefault, probeOnnxRuntime, resolveThreads } from '@neurodesk/node-drivers/models';
+import { assertNewOutput } from '@neurodesk/node-drivers/output-dir';
 import mindgrabPackage from '@brainchop/core/package.json' with { type: 'json' };
 import packageJson from '../package.json' with { type: 'json' };
 import { runBet } from './bet.js';
@@ -18,12 +19,13 @@ export const MODEL_ASSETS = Object.freeze([SYNTHSTRIP_MODEL, SYNTHSTRIP_NOCSF_MO
 export const DEFAULT_METHOD = 'synthstrip';
 const DEFAULT_FRACTIONAL_INTENSITY = 0.5;
 
-// A one-node ONNX graph (Identity, float32[1], opset 13) proves the native CPU runtime executes.
-const IDENTITY_MODEL = Buffer.from('CAc6NwoQCgF4EgF5IghJZGVudGl0eRIBZ1oPCgF4EgoKCAgBEgQKAggBYg8KAXkSCgoICAESBAoCCAFCAhAN', 'base64');
-
-const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const arrayBuffer = (bytes) => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
-const offlineByDefault = () => process.env.NEURODESK_OFFLINE === '1';
+
+const MODEL_CACHE = createModelCache({
+  app: 'brain-extraction',
+  envVar: 'NEURODESK_BRAIN_EXTRACTION_MODEL_DIR',
+  assets: MODEL_ASSETS,
+});
 
 // The MindGrab package this package pins, which the web app also serves.
 const loadMindgrab = () => loadMindgrabCpu(import.meta.resolve('@brainchop/core/package.json'));
@@ -86,66 +88,13 @@ export function resolveFractionalIntensity(value, method) {
   return fraction;
 }
 
-const positiveInteger = (value) => (typeof value === 'string' && /^[1-9]\d*$/.test(value) ? Number(value) : value);
-
-export function resolveThreads(value = process.env.SLURM_CPUS_PER_TASK || availableParallelism()) {
-  const threads = positiveInteger(value);
-  if (!Number.isSafeInteger(threads) || threads < 1) throw new Error(`Threads must be a positive integer, not "${value}".`);
-  return threads;
-}
-
-function installedSha256(assets) {
-  const entries = assets.map(({ filename, sha256: digest }) => [filename, digest]).sort(([a], [b]) => (a < b ? -1 : 1));
-  return sha256(JSON.stringify(Object.fromEntries(entries)));
-}
+export { resolveThreads };
 
 // Named after the installed set, so a re-pinned model never meets a stale cached copy.
-export function defaultCacheDir() {
-  if (process.env.NEURODESK_BRAIN_EXTRACTION_MODEL_DIR) return process.env.NEURODESK_BRAIN_EXTRACTION_MODEL_DIR;
-  const cache = process.env.XDG_CACHE_HOME || join(homedir(), '.cache');
-  return join(cache, 'neurodesk', 'brain-extraction', installedSha256(MODEL_ASSETS).slice(0, 16));
-}
-
-async function writeAtomically(path, bytes) {
-  const partial = `${path}.${randomUUID()}.partial`;
-  try {
-    await writeFile(partial, bytes, { flag: 'wx' });
-    await rename(partial, path);
-  } catch (error) {
-    await rm(partial, { force: true });
-    throw error;
-  }
-}
-
-async function loadAsset(asset, { cacheDir, offline, onProgress }) {
-  const path = join(cacheDir, asset.filename);
-  const verified = (bytes) => bytes.length === asset.bytes && sha256(bytes) === asset.sha256;
-  let bytes;
-  try {
-    bytes = await readFile(path);
-  } catch (error) {
-    if (error.code !== 'ENOENT') throw error;
-  }
-  if (bytes) {
-    if (!verified(bytes)) throw new Error(`Cached ${asset.filename} failed checksum verification. Delete ${path} and download it again.`);
-    return bytes;
-  }
-  if (offline) {
-    throw new Error(`${asset.filename} is missing from the offline model directory ${cacheDir}. Run "brain-extraction download-models" while online, or reinstall the complete release.`);
-  }
-  onProgress(`Downloading ${asset.filename}…`);
-  const response = await fetch(asset.url);
-  if (!response.ok) throw new Error(`Failed to download ${asset.filename}: HTTP ${response.status}`);
-  bytes = Buffer.from(await response.arrayBuffer());
-  if (!verified(bytes)) throw new Error(`${asset.filename} download failed checksum verification.`);
-  await mkdir(cacheDir, { recursive: true });
-  await writeAtomically(path, bytes);
-  return bytes;
-}
+export const defaultCacheDir = () => MODEL_CACHE.defaultCacheDir();
 
 export async function downloadModels({ cacheDir = defaultCacheDir(), offline = offlineByDefault(), onProgress = () => {} } = {}) {
-  for (const asset of MODEL_ASSETS) await loadAsset(asset, { cacheDir, offline, onProgress });
-  return { directory: resolve(cacheDir), count: MODEL_ASSETS.length, installedSha256: installedSha256(MODEL_ASSETS) };
+  return MODEL_CACHE.downloadModels({ cacheDir, offline, onProgress });
 }
 
 // Proves the BET module runs and retains the bright core of a smooth Gaussian phantom.
@@ -162,10 +111,7 @@ function betSmokeTest(runtime) {
 }
 
 export async function checkInstallation() {
-  const session = await ort.InferenceSession.create(IDENTITY_MODEL, { executionProviders: ['cpu'] });
-  const { y } = await session.run({ x: new ort.Tensor('float32', Float32Array.of(42), [1]) });
-  await session.release();
-  if (y.data[0] !== 42) throw new Error('ONNX Runtime CPU check failed.');
+  const { onnxRuntime, executionProvider } = await probeOnnxRuntime(ort);
   const betVoxels = betSmokeTest(await loadBetRuntime());
   const mindgrab = await loadMindgrab();
   const models = process.env.NEURODESK_BRAIN_EXTRACTION_MODEL_DIR ? await downloadModels({ offline: true }) : null;
@@ -174,23 +120,12 @@ export async function checkInstallation() {
     arch: process.arch,
     node: process.version,
     executable: process.execPath,
-    onnxRuntime: ort.env.versions.node,
-    executionProvider: 'cpu',
+    onnxRuntime,
+    executionProvider,
     betSmokeTestVoxels: betVoxels,
     mindgrab: mindgrab.version,
     ...(models ? { models } : {}),
   };
-}
-
-async function assertNewOutput(directory) {
-  let entries;
-  try {
-    entries = await readdir(directory);
-  } catch (error) {
-    if (error.code === 'ENOENT') return;
-    throw error;
-  }
-  if (entries.length) throw new Error(`Output directory ${directory} is not empty. Choose a new or empty directory.`);
 }
 
 // Publishes the brain and mask together into a directory this run alone owns: an exclusively
@@ -238,7 +173,7 @@ export async function extract({
   await assertNewOutput(destination);
   const volume = readVolume(arrayBuffer(await readFile(input)));
   const models = [];
-  for (const asset of method.models({ noCsf })) models.push(await loadAsset(asset, { cacheDir, offline, onProgress: (message) => onProgress(undefined, message) }));
+  for (const asset of method.models({ noCsf })) models.push(await MODEL_CACHE.loadAsset(asset, { cacheDir, offline, onProgress: (message) => onProgress(undefined, message) }));
   const started = performance.now();
   const result = await method.extract({ volume, models, threads: intraOpNumThreads, fractionalIntensity: fraction, noCsf, onProgress });
   const names = outputNames(basename(input), methodName, { noCsf });

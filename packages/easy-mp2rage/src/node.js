@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
-import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
+import { assertNewOutput } from '@neurodesk/node-drivers/output-dir';
 import { sameVoxelGrid } from '@neurodesk/webapp-components/file-io/nifti';
 import packageJson from '../package.json' with { type: 'json' };
 import { initSync, denoise_uni, t1map_b1, t1map_sa2rage, version } from '../wasm/mp2rage_wasm.js';
@@ -49,17 +50,6 @@ export function parseAcquisition(text, names, option) {
     if (!Number.isFinite(value) || value < 1e-6) throw new Error(`${option} ${names[index]} must be a positive number, not "${text.split(',')[index]}".`);
   });
   return values;
-}
-
-async function assertNewOutput(directory) {
-  let entries;
-  try {
-    entries = await readdir(directory);
-  } catch (error) {
-    if (error.code === 'ENOENT') return;
-    throw error;
-  }
-  if (entries.length) throw new Error(`Output directory ${directory} is not empty. Choose a new or empty directory.`);
 }
 
 async function readVolume(path, role) {

@@ -8,7 +8,8 @@
     "node": ">=22"
   },
   "dependencies": {
-    "@neurodesk/genomics-core": "workspace:*"
+    "@neurodesk/genomics-core": "workspace:*",
+    "@neurodesk/node-drivers": "workspace:*"
   },
   "bin": {
     "variant-effects": "./bin/variant-effects.js"

@@ -1,7 +1,7 @@
-import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
-import { homedir } from 'node:os';
-import { basename, dirname, join, resolve } from 'node:path';
+import { mkdir, readFile } from 'node:fs/promises';
+import { basename, join, resolve } from 'node:path';
+import { createModelCache, offlineByDefault } from '@neurodesk/node-drivers/models';
+import { assertNewOutput, writeAtomically } from '@neurodesk/node-drivers/output-dir';
 import manifest from '../disconnectome.manifest.json' with { type: 'json' };
 import packageJson from '../package.json' with { type: 'json' };
 import createModule from '../wasm/nii2tvx.mjs';
@@ -18,14 +18,17 @@ export const ATLASES = manifest.atlases.map((entry) => ({
 
 export const DEFAULT_ATLAS = ATLASES.find((atlas) => atlas.default);
 
-const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
-const offlineByDefault = () => process.env.NEURODESK_OFFLINE === '1';
+const MODEL_CACHE = createModelCache({
+  app: 'disconnectome',
+  tool: 'disconnectome',
+  envVar: 'NEURODESK_DISCONNECTOME_MODEL_DIR',
+  revision: manifest.revision,
+  baseUrl: manifest.base_url,
+  offlineErrorMessage: (asset, cacheDir) =>
+    `${asset.filename} is missing from the offline atlas directory ${cacheDir}. Run "disconnectome download-models" while online, or reinstall the complete release.`,
+});
 
-export function defaultCacheDir() {
-  if (process.env.NEURODESK_DISCONNECTOME_MODEL_DIR) return process.env.NEURODESK_DISCONNECTOME_MODEL_DIR;
-  const cache = process.env.XDG_CACHE_HOME || join(homedir(), '.cache');
-  return join(cache, 'neurodesk', 'disconnectome', manifest.revision);
-}
+export const defaultCacheDir = () => MODEL_CACHE.defaultCacheDir();
 
 export function findAtlas(id) {
   const atlas = ATLASES.find((entry) => entry.id === id);
@@ -33,43 +36,14 @@ export function findAtlas(id) {
   return atlas;
 }
 
-async function writeAtomically(path, bytes) {
-  const partial = `${path}.${randomUUID()}.partial`;
-  try {
-    await writeFile(partial, bytes, { flag: 'wx' });
-    await rename(partial, path);
-  } catch (error) {
-    await rm(partial, { force: true });
-    throw error;
-  }
-}
-
 /** The atlas's TVX bytes, checked against the manifest's size and SHA-256 on every load. */
 async function loadAtlasBytes(atlas, { cacheDir, offline, onProgress }) {
-  const { filename, bytes: size, sha256: digest } = atlas.asset;
-  const path = join(cacheDir, ...filename.split('/'));
-  const verified = (bytes) => bytes.length === size && sha256(bytes) === digest;
-  let bytes;
-  try {
-    bytes = await readFile(path);
-  } catch (error) {
-    if (error.code !== 'ENOENT') throw error;
-  }
-  if (bytes) {
-    if (!verified(bytes)) throw new Error(`Cached ${filename} failed checksum verification. Delete ${path} and download it again.`);
-    return bytes;
-  }
-  if (offline) {
-    throw new Error(`${filename} is missing from the offline atlas directory ${cacheDir}. Run "disconnectome download-models" while online, or reinstall the complete release.`);
-  }
-  onProgress(`Downloading the ${atlas.label} atlas…`);
-  const response = await fetch(manifest.base_url + filename);
-  if (!response.ok) throw new Error(`Failed to download ${filename}: HTTP ${response.status}`);
-  bytes = Buffer.from(await response.arrayBuffer());
-  if (!verified(bytes)) throw new Error(`${filename} download failed checksum verification.`);
-  await mkdir(dirname(path), { recursive: true });
-  await writeAtomically(path, bytes);
-  return bytes;
+  return MODEL_CACHE.loadAsset(atlas.asset, {
+    cacheDir,
+    offline,
+    onProgress,
+    progressMessage: () => `Downloading the ${atlas.label} atlas…`,
+  });
 }
 
 export async function downloadModels({ cacheDir = defaultCacheDir(), offline = offlineByDefault(), onProgress = () => {} } = {}) {
@@ -122,17 +96,6 @@ export async function scoreLesion(atlasBytes, lesion, onProgress = () => {}) {
   } finally {
     atlas.close();
   }
-}
-
-async function assertNewOutput(directory) {
-  let entries;
-  try {
-    entries = await readdir(directory);
-  } catch (error) {
-    if (error.code === 'ENOENT') return;
-    throw error;
-  }
-  if (entries.length) throw new Error(`Output directory ${directory} is not empty. Choose a new or empty directory.`);
 }
 
 /**

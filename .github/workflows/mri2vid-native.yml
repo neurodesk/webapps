@@ -46,7 +46,10 @@ jobs:
       workflow: mri2vid-native
       shared_paths: |
         packages/node-drivers/package.json
+        packages/node-drivers/src/cli.js
         packages/node-drivers/src/dcm2niix.js
+        packages/node-drivers/src/emscripten.js
+        packages/node-drivers/src/output-dir.js
 
   portable:
     needs: gate

@@ -1,9 +1,9 @@
 // The degibbs command line: the web app's workflow on a NIfTI file, with the same WebAssembly
 // module, the same NIfTI writer and the same output names, so each output is the app's download.
-import { randomUUID } from 'node:crypto';
-import { access, link, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { access, mkdir, readFile } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { gzipSync } from 'node:zlib';
+import { assertNewOutput, writeAtomically } from '@neurodesk/node-drivers/output-dir';
 import { createNiftiFromData, createNiftiHeaderFromVolume, decodeNiftiBuffer, readNiftiFrames } from '@neurodesk/webapp-components/file-io/nifti';
 import packageJson from '../package.json' with { type: 'json' };
 import { sidecarText } from '@neurodesk/webapp-components/file-io/bids-derivatives';
@@ -72,27 +72,6 @@ async function readSidecar(path) {
   }
 }
 
-async function assertNewOutput(directory) {
-  let entries;
-  try {
-    entries = await readdir(directory);
-  } catch (error) {
-    if (error.code === 'ENOENT') return;
-    throw error;
-  }
-  if (entries.length) throw new Error(`Output directory ${directory} is not empty. Choose a new or empty directory.`);
-}
-
-async function writeAtomically(path, bytes) {
-  const partial = `${path}.${randomUUID()}.partial`;
-  try {
-    await writeFile(partial, bytes, { flag: 'wx' });
-    await link(partial, path);
-  } finally {
-    await rm(partial, { force: true });
-  }
-}
-
 /** Corrects every volume in turn, as the web app's workers do, one volume per call. */
 async function correct(frames, axes, settings, onProgress) {
   const { degibbs } = await degibbsModule;
@@ -133,7 +112,7 @@ export async function removeRinging({ input, output, bval, bvec, json, axes, nsh
   }
   written.push({ role: 'sidecar', name: names.sidecar, bytes: Buffer.from(sidecarText(derivativeSidecar(sidecar, { nonFiniteReplaced: nonFiniteCount, invalidFrames }))) });
   await mkdir(destination, { recursive: true });
-  for (const file of written) await writeAtomically(join(destination, file.name), file.bytes);
+  for (const file of written) await writeAtomically(join(destination, file.name), file.bytes, { noOverwrite: true });
   const warning = formatNonFiniteWarning(nonFiniteCount, invalidFrames);
   return {
     output: destination,

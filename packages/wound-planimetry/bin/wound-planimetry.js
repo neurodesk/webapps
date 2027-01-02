@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
+import { validateSubcommandFlags } from "@neurodesk/node-drivers/cli";
 import { checkInstallation, measureFile } from "../src/node.js";
 
 const HELP = `Usage: wound-planimetry INPUT OUTPUT_DIR [options]
@@ -45,19 +46,7 @@ const STRING_OPTIONS = [
   "seed",
   "overlay-opacity",
 ];
-
-function validateOptions(values, allowed, context) {
-  const allowedSet = new Set(allowed);
-  for (const [key, value] of Object.entries(values)) {
-    if (value === undefined) continue;
-    if (!allowedSet.has(key)) {
-      throw new Error(`--${key} is not valid with ${context}.`);
-    }
-    if (STRING_OPTIONS.includes(key) && String(value).trim() === "") {
-      throw new Error(`--${key} requires a non-empty value.`);
-    }
-  }
-}
+const validateOptions = (values, allowed, context) => validateSubcommandFlags(values, allowed, context, STRING_OPTIONS);
 
 try {
   const { values, positionals } = parseArgs({

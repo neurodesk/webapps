@@ -1,9 +1,9 @@
-import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
-import { homedir } from 'node:os';
+import { mkdir, readFile, readdir, stat } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
+import { createModelCache, offlineByDefault, sha256Bytes as sha256 } from '@neurodesk/node-drivers/models';
+import { writeAtomically } from '@neurodesk/node-drivers/output-dir';
 import manifest from '../python.manifest.json' with { type: 'json' };
 import {
   analyzeFilesCode, analyzeFilesMethod, installCode, installMethod,
@@ -31,58 +31,20 @@ json.dumps(schema, default=str)
   `;
 const generateSchemaMethod = 'runPython';
 
-const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
-const offlineByDefault = () => process.env.NEURODESK_OFFLINE === '1';
+const MODEL_CACHE = createModelCache({
+  app: 'dicompare',
+  envVar: 'NEURODESK_DICOMPARE_MODEL_DIR',
+  assets: ASSETS,
+  offlineErrorMessage: (asset, cacheDir) =>
+    `${asset.name} is missing from the offline Python directory ${cacheDir}. Run "dicompare download-models" while online, or reinstall the complete release.`,
+});
 
-function installedSha256() {
-  const entries = ASSETS.map(({ name, sha256: digest }) => [name, digest]).sort(([a], [b]) => (a < b ? -1 : 1));
-  return sha256(JSON.stringify(Object.fromEntries(entries)));
-}
+const defaultCacheDir = () => MODEL_CACHE.defaultCacheDir();
 
-function defaultCacheDir() {
-  if (process.env.NEURODESK_DICOMPARE_MODEL_DIR) return process.env.NEURODESK_DICOMPARE_MODEL_DIR;
-  const cache = process.env.XDG_CACHE_HOME || join(homedir(), '.cache');
-  return join(cache, 'neurodesk', 'dicompare', installedSha256().slice(0, 16));
-}
-
-async function writeAtomically(path, bytes) {
-  const partial = `${path}.${randomUUID()}.partial`;
-  try {
-    await writeFile(partial, bytes, { flag: 'wx' });
-    await rename(partial, path);
-  } catch (error) {
-    await rm(partial, { force: true });
-    throw error;
-  }
-}
-
-async function loadAsset(asset, { cacheDir, offline, onProgress }) {
-  const path = join(cacheDir, asset.name);
-  const verified = (bytes) => bytes.length === asset.bytes && sha256(bytes) === asset.sha256;
-  const cached = await readFile(path).catch((error) => {
-    if (error.code === 'ENOENT') return null;
-    throw error;
-  });
-  if (cached) {
-    if (!verified(cached)) throw new Error(`Cached ${asset.name} failed checksum verification. Delete ${path} and download it again.`);
-    return cached;
-  }
-  if (offline) {
-    throw new Error(`${asset.name} is missing from the offline Python directory ${cacheDir}. Run "dicompare download-models" while online, or reinstall the complete release.`);
-  }
-  onProgress(`Downloading ${asset.name}…`);
-  const response = await fetch(asset.url);
-  if (!response.ok) throw new Error(`Failed to download ${asset.name}: HTTP ${response.status}`);
-  const bytes = Buffer.from(await response.arrayBuffer());
-  if (!verified(bytes)) throw new Error(`${asset.name} download failed checksum verification.`);
-  await mkdir(cacheDir, { recursive: true });
-  await writeAtomically(path, bytes);
-  return bytes;
-}
+const loadAsset = (asset, opts) => MODEL_CACHE.loadAsset(asset, opts);
 
 export async function downloadModels({ cacheDir = defaultCacheDir(), offline = offlineByDefault(), onProgress = () => {} } = {}) {
-  for (const asset of ASSETS) await loadAsset(asset, { cacheDir, offline, onProgress });
-  return { directory: resolve(cacheDir), count: ASSETS.length, installedSha256: installedSha256() };
+  return MODEL_CACHE.downloadModels({ cacheDir, offline, onProgress });
 }
 
 async function verifyPyodideCore() {

@@ -46,6 +46,7 @@ jobs:
         packages/components/package.json
         packages/components/src/file-io/**
         packages/node-drivers/package.json
+        packages/node-drivers/src/cli.js
         packages/node-drivers/src/output-dir.js
       portable_app_paths: |
         apps/limbstack/automation.json

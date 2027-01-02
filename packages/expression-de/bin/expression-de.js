@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { parseArgs } from "node:util";
-import { rejectDisallowedOptions, rejectEmptyStringOptions } from "@neurodesk/genomics-core/cli-io";
+import { rejectDisallowedOptions, rejectEmptyStringOptions } from "@neurodesk/node-drivers/cli";
 import { checkInstallation, runExpressionDe } from "../src/node.js";
 
 const HELP = `Usage: expression-de COUNTS DESIGN OUTPUT_DIR [options]

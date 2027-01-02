@@ -2,9 +2,10 @@
 // itk-wasm's Node runner from the .wasm.zst files inside the installed
 // @itk-wasm packages, never from a CDN. Each pipeline runs to completion on
 // the main thread, one at a time.
-import { mkdir, open, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, open, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { assertNewOutput } from "@neurodesk/node-drivers/output-dir";
 import { InterfaceTypes, runPipelineNode } from "itk-wasm";
 import { readImageNode, writeImageNode } from "@itk-wasm/image-io";
 import { writeTransformNode } from "@itk-wasm/transform-io";
@@ -103,17 +104,6 @@ async function quietly(run, onLog = () => {}) {
   } finally {
     Object.assign(console, { log, info, warn, error });
   }
-}
-
-async function assertNewOutput(directory) {
-  let entries;
-  try {
-    entries = await readdir(directory);
-  } catch (error) {
-    if (error.code === "ENOENT") return;
-    throw error;
-  }
-  if (entries.length) throw new Error(`Output directory ${directory} is not empty. Choose a new or empty directory.`);
 }
 
 // The package's readImageNode takes only a filesystem path. Use the same NIfTI

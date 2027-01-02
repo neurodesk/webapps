@@ -1,12 +1,13 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { createReadStream, createWriteStream } from 'node:fs';
+import { createWriteStream } from 'node:fs';
 import { copyFile, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
-import { homedir, tmpdir } from 'node:os';
+import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
+import { defaultCacheDir as resolveCacheDir, sha256File } from '@neurodesk/node-drivers/models';
 import manifest from '../model.manifest.json' with { type: 'json' };
 import qsmxt from '../qsmxt.json' with { type: 'json' };
 import examples from '../examples.manifest.json' with { type: 'json' };
@@ -32,8 +33,7 @@ export function qsmxtExecutable(platform = releasePlatform()) {
 }
 
 export function defaultCacheDir() {
-  const cache = process.env.XDG_CACHE_HOME || join(homedir(), '.cache');
-  return join(cache, 'neurodesk', 'qsmbly', 'models');
+  return resolveCacheDir({ app: 'qsmbly', revision: 'models' });
 }
 
 // The release's models/ directory (set by the launcher) is read first, so an offline model pack
@@ -57,17 +57,11 @@ export function nativeModelAssets() {
   return MODEL_ASSETS;
 }
 
-async function fileSha256(path) {
-  const hash = createHash('sha256');
-  await pipeline(createReadStream(path), hash);
-  return hash.digest('hex');
-}
-
 async function findVerified(asset, search) {
   for (const directory of search) {
     const path = join(directory, asset.filename);
     const info = await stat(path).catch((error) => (error.code === 'ENOENT' ? null : Promise.reject(error)));
-    if (info && info.size === asset.bytes && (await fileSha256(path)) === asset.sha256) return path;
+    if (info && info.size === asset.bytes && (await sha256File(path)).sha256 === asset.sha256) return path;
   }
   return null;
 }

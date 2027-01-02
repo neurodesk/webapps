@@ -2,6 +2,7 @@
  * Wrapper around the pinned 2D ANTs SyN WASM kernel (`packages/hippunfold/ants2d/wasm/ants2d.{mjs,wasm}`)
  * used for HippUnfold v2.4.1 `unfoldreg_ants` 2D surface-metric registration in unfolded space.
  */
+import { rmTreeEmscripten, runEmscriptenMain } from '@neurodesk/node-drivers/emscripten';
 
 export function createAnts2D({ createModule, wasmBinary, onLog }) {
   let modulePromise = null;
@@ -17,24 +18,6 @@ export function createAnts2D({ createModule, wasmBinary, onLog }) {
       });
     }
     return modulePromise;
-  }
-
-  function rmTree(FS, dir) {
-    try {
-      for (const name of FS.readdir(dir)) {
-        if (name === '.' || name === '..') continue;
-        const full = `${dir}/${name}`;
-        const stat = FS.stat(full);
-        if (FS.isDir(stat.mode)) {
-          rmTree(FS, full);
-        } else {
-          FS.unlink(full);
-        }
-      }
-      FS.rmdir(dir);
-    } catch {
-      // ignore cleanup failures
-    }
   }
 
   async function runUnfoldReg2D({
@@ -86,7 +69,7 @@ export function createAnts2D({ createModule, wasmBinary, onLog }) {
         '-s', smoothingSigmas,
       );
 
-      const exitCode = mod.callMain(args);
+      const exitCode = runEmscriptenMain(mod, args, { rethrowExitStatus: true });
       if (exitCode !== 0) {
         modulePromise = null;
         throw new Error(`antsRegistration 2D failed with exit code ${exitCode}`);
@@ -98,7 +81,7 @@ export function createAnts2D({ createModule, wasmBinary, onLog }) {
       modulePromise = null;
       throw err;
     } finally {
-      rmTree(FS, work);
+      rmTreeEmscripten(FS, work);
     }
   }
 

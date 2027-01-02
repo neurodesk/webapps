@@ -17,3 +17,9 @@
   exec node validation/browser-reference.mjs` and commit the new references; `node-drivers.yml` checks
   them on Linux, Windows and macOS. A command line's own release check still needs its own independent
   reference.
+- Shared Node CLI plumbing belongs in this package's zero-dependency subpath exports (`./output-dir` for
+  atomic staging/locking/non-overwrite publishing, `./cli` for argument/option validation and help/self-check
+  scaffolding, `./models` for pinned model caches, SHA-256 verification and `probeOnnxRuntime()`, and
+  `./emscripten` for isomorphic `callMain` execution with `process.exitCode` preservation). Keep `src/*.js`
+  flat (no subdirectories) so `scripts/lib/workflow-gate.mjs` (`SHARED_NODE_DRIVER`) routes consumer
+  workflows through `native.yml`, and never add runtime dependencies (`test/dependency-boundary.test.js`).

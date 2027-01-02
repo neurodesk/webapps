@@ -6,6 +6,8 @@
 // `--dtifit` is a CLI mode (more than one input and output), not a chainable operator, so the
 // module is driven directly: stage files into the Emscripten FS, callMain, read outputs, unlink.
 
+import { runEmscriptenMain } from '@neurodesk/node-drivers/emscripten';
+
 let modulePromise = null;
 
 function getModule() {
@@ -38,7 +40,7 @@ export async function runNiimath(args, { inputs = {}, outputs = [] } = {}) {
       for (const [name, data] of Object.entries(inputs)) mod.FS_createDataFile('.', name, data, true, true);
       let code;
       try {
-        code = mod.callMain(args);
+        code = runEmscriptenMain(mod, args, { rethrowExitStatus: true });
       } catch (error) {
         // A throw from callMain (not a non-zero return) means the WASM aborted, for example
         // "memory access out of bounds" on an oversized volume. The module is dead: drop it so

@@ -5,22 +5,27 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import {
-  OUTPUT_LOCK_FILE,
   assertDistinctPaths,
   assertOutputDirNotInputFile,
-  assertPlainOptions,
-  claimOutputDirectory,
+  assertPlainOptions as baseAssertPlainOptions,
   csvTextCell,
   parseBooleanOption,
   parseNumericOption,
   parseStringOption,
-  readInputAsFile,
   rejectDisallowedOptions,
   rejectEmptyStringOptions,
-  safeOutputStem,
   validateCacheDir,
+} from "../src/cli.js";
+import {
+  LOCK_FILENAME as OUTPUT_LOCK_FILE,
+  claimOutputDirectory,
+  readInputAsFile,
+  safeOutputStem,
   writeStagedOutputs,
-} from "../src/cli-io.js";
+} from "../src/output-dir.js";
+
+const assertPlainOptions = (values, allowedKeys) =>
+  baseAssertPlainOptions(values, allowedKeys, { prefixFlag: true, typeError: true });
 
 test("option validators, Windows stem sanitizer, and path guards enforce strict invariants", () => {
   assert.deepEqual(assertPlainOptions(undefined, ["a"]), {});
@@ -501,9 +506,4 @@ test("writeStagedOutputs pins descriptor ownership before writing (mid-write ENO
   } finally {
     await rm(work, { recursive: true, force: true });
   }
-});
-
-test("browser entry src/index.js never imports Node-only cli-io", async () => {
-  const indexSrc = await readFile(new URL("../src/index.js", import.meta.url), "utf8");
-  assert.doesNotMatch(indexSrc, /cli-io/);
 });

@@ -1,11 +1,11 @@
-import { randomUUID } from 'node:crypto';
-import { access, mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
-import { homedir } from 'node:os';
+import { access, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import createNiimath from '@niivue/niimath/niimath.js';
 import { loadMindgrabCpu } from '@neurodesk/node-drivers/mindgrab';
+import { defaultCacheDir as resolveCacheDir, offlineByDefault } from '@neurodesk/node-drivers/models';
 import { runNiimath } from '@neurodesk/node-drivers/niimath';
+import { assertNewOutput, writeAtomically } from '@neurodesk/node-drivers/output-dir';
 import packageJson from '../package.json' with { type: 'json' };
 import {
   AIR_TEMPLATE,
@@ -27,12 +27,12 @@ const MINDGRAB_PACKAGE = import.meta.resolve('@brainchop/core/package.json');
 // The package does not export its package.json; niimath.js sits in its dist/.
 const NIIMATH_PACKAGE = new URL('../package.json', import.meta.resolve('@niivue/niimath/niimath.js'));
 
-const offlineByDefault = () => process.env.NEURODESK_OFFLINE === '1';
-
 export function defaultCacheDir() {
-  if (process.env.NEURODESK_BROWSERQC_MODEL_DIR) return process.env.NEURODESK_BROWSERQC_MODEL_DIR;
-  const cache = process.env.XDG_CACHE_HOME || join(homedir(), '.cache');
-  return join(cache, 'neurodesk', 'browserqc', packageJson.version);
+  return resolveCacheDir({
+    app: 'browserqc',
+    envVar: 'NEURODESK_BROWSERQC_MODEL_DIR',
+    revision: packageJson.version,
+  });
 }
 
 async function loadAirTemplate({ cacheDir = defaultCacheDir(), offline = offlineByDefault(), onProgress = () => {} } = {}) {
@@ -50,13 +50,7 @@ async function loadAirTemplate({ cacheDir = defaultCacheDir(), offline = offline
   if (!response.ok) throw new Error(`Download of ${AIR_TEMPLATE.url} failed: HTTP ${response.status}`);
   const bytes = new Uint8Array(await checkAirTemplate(new Uint8Array(await response.arrayBuffer())));
   await mkdir(cacheDir, { recursive: true });
-  const partial = `${path}.${randomUUID()}.partial`;
-  try {
-    await writeFile(partial, bytes, { flag: 'wx' });
-    await rename(partial, path);
-  } finally {
-    await rm(partial, { force: true });
-  }
+  await writeAtomically(path, bytes);
   return bytes;
 }
 
@@ -101,17 +95,6 @@ export async function checkInstallation() {
     report.airTemplateSha256 = AIR_TEMPLATE.sha256;
   }
   return report;
-}
-
-async function assertNewOutput(directory) {
-  let entries;
-  try {
-    entries = await readdir(directory);
-  } catch (error) {
-    if (error.code === 'ENOENT') return;
-    throw error;
-  }
-  if (entries.length) throw new Error(`Output directory ${directory} is not empty. Choose a new or empty directory.`);
 }
 
 const isGzip = (bytes) => bytes[0] === 0x1f && bytes[1] === 0x8b;

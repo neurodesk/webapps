@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { parseArgs } from "node:util";
-import { rejectDisallowedOptions, rejectEmptyStringOptions } from "@neurodesk/genomics-core/cli-io";
+import { rejectDisallowedOptions, rejectEmptyStringOptions } from "@neurodesk/node-drivers/cli";
 import { checkInstallation, runPlasmidVerify } from "../src/node.js";
 
 const HELP = `Usage: plasmid-verify READS [READS...] REFERENCE OUTPUT_DIR [options]

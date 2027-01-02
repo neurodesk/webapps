@@ -41,6 +41,7 @@
     "@neurodesk/laynii": "workspace:*",
     "@neurodesk/n4": "workspace:*",
     "@neurodesk/niftyreg": "workspace:*",
+    "@neurodesk/node-drivers": "workspace:*",
     "@neurodesk/webapp-components": "workspace:*",
     "onnxruntime-node": "1.29.0",
     "onnxruntime-web": "1.29.0"

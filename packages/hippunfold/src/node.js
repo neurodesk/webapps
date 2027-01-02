@@ -1,18 +1,15 @@
 // Node.js execution and verified ONNX/template/atlas cache driver for @neurodesk/hippunfold.
 // Runs the exact same runHippUnfold orchestrator and committed WASM kernels as the web app.
-import { createHash, randomUUID } from 'node:crypto';
-import { createReadStream, createWriteStream } from 'node:fs';
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
-import { availableParallelism, homedir } from 'node:os';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { availableParallelism } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
-import { Readable } from 'node:stream';
-import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { createHmcRegistration } from '@neurodesk/hmc-registration';
 import { createLayniiRunner } from '@neurodesk/laynii';
 import { createN4 } from '@neurodesk/n4';
 import { loadNodeNiftyReg } from '@neurodesk/niftyreg/node';
+import { createModelCache, offlineByDefault as offlineDefault, probeOnnxRuntime } from '@neurodesk/node-drivers/models';
 import { createNiftiFromData, decodeNiftiBuffer, readNiftiFrames } from '@neurodesk/webapp-components/file-io/nifti';
 import manifest from '../model.manifest.json' with { type: 'json' };
 import packageJson from '../package.json' with { type: 'json' };
@@ -30,7 +27,6 @@ const ort = await import('onnxruntime-node');
 
 export { manifest };
 
-const IDENTITY_MODEL = Buffer.from('CAc6NwoQCgF4EgF5IghJZGVudGl0eRIBZ1oPCgF4EgoKCAgBEgQKAggBYg8KAXkSCgoICAESBAoCCAFCAhAN', 'base64');
 const MANIFEST_BY_KEY = indexManifestAssets(manifest);
 
 // Default offline bundle includes every template/atlas asset plus the empirical best fold
@@ -43,75 +39,17 @@ export const BUNDLED_ASSETS = Object.freeze(
 );
 export const ALL_ASSETS = Object.freeze(manifest.assets || []);
 
-const offlineDefault = () => process.env.NEURODESK_OFFLINE === '1';
+const MODEL_CACHE = createModelCache({
+  app: 'hippunfold',
+  envVar: 'NEURODESK_HIPPUNFOLD_MODEL_DIR',
+  assets: BUNDLED_ASSETS,
+  trimEnv: true,
+  streamDownload: true,
+  checksumErrorMessage: (asset, filePath) => `${asset.filename} failed checksum verification: ${filePath}`,
+  offlineErrorMessage: (asset, _cacheDir, dir) => `${asset.filename} is missing from offline model directory ${dir}. Run "hippunfold download-models" while online.`,
+});
 
-function sha256(bytes) {
-  return createHash('sha256').update(bytes).digest('hex');
-}
-
-function installedDigest(assets) {
-  const entries = assets.map(({ filename, sha256: digest }) => [filename, digest]).sort(([a], [b]) => (a < b ? -1 : 1));
-  return sha256(JSON.stringify(Object.fromEntries(entries)));
-}
-
-export function defaultCacheDir() {
-  const envDir = process.env.NEURODESK_HIPPUNFOLD_MODEL_DIR;
-  if (envDir !== undefined && envDir.trim()) {
-    return envDir.trim();
-  }
-  return join(
-    process.env.XDG_CACHE_HOME || join(homedir(), '.cache'),
-    'neurodesk',
-    'hippunfold',
-    installedDigest(BUNDLED_ASSETS).slice(0, 16),
-  );
-}
-
-async function verifiedFile(filePath, asset) {
-  const hash = createHash('sha256');
-  let size = 0;
-  try {
-    for await (const chunk of createReadStream(filePath)) {
-      size += chunk.length;
-      hash.update(chunk);
-    }
-  } catch (error) {
-    if (error.code === 'ENOENT') return false;
-    throw error;
-  }
-  if (size !== asset.bytes || hash.digest('hex') !== asset.sha256) {
-    throw new Error(`${asset.filename} failed checksum verification: ${filePath}`);
-  }
-  return true;
-}
-
-async function ensureAsset(asset, { cacheDir, offline, onProgress = () => {}, signal }) {
-  signal?.throwIfAborted();
-  const dir = resolve(cacheDir);
-  const dest = join(dir, asset.filename);
-  if (await verifiedFile(dest, asset)) return dest;
-  if (offline) {
-    throw new Error(
-      `${asset.filename} is missing from offline model directory ${dir}. Run "hippunfold download-models" while online.`,
-    );
-  }
-  await mkdir(dirname(dest), { recursive: true });
-  onProgress(`Downloading ${asset.filename} (${(asset.bytes / 1e6).toFixed(1)} MB)`);
-  const response = await fetch(asset.url, { signal });
-  if (!response.ok || !response.body) {
-    throw new Error(`Download ${asset.filename}: HTTP ${response.status}`);
-  }
-  const tmp = join(dirname(dest), `.${basename(dest)}.${randomUUID()}.part`);
-  try {
-    await pipeline(Readable.fromWeb(response.body), createWriteStream(tmp));
-    await verifiedFile(tmp, asset);
-    await rename(tmp, dest);
-    return dest;
-  } catch (error) {
-    await rm(tmp, { force: true });
-    throw error;
-  }
-}
+export const defaultCacheDir = () => MODEL_CACHE.defaultCacheDir();
 
 export async function loadNodeAnts2D({ onLog } = {}) {
   const wasmUrl = new URL('../ants2d/wasm/ants2d.wasm', import.meta.url);
@@ -200,7 +138,7 @@ export async function downloadModels({
   const list = allFolds ? ALL_ASSETS : BUNDLED_ASSETS;
   const files = [];
   for (const asset of list) {
-    const filePath = await ensureAsset(asset, { cacheDir, offline, onProgress, signal });
+    const filePath = await MODEL_CACHE.ensureAsset(asset, { cacheDir, offline, onProgress, signal });
     files.push({ key: asset.key, filename: asset.filename, path: filePath, bytes: asset.bytes, sha256: asset.sha256 });
   }
   return {
@@ -213,22 +151,9 @@ export async function downloadModels({
 }
 
 export async function checkInstallation({ cacheDir } = {}) {
-  const session = await ort.InferenceSession.create(IDENTITY_MODEL, {
-    executionProviders: ['cpu'],
-    intraOpNumThreads: 1,
+  const { onnxRuntime, executionProvider } = await probeOnnxRuntime(ort, {
+    sessionOptions: { intraOpNumThreads: 1 },
   });
-  const input = new ort.Tensor('float32', Float32Array.of(42), [1]);
-  let result;
-  try {
-    result = await session.run({ x: input });
-    if (result.y.data[0] !== 42) {
-      throw new Error('ONNX Runtime CPU self-check failed.');
-    }
-  } finally {
-    input.dispose();
-    result?.y?.dispose();
-    await session.release();
-  }
 
   const wasm = await loadNodeHippWasm();
   if (!wasm || typeof wasm.decode_nifti_f32 !== 'function') {
@@ -240,7 +165,7 @@ export async function checkInstallation({ cacheDir } = {}) {
   if (dirToVerify !== undefined && dirToVerify.trim()) {
     const resolvedDir = resolve(dirToVerify.trim());
     for (const asset of BUNDLED_ASSETS) {
-      const present = await verifiedFile(join(resolvedDir, asset.filename), asset);
+      const present = await MODEL_CACHE.verifyAsset(join(resolvedDir, asset.filename), asset);
       if (!present) {
         throw new Error(`${asset.filename} is missing from model directory ${resolvedDir}`);
       }
@@ -255,8 +180,8 @@ export async function checkInstallation({ cacheDir } = {}) {
     arch: process.arch,
     node: process.version,
     version: packageJson.version,
-    onnxRuntime: ort.env.versions.node,
-    executionProvider: 'cpu',
+    onnxRuntime,
+    executionProvider,
     bundledAssets: BUNDLED_ASSETS.length,
     modelsVerified,
   };
@@ -324,7 +249,7 @@ export async function unfoldHippocampus({
       if (assetCache.has(key)) return assetCache.get(key);
       const entry = MANIFEST_BY_KEY[key];
       if (!entry) throw new Error(`Unknown HippUnfold asset key: ${key}`);
-      const filePath = await ensureAsset(entry, { cacheDir, offline, onProgress, signal: opts.signal ?? signal });
+      const filePath = await MODEL_CACHE.ensureAsset(entry, { cacheDir, offline, onProgress, signal: opts.signal ?? signal });
       const raw = new Uint8Array(await readFile(filePath));
       if (!entry.model) assetCache.set(key, raw);
       return raw;

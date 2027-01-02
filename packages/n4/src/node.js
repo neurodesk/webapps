@@ -1,10 +1,10 @@
 // The n4 command line: the web app's correction (the same N4 WebAssembly module, the same mean b0,
 // the same NIfTI writer and output names) on Node, with MindGrab's CPU modules for the brain mask.
-import { randomUUID } from "node:crypto";
-import { access, link, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { access, mkdir, readFile, readdir } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { gzipSync } from "node:zlib";
 import { loadMindgrabCpu } from "@neurodesk/node-drivers/mindgrab";
+import { assertNewOutput, writeAtomically } from "@neurodesk/node-drivers/output-dir";
 import {
   createNiftiFromData,
   createNiftiHeaderFromVolume,
@@ -94,28 +94,9 @@ async function readSidecar(path, named) {
   return null;
 }
 
-async function assertNewOutput(directory) {
-  let entries;
-  try {
-    entries = await readdir(directory);
-  } catch (error) {
-    if (error.code === "ENOENT") return;
-    throw error;
-  }
-  if (entries.length) throw new Error(`Output directory ${directory} is not empty. Choose a new or empty directory.`);
-}
-
 // Each file appears under its name complete, and never replaces one a concurrent run wrote there:
 // link() fails when the name exists.
-async function publish(path, bytes) {
-  const partial = join(dirname(path), `.${randomUUID().slice(0, 8)}.partial`);
-  try {
-    await writeFile(partial, bytes, { flag: "wx" });
-    await link(partial, path);
-  } finally {
-    await rm(partial, { force: true });
-  }
-}
+const publish = (path, bytes) => writeAtomically(path, bytes, { noOverwrite: true });
 
 async function readNifti(path, role) {
   const buffer = (await inflateNifti(await readFile(path))).buffer;

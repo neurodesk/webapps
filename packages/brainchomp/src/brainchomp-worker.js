@@ -2,6 +2,7 @@
 // Terminating the worker releases the Emscripten pthread shared heap and keeps
 // process-wide glue side effects (globalThis.Worker, process.exitCode) out of the host.
 import { parentPort, workerData } from 'node:worker_threads';
+import { runEmscriptenMain } from '@neurodesk/node-drivers/emscripten';
 
 const { moduleUrl, mode, args, input, outputs, threads } = workerData;
 if (threads) {
@@ -27,7 +28,7 @@ const module = await createModule({
 const started = performance.now();
 if (mode === 'help') {
   try {
-    module.callMain(['--help']);
+    runEmscriptenMain(module, ['--help'], { rethrowExitStatus: true });
   } catch (error) {
     if (typeof error?.status === 'number') {
       settle(error.status);
@@ -43,7 +44,7 @@ if (mode === 'help') {
   module.FS.writeFile('/in.nii', input);
   const cpuArgs = threads ? ['-cpu', String(threads)] : ['-backend', 'cpu'];
   try {
-    module.callMain([...args, ...cpuArgs, '-o', '/out.nii', '/in.nii']);
+    runEmscriptenMain(module, [...args, ...cpuArgs, '-o', '/out.nii', '/in.nii'], { rethrowExitStatus: true });
   } catch (error) {
     if (typeof error?.status === 'number') {
       settle(error.status);

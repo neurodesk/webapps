@@ -52,6 +52,9 @@ jobs:
         packages/components/package.json
         packages/components/src/file-io/**
         packages/dermatology-core/**
+        packages/node-drivers/package.json
+        packages/node-drivers/src/cli.js
+        packages/node-drivers/src/output-dir.js
 
   portable:
     needs: gate

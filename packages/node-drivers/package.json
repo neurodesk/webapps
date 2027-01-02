@@ -3,7 +3,7 @@
   "version": "0.4.0",
   "private": true,
   "type": "module",
-  "description": "Dependency-free Node drivers for caller-pinned MindGrab and niimath builds.",
+  "description": "Dependency-free Node CLI kit and drivers for caller-pinned MindGrab, niimath, dcm2niix, Emscripten, models, and atomic output directories.",
   "license": "MIT",
   "engines": {
     "node": ">=22"
@@ -14,8 +14,12 @@
   "exports": {
     "./niimath": "./src/niimath.js",
     "./mindgrab": "./src/mindgrab.js",
+    "./mindgrab-cli": "./src/mindgrab-cli.js",
     "./dcm2niix": "./src/dcm2niix.js",
-    "./output-dir": "./src/output-dir.js"
+    "./output-dir": "./src/output-dir.js",
+    "./cli": "./src/cli.js",
+    "./models": "./src/models.js",
+    "./emscripten": "./src/emscripten.js"
   },
   "files": [
     "bin",

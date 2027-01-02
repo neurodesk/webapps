@@ -1,9 +1,10 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
-import { homedir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { loadMindgrabCpu } from '@neurodesk/node-drivers/mindgrab';
+import { createModelCache, offlineByDefault } from '@neurodesk/node-drivers/models';
 import { runNiimath } from '@neurodesk/node-drivers/niimath';
+import { assertNewOutput } from '@neurodesk/node-drivers/output-dir';
 import createNiimath from '@neurodesk/runtime-support/niimath/module';
 import packageJson from '../package.json' with { type: 'json' };
 import { checkFace } from './face-check.js';
@@ -16,8 +17,6 @@ export { DEFAULT_METHOD, METHODS };
 export const MODEL_ASSETS = TEMPLATE_ASSETS;
 
 const NIFTI = /\.nii(\.gz)?$/i;
-const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
-const offlineByDefault = () => process.env.NEURODESK_OFFLINE === '1';
 
 // The MindGrab package this package pins, which the web app also serves.
 const loadMindgrab = () => loadMindgrabCpu(import.meta.resolve('@brainchop/core/package.json'));
@@ -30,63 +29,22 @@ export const niimath = Object.freeze({
   },
 });
 
-function installedSha256(assets) {
-  const entries = assets.map(({ filename, sha256: digest }) => [filename, digest]).sort(([a], [b]) => (a < b ? -1 : 1));
-  return sha256(JSON.stringify(Object.fromEntries(entries)));
-}
+const MODEL_CACHE = createModelCache({
+  app: 'deface',
+  envVar: 'NEURODESK_DEFACE_MODEL_DIR',
+  assets: MODEL_ASSETS,
+});
 
 // Named after the installed set, so a re-pinned template never meets a stale cached copy.
-export function defaultCacheDir() {
-  if (process.env.NEURODESK_DEFACE_MODEL_DIR) return process.env.NEURODESK_DEFACE_MODEL_DIR;
-  const cache = process.env.XDG_CACHE_HOME || join(homedir(), '.cache');
-  return join(cache, 'neurodesk', 'deface', installedSha256(MODEL_ASSETS).slice(0, 16));
-}
-
-async function writeAtomically(path, bytes) {
-  const partial = `${path}.${randomUUID()}.partial`;
-  try {
-    await writeFile(partial, bytes, { flag: 'wx' });
-    await rename(partial, path);
-  } catch (error) {
-    await rm(partial, { force: true });
-    throw error;
-  }
-}
-
-async function loadAsset(asset, { cacheDir, offline, onProgress }) {
-  const path = join(cacheDir, asset.filename);
-  const verified = (bytes) => bytes.length === asset.bytes && sha256(bytes) === asset.sha256;
-  let bytes;
-  try {
-    bytes = await readFile(path);
-  } catch (error) {
-    if (error.code !== 'ENOENT') throw error;
-  }
-  if (bytes) {
-    if (!verified(bytes)) throw new Error(`Cached ${asset.filename} failed checksum verification. Delete ${path} and download it again.`);
-    return bytes;
-  }
-  if (offline) {
-    throw new Error(`${asset.filename} is missing from the offline model directory ${cacheDir}. Run "deface download-models" while online, or reinstall the complete release.`);
-  }
-  onProgress(`Downloading ${asset.filename}…`);
-  const response = await fetch(asset.url);
-  if (!response.ok) throw new Error(`Failed to download ${asset.filename}: HTTP ${response.status}`);
-  bytes = Buffer.from(await response.arrayBuffer());
-  if (!verified(bytes)) throw new Error(`${asset.filename} download failed checksum verification.`);
-  await mkdir(cacheDir, { recursive: true });
-  await writeAtomically(path, bytes);
-  return bytes;
-}
+export const defaultCacheDir = () => MODEL_CACHE.defaultCacheDir();
 
 async function loadTemplate(options) {
   const [asset] = MODEL_ASSETS;
-  return new Uint8Array(await loadAsset(asset, options));
+  return new Uint8Array(await MODEL_CACHE.loadAsset(asset, options));
 }
 
 export async function downloadModels({ cacheDir = defaultCacheDir(), offline = offlineByDefault(), onProgress = () => {} } = {}) {
-  await loadTemplate({ cacheDir, offline, onProgress });
-  return { directory: resolve(cacheDir), count: MODEL_ASSETS.length, installedSha256: installedSha256(MODEL_ASSETS) };
+  return MODEL_CACHE.downloadModels({ cacheDir, offline, onProgress });
 }
 
 // A 2 mm float NIfTI-1 cube of 8 voxels a side holding 1 to 512, in RAS.
@@ -128,17 +86,6 @@ export async function checkInstallation() {
     mindgrab: mindgrab.version,
     ...(models ? { models } : {}),
   };
-}
-
-async function assertNewOutput(directory) {
-  let entries;
-  try {
-    entries = await readdir(directory);
-  } catch (error) {
-    if (error.code === 'ENOENT') return;
-    throw error;
-  }
-  if (entries.length) throw new Error(`Output directory ${directory} is not empty. Choose a new or empty directory.`);
 }
 
 // Publishes the outputs together into a directory this run alone owns: an exclusively created

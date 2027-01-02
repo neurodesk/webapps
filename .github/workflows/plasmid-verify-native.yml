@@ -46,6 +46,9 @@ jobs:
       workflow: plasmid-verify-native
       shared_paths: |
         packages/genomics-core/**
+        packages/node-drivers/package.json
+        packages/node-drivers/src/cli.js
+        packages/node-drivers/src/output-dir.js
 
   portable:
     needs: gate

@@ -3,17 +3,19 @@ import { linkSync } from "node:fs";
 import {
   assertOutputDirNotInputFile,
   assertPlainOptions,
-  claimOutputDirectory,
   csvTextCell,
   logWarnings,
   parseBooleanOption,
   parseNumericOption,
   parseStringOption,
+  validateCacheDir,
+} from "@neurodesk/node-drivers/cli";
+import {
+  claimOutputDirectory,
   readInputAsFile,
   safeOutputStem,
-  validateCacheDir,
   writeStagedOutputs,
-} from "@neurodesk/genomics-core/cli-io";
+} from "@neurodesk/node-drivers/output-dir";
 import { analyzeDifferentialExpression } from "@neurodesk/genomics-core/de";
 import { generateSyntheticExpressionDe } from "@neurodesk/genomics-core/fixtures-wave4";
 import { buildProvenanceReport } from "@neurodesk/genomics-core/report";
@@ -31,7 +33,7 @@ const ALLOWED_OPTION_KEYS = new Set([
 ]);
 
 export function parseCliOptions(values = {}) {
-  const opts = assertPlainOptions(values, ALLOWED_OPTION_KEYS);
+  const opts = assertPlainOptions(values, ALLOWED_OPTION_KEYS, { prefixFlag: true, typeError: true });
   const normalization = parseStringOption(opts, "norm", {
     defaultValue: "median-of-ratios",
     allowed: ["median-of-ratios", "cpm"],

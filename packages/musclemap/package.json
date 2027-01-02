@@ -28,6 +28,7 @@
     "lint": "node --check src/pipeline.js && node --check src/node.js && node --check bin/musclemap.js"
   },
   "dependencies": {
+    "@neurodesk/node-drivers": "workspace:*",
     "@neurodesk/webapp-components": "workspace:*",
     "onnxruntime-node": "1.29.0"
   }

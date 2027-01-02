@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { parseArgs } from "node:util";
-import { rejectDisallowedOptions, rejectEmptyStringOptions } from "@neurodesk/genomics-core/cli-io";
+import { rejectDisallowedOptions, rejectEmptyStringOptions } from "@neurodesk/node-drivers/cli";
 import { checkInstallation, runVcfInspect } from "../src/node.js";
 
 const HELP = `Usage: vcf-inspect VARIANTS OUTPUT_DIR [options]

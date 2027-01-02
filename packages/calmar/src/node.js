@@ -1,11 +1,11 @@
-import { createHash } from 'node:crypto';
-import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
-import { homedir } from 'node:os';
-import { basename, dirname, join, resolve } from 'node:path';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { basename, join, resolve } from 'node:path';
 import { gzipSync } from 'node:zlib';
 // ORT 1.29 telemetry otherwise creates a device ID/database outside result directories.
 process.env.ORT_DISABLE_TELEMETRY = '1';
 const ort = await import('onnxruntime-node');
+import { createModelCache, offlineByDefault as offlineDefault, probeOnnxRuntime, sha256Bytes as hash } from '@neurodesk/node-drivers/models';
+import { assertNewOutput as baseAssertNewOutput } from '@neurodesk/node-drivers/output-dir';
 import { fetchBytesWithRetry } from '@neurodesk/webapp-components/fetch';
 import { getOrientationTransform } from '@neurodesk/webapp-components/volume';
 import manifest from '../model.manifest.json' with { type: 'json' };
@@ -31,17 +31,19 @@ import {
 } from './ct.js';
 
 export const MODEL_ASSETS = assets;
-export const hash = (bytes) => createHash('sha256').update(bytes).digest('hex');
+export { hash };
 const buffer = (bytes) => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
-export const defaultCacheDir = () =>
-  process.env.NEURODESK_CALMAR_MODEL_DIR ||
-  join(
-    process.env.XDG_CACHE_HOME || join(homedir(), '.cache'),
-    'neurodesk',
-    'calmar',
-    hash(JSON.stringify(assets)).slice(0, 16)
-  );
-const offlineDefault = () => process.env.NEURODESK_OFFLINE === '1';
+
+const MODEL_CACHE = createModelCache({
+  app: 'calmar',
+  envVar: 'NEURODESK_CALMAR_MODEL_DIR',
+  revision: hash(JSON.stringify(assets)).slice(0, 16),
+  fetchBytes: async (url) => Buffer.from((await fetchBytesWithRetry(url, {}, { retryTransient: true })).buffer),
+  checksumErrorMessage: (asset) => `Asset checksum failed: ${asset.filename}.`,
+  offlineErrorMessage: (asset) => `Offline asset missing: ${asset.filename}. Run calmar download-models while online.`,
+});
+
+export const defaultCacheDir = () => MODEL_CACHE.defaultCacheDir();
 
 export function validateOptions({
   atlas = 'schaefer400',
@@ -69,27 +71,7 @@ export async function loadAsset(
   asset,
   { cacheDir = defaultCacheDir(), offline = offlineDefault() } = {}
 ) {
-  const path = join(cacheDir, asset.filename);
-  let bytes;
-  try {
-    bytes = await readFile(path);
-  } catch (error) {
-    if (error.code !== 'ENOENT') throw error;
-  }
-  if (!bytes) {
-    if (offline)
-      throw new Error(
-        `Offline asset missing: ${asset.filename}. Run calmar download-models while online.`
-      );
-    bytes = Buffer.from((await fetchBytesWithRetry(asset.url, {}, { retryTransient: true })).buffer);
-    if (bytes.length !== asset.bytes || hash(bytes) !== asset.sha256)
-      throw new Error(`Asset checksum failed: ${asset.filename}.`);
-    await mkdir(dirname(path), { recursive: true });
-    await writeFile(path, bytes, { flag: 'wx' });
-  }
-  if (bytes.length !== asset.bytes || hash(bytes) !== asset.sha256)
-    throw new Error(`Asset checksum failed: ${asset.filename}.`);
-  return bytes;
+  return MODEL_CACHE.loadAsset(asset, { cacheDir, offline });
 }
 
 export async function downloadModels(options = {}) {
@@ -99,12 +81,7 @@ export async function downloadModels(options = {}) {
 
 export async function assertNewOutput(output) {
   if (!output) throw new Error('An output directory is required.');
-  try {
-    if ((await readdir(output)).length)
-      throw new Error('Output directory is not empty. Choose a new or empty directory.');
-  } catch (error) {
-    if (error.code !== 'ENOENT') throw error;
-  }
+  await baseAssertNewOutput(output);
 }
 
 const getAsset = (id, options) => {
@@ -631,20 +608,9 @@ export async function mapLesion({ input, output, structural, reviewed = false, .
 }
 
 export async function checkInstallation() {
-  const model = Buffer.from(
-    'CAc6NwoQCgF4EgF5IghJZGVudGl0eRIBZ1oPCgF4EgoKCAgBEgQKAggBYg8KAXkSCgoICAESBAoCCAFCAhAN',
-    'base64'
-  );
-  const session = await ort.InferenceSession.create(model, {
-    executionProviders: ['cpu'],
-    intraOpNumThreads: 1,
+  const { onnxRuntime } = await probeOnnxRuntime(ort, {
+    sessionOptions: { intraOpNumThreads: 1 },
   });
-  try {
-    const output = await session.run({ x: new ort.Tensor('float32', Float32Array.of(42), [1]) });
-    if (output.y.data[0] !== 42) throw new Error('CPU runtime check failed.');
-  } finally {
-    await session.release();
-  }
   return {
     tool: 'calmar',
     version: packageJson.version,
@@ -652,7 +618,7 @@ export async function checkInstallation() {
     arch: process.arch,
     node: process.version,
     executable: process.execPath,
-    onnxRuntime: ort.env.versions.node,
+    onnxRuntime,
     models: await downloadModels({ offline: true }),
   };
 }

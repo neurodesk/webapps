@@ -1,12 +1,9 @@
 // Node.js execution and verified ONNX model cache driver for @neurodesk/gliomoda.
-import { createHash, randomUUID } from 'node:crypto';
-import { createReadStream, createWriteStream } from 'node:fs';
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
-import { availableParallelism, homedir } from 'node:os';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { availableParallelism } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
-import { Readable } from 'node:stream';
-import { pipeline } from 'node:stream/promises';
 import { gzipSync } from 'node:zlib';
+import { createModelCache, offlineByDefault as offlineDefault, probeOnnxRuntime } from '@neurodesk/node-drivers/models';
 import { claimOutputDir } from '@neurodesk/node-drivers/output-dir';
 import { validatePreprocessMode, validateSkullStripMethod } from '@neurodesk/brats-preprocess';
 import {
@@ -36,8 +33,6 @@ const ort = await import('onnxruntime-node');
 
 export { MODELS, manifest, modelById };
 
-const IDENTITY_MODEL = Buffer.from('CAc6NwoQCgF4EgF5IghJZGVudGl0eRIBZ1oPCgF4EgoKCAgBEgQKAggBYg8KAXkSCgoICAESBAoCCAFCAhAN', 'base64');
-
 // Default offline portable bundle covers every T1c-containing PlainConvUNet combination
 // (t1c alone, 2-seq pairs, 3-seq t1c+t1n+t2w, and full 4-seq BraTS).
 export const BUNDLED_MODEL_IDS = Object.freeze([
@@ -51,71 +46,17 @@ export const BUNDLED_MODEL_IDS = Object.freeze([
 export const BUNDLED_MODELS = Object.freeze(BUNDLED_MODEL_IDS.map((id) => modelById(id)));
 export { SEQUENCE_PRESETS, assertRequestedSequences, validateSequencesOption };
 
-const offlineDefault = () => process.env.NEURODESK_OFFLINE === '1';
+const MODEL_CACHE = createModelCache({
+  app: 'gliomoda',
+  envVar: 'NEURODESK_GLIOMODA_MODEL_DIR',
+  assets: [...BUNDLED_MODELS, ...PREPROCESS_ASSETS],
+  trimEnv: true,
+  streamDownload: true,
+  checksumErrorMessage: (asset, filePath) => `${asset.filename} failed checksum verification: ${filePath}`,
+  offlineErrorMessage: (asset, _cacheDir, dir) => `${asset.filename} is missing from offline model directory ${dir}. Run "gliomoda download-models" while online.`,
+});
 
-function sha256(bytes) {
-  return createHash('sha256').update(bytes).digest('hex');
-}
-
-function installedDigest(assets) {
-  const entries = assets.map(({ filename, sha256: digest }) => [filename, digest]).sort(([a], [b]) => (a < b ? -1 : 1));
-  return sha256(JSON.stringify(Object.fromEntries(entries)));
-}
-
-export function defaultCacheDir() {
-  const envDir = process.env.NEURODESK_GLIOMODA_MODEL_DIR;
-  if (envDir !== undefined && envDir.trim()) return envDir.trim();
-  return join(
-    process.env.XDG_CACHE_HOME || join(homedir(), '.cache'),
-    'neurodesk',
-    'gliomoda',
-    installedDigest([...BUNDLED_MODELS, ...PREPROCESS_ASSETS]).slice(0, 16),
-  );
-}
-
-async function verifiedFile(filePath, asset) {
-  const hash = createHash('sha256');
-  let size = 0;
-  try {
-    for await (const chunk of createReadStream(filePath)) {
-      size += chunk.length;
-      hash.update(chunk);
-    }
-  } catch (error) {
-    if (error.code === 'ENOENT') return false;
-    throw error;
-  }
-  if (size !== asset.bytes || hash.digest('hex') !== asset.sha256) {
-    throw new Error(`${asset.filename} failed checksum verification: ${filePath}`);
-  }
-  return true;
-}
-
-async function ensureAsset(asset, { cacheDir, offline, onProgress = () => {}, signal }) {
-  signal?.throwIfAborted();
-  const dir = resolve(cacheDir);
-  const dest = join(dir, asset.filename);
-  if (await verifiedFile(dest, asset)) return dest;
-  if (offline) {
-    throw new Error(`${asset.filename} is missing from offline model directory ${dir}. Run "gliomoda download-models" while online.`);
-  }
-  await mkdir(dir, { recursive: true });
-  onProgress(`Downloading ${asset.filename} (${(asset.bytes / 1e6).toFixed(1)} MB)`);
-  const response = await fetch(asset.url, { signal });
-  if (!response.ok || !response.body) {
-    throw new Error(`Download ${asset.filename}: HTTP ${response.status}`);
-  }
-  const tmp = join(dir, `.${asset.filename}.${randomUUID()}.part`);
-  try {
-    await pipeline(Readable.fromWeb(response.body), createWriteStream(tmp));
-    await verifiedFile(tmp, asset);
-    await rename(tmp, dest);
-    return dest;
-  } catch (error) {
-    await rm(tmp, { force: true }).catch(() => {});
-    throw error;
-  }
-}
+export const defaultCacheDir = () => MODEL_CACHE.defaultCacheDir();
 
 export function selectModelForRoles(roles, { resEncL = false } = {}) {
   const ordered = MODALITIES.filter((m) => roles.includes(m));
@@ -140,7 +81,7 @@ export async function downloadModels({ cacheDir = defaultCacheDir(), all = false
   const list = all ? MODELS : BUNDLED_MODELS;
   const paths = [];
   for (const asset of list) {
-    paths.push(await ensureAsset(asset, { cacheDir, offline: false, onProgress, signal }));
+    paths.push(await MODEL_CACHE.ensureAsset(asset, { cacheDir, offline: false, onProgress, signal }));
   }
   const preprocessPaths = await downloadPreprocessAssets({ cacheDir, onProgress, signal });
   return { cacheDir: resolve(cacheDir), assets: [...paths, ...preprocessPaths] };
@@ -148,25 +89,16 @@ export async function downloadModels({ cacheDir = defaultCacheDir(), all = false
 
 export async function checkInstallation({ cacheDir = defaultCacheDir(), threads } = {}) {
   const intraOpNumThreads = threads || Math.max(1, availableParallelism());
-  const session = await ort.InferenceSession.create(IDENTITY_MODEL, {
-    executionProviders: ['cpu'],
-    intraOpNumThreads: 1,
-    interOpNumThreads: 1,
+  const { onnxRuntime } = await probeOnnxRuntime(ort, {
+    sessionOptions: { intraOpNumThreads: 1, interOpNumThreads: 1 },
   });
-  try {
-    const input = new ort.Tensor('float32', Float32Array.of(42), [1]);
-    const out = await session.run({ x: input });
-    if (out.y.data[0] !== 42) throw new Error('ONNX Runtime identity self-check failed');
-  } finally {
-    await session.release();
-  }
   const dir = resolve(cacheDir);
   const models = [];
   for (const asset of BUNDLED_MODELS) {
     let ok = false;
     let errorMessage = null;
     try {
-      ok = await verifiedFile(join(dir, asset.filename), asset);
+      ok = await MODEL_CACHE.verifyAsset(join(dir, asset.filename), asset);
     } catch (error) {
       ok = false;
       errorMessage = error instanceof Error ? error.message : String(error);
@@ -184,7 +116,7 @@ export async function checkInstallation({ cacheDir = defaultCacheDir(), threads 
     version: packageJson.version,
     executable: process.execPath,
     node: process.version,
-    onnxRuntime: ort.env.versions.node,
+    onnxRuntime,
     platform: process.platform,
     arch: process.arch,
     threads: intraOpNumThreads,
@@ -248,7 +180,7 @@ export async function runGlioModa({
       volumes[role] = await loadNifti(filePath, role);
     }
 
-    const modelPath = await ensureAsset(model, { cacheDir, offline, onProgress, signal });
+    const modelPath = await MODEL_CACHE.ensureAsset(model, { cacheDir, offline, onProgress, signal });
     const numThreads = threads || Math.max(1, availableParallelism());
     const started = performance.now();
 

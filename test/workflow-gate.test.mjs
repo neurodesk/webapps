@@ -773,10 +773,12 @@ test('genomics CLI workflows route packages/genomics-core through native shared_
     const decision = dispatchDecision({ flow, calledFlows, changedPaths: ['packages/genomics-core/src/fastq.js'], registry, graph, root: repoRoot });
     assert.equal(decision.run, name === 'fastq-qc-native', `${name} on fastq.js`);
   }
-  // Shared Node CLI IO helper runs all 8 genomics CLI workflows.
-  for (const { name, flow, calledFlows } of loaded) {
-    const decision = dispatchDecision({ flow, calledFlows, changedPaths: ['packages/genomics-core/src/cli-io.js'], registry, graph, root: repoRoot });
-    assert.equal(decision.run, true, `${name} runs on cli-io.js`);
+  // Shared Node CLI IO helpers in node-drivers run all 8 genomics CLI workflows.
+  for (const driverPath of ['packages/node-drivers/src/output-dir.js', 'packages/node-drivers/src/cli.js']) {
+    for (const { name, flow, calledFlows } of loaded) {
+      const decision = dispatchDecision({ flow, calledFlows, changedPaths: [driverPath], registry, graph, root: repoRoot });
+      assert.equal(decision.run, true, `${name} runs on ${driverPath}`);
+    }
   }
 });
 

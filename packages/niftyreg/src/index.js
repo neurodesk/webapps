@@ -1,18 +1,6 @@
 // NiftyReg 1.5.69.6 (reg_aladin, reg_resample, reg_f3d) in single-threaded WebAssembly.
 // Instantiates a fresh module per run so upstream C++ static/heap state cannot leak across calls.
-
-function cleanupDir(FS, dir) {
-  try {
-    for (const name of FS.readdir(dir)) {
-      if (name !== '.' && name !== '..') {
-        FS.unlink(`${dir}/${name}`);
-      }
-    }
-    FS.rmdir(dir);
-  } catch {
-    // Ignore cleanup errors after an abort.
-  }
-}
+import { rmTreeEmscripten, runEmscriptenMain } from '@neurodesk/node-drivers/emscripten';
 
 function readOptionalFile(FS, path) {
   try {
@@ -87,19 +75,12 @@ export async function createNiftyRegRunner({ createModule, wasmBinary, onLog = (
       if (aborted) {
         throw new Error(`NiftyReg module aborted earlier (${aborted}).`);
       }
-      const exitCode = globalThis.process?.exitCode;
-      const stack = module.stackSave();
       let code;
       try {
-        code = module.callMain([command, ...args]);
+        code = runEmscriptenMain(module, [command, ...args], { saveStack: true, rethrowExitStatus: true });
       } catch (error) {
-        if (globalThis.process) {
-          globalThis.process.exitCode = exitCode;
-        }
         aborted = error instanceof Error ? error.message : `exception ${error}`;
         throw new Error(`NiftyReg ${command} aborted (${aborted}).`, { cause: error });
-      } finally {
-        if (!aborted) module.stackRestore(stack);
       }
       if (code !== 0) {
         throw new Error(`NiftyReg ${command} failed with exit code ${code}.`);
@@ -111,7 +92,7 @@ export async function createNiftyRegRunner({ createModule, wasmBinary, onLog = (
     try {
       return fn(module, invoke, dir);
     } finally {
-      if (!aborted) cleanupDir(module.FS, dir);
+      if (!aborted) rmTreeEmscripten(module.FS, dir);
     }
   }
 

@@ -1,11 +1,72 @@
 // The command line of the native brainchop-mindgrab (brainchop-core), limited to the
-// options the CPU WebAssembly build runs. Usage errors read as the native ones do.
+// options the CPU WebAssembly build runs, plus the isomorphic MindGrab pipeline argv driver.
+// Usage errors read as the native ones do. (Pure JS; no Node built-ins.)
 
 export class UsageError extends Error {}
 
 // Native options the Node driver does not pass to the module. -cpu sets a thread
 // count; the driver always runs one thread per core.
 const UNSUPPORTED = new Set(['--crop', '--export-classes', '-cpu']);
+
+/**
+ * Split argv (including argv[0]) into declared options (with fixed or Infinity arity)
+ * and positional arguments, rejecting undeclared flags.
+ */
+export function parseDeclaredArgv(argv, arity) {
+  const opts = new Map();
+  const pos = [];
+  for (let i = 1; i < argv.length; i++) {
+    const a = argv[i];
+    if (a in arity) {
+      const n = arity[a] === Infinity ? argv.length - i - 1 : arity[a];
+      const vals = argv.slice(i + 1, i + 1 + n);
+      if (vals.length < n) throw new Error(`${argv[0]}: ${a} needs ${n} value(s)`);
+      opts.set(a, [...(opts.get(a) ?? []), vals]);
+      i += n;
+    } else if (a.startsWith('-')) {
+      throw new Error(`${argv[0]}: option ${a} is not supported in the browser`);
+    } else {
+      pos.push(a);
+    }
+  }
+  const one = (k) => opts.get(k)?.at(-1);
+  return { opts, pos, one, has: (k) => opts.has(k) };
+}
+
+/**
+ * Pipeline driver for `brainchop-mindgrab` / `brainchop-mindmap` over an in-memory `files`
+ * store (`{ bytes, put }`), backed by either `@brainchop/core`'s browser wrapper or
+ * `@neurodesk/node-drivers/mindgrab`'s CPU driver (`{ segment, segmentTissues }`).
+ */
+export function createMindgrabDriver({ segment, segmentTissues }, options = {}, { encodeFor } = {}) {
+  const arity = { '-backend': 1, '-cpu': 1, '-o': 1, '--mask': 1, '--pve': 0 };
+  const encode = encodeFor ?? (async (path, bytes) => {
+    const isGzip = bytes.length > 1 && bytes[0] === 0x1f && bytes[1] === 0x8b;
+    if (!path.endsWith('.gz') || isGzip) return bytes;
+    const stream = new Blob([bytes]).stream().pipeThrough(new CompressionStream('gzip'));
+    return new Uint8Array(await new Response(stream).arrayBuffer());
+  });
+  return async (argv, { files }) => {
+    const a = parseDeclaredArgv(argv, arity);
+    const [input] = a.pos;
+    const out = a.one('-o')?.[0];
+    if (!input || !out || a.pos.length !== 1) throw new Error(`${argv[0]}: expected -o OUT and one input`);
+    const bytes = await files.bytes(input);
+    const gzipOutput = out.endsWith('.gz');
+    if (argv[0] === 'brainchop-mindmap') {
+      if (!a.has('--pve')) throw new Error('brainchop-mindmap: only --pve is supported in the browser');
+      const { tissues } = await segmentTissues(bytes, { ...options, model: 'mindmap', gzipOutput });
+      const stem = out.replace(/\.nii(\.gz)?$/, '');
+      for (const t of ['gm', 'wm', 'csf']) files.put(`${stem}_${t}${out.slice(stem.length)}`, new Uint8Array(tissues[t]));
+    } else {
+      const mask = a.one('--mask')?.[0];
+      const r = await segment(bytes, { ...options, model: 'mindgrab', mask: Boolean(mask), gzipOutput });
+      files.put(out, new Uint8Array(r.image));
+      if (mask) files.put(mask, await encode(mask, new Uint8Array(r.mask)));
+    }
+    return { code: 0, stdout: '', stderr: '' };
+  };
+}
 
 /**
  * @param {string[]} argv the arguments after the program name

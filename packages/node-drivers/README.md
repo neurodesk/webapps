@@ -127,3 +127,35 @@ one fresh raw Emscripten dcm2niix instance and returns its NIfTI files as
 driver reads the `.wasm` beside it.
 It runs without browser globals or network downloads. Conversion exit codes
 0 and 3 are accepted, as in the browser wrapper; other codes throw.
+
+### Shared CLI kit (`./output-dir`, `./cli`, `./models`, `./emscripten`)
+
+`@neurodesk/node-drivers` also provides the shared zero-dependency primitives
+used across the monorepo's portable Node CLIs:
+
+- `./output-dir`: `LOCK_FILENAME` (`.neurodesk-cli.lock`), `claimOutputDir` /
+  `createClaimOutputDir`, `commitOutputs`, `claimOutputDirectory` +
+  `writeStagedOutputs` (inode-pinned exclusive locking and hard-link staging
+  with SIGINT/SIGTERM rollback), `reserveOutputDir` + `publishOutputs`,
+  `assertNewOutput`, `writeAtomically`, `safeOutputStem`, `readBoundedInputFile`,
+  and `readInputAsFile`.
+- `./cli`: `optionName`, `assertPlainOptions`, `readAliasedOption`,
+  `assertNonEmptyString`, `rejectEmptyStringOptions`, `rejectDisallowedFlags`,
+  `rejectDisallowedOptions`, `validateSubcommandFlags`, `parseBooleanFlag` /
+  `parseBooleanOption`,
+  `parseNumericFlag` / `parseNumericOption`, `parseStringOption`,
+  `parseStrictNumber`, `resolveOfflineOption`, `validateCacheDir`,
+  `assertOutputDirNotInputFile`, `assertDistinctPaths`, `logWarnings`,
+  `csvTextCell`, `formatOptionsHelp`, `buildParseArgsOptions`,
+  `formatSelfCheckReport`, and `runCli`.
+- `./models`: `IDENTITY_MODEL`, `sha256Bytes`, `sha256File`, `installedSha256`,
+  `offlineByDefault`, `defaultCacheDir`, `resolveThreads`, `verifyCachedAsset`,
+  `ensureModelAsset`, `loadModelAsset`, `downloadModelAssets`, `createModelCache`,
+  and `probeOnnxRuntime` (single canonical CPU ONNX Runtime identity self-check).
+- `./emscripten` (isomorphic, zero Node built-ins): `runEmscriptenMain` (copies
+  argv, saves/restores `globalThis.process?.exitCode`, optional stack save/restore
+  and console redirection, distinguishes `ExitStatus` from runtime traps),
+  `rmTreeEmscripten`, and `runEmscriptenModule`.
+- `./mindgrab-cli` (isomorphic, zero Node built-ins): `parseDeclaredArgv` and
+  `createMindgrabDriver`, shared with `@neurodesk/pipeline-drivers`.
+

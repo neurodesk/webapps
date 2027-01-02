@@ -50,6 +50,7 @@ jobs:
         packages/components/package.json
         packages/components/src/file-io/**
         packages/node-drivers/package.json
+        packages/node-drivers/src/emscripten.js
         packages/node-drivers/src/mindgrab-worker.js
         packages/node-drivers/src/mindgrab.js
       portable_app_paths: |

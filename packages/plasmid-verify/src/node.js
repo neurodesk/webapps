@@ -5,16 +5,18 @@ import {
   assertDistinctPaths,
   assertOutputDirNotInputFile,
   assertPlainOptions,
-  claimOutputDirectory,
   csvTextCell,
   logWarnings,
   parseBooleanOption,
   parseNumericOption,
+  validateCacheDir,
+} from "@neurodesk/node-drivers/cli";
+import {
+  claimOutputDirectory,
   readInputAsFile,
   safeOutputStem,
-  validateCacheDir,
   writeStagedOutputs,
-} from "@neurodesk/genomics-core/cli-io";
+} from "@neurodesk/node-drivers/output-dir";
 import { generateSyntheticPlasmidVerify } from "@neurodesk/genomics-core/fixtures-wave4";
 import { verifyPlasmidReads } from "@neurodesk/genomics-core/mapper";
 import { buildProvenanceReport } from "@neurodesk/genomics-core/report";
@@ -24,7 +26,7 @@ const ALLOWED_OPTION_KEYS = new Set(["min-depth", "min-alt-fraction", "linear", 
 const READ_ONLY_EXT_RE = /\.(?:fastq|fq|ab1)(?:\.gz)?$/i;
 
 export function parseCliOptions(values = {}) {
-  const opts = assertPlainOptions(values, ALLOWED_OPTION_KEYS);
+  const opts = assertPlainOptions(values, ALLOWED_OPTION_KEYS, { prefixFlag: true, typeError: true });
   const minDepth = parseNumericOption(opts, "min-depth", { defaultValue: 3, min: 1, max: 100, integer: true });
   const minAltFraction = parseNumericOption(opts, "min-alt-fraction", { defaultValue: 0.25, min: 0.05, max: 1.0 });
   const circular = !parseBooleanOption(opts, "linear", false);

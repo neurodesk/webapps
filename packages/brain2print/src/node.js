@@ -1,20 +1,18 @@
-import { randomUUID } from 'node:crypto';
-import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
 import { basename, join, resolve } from 'node:path';
+import { optionName } from '@neurodesk/node-drivers/cli';
 import { loadMindgrabCpu } from '@neurodesk/node-drivers/mindgrab';
 import { runNiimath } from '@neurodesk/node-drivers/niimath';
+import { assertNewOutput, writeAtomically } from '@neurodesk/node-drivers/output-dir';
 import { operationParametersSchema } from '@neurodesk/webapp-components/automation/parameters';
 import createNiimath from '@niivue/niimath/niimath.js';
 import packageJson from '../package.json' with { type: 'json' };
 import { PARAMETERS, createMesh, meshArgs, orientMesh } from './pipeline.js';
 
-export { PARAMETERS };
+export { PARAMETERS, optionName };
 
 const SCHEMA = operationParametersSchema(PARAMETERS);
 const NIFTI = /\.nii(\.gz)?$/i;
-
-/** `largestOnly` is `--largest-only` on the command line. */
-export const optionName = (parameter) => parameter.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
 
 /**
  * Settings from command-line values, checked against the same schema as the web app's
@@ -35,28 +33,6 @@ export function parseParameters(values = {}) {
   const field = PARAMETERS[key];
   const allowed = field?.enum ? ` (one of ${field.enum.join(', ')})` : field?.minimum !== undefined ? ` (${field.minimum} to ${field.maximum})` : '';
   throw new Error(`--${optionName(key)}: ${issue.message}${allowed}.`);
-}
-
-async function assertNewOutput(directory) {
-  let entries;
-  try {
-    entries = await readdir(directory);
-  } catch (error) {
-    if (error.code === 'ENOENT') return;
-    throw error;
-  }
-  if (entries.length) throw new Error(`Output directory ${directory} is not empty. Choose a new or empty directory.`);
-}
-
-async function writeAtomically(path, bytes) {
-  const partial = `${path}.${randomUUID()}.partial`;
-  try {
-    await writeFile(partial, bytes, { flag: 'wx' });
-    await rename(partial, path);
-  } catch (error) {
-    await rm(partial, { force: true });
-    throw error;
-  }
 }
 
 /** niimath's mesh on the pinned WebAssembly build, as the app's worker runs it. */

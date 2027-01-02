@@ -4,16 +4,18 @@ import { basename } from "node:path";
 import {
   assertOutputDirNotInputFile,
   assertPlainOptions,
-  claimOutputDirectory,
   logWarnings,
   parseBooleanOption,
   parseNumericOption,
   parseStringOption,
+  validateCacheDir,
+} from "@neurodesk/node-drivers/cli";
+import {
+  claimOutputDirectory,
   readInputAsFile,
   safeOutputStem,
-  validateCacheDir,
   writeStagedOutputs,
-} from "@neurodesk/genomics-core/cli-io";
+} from "@neurodesk/node-drivers/output-dir";
 import { generateSyntheticBamCoverage } from "@neurodesk/genomics-core/fixtures-wave3";
 import { analyzeBamCoverage } from "@neurodesk/genomics-core/indexed";
 import { buildProvenanceReport } from "@neurodesk/genomics-core/report";
@@ -30,7 +32,7 @@ const ALLOWED_OPTION_KEYS = new Set([
 ]);
 
 export function parseCliOptions(values = {}) {
-  const opts = assertPlainOptions(values, ALLOWED_OPTION_KEYS);
+  const opts = assertPlainOptions(values, ALLOWED_OPTION_KEYS, { prefixFlag: true, typeError: true });
   const baiPath = parseStringOption(opts, "bai", { defaultValue: "" }) || null;
   const targetsPath = parseStringOption(opts, "targets", { defaultValue: "" }) || null;
   const minMapq = parseNumericOption(opts, "min-mapq", { defaultValue: 0, min: 0, max: 60, integer: true });
