@@ -86,14 +86,16 @@ test('optional DICOM reporting ships the unchanged local controller, worker and 
 
 test('fetched runtime assets match their manifest checksums', async (t) => {
   const wasmRoot = join(appRoot, 'web', 'wasm');
-  try {
-    await stat(wasmRoot);
-  } catch {
+  const requested = requestedRuntimeFiles();
+  const present = await Promise.all(
+    requested.map(({ name }) => stat(join(wasmRoot, name)).then(() => true, () => false)),
+  );
+  if (!present.some(Boolean)) {
     t.skip('generated assets are validated by the build job');
     return;
   }
 
-  for (const { group, name } of requestedRuntimeFiles()) {
+  for (const { group, name } of requested) {
     const pinned = groups.find((candidate) => candidate.id === group).files
       .find((candidate) => candidate.name === name).sha256;
     const bytes = await readFile(join(wasmRoot, name));
