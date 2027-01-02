@@ -179,7 +179,7 @@ test('the inference worker and its module imports load in the browser', async ({
   const failures = [];
   page.on('pageerror', error => failures.push(error.message));
   page.on('response', response => {
-    if (response.status() >= 400 && /\/(js|vendor|wasm|nifti-js)\//.test(response.url())) {
+    if (response.status() >= 400 && /\/(js|vendor|wasm)\//.test(response.url())) {
       failures.push(`${response.status()} ${response.url()}`);
     }
   });

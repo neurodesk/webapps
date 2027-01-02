@@ -22,7 +22,6 @@
     "lint": "node ../../scripts/lint.mjs --workspace"
   },
   "dependencies": {
-    "@neurodesk/genomics-core": "workspace:*",
     "@neurodesk/webapp-components": "workspace:*",
     "csv-parse": "6.1.0",
     "svgcanvas": "2.6.0"

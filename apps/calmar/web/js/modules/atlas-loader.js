@@ -1,44 +1,27 @@
 import { fetchWithRetry } from '@neurodesk/webapp-components/fetch';
+import {
+  decodeNiftiBuffer as gunzipNifti,
+  isValidNifti1,
+  parseNiftiHeader,
+  readNiftiImageData,
+} from '@neurodesk/webapp-components/file-io/nifti';
 
 const ATLAS_CACHE = 'lnm-assets-v1';
 
-async function getNifti() {
-  if (globalThis.nifti) return globalThis.nifti;
-  // The bundled nifti-reader-js file is UMD; loading it installs globalThis.nifti.
-  await import('../../nifti-js/index.js');
-  if (!globalThis.nifti) {
-    throw new Error('NIfTI parser is not available');
-  }
-  return globalThis.nifti;
-}
+const DTYPE_INFO = {
+  2: { Ctor: Uint8Array, name: 'UINT8' },
+  4: { Ctor: Int16Array, name: 'INT16' },
+  8: { Ctor: Int32Array, name: 'INT32' },
+  16: { Ctor: Float32Array, name: 'FLOAT32' },
+  64: { Ctor: Float64Array, name: 'FLOAT64' },
+  256: { Ctor: Int8Array, name: 'INT8' },
+  512: { Ctor: Uint16Array, name: 'UINT16' },
+  768: { Ctor: Uint32Array, name: 'UINT32' },
+};
 
 function toArrayBuffer(value) {
   if (value instanceof ArrayBuffer) return value;
   return value.buffer.slice(value.byteOffset, value.byteOffset + value.byteLength);
-}
-
-function typedArrayForImage(header, imageBuffer) {
-  const byteOffset = imageBuffer.byteOffset || 0;
-  switch (header.datatypeCode) {
-    case 2:
-      return new Uint8Array(imageBuffer, byteOffset);
-    case 4:
-      return new Int16Array(imageBuffer, byteOffset);
-    case 8:
-      return new Int32Array(imageBuffer, byteOffset);
-    case 16:
-      return new Float32Array(imageBuffer, byteOffset);
-    case 64:
-      return new Float64Array(imageBuffer, byteOffset);
-    case 256:
-      return new Int8Array(imageBuffer, byteOffset);
-    case 512:
-      return new Uint16Array(imageBuffer, byteOffset);
-    case 768:
-      return new Uint32Array(imageBuffer, byteOffset);
-    default:
-      throw new Error(`Unsupported NIfTI datatype: ${header.datatypeCode}`);
-  }
 }
 
 function extractDims(header) {
@@ -56,35 +39,28 @@ function dimsEqual(a, b) {
 }
 
 export async function decodeNiftiBuffer(arrayBuffer) {
-  const niftiApi = await getNifti();
-  let buffer = toArrayBuffer(arrayBuffer);
-  const bytes = new Uint8Array(buffer);
-  if (bytes[0] === 0x1f && bytes[1] === 0x8b) {
-    buffer = niftiApi.decompress(buffer);
-  }
-  if (!niftiApi.isNIFTI(buffer)) {
+  const buffer = await gunzipNifti(toArrayBuffer(arrayBuffer));
+  if (!isValidNifti1(buffer)) {
     throw new Error('Input is not a NIfTI file');
   }
 
-  const header = niftiApi.readHeader(buffer);
-  const imageBuffer = niftiApi.readImage(header, buffer);
-  const rawData = typedArrayForImage(header, imageBuffer);
-  const slope = Number(header.scl_slope);
-  const inter = Number.isFinite(Number(header.scl_inter)) ? Number(header.scl_inter) : 0;
-  let data = rawData;
-  if (Number.isFinite(slope) && slope !== 0 && (slope !== 1 || inter !== 0)) {
-    const scaled = new Float32Array(rawData.length);
-    for (let i = 0; i < rawData.length; i++) {
-      scaled[i] = rawData[i] * slope + inter;
-    }
-    data = scaled;
+  const parsed = parseNiftiHeader(buffer);
+  const info = DTYPE_INFO[parsed.datatype];
+  if (!info) {
+    throw new Error(`Unsupported NIfTI datatype: ${parsed.datatype}`);
   }
-  const dims = extractDims(header);
-  const dtype = header.getDatatypeCodeString
-    ? header.getDatatypeCodeString(header.datatypeCode)
-    : String(header.datatypeCode);
+  const dims = extractDims(parsed);
+  const scaled = parsed.sclSlope !== 1 || parsed.sclInter !== 0;
+  const { data } = readNiftiImageData(buffer, scaled ? Float32Array : info.Ctor);
+  const header = {
+    ...parsed,
+    datatypeCode: parsed.datatype,
+    scl_slope: parsed.sclSlope,
+    scl_inter: parsed.sclInter,
+    affine: parsed.affine.map(row => Array.from(row)),
+  };
 
-  return { data, dims, dtype, header };
+  return { data, dims, dtype: info.name, header };
 }
 
 async function loadManifest() {

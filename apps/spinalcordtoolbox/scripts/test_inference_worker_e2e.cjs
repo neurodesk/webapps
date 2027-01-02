@@ -19,9 +19,6 @@ const path = require('node:path');
 const vm = require('node:vm');
 const { pathToFileURL } = require('node:url');
 const ort = require('onnxruntime-node');
-const loadClassicScript = require('./load-classic-script.cjs');
-// The committed source of the web app's generated web/nifti-js/index.js.
-const nifti = loadClassicScript(path.resolve(__dirname, '../../../packages/runtime-support/src/nifti-js/index.js'));
 const manifest = require('../web/models/manifest.json');
 const { ensureSctBatchFixtures } = require('./huggingface-fixtures.cjs');
 const { ensureHostedAsset } = require('./hosted-assets.cjs');
@@ -42,12 +39,14 @@ function prepareModuleWorkerSource(source) {
 
 async function loadSharedWorkerBindings(modelDirectory = DEFAULT_MODEL_DIRECTORY) {
   const components = path.resolve(ROOT, '../../packages/components/src');
-  const [worker, segment] = await Promise.all([
+  const [worker, niftiUtils, segment] = await Promise.all([
     import(pathToFileURL(path.join(components, 'worker/index.js')).href),
+    import(pathToFileURL(path.join(components, 'file-io/NiftiUtils.js')).href),
     import('@neurodesk/spinalcordtoolbox')
   ]);
   return {
     createWorkerEmitter: worker.createWorkerEmitter,
+    decodeNiftiBuffer: niftiUtils.decodeNiftiBuffer,
     // The worker's model fetch reads a local copy; the worker still verifies its size and SHA-256.
     fetchModelAsset: (asset, options) => worker.fetchModel(asset, { ...options, fetch: makeFetchShim(modelDirectory) }),
     getOptimalWasmThreads: worker.getOptimalWasmThreads,
@@ -57,11 +56,8 @@ async function loadSharedWorkerBindings(modelDirectory = DEFAULT_MODEL_DIRECTORY
   };
 }
 
-// The worker's only dynamic import is the vendored nifti-js script, which the
-// harness provides as the sandbox global `nifti`.
 function installModuleLoader(sandbox) {
   sandbox.importModule = async (specifier) => {
-    if (specifier.endsWith('/nifti-js/index.js')) return {};
     throw new Error(`Unexpected worker import: ${specifier}`);
   };
 }
@@ -248,7 +244,6 @@ async function runWorkerCase(testCase, { modelDirectory } = {}) {
   const sandbox = {
     self: selfObj,
     ort: makeOrtShim(),
-    nifti,
     fetch: makeFetchShim(modelDirectory),
     performance: { now: () => Date.now() },
     console,

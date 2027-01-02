@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { serializeDelimited } from '@neurodesk/genomics-core/tables';
+import { serializeDelimited } from '@neurodesk/webapp-components/table';
 import { defaultsFor, measurements, missing, parseTable, readTable } from '../src/table.js';
 import { byGroup } from '../src/transform.js';
 import { describe } from '../src/statistics.js';

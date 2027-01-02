@@ -1,4 +1,4 @@
-import { symmetricEigen } from '@neurodesk/genomics-core/expression';
+import { symmetricEigen } from '@neurodesk/webapp-components/math';
 
 export function mean(values) {
   let sum = 0;

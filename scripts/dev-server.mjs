@@ -313,7 +313,11 @@ async function serveShell(req, res, pathname) {
   const file = SHELL_FILES.get(pathname)
     ?? (pathname.startsWith('/shell-adapters/') && !pathname.startsWith('/shell-adapters/components/') && !pathname.includes('..') ? join('site', pathname) : undefined);
   if (!file) return false;
-  sendText(req, res, await readFile(join(repoRoot, file), 'utf8'), mimeType(file));
+  let body = await readFile(join(repoRoot, file), 'utf8');
+  if (pathname === '/app-shell.js') {
+    body = body.replaceAll('../packages/components/src/', './shell-adapters/components/');
+  }
+  sendText(req, res, body, mimeType(file));
   return true;
 }
 

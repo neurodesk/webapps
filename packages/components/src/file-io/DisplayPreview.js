@@ -1,14 +1,11 @@
+import { decodeNiftiBuffer } from './NiftiUtils.js';
+
 /**
  * Display-only NIfTI preview utilities.
  *
  * Builds a downsampled uint8 preview of a large NIfTI for WebGL viewers.
  * NIfTI parsing and writing live in NiftiUtils.js.
  */
-
-function getGlobalNiftiDecoder() {
-  const root = typeof window !== 'undefined' ? window : globalThis;
-  return root.nifti || null;
-}
 
 function readNiftiHeaderView(buffer) {
   const view = new DataView(buffer);
@@ -189,11 +186,7 @@ export async function createUint8PreviewNiftiFile(file, options = {}) {
     suffix = '8bit-preview'
   } = options;
 
-  let buffer = await file.arrayBuffer();
-  const nifti = getGlobalNiftiDecoder();
-  if (nifti?.isCompressed?.(buffer)) {
-    buffer = nifti.decompress(buffer);
-  }
+  const buffer = await decodeNiftiBuffer(await file.arrayBuffer());
 
   const header = readNiftiHeaderView(buffer);
   const bytesPerVoxel = getDatatypeBytes(header.datatype);

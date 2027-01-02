@@ -6,9 +6,11 @@ import {
   isSuppressedCount,
   normalizeId,
   parseIsoDate,
+  suppressPartition,
   suppressSmallCell,
   toCsv,
 } from './privacy.js';
+import { quantile } from './stats.js';
 
 const DAY_MS = 86_400_000;
 
@@ -18,15 +20,6 @@ const EPISODE_TYPE_EHR_DERIVED = 32545; // Episode derived from EHR
 const FIELD_CONCEPT_DRUG_EXPOSURE_ID = 1147094; // drug_exposure.drug_exposure_id
 const FIELD_CONCEPT_DRUG_ERA_ID = 1147070;      // drug_era.drug_era_id
 const SAME_CYCLE_MULTI_DAY_WINDOW = 5;          // Days within a single multi-day infusion cycle (e.g. D1-D3 EP/FOLFOX)
-
-function quantile(sorted, p) {
-  if (!sorted.length) return NaN;
-  const idx = p * (sorted.length - 1);
-  const lo = Math.floor(idx);
-  const hi = Math.ceil(idx);
-  if (lo === hi) return sorted[lo];
-  return sorted[lo] + (sorted[hi] - sorted[lo]) * (idx - lo);
-}
 
 function dayToIso(dayNum) {
   return new Date(dayNum * DAY_MS).toISOString().slice(0, 10);
@@ -39,45 +32,6 @@ function parseConceptSet(raw) {
       .map(s => Number(s.trim()))
       .filter(n => Number.isFinite(n) && n > 0),
   );
-}
-
-function suppressPartition(counts, minCellCount, forcedSupIdx = null) {
-  const supIdx = new Set();
-  if (minCellCount <= 0) return { supIdx, suppressTotal: false };
-  if (forcedSupIdx) {
-    for (const i of forcedSupIdx) if (i >= 0 && i < counts.length) supIdx.add(i);
-  }
-  counts.forEach((v, idx) => {
-    if (isSuppressedCount(v, minCellCount)) supIdx.add(idx);
-  });
-  let supSum = 0;
-  let posCount = 0;
-  for (const idx of supIdx) {
-    supSum += counts[idx];
-    if (counts[idx] > 0) posCount += 1;
-  }
-  const needsMore = () => {
-    if (supIdx.size === 0) return false;
-    if (supIdx.size === 1) return true;
-    if (posCount > 0 && supSum < minCellCount + posCount - 1) return true;
-    return isSuppressedCount(supSum, minCellCount);
-  };
-  while (needsMore()) {
-    let minVal = Infinity;
-    let minIdx = -1;
-    counts.forEach((v, idx) => {
-      if (!supIdx.has(idx) && v > 0 && v < minVal) {
-        minVal = v;
-        minIdx = idx;
-      }
-    });
-    if (minIdx < 0) break;
-    supIdx.add(minIdx);
-    supSum += counts[minIdx];
-    posCount += 1;
-  }
-  const total = counts.reduce((a, b) => a + b, 0);
-  return { supIdx, suppressTotal: isSuppressedCount(total, minCellCount) || needsMore() };
 }
 
 /**

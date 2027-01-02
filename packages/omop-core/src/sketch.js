@@ -7,6 +7,7 @@ import {
   suppressSmallCell,
   toCsv,
 } from './privacy.js';
+import { quantileSorted } from './stats.js';
 
 const SKETCH_CLINICAL_TABLES = [
   'visit_occurrence',
@@ -19,15 +20,6 @@ const SKETCH_CLINICAL_TABLES = [
   'specimen',
   'death',
 ];
-
-function quantileSorted(sorted, q) {
-  if (!sorted.length) return null;
-  const pos = (sorted.length - 1) * q;
-  const lo = Math.floor(pos);
-  const hi = Math.ceil(pos);
-  if (lo === hi) return sorted[lo];
-  return sorted[lo] + (sorted[hi] - sorted[lo]) * (pos - lo);
-}
 
 function suppressBinaryRate(part, total, minCellCount, digits = 1) {
   if (!total) return { count: '0', pct: '—', suppressed: false, numericPct: null };

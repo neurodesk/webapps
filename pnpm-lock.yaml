@@ -6296,9 +6296,6 @@ importers:
 
   packages/datascience-core:
     dependencies:
-      '@neurodesk/genomics-core':
-        specifier: workspace:*
-        version: link:../genomics-core
       '@neurodesk/webapp-components':
         specifier: workspace:*
         version: link:../components
@@ -6350,6 +6347,9 @@ importers:
 
   packages/dental-core:
     dependencies:
+      '@neurodesk/webapp-components':
+        specifier: workspace:*
+        version: link:../components
       fast-png:
         specifier: 8.0.0
         version: 8.0.0
@@ -6998,9 +6998,6 @@ importers:
 
   packages/omop-core:
     dependencies:
-      '@neurodesk/genomics-core':
-        specifier: workspace:*
-        version: link:../genomics-core
       '@neurodesk/webapp-components':
         specifier: workspace:*
         version: link:../components

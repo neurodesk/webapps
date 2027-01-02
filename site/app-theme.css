@@ -299,31 +299,22 @@
 }
 
 :root[data-neurodesk-app][data-neurodesk-theme="dark"]:not([data-neurodesk-shell="react"])
-  :is(.start-page, .nd-imaging-workspace, #controls, .workflow-panel, #status, .cite-dialog) {
+  :is(.nd-imaging-workspace, #controls, .workflow-panel, #status) {
   color: var(--nd-brand-text);
 }
 
 :root[data-neurodesk-app][data-neurodesk-theme="dark"]:not([data-neurodesk-shell="react"])
-  :is(.start-kicker, .start-how > h3, .panel-step, .workflow-help summary, .readout) {
+  :is(.panel-step, .workflow-help summary, .readout) {
   color: var(--nd-brand-primary);
 }
 
 :root[data-neurodesk-app][data-neurodesk-theme="dark"]:not([data-neurodesk-shell="react"])
-  :is(.start-hero h2, .start-step h4, .panel-heading h2, .row, .check, .instruction-note, .hint strong, .layer-list li, .point-list) {
+  :is(.panel-heading h2, .row, .check, .instruction-note, .hint strong, .layer-list li, .point-list) {
   color: var(--nd-brand-text);
 }
 
-:root[data-neurodesk-app][data-neurodesk-theme="dark"]:not([data-neurodesk-shell="react"]) .start-intro {
-  color: var(--nd-brand-text-muted);
-}
-
 :root[data-neurodesk-app][data-neurodesk-theme="dark"]:not([data-neurodesk-shell="react"])
-  :is(.start-local-badge, .start-local-panel) {
-  color: var(--nd-brand-text-muted);
-}
-
-:root[data-neurodesk-app][data-neurodesk-theme="dark"]:not([data-neurodesk-shell="react"])
-  :is(.workflow-help, .layer-list li, .start-footer) {
+  :is(.workflow-help, .layer-list li) {
   color: var(--nd-brand-text-muted);
   background: var(--nd-brand-pale);
   border-color: var(--nd-brand-border);
@@ -404,17 +395,13 @@
 }
 
 :root[data-neurodesk-app][data-neurodesk-theme="dark"]:not([data-neurodesk-shell="react"])
-  :is(.drop-hint strong, .start-step-number) {
+  .drop-hint strong {
   color: var(--nd-brand-text);
 }
 
 :root[data-neurodesk-app][data-neurodesk-theme="dark"]:not([data-neurodesk-shell="react"])
-  :is(.start-footer a, .cite-section h4, .cite-item a, .cite-close) {
+  :is(.cite-section h4, .cite-item a) {
   color: var(--nd-brand-light);
-}
-
-:root[data-neurodesk-app][data-neurodesk-theme="dark"]:not([data-neurodesk-shell="react"]) .cite-close:hover {
-  color: var(--nd-brand-action-text);
 }
 
 [data-neurodesk-app] body,
@@ -438,7 +425,7 @@
 
 /* Local token overrides keep all header copy and icons readable without
    changing the apps' existing markup. */
-[data-neurodesk-app] :is(.app-header, .start-header, .nd-imaging-app-header) {
+[data-neurodesk-app] :is(.app-header, .nd-imaging-app-header) {
   --nd-color-text: var(--nd-brand-menu-text);
   --nd-color-text-muted: var(--nd-brand-text-muted);
   --nd-color-text-dim: var(--nd-brand-text-dim);
@@ -785,7 +772,7 @@
 }
 
 .nd-app-dialog {
-  width: min(520px, calc(100vw - 32px));
+  width: min(640px, calc(100vw - 32px));
   margin: auto;
   padding: 0;
   color: var(--nd-brand-text);
@@ -919,6 +906,7 @@
 
 .nd-app-dialog__source {
   justify-self: start !important;
+  margin-top: 8px;
   color: var(--nd-brand-light) !important;
   background: transparent !important;
 }
@@ -946,15 +934,6 @@
 
 .nd-app-dialog__close:hover {
   color: var(--nd-brand-text);
-}
-
-.nd-app-dialog {
-  width: min(640px, calc(100vw - 32px));
-}
-
-.nd-app-dialog__source {
-  justify-self: start;
-  margin-top: 8px;
 }
 
 /* Icon-only actions keep their label for assistive technology. */
@@ -1145,27 +1124,6 @@
     min-width: 0;
   }
 
-  [data-neurodesk-app] .start-page {
-    height: 100dvh;
-    min-height: 0;
-    overflow-y: auto;
-  }
-
-  [data-neurodesk-app] :is(.start-header, .start-main, .start-footer) {
-    flex-shrink: 0;
-  }
-
-  [data-neurodesk-app] .start-main {
-    flex-basis: auto;
-    min-height: auto;
-    grid-template-rows: auto auto;
-  }
-
-  [data-neurodesk-app] .start-hero {
-    min-height: auto;
-    grid-template-columns: minmax(0, 1fr);
-  }
-
   [data-neurodesk-app] :is(.modal, .nd-modal, .nd-app-dialog) {
     max-height: calc(100dvh - 24px);
     overflow-y: auto;
@@ -1214,14 +1172,9 @@
     overflow-wrap: anywhere;
   }
 
-  [data-neurodesk-app] :is(.control-section, .start-hero > *, .start-step > *) {
+  [data-neurodesk-app] .control-section {
     min-width: 0;
   }
-
-  [data-neurodesk-app] :is(.start-steps, .start-hero) {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
 }
 
 @media (pointer: coarse) {
@@ -1239,7 +1192,7 @@
     max-width: 100%;
   }
 
-  [data-neurodesk-app] :is(.modal-close, .nd-modal-close, .cite-close, .tool-button) {
+  [data-neurodesk-app] :is(.modal-close, .nd-modal-close, .tool-button) {
     min-width: 44px;
     min-height: 44px;
   }

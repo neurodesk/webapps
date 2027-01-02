@@ -18,7 +18,7 @@ import { runAchillesExplorer } from '../src/achilles.js';
 import { runCohortDiagnostics } from '../src/diagnostics.js';
 import { runPropensityBalance } from '../src/propensity.js';
 import { drawOmopChart } from '../src/charts.js';
-import { getCanvasHitRegions } from '@neurodesk/genomics-core/plots';
+import { getCanvasHitRegions } from '@neurodesk/webapp-components/canvas';
 import { registerAppAutomation } from '@neurodesk/webapp-components/automation';
 import { strToU8, unzipSync, zipSync } from 'fflate';
 

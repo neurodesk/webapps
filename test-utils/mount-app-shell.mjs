@@ -39,12 +39,18 @@ export async function mountAppShell({
   globalThis.HTMLElement = window.HTMLElement;
   const shell = await readFile(join(repoRoot, 'site', 'app-shell.js'), 'utf8');
   const adapters = await readFile(join(repoRoot, 'site', 'shell-adapters', 'index.js'), 'utf8');
-  const source = shell.replace("import { resolveShellAdapter } from './shell-adapters/index.js';", '')
+  const domHelpers = (await readFile(join(repoRoot, 'packages', 'components', 'src', 'core', 'dom.js'), 'utf8')).replace(/export /g, '');
+  const dialogHelpers = (await readFile(join(repoRoot, 'packages', 'components', 'src', 'ui', 'renderInfoDialog.js'), 'utf8'))
+    .replace(/import [^;]+;/g, '')
+    .replace(/export /g, '');
+  const source = shell
+    .replace("import { resolveShellAdapter } from './shell-adapters/index.js';", '')
+    .replace("import { createInfoDialog } from '../packages/components/src/ui/renderInfoDialog.js';", '')
     .replace(/import\(analyticsUrl\.href\)/, 'Promise.resolve({ initAnalytics() {} })');
   const adapterSource = adapters.replace(/import [^;]+;/g, '').replace(/export /g, '');
   const adapterModules = await Promise.all(['imaging-workspace', 'static-html', 'react'].map(async (name) =>
     (await readFile(join(repoRoot, 'site', 'shell-adapters', `${name}.js`), 'utf8')).replace(/export /g, '')));
   new Function('document', 'window', 'MutationObserver', 'requestAnimationFrame', 'console',
-    `${adapterModules.join('\n')}\n${adapterSource}\n${source}`)(window.document, window, window.MutationObserver, globalThis.requestAnimationFrame, console);
+    `${domHelpers}\n${dialogHelpers}\n${adapterModules.join('\n')}\n${adapterSource}\n${source}`)(window.document, window, window.MutationObserver, globalThis.requestAnimationFrame, console);
   return window;
 }

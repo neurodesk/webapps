@@ -174,18 +174,20 @@ test('onFileLoaded uses 2D fallback on WebGL failure, keeps Run disabled during 
 
 test('FallbackNiftiPreview rejects truncated NIfTI voxel data', async () => {
   const preview = new FallbackNiftiPreview();
-  const prevNifti = globalThis.nifti;
-  globalThis.nifti = {
-    isCompressed: () => false,
-    readHeader: () => ({ dims: [3, 4, 4, 4], datatypeCode: 4, numBitsPerVoxel: 16, littleEndian: true, scl_slope: 1, scl_inter: 0 }),
-    readImage: () => new ArrayBuffer(32), // header expects 4*4*4*2 = 128 bytes
-  };
-  try {
-    await assert.rejects(
-      () => preview.decodeNiftiForFallback(new File([new Uint8Array(400)], 'trunc.nii')),
-      /truncated/i
-    );
-  } finally {
-    globalThis.nifti = prevNifti;
-  }
+  const buf = new ArrayBuffer(352 + 32); // header expects 4*4*4*2 = 128 bytes
+  const view = new DataView(buf);
+  view.setInt32(0, 348, true);
+  view.setInt16(40, 3, true);
+  view.setInt16(42, 4, true);
+  view.setInt16(44, 4, true);
+  view.setInt16(46, 4, true);
+  view.setInt16(70, 4, true);
+  view.setInt16(72, 16, true);
+  view.setFloat32(108, 352, true);
+  view.setFloat32(112, 1, true);
+  new Uint8Array(buf, 344, 4).set([0x6e, 0x2b, 0x31, 0x00]);
+  await assert.rejects(
+    () => preview.decodeNiftiForFallback(new File([buf], 'trunc.nii')),
+    /truncated/i
+  );
 });

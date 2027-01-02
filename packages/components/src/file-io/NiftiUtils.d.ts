@@ -100,6 +100,10 @@ export function parseNiftiVolume(
   bufferLike: NiftiBytes,
   options?: { decompress?: (buffer: ArrayBuffer) => NiftiBytes; OutputCtor?: NiftiOutputConstructor },
 ): NiftiVolume<NiftiVoxelArray>;
+export function parseNiftiVolumeAsync(
+  bufferLike: NiftiBytes,
+  options?: { decompress?: (buffer: ArrayBuffer) => NiftiBytes; OutputCtor?: NiftiOutputConstructor },
+): Promise<NiftiVolume<NiftiVoxelArray>>;
 export function extractNiftiHeader(bufferLike: NiftiBytes): ArrayBuffer;
 export function createUint8Nifti(data: ArrayLike<number>, sourceHeader: NiftiBytes, dims?: [number, number, number] | null): ArrayBuffer;
 export function createFloat32Nifti(data: ArrayLike<number>, sourceHeader: NiftiBytes, dims?: [number, number, number] | null): ArrayBuffer;

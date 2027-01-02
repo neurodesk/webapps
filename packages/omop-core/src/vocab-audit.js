@@ -15,6 +15,7 @@ import {
   csvSafe,
   isSuppressedCount,
   normalizeId,
+  suppressPartition,
   suppressSmallCell,
   toCsv,
 } from './privacy.js';
@@ -51,58 +52,22 @@ const ISSUE_PRIORITY = {
   UNMAPPED: 5,
 };
 
-function suppressPartition(values, minCellCount, forceSuppressed = new Set()) {
-  const sup = new Set();
-  if (minCellCount <= 0) return { sup, hideTotal: false };
-  for (let i = 0; i < values.length; i += 1) {
-    const v = Number(values[i] ?? 0);
-    if (forceSuppressed.has(i) || isSuppressedCount(v, minCellCount)) {
-      sup.add(i);
-    }
-  }
-  const posIndices = values
-    .map((v, i) => ({ v: Number(v ?? 0), i }))
-    .filter(x => x.v > 0);
-
-  const countSupPos = () => posIndices.filter(x => sup.has(x.i));
-  let supPos = countSupPos();
-  if (supPos.length === 0) return { sup, hideTotal: false };
-
-  const candidates = posIndices
-    .filter(x => !sup.has(x.i))
-    .sort((a, b) => a.v - b.v);
-
-  let supSum = supPos.reduce((acc, x) => acc + x.v, 0);
-  while (
-    candidates.length > 0
-    && (supPos.length < 2 || supSum < minCellCount + supPos.length - 1)
-  ) {
-    const next = candidates.shift();
-    sup.add(next.i);
-    supPos.push(next);
-    supSum += next.v;
-  }
-
-  const hideTotal = supPos.length < 2 || supSum < minCellCount + supPos.length - 1;
-  return { sup, hideTotal };
-}
-
 function coupleSuppression(recVals, perVals, minCellCount) {
   if (minCellCount <= 0) {
     return { sup: new Set(), hideRecTotal: false, hidePerTotal: false };
   }
   let forced = new Set();
-  let recRes = { sup: new Set(), hideTotal: false };
-  let perRes = { sup: new Set(), hideTotal: false };
+  let recRes = { supIdx: new Set(), suppressTotal: false };
+  let perRes = { supIdx: new Set(), suppressTotal: false };
   for (let iter = 0; iter < 6; iter += 1) {
-    perRes = suppressPartition(perVals, minCellCount, forced);
-    recRes = suppressPartition(recVals, minCellCount, perRes.sup);
-    const merged = new Set([...perRes.sup, ...recRes.sup]);
+    perRes = suppressPartition(perVals, minCellCount, forced, { positiveOnly: true });
+    recRes = suppressPartition(recVals, minCellCount, perRes.supIdx, { positiveOnly: true });
+    const merged = new Set([...perRes.supIdx, ...recRes.supIdx]);
     if (merged.size === forced.size) {
       return {
         sup: merged,
-        hideRecTotal: recRes.hideTotal,
-        hidePerTotal: perRes.hideTotal,
+        hideRecTotal: recRes.suppressTotal,
+        hidePerTotal: perRes.suppressTotal,
       };
     }
     forced = merged;
@@ -569,13 +534,13 @@ export function runVocabAudit(dataset, params = {}) {
     idxs.forEach((globalIdx, localIdx) => {
       if (supSet.has(globalIdx)) subForce.add(localIdx);
     });
-    const rRes = suppressPartition(subRec, minCellCount, subForce);
-    const pRes = suppressPartition(subPer, minCellCount, rRes.sup);
-    const mergedLocal = new Set([...rRes.sup, ...pRes.sup]);
+    const rRes = suppressPartition(subRec, minCellCount, subForce, { positiveOnly: true });
+    const pRes = suppressPartition(subPer, minCellCount, rRes.supIdx, { positiveOnly: true });
+    const mergedLocal = new Set([...rRes.supIdx, ...pRes.supIdx]);
     for (const localIdx of mergedLocal) {
       supSet.add(idxs[localIdx]);
     }
-    if (rRes.hideTotal || pRes.hideTotal) {
+    if (rRes.suppressTotal || pRes.suppressTotal) {
       issueTypeHiddenTotals.add(itype);
     }
   }

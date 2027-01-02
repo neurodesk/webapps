@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Context } from 'svgcanvas';
-import { readGenomicsPalette } from '@neurodesk/genomics-core/plots';
+import { readThemePalette } from '@neurodesk/webapp-components/canvas';
 import { formatTick, niceScale } from '../src/ticks.js';
 import { buildKeyboardSteps, paintChart } from '../src/charts.js';
 import { downloadChart } from '../src/export.js';
 
-const PALETTE = readGenomicsPalette();
+const PALETTE = readThemePalette();
 
 function escapeXml(value) {
   return String(value)

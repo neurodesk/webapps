@@ -1,5 +1,5 @@
 import { buildConceptLookup, tableAccessor } from './loader.js';
-import { expandConceptSetWithStatus } from './cohort.js';
+import { expandValidIds, parseIdList } from './cohort.js';
 import {
   daysBetween,
   formatSuppressedPercent,
@@ -27,20 +27,6 @@ const TEMPORAL_WINDOWS = [
   { id: 'short_post', label: 'post_1_30d', lo: 1, hi: 30 },
   { id: 'long_post', label: 'post_31_365d', lo: 31, hi: 365 },
 ];
-
-function parseIdList(text) {
-  if (Array.isArray(text)) return [...new Set(text.map(Number).filter(n => Number.isInteger(n) && n > 0))];
-  if (!text) return [];
-  return [...new Set(String(text).split(/[\s,;]+/).map(s => Number(s.trim())).filter(n => Number.isInteger(n) && n > 0))];
-}
-
-function expandValidIds(tables, seedIds, includeDescendants = true, warnings = null) {
-  const exp = expandConceptSetWithStatus(tables, seedIds, { includeDescendants, includeMapped: false });
-  if (exp.warning && warnings && !warnings.includes(exp.warning)) {
-    warnings.push(exp.warning);
-  }
-  return exp.ids;
-}
 
 /**
  * Exact Byar (1979) / Breslow & Day (1987) Poisson 95% confidence interval per 1,000 person-years.

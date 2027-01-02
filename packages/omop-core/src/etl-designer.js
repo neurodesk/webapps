@@ -4,29 +4,18 @@ import {
   suppressSmallCell,
   toCsv,
 } from './privacy.js';
+import {
+  sanitizeJinja,
+  sqlCommentSafe as baseSqlCommentSafe,
+  sqlIdent as baseSqlIdent,
+} from './sql-utils.js';
 
-function stripControlChars(text, replacement = ' ') {
-  return Array.from(String(text ?? ''), ch => {
-    const code = ch.charCodeAt(0);
-    return (code <= 31 || code === 127 || code === 0x2028 || code === 0x2029) ? replacement : ch;
-  }).join('');
-}
-
-function sanitizeJinja(text) {
-  return stripControlChars(text, ' ').replace(/[{}%]/g, '');
-}
-
-function sqlIdent(name) {
-  return `"${sanitizeJinja(name).replace(/"/g, '""').trim() || 'col'}"`;
-}
+const sqlIdent = (name) => baseSqlIdent(name, { jinjaSafe: true, fallback: 'col' });
+const sqlCommentSafe = (text) => baseSqlCommentSafe(text, { jinjaSafe: true });
 
 function safeModelIdent(name) {
   const cleaned = sanitizeJinja(name).toLowerCase().replace(/[^a-z0-9_]+/g, '_').replace(/^_+|_+$/g, '');
   return cleaned || 'table';
-}
-
-function sqlCommentSafe(text) {
-  return sanitizeJinja(text).replace(/\s+/g, ' ').trim();
 }
 
 const SOURCE_TABLE_TARGETS = [

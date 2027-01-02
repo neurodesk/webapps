@@ -12,7 +12,6 @@ export const generatedSources = {
   'packages/registration/wasm/syncro-registration.mjs': 'Committed Emscripten glue.',
   'packages/runtime-support/src/niimath/niimath.js': 'Committed Emscripten glue.',
   'packages/vesselboost/preprocessing/preprocessing.js': 'Committed wasm-bindgen glue.',
-  'packages/runtime-support/src/nifti-js/index.js': 'Self-contained bundled NIfTI parser with embedded CommonJS modules.',
   'apps/brainchomp/public/brainchomp/': 'Committed Emscripten glue from neuroneural/brainchomp-lib.',
   'apps/brainchomp/vendor/brainchomp/': 'Vendored brainchomp-lib browser runtime bundle.',
   'packages/brainchomp/wasm/brainchomp.js': 'Committed Emscripten glue from neuroneural/brainchomp-lib.',
@@ -38,8 +37,8 @@ export function isProduction(path) {
   return /^(apps|packages)\//.test(path) && !isTooling(path) && !isGenerated(path);
 }
 
-export const uiModules = /^packages\/components\/src\/(ui|elements|viewer|core)\//;
-export const pureModules = /^packages\/components\/src\/(volume|pipeline|qsm)\//;
+export const uiModules = /^packages\/components\/src\/(?:ui|elements|viewer|core\/(?!abort\.js$|workerProtocol\.js$))/;
+export const pureModules = /^packages\/components\/src\/(volume|pipeline)\//;
 export const browserModules = /^packages\/runtime-support\/src\/|^packages\/[^/]+\/src\/browser(?:[.-][^/]*)?\.[cm]?[jt]s$/;
 export const nodeModules = /^packages\/(node-drivers|desktop|local-http)\/(src|neuroflow\/runtime)\/|^packages\/[^/]+\/src\/node(?:[.-][^/]*)?\.[cm]?[jt]s$/;
 

@@ -9,7 +9,6 @@ export const exclusions = {
   'apps/qsmbly/niivue/index.js': 'Bundled third-party NiiVue distribution.',
   'apps/qsmbly/tagify/tagify.js': 'Third-party Tagify distribution.',
   'packages/runtime-support/src/niimath/niimath.js': 'Generated Emscripten glue.',
-  'packages/runtime-support/src/nifti-js/index.js': 'Vendored third-party UMD distribution.',
   'packages/mri2vid/src/vendor/mp4-muxer.js': 'Third-party muxer distribution.',
   'apps/mri2vid/web/js/vendor/niivue.js': 'Third-party NiiVue distribution.',
   'packages/mri2vid/src/vendor/webm-muxer.js': 'Third-party muxer distribution.',

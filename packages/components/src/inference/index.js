@@ -1,2 +1,2 @@
 export * from './PipelineExecutor.js';
-export * from './workerProtocol.js';
+export * from '../core/workerProtocol.js';

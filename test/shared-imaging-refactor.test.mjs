@@ -150,17 +150,14 @@ test('browser imports of shared components resolve to JavaScript files', async (
 });
 
 test('runtime wrappers have one tracked source and are generated for apps', async () => {
-  assert.equal(await pathExists('packages', 'runtime-support', 'src', 'nifti-js'), true);
+  assert.equal(await pathExists('packages', 'runtime-support', 'src', 'nifti-js'), false);
   // dcm2niix comes from the @niivue/dcm2niix version runtime-support pins, never a committed copy.
   assert.equal(await pathExists('packages', 'runtime-support', 'src', 'dcm2niix'), false);
   assert.match(await source('scripts', 'vendor-runtime-support.mjs'), /resolve\('@niivue\/dcm2niix\/package\.json'\)/);
   const ignore = await source('.gitignore');
   assert.match(ignore, /apps\/\*\/web\/dcm2niix\//);
-  assert.match(ignore, /apps\/qsmbly\/nifti-js\//);
   const manifest = JSON.parse(await source('runtime-assets', 'manifest.json'));
-  for (const file of manifest.families.find(({ id }) => id === 'nifti-reader').files) {
-    assert.equal(file.source_package, 'runtime-support', `nifti-reader/${file.name}`);
-  }
+  assert.equal(manifest.families.find(({ id }) => id === 'nifti-reader'), undefined);
 });
 
 test('every app that loads the staged dcm2niix module stages it before build', async () => {

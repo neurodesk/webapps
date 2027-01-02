@@ -10,18 +10,27 @@ import { createElement, appendChildren, clearElement } from '../core/dom.js';
  *   info.open('Citations', node, { wide: true });
  */
 export function createInfoDialog(config = {}, doc = globalThis.document) {
+  const className = config.className || 'nd-dialog';
+  const headerClass = config.headerClass || 'nd-dialog-header';
+  const bodyClass = config.bodyClass || 'nd-dialog-body';
+  const closeClass = config.closeClass || 'nd-dialog-close';
   const title = createElement('h2', { id: config.titleId || `${config.id || 'infoDialog'}Title`, ownerDocument: doc });
-  const body = createElement('div', { className: 'nd-dialog-body', id: config.bodyId || `${config.id || 'infoDialog'}Body`, ownerDocument: doc });
-  const close = createElement('button', { type: 'button', className: 'nd-dialog-close', 'aria-label': 'Close', text: '×', ownerDocument: doc });
+  const body = createElement('div', { className: bodyClass, id: config.bodyId || `${config.id || 'infoDialog'}Body`, ownerDocument: doc });
+  const close = createElement('button', { type: 'button', className: closeClass, 'aria-label': 'Close', title: 'Close', text: '×', ownerDocument: doc });
+  const sections = [
+    createElement('div', { className: headerClass, ownerDocument: doc }, [title, close]),
+    body,
+  ];
+  const children = config.panelClass
+    ? [createElement('div', { className: config.panelClass, ownerDocument: doc }, sections)]
+    : sections;
   const root = createElement('dialog', {
-    className: 'nd-dialog',
+    className,
     id: config.id || 'infoDialog',
     'aria-labelledby': title.id,
+    dataset: config.dataset,
     ownerDocument: doc,
-  }, [
-    createElement('div', { className: 'nd-dialog-header', ownerDocument: doc }, [title, close]),
-    body,
-  ]);
+  }, children);
   let returnFocus = null;
   close.addEventListener('click', () => root.close());
   root.addEventListener('click', (event) => { if (event.target === root) root.close(); });

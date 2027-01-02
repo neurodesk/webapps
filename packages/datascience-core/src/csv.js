@@ -1,4 +1,4 @@
-import { serializeDelimited } from '@neurodesk/genomics-core/tables';
+import { serializeDelimited } from '@neurodesk/webapp-components/table';
 
 function transferRow(row) {
   return row.map(value => '"' + String(value ?? '').replaceAll('"', '""') + '"').join(',') + '\n';

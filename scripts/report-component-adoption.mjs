@@ -12,7 +12,7 @@ const SKIP_DIRECTORIES = new Set([
   'legacy-ci', 'node_modules', 'test-results', 'vendor',
 ]);
 const SOURCE_EXTENSIONS = new Set(['.js', '.mjs', '.ts', '.tsx', '.html']);
-const IMPORT_PATTERN = /@neurodesk\/webapp-components(\/[\w./-]*)?/g;
+const IMPORT_PATTERN = /@neurodesk\/webapp-components(?:\/[\w-]+(?:\/[\w.-]*[\w-])*)?/g;
 
 async function collectFiles(directory) {
   const files = [];
@@ -28,9 +28,29 @@ async function collectFiles(directory) {
 }
 
 function subpathOf(specifier) {
-  const suffix = specifier.replace('@neurodesk/webapp-components', '');
+  const suffix = specifier.replace(/\.+$/, '').replace('@neurodesk/webapp-components', '');
   if (!suffix || suffix === '/') return '(root)';
   return suffix.replace(/^\//, '').replace(/\.js$/, '');
+}
+
+function stripHtmlBlock(source, open, close, { caseInsensitive = false } = {}) {
+  let result = '';
+  let cursor = 0;
+  const haystack = caseInsensitive ? source.toLowerCase() : source;
+  const openNeedle = caseInsensitive ? open.toLowerCase() : open;
+  const closeNeedle = caseInsensitive ? close.toLowerCase() : close;
+  while (cursor < source.length) {
+    const start = haystack.indexOf(openNeedle, cursor);
+    if (start === -1) {
+      result += source.slice(cursor);
+      break;
+    }
+    result += source.slice(cursor, start);
+    const end = haystack.indexOf(closeNeedle, start + openNeedle.length);
+    if (end === -1) break;
+    cursor = end + closeNeedle.length;
+  }
+  return result;
 }
 
 const registry = await loadAppsRegistry();
@@ -41,9 +61,10 @@ for (const app of registry.apps) {
   const used = new Map();
   for (const path of await collectFiles(join(repoRoot, 'apps', app.id))) {
     let source = await readFile(path, 'utf8');
-    // Import-map declarations alias the package; only count real usage.
+    // Import-map declarations alias the package and HTML comments hold prose; only count real usage.
     if (path.endsWith('.html')) {
-      source = source.replace(/<script type="importmap">[\s\S]*?<\/script>/gi, '');
+      source = stripHtmlBlock(source, '<script type="importmap">', '</script>', { caseInsensitive: true });
+      source = stripHtmlBlock(source, '<!--', '-->');
     }
     for (const match of source.matchAll(IMPORT_PATTERN)) {
       const subpath = subpathOf(match[0]);

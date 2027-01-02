@@ -1,4 +1,5 @@
 import { buildConceptLookup, tableAccessor } from './loader.js';
+import { expandValidIds, parseIdList } from './cohort.js';
 import {
   formatPValue,
   isSuppressedCount,
@@ -6,6 +7,9 @@ import {
   suppressSmallCell,
   toCsv,
 } from './privacy.js';
+import { normalTwoSidedP } from './stats.js';
+
+export { normalTwoSidedP };
 
 const DAY_MS = 86_400_000;
 const Z_95 = 1.959963984540054;
@@ -20,50 +24,6 @@ const OUTCOME_DOMAINS = {
   procedure_occurrence: { table: 'procedure_occurrence', conceptCol: 'procedure_concept_id', startCol: 'procedure_date' },
   drug_exposure: { table: 'drug_exposure', conceptCol: 'drug_concept_id', startCol: 'drug_exposure_start_date' },
 };
-
-function parseIdList(text) {
-  if (Array.isArray(text)) return [...new Set(text.map(Number).filter(n => Number.isInteger(n) && n > 0))];
-  if (!text) return [];
-  return [...new Set(String(text).split(/[\s,;]+/).map(s => Number(s.trim())).filter(n => Number.isInteger(n) && n > 0))];
-}
-
-function expandValidIds(tables, seedIds, includeDescendants = true) {
-  const out = new Set(seedIds);
-  if (!includeDescendants || !seedIds.length) return out;
-  const anc = tableAccessor(tables.concept_ancestor);
-  if (!anc) return out;
-  const concept = tableAccessor(tables.concept);
-  const invalidIds = new Set();
-  if (concept) {
-    const idIdx = concept.index('concept_id');
-    const invIdx = concept.index('invalid_reason');
-    if (idIdx >= 0 && invIdx >= 0) {
-      for (const r of concept.rows) {
-        if (r[invIdx]) invalidIds.add(Number(r[idIdx]));
-      }
-    }
-  }
-  const aIdx = anc.index('ancestor_concept_id');
-  const dIdx = anc.index('descendant_concept_id');
-  if (aIdx < 0 || dIdx < 0) return out;
-  for (const r of anc.rows) {
-    if (out.has(Number(r[aIdx]))) {
-      const d = Number(r[dIdx]);
-      if (Number.isFinite(d) && !invalidIds.has(d)) out.add(d);
-    }
-  }
-  return out;
-}
-
-/**
- * Complementary error function erfc(x) via Abramowitz & Stegun 7.1.26 (max error < 1.5e-7).
- */
-export function normalTwoSidedP(z) {
-  const x = Math.abs(z) / Math.SQRT2;
-  const t = 1 / (1 + 0.3275911 * x);
-  const poly = t * (0.254829592 + t * (-0.284496736 + t * (1.421413741 + t * (-1.453152027 + t * 1.061405429))));
-  return Math.min(1, Math.max(0, poly * Math.exp(-x * x)));
-}
 
 /**
  * Union of inclusive integer day intervals `[s, e]`.

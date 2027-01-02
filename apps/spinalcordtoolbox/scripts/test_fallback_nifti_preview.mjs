@@ -63,27 +63,26 @@ function installFakeDom() {
   return { body, canvas, message };
 }
 
-const imageBuffer = new Uint8Array([0, 0, 0, 0, 1, 2, 3, 4]).buffer;
-const sourceBuffer = new Uint8Array([1, 2, 3]).buffer;
-const header = {
-  dims: [3, 2, 2, 2],
-  datatypeCode: 2,
-  numBitsPerVoxel: 8,
-  littleEndian: true,
-  scl_slope: 2,
-  scl_inter: 1
-};
+function makeNifti1Buffer({ dims = [2, 2, 2], datatype = 2, bitpix = 8, slope = 2, inter = 1, voxels = new Uint8Array([0, 0, 0, 0, 1, 2, 3, 4]) } = {}) {
+  const buf = new ArrayBuffer(352 + voxels.byteLength);
+  const view = new DataView(buf);
+  view.setInt32(0, 348, true);
+  view.setInt16(40, 3, true);
+  view.setInt16(42, dims[0], true);
+  view.setInt16(44, dims[1], true);
+  view.setInt16(46, dims[2], true);
+  view.setInt16(70, datatype, true);
+  view.setInt16(72, bitpix, true);
+  view.setFloat32(108, 352, true);
+  view.setFloat32(112, slope, true);
+  view.setFloat32(116, inter, true);
+  new Uint8Array(buf, 344, 4).set([0x6e, 0x2b, 0x31, 0x00]);
+  new Uint8Array(buf, 352).set(new Uint8Array(voxels.buffer, voxels.byteOffset, voxels.byteLength));
+  return buf;
+}
 
 globalThis.window = {
-  devicePixelRatio: 1,
-  nifti: {
-    isCompressed: () => false,
-    decompress: () => {
-      throw new Error('should not decompress uncompressed test data');
-    },
-    readHeader: () => header,
-    readImage: () => imageBuffer
-  }
+  devicePixelRatio: 1
 };
 
 const { body, canvas, message } = installFakeDom();
@@ -96,8 +95,9 @@ const preview = new FallbackNiftiPreview({
 
 assert.equal(preview.isSupported(), true);
 
+const sourceBuffer = makeNifti1Buffer();
 const decoded = await preview.decodeNiftiForFallback({
-  name: 'scan.nii.gz',
+  name: 'scan.nii',
   arrayBuffer: async () => sourceBuffer
 });
 assert.equal(decoded.width, 2);
@@ -109,7 +109,7 @@ assert.equal(decoded.max, 9);
 assert.deepEqual(Array.from(decoded.values), [3, 5, 7, 9]);
 
 const rendered = await preview.renderFile({
-  name: 'scan.nii.gz',
+  name: 'scan.nii',
   arrayBuffer: async () => sourceBuffer
 }, {
   stageName: 'Input',
@@ -136,11 +136,10 @@ assert.equal(canvas._ctx.drawImageCalls.length, 2);
 preview.clear();
 assert.equal(body.classList.contains('viewer-fallback-2d'), false);
 
-header.datatypeCode = 128;
-header.numBitsPerVoxel = 24;
+const rgbBuffer = makeNifti1Buffer({ datatype: 128, bitpix: 24, voxels: new Uint8Array(24) });
 await assert.rejects(
-  () => preview.decodeNiftiForFallback({ name: 'rgb.nii', arrayBuffer: async () => sourceBuffer }),
-  /Unsupported NIfTI datatype 128/
+  () => preview.decodeNiftiForFallback({ name: 'rgb.nii', arrayBuffer: async () => rgbBuffer }),
+  /Unsupported NIfTI datatype:? 128/
 );
 
 console.log('Fallback NIfTI preview tests passed');

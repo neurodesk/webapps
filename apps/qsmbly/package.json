@@ -46,7 +46,6 @@
         "js",
         "vendor",
         "dcm2niix",
-        "nifti-js",
         "niivue",
         "tagify",
         "wasm",

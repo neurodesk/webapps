@@ -1,24 +1,15 @@
 // Unified CSV and JSON provenance export helpers for dental imaging webapps.
+import { escapeTabularCell, serializeDelimited } from '@neurodesk/webapp-components/table';
 
 export const DENTAL_DISCLAIMER =
   'Research and educational tool only; not a medical device or clinical diagnosis.';
 
 export function escapeCsvCell(value) {
-  if (value === null || value === undefined) return '';
-  const str = String(value);
-  if (/[",\r\n]/.test(str)) {
-    return `"${str.replace(/"/g, '""')}"`;
-  }
-  return str;
+  return escapeTabularCell(value, ',', { spreadsheetSafe: false });
 }
 
 export function buildCsv(headers, rows) {
-  const lines = [headers.map(escapeCsvCell).join(',')];
-  for (const row of rows) {
-    const cells = Array.isArray(row) ? row : headers.map((h) => row[h]);
-    lines.push(cells.map(escapeCsvCell).join(','));
-  }
-  return `${lines.join('\n')}\n`;
+  return serializeDelimited(headers, rows, ',', { spreadsheetSafe: false });
 }
 
 export function buildMetricsCsv(measures, { decimals = 3 } = {}) {

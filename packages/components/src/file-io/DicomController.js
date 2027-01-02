@@ -1,4 +1,4 @@
-import { runAbortable } from '../automation/abort.js';
+import { runAbortable } from '../core/abort.js';
 import { isNiftiFile, filesFromDataTransferItems } from './detectFiles.js';
 
 // dcm2niix's default name starts with the input folder (%f), which can hold a patient name.

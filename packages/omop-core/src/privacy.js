@@ -2,28 +2,14 @@
  * Privacy, small-cell suppression, ID normalization, and spreadsheet-safe CSV helpers.
  */
 
-const FORMULA_PREFIX = /^[=+\-@\t\r]/;
-const FINITE_NUMBER_LITERAL = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/;
+import { escapeTabularCell, serializeDelimited } from '@neurodesk/webapp-components/table';
 
 export function csvSafe(value, { spreadsheetSafe = true } = {}) {
-  if (value === null || value === undefined) return '';
-  let text = String(value);
-  // Protect formula-like strings without corrupting genuine negative or signed numbers.
-  if (spreadsheetSafe && FORMULA_PREFIX.test(text) && !FINITE_NUMBER_LITERAL.test(text)) {
-    text = `'${text}`;
-  }
-  if (/[",\r\n]/.test(text)) {
-    return `"${text.replaceAll('"', '""')}"`;
-  }
-  return text;
+  return escapeTabularCell(value, ',', { spreadsheetSafe, preserveBareStrand: false });
 }
 
 export function toCsv(headers, rows, { spreadsheetSafe = true } = {}) {
-  const lines = [headers.map(h => csvSafe(h, { spreadsheetSafe })).join(',')];
-  for (const row of rows) {
-    lines.push(row.map(cell => csvSafe(cell, { spreadsheetSafe })).join(','));
-  }
-  return `${lines.join('\n')}\n`;
+  return serializeDelimited(headers, rows, ',', { spreadsheetSafe, preserveBareStrand: false });
 }
 
 /**
@@ -54,6 +40,86 @@ export function suppressSmallCell(count, minCellCount = 0) {
     return `<${minCellCount}`;
   }
   return String(n);
+}
+
+/**
+ * Complementary small-cell suppression over a partition of counts.
+ * Suppresses primary small cells (plus any `forcedSupIdx`) and adds the smallest positive
+ * unsuppressed cells until masked cells cannot be recovered by subtraction from the total.
+ */
+export function suppressPartition(
+  counts,
+  minCellCount,
+  forcedSupIdx = null,
+  { positiveOnly = false, singleComplementOnly = false } = {},
+) {
+  const supIdx = new Set();
+  if (minCellCount <= 0) return { supIdx, suppressTotal: false };
+  if (forcedSupIdx) {
+    for (const i of forcedSupIdx) {
+      if (i >= 0 && i < counts.length) supIdx.add(i);
+    }
+  }
+  for (let idx = 0; idx < counts.length; idx += 1) {
+    const v = Number(counts[idx] ?? 0);
+    if (isSuppressedCount(v, minCellCount)) supIdx.add(idx);
+  }
+  if (singleComplementOnly) {
+    if (supIdx.size === 1) {
+      let bestIdx = -1;
+      let bestCount = Infinity;
+      for (let idx = 0; idx < counts.length; idx += 1) {
+        const v = Number(counts[idx] ?? 0);
+        if (!supIdx.has(idx) && v > 0 && v < bestCount) {
+          bestCount = v;
+          bestIdx = idx;
+        }
+      }
+      if (bestIdx >= 0) supIdx.add(bestIdx);
+    }
+    const total = counts.reduce((acc, v) => acc + Number(v ?? 0), 0);
+    return { supIdx, suppressTotal: isSuppressedCount(total, minCellCount) };
+  }
+
+  let supSum = 0;
+  let posCount = 0;
+  for (const idx of supIdx) {
+    const v = Number(counts[idx] ?? 0);
+    supSum += v;
+    if (v > 0) posCount += 1;
+  }
+  if (positiveOnly && posCount === 0) {
+    return { supIdx, suppressTotal: false };
+  }
+  const needsMore = () => {
+    if (positiveOnly) {
+      return posCount < 2 || supSum < minCellCount + posCount - 1;
+    }
+    if (supIdx.size === 0) return false;
+    if (supIdx.size === 1) return true;
+    if (posCount > 0 && supSum < minCellCount + posCount - 1) return true;
+    return isSuppressedCount(supSum, minCellCount);
+  };
+  while (needsMore()) {
+    let minVal = Infinity;
+    let minIdx = -1;
+    for (let idx = 0; idx < counts.length; idx += 1) {
+      const v = Number(counts[idx] ?? 0);
+      if (!supIdx.has(idx) && v > 0 && v < minVal) {
+        minVal = v;
+        minIdx = idx;
+      }
+    }
+    if (minIdx < 0) break;
+    supIdx.add(minIdx);
+    supSum += Number(counts[minIdx] ?? 0);
+    posCount += 1;
+  }
+  if (positiveOnly) {
+    return { supIdx, suppressTotal: needsMore() };
+  }
+  const total = counts.reduce((acc, v) => acc + Number(v ?? 0), 0);
+  return { supIdx, suppressTotal: isSuppressedCount(total, minCellCount) || needsMore() };
 }
 
 /**

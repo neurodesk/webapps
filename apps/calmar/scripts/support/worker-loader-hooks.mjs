@@ -5,7 +5,6 @@
 // in the repository, so each is redirected to its source of truth:
 //   web/vendor/webapp-components/src/*  -> packages/components/src/*
 //       (scripts/vendor-components.mjs copies exactly this directory)
-//   web/nifti-js/index.js               -> the nifti-reader-js package
 //   web/wasm/ort.webgpu.bundle.min.mjs  -> scripts/support/ort-stub.mjs
 // Only ONNX Runtime is replaced by a stand-in; everything else is real code.
 
@@ -14,7 +13,6 @@ const COMPONENTS = new URL('../../../../packages/components/src/', import.meta.u
 const VENDOR = `${WEB}vendor/webapp-components/src/`;
 const REDIRECTS = new Map([
   [`${WEB}wasm/ort.webgpu.bundle.min.mjs`, new URL('./ort-stub.mjs', import.meta.url).href],
-  [`${WEB}nifti-js/index.js`, new URL('./nifti-global.mjs', import.meta.url).href]
 ]);
 
 export async function resolve(specifier, context, nextResolve) {

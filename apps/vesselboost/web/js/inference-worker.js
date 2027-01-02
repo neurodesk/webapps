@@ -4,7 +4,7 @@ import {
   getOptimalWasmThreads,
   installWorkerRouter,
 } from '../vendor/webapp-components/src/worker/index.js';
-import { parseNiftiVolume } from '../vendor/webapp-components/src/file-io/NiftiUtils.js';
+import { decodeNiftiBuffer, parseNiftiVolume } from '../vendor/webapp-components/src/file-io/NiftiUtils.js';
 import { createVesselBoostPipeline } from '../vendor/vesselboost/src/pipeline.js';
 import { fetchVerifiedModel } from '../vendor/vesselboost/src/browser-loader.js';
 import { modelAsset } from '../vendor/vesselboost/src/assets.js';
@@ -22,10 +22,9 @@ let dependencies;
 let webgpuProbe = { available: false, reason: 'not probed' };
 function loadDependencies() {
   dependencies ||= Promise.all([
-    import('../nifti-js/index.js'),
     preprocessing.default(),
     probeHardwareWebGpu(),
-  ]).then(([, , probe]) => {
+  ]).then(([, probe]) => {
     webgpuProbe = probe;
     ort.env.wasm.numThreads = getOptimalWasmThreads();
     ort.env.wasm.wasmPaths = '../wasm/';
@@ -47,7 +46,7 @@ function loadDependencies() {
     pipeline = createVesselBoostPipeline({
       ort: adaptiveOrt,
       preprocessingWasm: preprocessing,
-      parseVolume: (bytes) => parseNiftiVolume(bytes, { decompress: globalThis.nifti.decompress }),
+      parseVolume: (bytes) => parseNiftiVolume(bytes),
       events,
       modelBaseUrl: MODEL_BASE_URL,
       sessionOptions: {
@@ -89,6 +88,12 @@ installWorkerRouter({
       });
       return;
     }
-    await pipeline.dispatch(type, data);
+    const decoded = data && typeof data === 'object' ? { ...data } : data;
+    if (decoded && typeof decoded === 'object') {
+      for (const key of ['inputData', 'downsampleResultData', 'n4ResultData', 'denoiseResultData']) {
+        if (decoded[key]) decoded[key] = await decodeNiftiBuffer(decoded[key]);
+      }
+    }
+    await pipeline.dispatch(type, decoded);
   },
 });

@@ -7,6 +7,7 @@ import {
   suppressSmallCell,
   toCsv,
 } from './privacy.js';
+import { quantileSorted } from './stats.js';
 
 function mulberry32(seed) {
   let a = seed >>> 0;
@@ -33,15 +34,6 @@ function deterministicShuffle(arr, seed = 42) {
 function deterministicSubsample(arr, maxN, seed = 42) {
   const shuffled = deterministicShuffle(arr, seed);
   return shuffled.length <= maxN ? shuffled : shuffled.slice(0, maxN);
-}
-
-function quantileSorted(sorted, q) {
-  if (!sorted.length) return null;
-  const pos = (sorted.length - 1) * q;
-  const lo = Math.floor(pos);
-  const hi = Math.ceil(pos);
-  if (lo === hi) return sorted[lo];
-  return sorted[lo] + (sorted[hi] - sorted[lo]) * (pos - lo);
 }
 
 /**

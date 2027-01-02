@@ -5,6 +5,14 @@ import {
   toCsv,
 } from './privacy.js';
 import { OMOP_TABLES } from './schema.js';
+import {
+  sqlCommentSafe as baseSqlCommentSafe,
+  sqlIdent as baseSqlIdent,
+  sqlStringLiteral,
+} from './sql-utils.js';
+
+const sqlIdent = (name) => baseSqlIdent(name, { replacement: ' ' });
+const sqlCommentSafe = (value) => baseSqlCommentSafe(value, { collapseWhitespace: false });
 
 const INT_RE = /^-?\d+$/;
 const FLOAT_RE = /^-?(?:\d+\.\d+|\.\d+|\d+[eE][+-]?\d+)$/;
@@ -287,18 +295,6 @@ function suggestOmopColumn(colName, targetTable) {
     if (h.pattern.test(colName)) return h.target;
   }
   return '';
-}
-
-function sqlIdent(name) {
-  return `"${String(name).replace(/[\r\n\0]/g, ' ').replaceAll('"', '""')}"`;
-}
-
-function sqlStringLiteral(value) {
-  return `'${String(value).replace(/[\r\n\0]/g, '').replaceAll("'", "''")}'`;
-}
-
-function sqlCommentSafe(value) {
-  return String(value).replace(/[\r\n\0]/g, ' ');
 }
 
 function isNonTrivialKeyPool(col) {

@@ -1,5 +1,5 @@
 import { parse } from 'csv-parse/browser/esm/sync';
-import { isDecimal } from '@neurodesk/genomics-core/tables';
+import { countUnquoted, isDecimal } from '@neurodesk/webapp-components/table';
 import { defaultsFor, isMostlyMissing, selectDefaultFeatures } from './column-defaults.js';
 export { defaultsFor, isMostlyMissing, selectDefaultFeatures };
 
@@ -115,25 +115,6 @@ function sampleRecords(text, limit = 6) {
     if (tail.trim()) records.push(tail);
   }
   return records;
-}
-
-function countUnquoted(line, target) {
-  let count = 0;
-  let quoted = false;
-  for (let i = 0; i < line.length; i++) {
-    const ch = line[i];
-    if (quoted) {
-      if (ch === '"') {
-        if (line[i + 1] === '"') i++;
-        else quoted = false;
-      }
-    } else if (ch === '"') {
-      quoted = true;
-    } else if (ch === target) {
-      count++;
-    }
-  }
-  return count;
 }
 
 export function detectDelimiter(text, fallback = ',') {

@@ -6,11 +6,6 @@
   },
   {
     "from": "apps/calmar/web/js/inference-worker.js",
-    "to": "../nifti-js/index.js",
-    "reason": "scripts/vendor-runtime-support.mjs stages this shared runtime; scripts/lib/runtime-assets.mjs rewrites it in the composite site."
-  },
-  {
-    "from": "apps/calmar/web/js/inference-worker.js",
     "to": "../wasm/ort.webgpu.bundle.min.mjs",
     "reason": "The app prebuild script stages this pinned ORT asset with scripts/fetch-app-runtime.mjs."
   },
@@ -18,11 +13,6 @@
     "from": "apps/calmar/web/js/lnm-app.js",
     "to": "../dcm2niix/index.jpeg.js",
     "reason": "scripts/vendor-runtime-support.mjs stages the @niivue/dcm2niix JPEG build here; the composite site shares its WASM."
-  },
-  {
-    "from": "apps/calmar/web/js/modules/atlas-loader.js",
-    "to": "../../nifti-js/index.js",
-    "reason": "scripts/vendor-runtime-support.mjs stages this shared runtime; scripts/lib/runtime-assets.mjs rewrites it in the composite site."
   },
   {
     "from": "apps/mri2vid/web/js/annotate.js",
@@ -71,11 +61,6 @@
   },
   {
     "from": "apps/musclemap/web/js/inference-worker.js",
-    "to": "../nifti-js/index.js",
-    "reason": "scripts/vendor-runtime-support.mjs stages this shared runtime; scripts/lib/runtime-assets.mjs rewrites it in the composite site."
-  },
-  {
-    "from": "apps/musclemap/web/js/inference-worker.js",
     "to": "../wasm/ort.webgpu.bundle.min.mjs",
     "reason": "The app prebuild script stages this pinned ORT asset with scripts/fetch-app-runtime.mjs."
   },
@@ -103,11 +88,6 @@
     "from": "apps/seedseg/web/js/inference-worker.js",
     "to": "../vendor/seedseg/browser-runtime.manifest.json",
     "reason": "apps/seedseg/scripts/stage-pipeline.mjs copies the pinned packages/seedseg/browser-runtime.manifest.json into the generated browser package before dev, build and tests."
-  },
-  {
-    "from": "apps/seedseg/web/js/inference-worker.js",
-    "to": "../nifti-js/index.js",
-    "reason": "scripts/vendor-runtime-support.mjs stages this shared runtime; scripts/lib/runtime-assets.mjs rewrites it in the composite site."
   },
   {
     "from": "apps/seedseg/web/js/inference-worker.js",
@@ -151,22 +131,12 @@
   },
   {
     "from": "apps/spinalcordtoolbox/web/js/inference-worker.js",
-    "to": "../nifti-js/index.js",
-    "reason": "scripts/vendor-runtime-support.mjs stages this shared runtime; scripts/lib/runtime-assets.mjs rewrites it in the composite site."
-  },
-  {
-    "from": "apps/spinalcordtoolbox/web/js/inference-worker.js",
     "to": "../wasm/ort.webgpu.bundle.min.mjs",
     "reason": "The app prebuild script stages this pinned ORT asset with scripts/fetch-app-runtime.mjs."
   },
   {
     "from": "apps/spinalcordtoolbox/web/js/modules/sct-viewer.js",
     "to": "../../freebrowse-viewer/index.js",
-    "reason": "scripts/vendor-runtime-support.mjs stages this shared runtime; scripts/lib/runtime-assets.mjs rewrites it in the composite site."
-  },
-  {
-    "from": "apps/vesselboost/web/js/inference-worker.js",
-    "to": "../nifti-js/index.js",
     "reason": "scripts/vendor-runtime-support.mjs stages this shared runtime; scripts/lib/runtime-assets.mjs rewrites it in the composite site."
   },
   {

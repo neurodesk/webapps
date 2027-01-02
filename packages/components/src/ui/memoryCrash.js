@@ -350,6 +350,10 @@ function revealStatus(doc, view) {
   const rect = statusEl.getBoundingClientRect?.();
   if (!rect || (rect.top >= 0 && rect.bottom <= height)) return;
   statusEl.scrollIntoView({ block: 'end', inline: 'nearest' });
+  const after = statusEl.getBoundingClientRect?.();
+  if (after && after.bottom > height && after.bottom < rect.bottom && typeof view?.scrollBy === 'function') {
+    view.scrollBy(0, Math.ceil(after.bottom - height));
+  }
 }
 
 function writeStatusError(doc, view, text) {

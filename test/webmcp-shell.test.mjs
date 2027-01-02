@@ -8,7 +8,11 @@ const src = 'packages/components/src/';
 
 test('the automation barrel reaches no browser UI or WebMCP module, so command lines stay off them', () => {
   const closure = moduleClosure(repoRoot, [`${src}automation/index.js`]);
-  const reached = closure.filter(file => !file.startsWith(`${src}automation/`) && !file.startsWith(`${src}file-io/`));
+  const reached = closure.filter(file => (
+    !file.startsWith(`${src}automation/`)
+    && !file.startsWith(`${src}file-io/`)
+    && file !== `${src}core/abort.js`
+  ));
   assert.deepEqual(reached, []);
 });
 

@@ -56,12 +56,12 @@ const EMPTY_LOCATION = 'Choose an image to begin.'
 const locationEl = $('location')
 const progressManager = new ProgressManager({
   progressBarId: 'loadingCircle',
-  statusTextId: 'statusMsg',
+  statusTextId: 'statusText',
   elapsedId: 'elapsed',
   cancelId: 'cancelButton',
 })
 let manualRun: AbortController | null = null
-const statusMsg = $<HTMLLabelElement>('statusMsg')
+const statusMsg = $<HTMLElement>('statusText')
 const methodSelect = $<HTMLSelectElement>('methodSelect')
 const applyBtn = $<HTMLButtonElement>('applyBtn')
 const saveBtn = $<HTMLButtonElement>('saveBtn')

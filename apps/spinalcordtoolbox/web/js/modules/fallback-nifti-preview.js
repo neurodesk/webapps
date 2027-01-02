@@ -1,3 +1,8 @@
+import {
+  decodeNiftiBuffer,
+  readNiftiImageData,
+} from '@neurodesk/webapp-components/file-io/nifti';
+
 export class FallbackNiftiPreview {
   constructor({ canvasId, messageId, updateOutput } = {}) {
     this.canvas = canvasId ? document.getElementById(canvasId) : null;
@@ -8,7 +13,7 @@ export class FallbackNiftiPreview {
   }
 
   isSupported() {
-    return !!this.canvas && !!this.message && !!this.getNifti();
+    return !!this.canvas && !!this.message;
   }
 
   setUnavailable(reason) {
@@ -57,59 +62,25 @@ export class FallbackNiftiPreview {
   }
 
   async decodeNiftiForFallback(file) {
-    const nifti = this.getNifti();
-    if (!nifti) throw new Error('NIfTI decoder unavailable');
+    const buffer = await decodeNiftiBuffer(await file.arrayBuffer());
+    const { data: volumeData, dims } = readNiftiImageData(buffer, Float32Array);
+    const width = Math.max(1, Number(dims[0]) || 1);
+    const height = Math.max(1, Number(dims[1]) || 1);
+    const depth = Math.max(1, Number(dims[2]) || 1);
+    const sliceIndex = this.selectRepresentativeSlice({ volumeData, width, height, depth });
 
-    let data = await file.arrayBuffer();
-    if (nifti.isCompressed(data)) {
-      data = nifti.decompress(data);
-    }
-
-    const header = nifti.readHeader(data);
-    if (!header) throw new Error('File is not a NIfTI volume');
-
-    const imageBuffer = nifti.readImage(header, data);
-    const width = Math.max(1, Number(header.dims?.[1]) || 1);
-    const height = Math.max(1, Number(header.dims?.[2]) || 1);
-    const depth = Math.max(1, Number(header.dims?.[3]) || 1);
-    const datatypeCode = Number(header.datatypeCode);
-    const bytesPerVoxel = this.getBytesPerVoxel(header);
-    const view = new DataView(imageBuffer);
-    const littleEndian = header.littleEndian !== false;
-    const slope = Number.isFinite(header.scl_slope) && header.scl_slope !== 0 ? header.scl_slope : 1;
-    const intercept = Number.isFinite(header.scl_inter) ? header.scl_inter : 0;
-    const sliceIndex = this.selectRepresentativeSlice({
-      view,
-      width,
-      height,
-      depth,
-      datatypeCode,
-      bytesPerVoxel,
-      littleEndian,
-      slope,
-      intercept
-    });
-
-    const values = new Float32Array(width * height);
+    const sliceVoxels = width * height;
+    const sliceOffset = sliceIndex * sliceVoxels;
+    const values = new Float32Array(sliceVoxels);
     let min = Infinity;
     let max = -Infinity;
-    const sliceOffset = sliceIndex * width * height;
 
-    for (let y = 0; y < height; y++) {
-      for (let x = 0; x < width; x++) {
-        const pixelIndex = y * width + x;
-        const value = this.readScaledVoxel(view, sliceOffset + pixelIndex, {
-          datatypeCode,
-          bytesPerVoxel,
-          littleEndian,
-          slope,
-          intercept
-        });
-        values[pixelIndex] = value;
-        if (Number.isFinite(value)) {
-          min = Math.min(min, value);
-          max = Math.max(max, value);
-        }
+    for (let i = 0; i < sliceVoxels; i++) {
+      const value = volumeData[sliceOffset + i];
+      values[i] = value;
+      if (Number.isFinite(value)) {
+        if (value < min) min = value;
+        if (value > max) max = value;
       }
     }
 
@@ -130,7 +101,7 @@ export class FallbackNiftiPreview {
     };
   }
 
-  selectRepresentativeSlice({ view, width, height, depth, datatypeCode, bytesPerVoxel, littleEndian, slope, intercept }) {
+  selectRepresentativeSlice({ volumeData, width, height, depth }) {
     if (depth <= 1) return 0;
 
     const middle = Math.floor(depth / 2);
@@ -148,17 +119,11 @@ export class FallbackNiftiPreview {
       const sliceOffset = z * voxelsPerSlice;
 
       for (let pixelIndex = 0; pixelIndex < voxelsPerSlice; pixelIndex += sampleStep) {
-        const value = this.readScaledVoxel(view, sliceOffset + pixelIndex, {
-          datatypeCode,
-          bytesPerVoxel,
-          littleEndian,
-          slope,
-          intercept
-        });
+        const value = volumeData[sliceOffset + pixelIndex];
         if (!Number.isFinite(value)) continue;
         if (value !== 0) nonZero++;
-        min = Math.min(min, value);
-        max = Math.max(max, value);
+        if (value < min) min = value;
+        if (value > max) max = value;
       }
 
       const range = Number.isFinite(min) && Number.isFinite(max) ? max - min : -Infinity;
@@ -234,71 +199,5 @@ export class FallbackNiftiPreview {
       `2D preview only. ${stageName}: axial slice ${preview.sliceIndex + 1}/${preview.depth}.`
       + ` Enable hardware acceleration (chrome://gpu) and reload for the 3D viewer.${reasonText}`;
     this.message.title = reason || '';
-  }
-
-  getNifti() {
-    const root = typeof window !== 'undefined' ? window : globalThis;
-    return root.nifti || null;
-  }
-
-  getBytesPerVoxel(header) {
-    const bits = Number(header.numBitsPerVoxel);
-    if (Number.isFinite(bits) && bits > 0) return Math.max(1, Math.floor(bits / 8));
-    return this.getDatatypeBytes(Number(header.datatypeCode));
-  }
-
-  getDatatypeBytes(datatypeCode) {
-    switch (datatypeCode) {
-      case 2:
-      case 256:
-        return 1;
-      case 4:
-      case 512:
-        return 2;
-      case 8:
-      case 16:
-      case 768:
-        return 4;
-      case 64:
-      case 1024:
-      case 1280:
-        return 8;
-      default:
-        throw new Error(`Unsupported NIfTI datatype ${datatypeCode}`);
-    }
-  }
-
-  readScaledVoxel(view, voxelIndex, options) {
-    const { bytesPerVoxel, slope, intercept } = options;
-    const byteOffset = voxelIndex * bytesPerVoxel;
-    if (byteOffset < 0 || byteOffset + bytesPerVoxel > view.byteLength) return NaN;
-    return this.readVoxel(view, byteOffset, options) * slope + intercept;
-  }
-
-  readVoxel(view, byteOffset, { datatypeCode, littleEndian }) {
-    switch (datatypeCode) {
-      case 2:
-        return view.getUint8(byteOffset);
-      case 4:
-        return view.getInt16(byteOffset, littleEndian);
-      case 8:
-        return view.getInt32(byteOffset, littleEndian);
-      case 16:
-        return view.getFloat32(byteOffset, littleEndian);
-      case 64:
-        return view.getFloat64(byteOffset, littleEndian);
-      case 256:
-        return view.getInt8(byteOffset);
-      case 512:
-        return view.getUint16(byteOffset, littleEndian);
-      case 768:
-        return view.getUint32(byteOffset, littleEndian);
-      case 1024:
-        return Number(view.getBigInt64(byteOffset, littleEndian));
-      case 1280:
-        return Number(view.getBigUint64(byteOffset, littleEndian));
-      default:
-        throw new Error(`Unsupported NIfTI datatype ${datatypeCode}`);
-    }
   }
 }

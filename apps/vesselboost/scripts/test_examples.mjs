@@ -10,7 +10,7 @@ const examples = JSON.parse(await readFile(new URL('../examples.json', import.me
 async function loadAdapter() {
   let options;
   const loaded = [];
-  const app = { updateOutput() {}, fileIOController: { async _acceptFile(file) { loaded.push(file); } } };
+  const app = { updateOutput() {}, fileIOController: { async setFile(file) { loaded.push(file); } } };
   const selector = {};
   const scope = {};
   const input = { closest: () => ({ prepend(element) { assert.equal(element, selector); } }), classList: { remove() {} } };

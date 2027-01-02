@@ -88,54 +88,27 @@
       "types": "./src/fft/index.d.ts",
       "default": "./src/fft/index.js"
     },
+    "./math": "./src/math/index.js",
+    "./report": "./src/report/index.js",
+    "./table": "./src/table/index.js",
+    "./canvas": "./src/canvas/index.js",
+    "./runner": "./src/runner/index.js",
+    "./tabular-workspace": "./src/tabular-workspace/index.js",
     "./worker": "./src/worker/index.js",
-    "./qsm": "./src/qsm/index.js",
     "./styles/base.css": "./src/styles/base.css",
     "./styles/inference-workspace.css": "./src/styles/inference-workspace.css",
     "./styles/imaging-workspace.css": "./src/styles/imaging-workspace.css",
-    "./elements": {
-      "types": "./src/elements/index.d.ts",
-      "default": "./src/elements/index.js"
-    },
-    "./elements/console": {
-      "types": "./src/elements/console.d.ts",
-      "default": "./src/elements/console.js"
-    },
-    "./elements/file-field": {
-      "types": "./src/elements/file-field.d.ts",
-      "default": "./src/elements/file-field.js"
-    },
-    "./elements/result-list": {
-      "types": "./src/elements/result-list.d.ts",
-      "default": "./src/elements/result-list.js"
-    },
     "./elements/viewer-toolbar-base": {
       "types": "./src/elements/viewer-toolbar-base.d.ts",
       "default": "./src/elements/viewer-toolbar-base.js"
-    },
-    "./elements/viewer-toolbar": {
-      "types": "./src/elements/viewer-toolbar.d.ts",
-      "default": "./src/elements/viewer-toolbar.js"
     },
     "./elements/mask-editor": {
       "types": "./src/elements/mask-editor.d.ts",
       "default": "./src/elements/mask-editor.js"
     },
-    "./elements/contrast-control": {
-      "types": "./src/elements/contrast-control.d.ts",
-      "default": "./src/elements/contrast-control.js"
-    },
     "./viewer/contrast": {
       "types": "./src/viewer/contrast.d.ts",
       "default": "./src/viewer/contrast.js"
-    },
-    "./elements/example-selector": {
-      "types": "./src/elements/example-selector.d.ts",
-      "default": "./src/elements/example-selector.js"
-    },
-    "./elements/image-pair": {
-      "types": "./src/elements/image-pair.d.ts",
-      "default": "./src/elements/image-pair.js"
     },
     "./compute": {
       "types": "./src/compute/index.d.ts",

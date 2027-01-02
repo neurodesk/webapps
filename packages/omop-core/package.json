@@ -55,7 +55,6 @@
     "lint": "node ../../scripts/lint.mjs --workspace"
   },
   "dependencies": {
-    "@neurodesk/genomics-core": "workspace:*",
     "@neurodesk/webapp-components": "workspace:*",
     "fflate": "0.8.3"
   }

@@ -21,7 +21,6 @@ const shellApps = registry.apps.filter((app) => app.shell === 'imaging-workspace
 // from this map; adding an app here is not allowed.
 const LEGACY_CSS_RATCHET = new Map(Object.entries({
   browserqc: { colourLiterals: 0, cssLines: 72 },
-  deface: { colourLiterals: 0, cssLines: 0 },
   surfannotate: { colourLiterals: 48, cssLines: 559 },
   zarro: { colourLiterals: 39, cssLines: 1118 },
 }));
@@ -139,7 +138,7 @@ test('vocabulary apps build their interface from the shared classes', async () =
     check(!/<h[1-6][^>]*>/.test(html.replace(/<template[\s\S]*?<\/template>/g, '')), 'no free headings in the workspace; section titles are summaries');
     for (const input of html.matchAll(/<input[^>]*type="file"[^>]*>/g)) {
       const before = html.slice(Math.max(0, input.index - 160), input.index);
-      check(/class="nd-file"/.test(before), `${input[0].slice(0, 60)}… must sit inside label.nd-file`);
+      check(/class="[^"]*\bnd-file\b[^"]*"/.test(before), `${input[0].slice(0, 60)}… must sit inside label.nd-file`);
       if (/data-neurodesk-input="image"/.test(input[0])) {
         check(/\bmultiple\b/.test(input[0]) && !/\baccept=/.test(input[0]), `${input[0].slice(0, 60)}… scan pickers are multiple with no accept filter`);
       }
@@ -158,9 +157,14 @@ test('vocabulary apps build their interface from the shared classes', async () =
     }
     const scripts = await collect(join(repoRoot, 'apps', app.id), ['.js', '.ts']);
     const source = (await Promise.all(scripts.map((file) => readFile(file, 'utf8')))).join('\n');
-    check(/createConsole\(/.test(source), 'technical log comes from createConsole()');
-    check(/createInfoDialog\(/.test(source), 'information dialogs come from createInfoDialog()');
-    check(/createViewerToolbar\(/.test(source), 'viewer toolbar comes from createViewerToolbar()');
+    const usesTabularShell = /mount(?:Table|Omop)Workspace\(/.test(source);
+    check(usesTabularShell || /createConsole\(/.test(source), 'technical log comes from createConsole()');
+    check(usesTabularShell || /createInfoDialog\(/.test(source), 'information dialogs come from createInfoDialog()');
+    check(usesTabularShell || /createViewerToolbar\(/.test(source), 'viewer toolbar comes from createViewerToolbar()');
+  }
+  const tabularShell = await readFile(join(repoRoot, 'packages', 'components', 'src', 'tabular-workspace', 'index.js'), 'utf8');
+  for (const call of ['createConsole(', 'createInfoDialog(', 'createViewerToolbar(']) {
+    if (!tabularShell.includes(call)) failures.push(`packages/components/src/tabular-workspace/index.js: lacks ${call}`);
   }
   assert.deepEqual(failures, []);
 });
@@ -168,11 +172,11 @@ test('vocabulary apps build their interface from the shared classes', async () =
 test('the app template is the canonical vocabulary example', async () => {
   const template = join(repoRoot, 'templates', 'app-template');
   const html = await readFile(join(template, 'index.html'), 'utf8');
-  for (const marker of ['class="nd-sidebar-section"', 'class="nd-file"', 'nd-btn nd-btn-primary', 'class="nd-viewer-canvas-wrapper"', 'class="nd-status-text"']) {
+  for (const marker of ['class="nd-sidebar-section"', 'id="fileField"', 'nd-btn nd-btn-primary', 'class="nd-viewer-canvas-wrapper"', 'class="nd-status-text"']) {
     assert.ok(html.includes(marker), `template lacks ${marker}`);
   }
   const main = await readFile(join(template, 'src', 'main.js'), 'utf8');
-  for (const call of ['createViewerToolbar(', 'createConsole(', 'createInfoDialog(', 'bindFileDrop(']) assert.ok(main.includes(call), `template lacks ${call}`);
+  for (const call of ['createFileField(', 'createViewerToolbar(', 'createConsole(', 'createInfoDialog(']) assert.ok(main.includes(call), `template lacks ${call}`);
 });
 
 test('the shared stylesheet defines the whole vocabulary the template and docs rely on', async () => {
@@ -258,7 +262,7 @@ test('every app shows status in the shared footer and keeps a collapsed technica
     if (!hasFooter) failures.push(`${label}: status goes in <footer id="status"> with #statusText.nd-status-text and a native <progress>; not in the sidebar`);
     const collapsedConsole = [...text.matchAll(/class(?:Name)?="([^"]*)"/g)]
       .some(([, classes]) => /\b(?:nd-)?console-container\b/.test(classes) && /\bcollapsed\b/.test(classes));
-    const hasConsole = /createConsole\(/.test(text) || /<nd-console/.test(text) || collapsedConsole;
+    const hasConsole = /createConsole\(/.test(text) || /mount(?:Table|Omop)Workspace\(/.test(text) || /<nd-console/.test(text) || collapsedConsole;
     if (!hasConsole) failures.push(`${label}: add a technical log (createConsole() or .nd-console-container.collapsed) below the viewer, collapsed by default`);
     const sidebarStatus = /class="[^"]*\bsidebar-status\b/.test(text);
     if (sidebarStatus) failures.push(`${label}: .sidebar-status is retired; status lives in the footer`);

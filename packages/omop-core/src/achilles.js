@@ -4,10 +4,12 @@ import {
   formatSuppressedPercent,
   isSuppressedCount,
   parseIsoDate,
+  suppressPartition,
   suppressSmallCell,
   toCsv,
 } from './privacy.js';
 import { GENDER_LABELS } from './schema.js';
+import { quantile } from './stats.js';
 
 const ACHILLES_ANALYSIS_NAMES = {
   1: 'Number of persons',
@@ -33,15 +35,6 @@ const ACHILLES_ANALYSIS_NAMES = {
   1800: 'Number of persons with at least one measurement, by measurement_concept_id',
   1801: 'Number of measurement records, by measurement_concept_id',
 };
-
-function quantile(sorted, p) {
-  if (!sorted.length) return 0;
-  const idx = p * (sorted.length - 1);
-  const lo = Math.floor(idx);
-  const hi = Math.ceil(idx);
-  if (lo === hi) return sorted[lo];
-  return sorted[lo] + (sorted[hi] - sorted[lo]) * (idx - lo);
-}
 
 function summarizeDist(values) {
   if (!values.length) return null;
@@ -111,25 +104,13 @@ function isAchillesSuppressed(raw, minCellCount) {
  * Uses uniform '[suppressed]' whenever any cell in the partition is suppressed so
  * subtracting unsuppressed strata from the total cannot recover a small cell.
  */
-function suppressPartition(entries, minCellCount) {
-  const suppressedIdx = new Set();
-  if (minCellCount > 0) {
-    entries.forEach((e, idx) => {
-      if (isSuppressedCount(e.count, minCellCount)) suppressedIdx.add(idx);
-    });
-    if (suppressedIdx.size === 1) {
-      let bestIdx = -1;
-      let bestCount = Infinity;
-      entries.forEach((e, idx) => {
-        if (!suppressedIdx.has(idx) && e.count > 0 && e.count < bestCount) {
-          bestCount = e.count;
-          bestIdx = idx;
-        }
-      });
-      if (bestIdx >= 0) suppressedIdx.add(bestIdx);
-    }
-  }
-  return suppressedIdx;
+function suppressEntries(entries, minCellCount) {
+  return suppressPartition(
+    entries.map(e => e.count),
+    minCellCount,
+    null,
+    { singleComplementOnly: true },
+  ).supIdx;
 }
 
 function labelForConcept(concepts, rawId) {
@@ -229,7 +210,7 @@ export function runAchillesExplorer(bundle, params = {}) {
   const genderEntries = [...genderCounts.entries()]
     .sort((a, b) => b[1] - a[1])
     .map(([g, count]) => ({ key: g, label: GENDER_LABELS[Number(g)] ?? labelForConcept(concepts, g), count }));
-  const genderSup = suppressPartition(genderEntries, minCellCount);
+  const genderSup = suppressEntries(genderEntries, minCellCount);
   genderEntries.forEach((e, idx) => {
     pushRow(2, e.key, e.label, e.count, totalPersons, genderSup.has(idx));
   });
@@ -242,7 +223,7 @@ export function runAchillesExplorer(bundle, params = {}) {
   const yobPartition = yobResidual > 0
     ? [...yobEntries, { key: '__residual__', label: '__residual__', count: yobResidual }]
     : yobEntries;
-  const yobSup = suppressPartition(yobPartition, minCellCount);
+  const yobSup = suppressEntries(yobPartition, minCellCount);
   const yobResidualSup = minCellCount > 0 && yobResidual > 0 && yobSup.has(yobEntries.length);
   yobEntries.forEach((e, idx) => {
     pushRow(3, e.key, e.label, e.count, totalPersons, yobSup.has(idx));
@@ -252,7 +233,7 @@ export function runAchillesExplorer(bundle, params = {}) {
     .sort((a, b) => b[1] - a[1])
     .slice(0, 8)
     .map(([rc, count]) => ({ key: rc, label: labelForConcept(concepts, rc), count }));
-  const raceSup = suppressPartition(raceEntries, minCellCount);
+  const raceSup = suppressEntries(raceEntries, minCellCount);
   raceEntries.forEach((e, idx) => {
     pushRow(4, e.key, e.label, e.count, totalPersons, raceSup.has(idx));
   });

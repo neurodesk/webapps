@@ -112,7 +112,18 @@ export interface InfoDialog {
   close(): void;
   setContent(content?: string | Node | Node[] | null): void;
 }
-export function createInfoDialog(config?: { id?: string; titleId?: string; bodyId?: string; parent?: Element }, doc?: Document): InfoDialog;
+export function createInfoDialog(config?: {
+  id?: string;
+  titleId?: string;
+  bodyId?: string;
+  parent?: Element;
+  className?: string;
+  panelClass?: string;
+  headerClass?: string;
+  bodyClass?: string;
+  closeClass?: string;
+  dataset?: Record<string, string>;
+}, doc?: Document): InfoDialog;
 export function renderCommand(config: { id?: string; command: string; label?: string; onCopy?(copied: boolean, command: string): void }, doc?: Document): { root: HTMLDivElement; code: HTMLElement; button: HTMLButtonElement };
 
 export function bindInfoTooltips(root?: ParentNode): void;

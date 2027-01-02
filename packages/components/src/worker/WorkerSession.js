@@ -1,4 +1,4 @@
-import { collectTransferables } from '../inference/workerProtocol.js';
+import { collectTransferables } from '../core/workerProtocol.js';
 
 export class WorkerSession {
   constructor({ createWorker, onError = null } = {}) {
